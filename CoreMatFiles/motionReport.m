@@ -135,6 +135,7 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
     nF = R.nFrames;  fr = (0:nF-1)';  an = R.anchors(:);  zs = R.zShimInds(:);  s = R.settings;
     hasFull = ~isempty(full.D);
     f = figure('Visible','off','Color','w','Units','pixels','Position',[0 0 1700 1650]);
+    f.Renderer = 'painters';        % same output with or without a display (software OpenGL clips markers/labels)
     rowPos = {[0.01 0.555 0.98 0.415], [0.01 0.30 0.98 0.24], [0.01 0.01 0.98 0.275]};
     xt = 0:10:nF-1;
 
@@ -271,8 +272,8 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
         image(ax, 'XData', pl.x, 'YData', pl.y, 'CData', rgb);  hold(ax, 'on');
         set(ax, 'XLim', pl.cen(1) + [-1 1]*side/2, 'YLim', pl.cen(2) + [-1 1]*side/2, 'YDir', 'reverse', ...
             'Color', 'k', 'XTick', [], 'YTick', [], 'XColor', 'none', 'YColor', 'none', 'DataAspectRatio', [1 1 1]);
-        xline(ax, pl.cx, '-', 'Color', [1 1 1 0.6], 'LineWidth', 0.75);
-        yline(ax, pl.cy, '-', 'Color', [1 1 1 0.6], 'LineWidth', 0.75);
+        xline(ax, pl.cx, '-', 'Color', [0.75 0.75 0.75], 'LineWidth', 0.75);
+        yline(ax, pl.cy, '-', 'Color', [0.75 0.75 0.75], 'LineWidth', 0.75);
         text(ax, 0.03, 0.04, pl.lab{1}, 'Units', 'normalized', 'Color', 'w', 'FontSize', 11, 'VerticalAlignment', 'bottom');
         text(ax, 0.97, 0.04, pl.lab{2}, 'Units', 'normalized', 'Color', 'w', 'FontSize', 11, ...
             'VerticalAlignment', 'bottom', 'HorizontalAlignment', 'right');
@@ -328,8 +329,8 @@ end
 
 function runBands(ax, runs, yl, c)
     for k = 1:size(runs,1)
-        patch(ax, [runs(k,1)-0.5 runs(k,2)+0.5 runs(k,2)+0.5 runs(k,1)-0.5], [yl(1) yl(1) yl(2) yl(2)], c, ...
-            'FaceAlpha', 0.18, 'EdgeColor', 'none', 'HandleVisibility', 'off');
+        patch(ax, [runs(k,1)-0.5 runs(k,2)+0.5 runs(k,2)+0.5 runs(k,1)-0.5], [yl(1) yl(1) yl(2) yl(2)], ...
+            0.82 + 0.18*c, 'EdgeColor', 'none', 'HandleVisibility', 'off');   % 18% tint, opaque (painters)
     end
 end
 
