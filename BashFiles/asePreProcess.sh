@@ -73,6 +73,7 @@ motionAnchorParName="ase_e1_mc_anchor.1D"             # 3dvolreg -dfile of the a
 motionDecisionName="ase_motion_decision.json"         # decision, its inputs and results
 frameUseName="ase_frame_use.1D"                       # one 0/1 per frame (1 = use), for aseFit
 motionReportName="motion_report.png"                  # per-subject motion figure (empty = none)
+motionCohortReportName="motion_cohort.png"            # cohort motion figure in allSubjDir after a multi-subject run (empty = none)
 motionReportFullReg=false            # true: also register every frame (~2 min) to show it in the report
 motionFullMatName="ase_e1_mc_full_mat.aff12.1D"       # every-frame registration (report only)
 motionFullParName="ase_e1_mc_full.1D"
@@ -116,7 +117,7 @@ brainMaskName=ase_brain_mask.nii.gz          # empty = not made
 brainMaskSource=auto                         # auto: the brainmask.mgz entry of fsVolumes (fsrecon) or anat_fs_brain_al_mask.nii.gz (afni)
 brainMaskThresh=0.5                          # brain fraction of an ASE voxel needed to count as brain
 
-pipelineKeys="allSubjDir dataList echo1Col echoSpacing nEchos aseSubjDir rawDataDir dcmIndexFile scannerCode commentScript rawNii pattern_dicomHdr pattern_dteHdr aseProcName motionParamName hdrFileName volregOpts motionMode motionMatName motionApplyInterp baseName baseFrame baseAlName anatSource fsSubjDir fsVolumes xventName xventExcludeLabels registerDof regBaseName allineateOpts tformName tformApplyName transferSrcDir transferNames segNames segSuffix qualityMaskNames tissuePosteriorName tissueFracName posteriorNonTissueVols posteriorNVols brainMaskName brainMaskSource brainMaskThresh motionAnchorMaxDTE motionThreshLow motionJumpThresh motionJumpAction motionThreshHigh motionHighAction motionRepDropFrac motionAnchorMatName motionAnchorParName motionDecisionName frameUseName motionReportName motionReportFullReg motionFullMatName motionFullParName matlabBin matdir"
+pipelineKeys="allSubjDir dataList echo1Col echoSpacing nEchos aseSubjDir rawDataDir dcmIndexFile scannerCode commentScript rawNii pattern_dicomHdr pattern_dteHdr aseProcName motionParamName hdrFileName volregOpts motionMode motionMatName motionApplyInterp baseName baseFrame baseAlName anatSource fsSubjDir fsVolumes xventName xventExcludeLabels registerDof regBaseName allineateOpts tformName tformApplyName transferSrcDir transferNames segNames segSuffix qualityMaskNames tissuePosteriorName tissueFracName posteriorNonTissueVols posteriorNVols brainMaskName brainMaskSource brainMaskThresh motionAnchorMaxDTE motionThreshLow motionJumpThresh motionJumpAction motionThreshHigh motionHighAction motionRepDropFrac motionAnchorMatName motionAnchorParName motionDecisionName frameUseName motionReportName motionCohortReportName motionReportFullReg motionFullMatName motionFullParName matlabBin matdir"
 
 # regeneration / logging / retry
 regenNifti=0; regenComments=0; regenHdr=0; regenMotion=0
@@ -1474,6 +1475,23 @@ cd "$allSubjDir" || exit 1
 
 echo "=================================================="
 echo "Done: $nok succeeded, $nfail failed/skipped."
+# cohort motion figure (every subject in the data list that has a decision file); a failure here
+# is only reported: the subjects themselves are done
+if [[ $motionMode == anchors && -n $motionCohortReportName ]] && ((nsubj > 1)); then
+	cohortD=$(mktemp -d "${TMPDIR:-/tmp}/aseMotionCohort.XXXXXX")     # MATLAB script names cannot contain dots
+	cohortM=$cohortD/motion_cohort_job
+	cat > "$cohortM.m" <<-MAT
+	addpath(genpath('$(mq "$matdir/CoreMatFiles")'), genpath('$(mq "$matdir/Aux_Mat_Functions")'));
+	motionCohortReport('$(mq "$allSubjDir")', 'dataList', '$(mq "$dataList")', 'aseSubjDir', '$(mq "$aseSubjDir")', ...
+	    'decisionName', '$(mq "$motionDecisionName")', 'outFile', '$(mq "$allSubjDir/$motionCohortReportName")');
+	MAT
+	if "$matlabBin" -batch "run('$(mq "$cohortM.m")')" > "$cohortM.log" 2>&1; then
+		echo "Cohort motion report: $allSubjDir/$motionCohortReportName (and .csv)"
+		rm -rf "$cohortD"
+	else
+		echo "Warning: cohort motion report failed (log: $cohortM.log)" >&2
+	fi
+fi
 if ((nfail > 0)); then printf '\nFailure summary:\n%s' "$failLog"; fi
 if ((omitFailLog == 0)); then echo "Log: $failFile"; fi
 ((nfail == 0))

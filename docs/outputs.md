@@ -26,6 +26,13 @@
 
 With the legacy `anatSource=afni`, stage 4 instead copies `anat_fs_*_al.nii.gz` from `session_afni_nortc` (BOLD-aligned), the stage 8–9 outputs carry `_al` (`anat_fs_aparc_aseg_al_ase.nii.gz`, …), and stage 4b can build the SynthSeg tissue fraction `anat_fs_tissueFrac_al.nii.gz`.
 
+## Cohort (`allSubjDir`, after a multi-subject preprocessing run)
+
+| file | contents |
+|---|---|
+| `motion_cohort.png` | motion across the cohort: per subject, largest displacement and jump against the thresholds, displacement per frame, calibration curves for the thresholds, summary (`motionCohortReportName`) |
+| `motion_cohort.csv` | one row per subject: decision, largest displacement (voxels, mm), largest jump, worst frame, frames excluded, repetitions dropped, brain mask, settings |
+
 ## Fit run (`<subject>/session_ase/fits/<timestamp>[_<tag>]/`, prefix `ase_fit_results`)
 
 The run folder is `<timestamp>` or, with `aseFit.sh --tag <label>`, `<timestamp>_<label>`.

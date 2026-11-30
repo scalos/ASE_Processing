@@ -32,6 +32,7 @@
     "motionDecisionName": "ase_motion_decision.json",
     "frameUseName": "ase_frame_use.1D",
     "motionReportName": "motion_report.png",
+    "motionCohortReportName": "motion_cohort.png",
     "motionReportFullReg": false,
     "motionFullMatName": "ase_e1_mc_full_mat.aff12.1D",
     "motionFullParName": "ase_e1_mc_full.1D",

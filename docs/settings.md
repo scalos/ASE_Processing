@@ -31,6 +31,7 @@ Every setting lives in `BashFiles/ase_config.json`. Precedence: script defaults 
 | `motionThreshHigh`, `motionHighAction` | 1.0 (placeholder), `exclude` | frames displaced more than this from frame 0 (in motion or settled) → `exclude` or `correct` |
 | `motionRepDropFrac` | 0.5 | a repetition with more than this fraction of its sweep frames excluded is dropped whole |
 | `motionReportName` | `motion_report.png` | `anchors`: the per-subject motion figure (`CoreMatFiles/motionReport.m`), redrawn whenever the decision is; empty = none |
+| `motionCohortReportName` | `motion_cohort.png` | `anchors`, multi-subject runs: after all subjects, the cohort motion figure (and a `.csv` table) in `allSubjDir`, from every data-list subject with a decision file; a failure is only a warning; empty = none |
 | `motionReportFullReg` | false | also register every echo-1 frame (about 2 min) and show it in grey in the report; report only, never used by the decision; saved as `motionFullMatName`, `motionFullParName` (`ase_e1_mc_full_mat.aff12.1D`, `ase_e1_mc_full.1D`) |
 | `motionAnchorMatName`, `motionAnchorParName`, `motionDecisionName`, `frameUseName` | `ase_e1_mc_anchor_mat.aff12.1D`, `ase_e1_mc_anchor.1D`, `ase_motion_decision.json`, `ase_frame_use.1D` | `anchors` outputs (see outputs.md) |
 | `baseName`, `baseFrame` | `ase_base.nii.gz`, 0 | motion and registration reference (echo-1 frame 0, the spin echo) |
