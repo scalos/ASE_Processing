@@ -1,6 +1,6 @@
 # Motion correction and ASE contrast: problem and plan
 
-Status: **design agreed (2026-11-30), implementation in progress** on branch `motion-anchor-report`. Until the implementation steps below are done, `asePreProcess.sh` still motion-corrects every frame with 3dvolreg; `Scripts/motionReport.m` shows what the new rules would decide.
+Status: **implemented and merged (2026-11-30)**; `motionMode=anchors` is the default. First cohort run done; the thresholds are being reconsidered (see "Cohort results" below).
 
 ## Design (agreed 2026-11-25 to 2026-11-30)
 
@@ -71,6 +71,33 @@ Reading:
 - **Correcting or not with anchors.** Correcting lowers the residuals (brain RMS_L 0.0298 → 0.0280, −6%; CSF border −8%) and the repetition noise (−7%), with the maps changing by 1–2% voxelwise. So even this subject's 0.24-voxel real motion is measurable in fit quality, although it barely moves the parameters. This bears on `motionThreshLow`: on bch046, 0.3 voxels skips a correction that does help the fit a little. To weigh against the cohort before choosing the threshold.
 
 **Cohort figure** (*done 2026-11-30*): `CoreMatFiles/motionCohortReport.m` reads every subject's decision file and draws, per subject sorted by motion, the largest displacement and largest jump against the thresholds (coloured by decision) next to a heatmap of displacement per frame with the excluded frames marked; then calibration curves (the share of subjects corrected, or with in-motion or high frames, for any threshold; the share of sweep frames flagged for any jump or high threshold) at the current settings, and a summary (decisions, excluded frames, dropped repetitions, subjects without a decision file, whether the settings agree). It also writes a table with one row per subject. `asePreProcess.sh` draws it in `allSubjDir` after a multi-subject run (`motionCohortReportName`); by hand: `motionCohortReport('<allSubjDir>')`. Tested on a synthetic cohort (22 made-up subjects decided by `aseMotionDecide` with random motion and shifts, plus bch046 and one missing subject): [figures/motion/motion_cohort_synthetic.png](figures/motion/motion_cohort_synthetic.png) — the subjects are not real; the figure only shows the layout.
+
+## Cohort results (cluster, 23 subjects, 2026-11-30)
+
+The first cohort run used the default settings (low 0.3, jump 0.5 → exclude, high 1.0 → exclude, repetition dropped above 0.5). From `motion_cohort.csv`:
+
+| | |
+|---|---|
+| decision | 18 corrected (9 with frames excluded), 5 not corrected |
+| frames excluded | 303 of 2256 (13.4%) |
+| repetitions dropped | 4 subjects (mdh198, mdh202, mdh199, mdh206) |
+| largest displacement | median 0.66, max 2.10 voxels |
+| largest jump | median 0.39, max 1.18 voxels |
+| sweep frames flagged | 5.4% in motion; 6.0% high |
+
+Findings:
+- **Most large motion is slow drift, not sudden movement.** In 10 of 23 subjects the largest displacement is at frame 85, the last anchor before the z-shim block. Several subjects drift past 1 voxel with small jumps; the clearest is mdh206 (largest displacement 1.20 voxels, largest jump 0.33). The interpolated correction suits this kind of motion, because the transforms change smoothly.
+- **The high-motion rule removes most of the excluded data.** It is measured from frame 0, so a slow drift crosses it late in the scan. That pushes repetition 2 past the 50% rule, and the whole repetition is dropped for the 4 subjects above (53–61 frames each, about 235 of the 303 excluded).
+- **The z-shim block is lost with it.** The z-shim frames hold the last anchor's transform, so when that anchor is high, all 8 are excluded. Gz needs at least 4 moments (`zshim_minMoments`), so there is no Gz for mdh198, mdh202, mdh199, mdh206 and mdh197. Those frames were never measured as moving; they inherit the drift.
+- **The jump rule catches real events.** bch044 (jumps up to 1.1 voxels mid-scan): 25 frames excluded, both repetitions kept. The jump curve falls steeply: 5.4% of sweep frames are over 0.5. Calls close to the threshold: mdh186 (0.52), mdh209 (0.53).
+- **The lower threshold barely separates subjects.** The 5 subjects not corrected are at 0.24–0.28 voxels, just under 0.3. On bch046 (0.24 voxels), correcting still lowered fit residuals by about 6% (evaluation above).
+- **Site imbalance.** Six of the 7 subjects with the most motion are `mdh`, and all 4 dropped repetitions are `mdh`. Any exclusion threshold removes more data from one site, which may bias comparisons between sites.
+
+Direction (pending discussion with the PI):
+1. **Loosen the high threshold** (about 1.5–2 voxels), and possibly change what it does: `motionHighAction=correct` (flag, keep) and let the jump rule do the excluding, or measure from the median anchor position instead of frame 0. Any of these keeps repetition 2 and the z-shim block for the drift subjects.
+2. **Protect the z-shim block:** high motion on held z-shim frames as a flag only, or exclude them only after a jump into the block.
+3. **Test before choosing numbers:** repeat the bch046 comparison on one drift subject (mdh206 is the cleanest). Fit it with the high frames excluded and with them corrected, then compare residuals, repetition noise and the maps. If the corrected fit is as good or better, rule 3's default should be `correct`.
+4. **Lower threshold:** 0.3 or 0 (correct every subject) changes only the 5 low-motion subjects; the bch046 result leans towards 0.
 
 **Later, only if a subject needs it:** keep the largest group of frames whose positions agree within `motionThreshHigh` (instead of always measuring from frame 0); a data check of the new steady state from same-dTE pairs across repetitions.
 

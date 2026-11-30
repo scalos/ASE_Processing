@@ -102,6 +102,7 @@ function drawCohort(T, cat, Dm, Ex, zs, S, tLow, tJump, tHigh, s0, keys, missing
     rowsPx = max(320, min(1400, 16*n));  topPx = rowsPx + 170;  botPx = 560;  titlePx = 50;  gapPx = 40;
     H = titlePx + topPx + gapPx + botPx + 15;
     f = figure('Visible','off','Color','w','Units','pixels','Position',[0 0 1700 H]);
+    f.Renderer = 'painters';        % same output with or without a display
     tTop = tiledlayout(f, 1, 7, 'TileSpacing', 'compact', 'Padding', 'tight', ...
         'OuterPosition', [0.01 (15 + botPx + gapPx)/H 0.98 topPx/H]);
     fs = max(6, min(10, 700 / n));

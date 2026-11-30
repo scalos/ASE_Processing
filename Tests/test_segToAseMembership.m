@@ -5,6 +5,11 @@ function tests = test_segToAseMembership
     tests = functiontests(localfunctions);
 end
 
+function setupOnce(tc)
+    root = fileparts(fileparts(mfilename('fullpath')));
+    tc.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'Aux_Mat_Functions')));
+end
+
 function info = gridInfo(dims, vox, origin, flipY)
 % niftiinfo-like struct: Transform.T (row-vector affine3d) maps 0-based [i j k 1] to world mm
     A = diag(vox);
