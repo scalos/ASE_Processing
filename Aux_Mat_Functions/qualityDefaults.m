@@ -22,6 +22,7 @@ function q = qualityDefaults(q)
     % ---- z-shim gradient search / correction (correction itself: opts.dBCorr) ----
     d.zshim_GzRange    = [-150 150];  % uT/m
     d.zshim_GzStep     = 1;           % uT/m
+    d.zshim_minMoments = 4;           % fewest usable z-shim frames (after motion exclusion) to fit Gz
     d.zshim_Fmin       = 0.5;         % 'heavily attenuated' long frame (F < Fmin), counted for bit 8;
                                       %   also the NaN cutoff when zshim_weightF2 is false (legacy)
     d.zshim_jointGz    = false;       % dBCorr: one Gz fitted to all echoes' z-shim frames (off: biased where

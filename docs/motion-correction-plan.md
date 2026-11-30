@@ -1,6 +1,94 @@
 # Motion correction and ASE contrast: problem and plan
 
-Status: **open, not started** (written 2026-11-20). Nothing in the pipeline has changed because of this page.
+Status: **design agreed (2026-11-30), implementation in progress** on branch `motion-anchor-report`. Until the implementation steps below are done, `asePreProcess.sh` still motion-corrects every frame with 3dvolreg; `Scripts/motionReport.m` shows what the new rules would decide.
+
+## Design (agreed 2026-11-25 to 2026-11-30)
+
+### Estimating motion
+- **Anchor frames.** Motion is estimated only on sweep frames with dTE ≤ `motionAnchorMaxDTE` (default 8 ms: 18 frames, one every 5 frames ≈ 19 s), each registered to frame 0 (`ase_base`). The window is a setting, so it can be narrowed to dTE = 0 alone.
+- **Other frames** get transforms interpolated linearly (all 12 matrix entries) in acquisition order. Motion between two anchors is ignored: if it is large, the next anchor shows it; if it is small, it cannot be separated from the contrast-driven estimates anyway (known limitation, accepted).
+- **Z-shim block:** never used for motion; it holds the last anchor's transform. **Echo 2** always reuses echo 1's transforms.
+
+### Measuring it
+- **Displacement** of a transform T: for each brain-mask voxel centre x, d = T·x − x (mm); divide each component by the voxel size along its axis (1.72, 1.72, 4.8 mm) and take the length. The frame's value is the maximum over the brain mask (`ase_brain_mask.nii.gz`, stage 6: FreeSurfer's whole-brain `brainmask.mgz` including sulcal CSF, holes filled; it replaced an aseg-based mask that left the sulci out, which moved bch046's metric from 0.231 to 0.238 voxels; `3dAutomask` of `ase_base` when there is no anatomy). Linear interpolation means interpolated frames never exceed their anchors.
+- **D** = displacement of each frame from frame 0. **J** = displacement between consecutive anchors (T_next·x − T_prev·x), the jump.
+- Computed in MATLAB (`CoreMatFiles/aseMotionDecide.m`), called by `asePreProcess.sh` stage 7 after the anchor registration; the same function feeds `motionReport.m`, so the figure always shows what the pipeline decided. (A first version in `awk` gave the same results; replaced 2026-11-30 to keep one implementation. With `motionMode=anchors`, preprocessing needs MATLAB; `motionMode=echo1` runs without it.)
+
+### Deciding (all thresholds in voxels; placeholders until calibrated)
+1. **Run level:** max D < `motionThreshLow` (0.3) → no correction and no exclusion; the raw frames are used. Otherwise every frame is corrected with the interpolated transforms, then rules 2 and 3 mark frames.
+2. **In motion:** J between anchors n and m > `motionJumpThresh` → the frames strictly between n and m (anchors kept: their positions are measured) get `motionJumpAction` (`correct` | `exclude`, default `exclude`: their interpolated transforms are a guess).
+3. **High motion:** any frame with D > `motionThreshHigh` (1.0), in motion or settled, gets `motionHighAction` (`correct` | `exclude`, default `exclude`). Rationale: beyond this offset the data are no longer comparable with frame 0's position even after the head settles. Receive-coil sensitivity, the shim (dropout, EPI distortion, through-slice dephasing), through-plane partial volume and the z-shim Gz (measured at the final position) all change. With the interleaved dTE order, such a step is read as τ-dependence: bias, not noise. Excitation itself recovers within about one TR.
+4. **Escalation (hooks, thresholds to set when needed):** a repetition losing more than a set fraction of its frames is dropped whole; a subject is flagged when a regime keeps too few points or the z-shim block keeps too few moments.
+
+### Using the result
+- **Frame use:** preprocessing writes `ase_frame_use.1D` (one 0/1 per frame, same for both echoes); `aseFit` ANDs it into `tauUsePts`.
+- **One repetition is allowed per dTE point:** averaging uses the repetitions that remain (noise factor 1/√n per point); `estimateRepNoise` uses the dTE points with both repetitions (NaN below a minimum); a dataset acquired with one repetition must run through the same code.
+- **Z-shim:** Gz from the surviving moments; NaN and a flag below a minimum (with `dBCorr`, a clear error).
+
+### Pipeline order, outputs and reruns
+- **Order (stages renumbered):** 1–3 convert, comments, header → 4 anatomy → 5 register `ase_base` → anatomy → 6 brain mask on the ASE grid → **7 motion** (anchors, interpolate, decide, apply) → 8 segmentations → 9 quality masks. `ase_base` is raw echo-1 frame 0, so registration does not need motion correction; stages 8–9 do not depend on motion.
+- **Outputs:** `ase_eK_proc.nii.gz` always (raw frames when not corrected; both echoes resampled with `motionApplyInterp`), `ase_e1_mc_mat.aff12.1D` (interpolated transforms, applied or not), `ase_frame_use.1D`, and `ase_motion_decision.json`.
+- **Decision file:** written last, only after all motion outputs were written (deleted on failure). It records two groups of inputs and the result:
+  - A, registration: checksums of the raw echo-1 NIfTI and `ase_base`, the anchor list, `volregOpts`;
+  - B, decision: the brain-mask checksum (or "automask"), the thresholds and actions, `motionApplyInterp`, a schema version;
+  - results: D and J per anchor, the metric, the decision, the excluded frames and why.
+- **Reruns:** an A input changed or `--regenMotion` → redo registration and decision; only B changed → recompute the decision and resample only if the transforms or frame use changed (otherwise just rewrite the file); nothing changed → skip ("motion decision up to date"). `--regenNifti` forces everything, as now. The log says why it reran.
+
+## Implementation steps
+
+1. **Renumber and reorder the stages.** *Done 2026-11-30:* old and new script on identical fresh copies of bch046 gave the same 29 outputs (images identical in every frame, text files byte-identical); a rerun is a no-op.
+2. **New motion stage:** anchors only, interpolation, the metric (checked against `motionReport.m`), the decision rules, `ase_frame_use.1D`, the decision file and rerun logic. *Done 2026-11-30* (`motionMode=anchors`, now the default; `BashFiles/aseMotionDecide.awk`). Checks on bch046:
+   - the anchor-only 3dvolreg matrices equal the anchor rows of an every-frame run (difference 0), and the displacements equal `motionReport.m`'s at all 18 anchors to 4 decimals (then in `awk`; the MATLAB `aseMotionDecide.m` that replaced it gives identical frame use, matrices and parameters, and D and J within 5e-5 voxels);
+   - default settings: decision **none** (0.231 voxels at frame 55, `fsrecon` brain mask; 0.240 with the automask fallback), nothing excluded, the raw frames copied;
+   - forced cases: `motionThreshLow` 0.1 → correct; `motionJumpThresh` 0.1 → the frames between anchors 0–5, 15–20, 50–55 and 65–70 excluded; `motionThreshHigh` 0.2 → 31 high frames, repetition 2 dropped (23 of 45 excluded); `motionHighAction=correct` keeps them flagged but used;
+   - reruns: unchanged inputs skip; a threshold change redoes only the decision (and resamples only when the applied correction changes); a new anchor window or a missing decision file redoes the registration; switching to `echo1` removes the anchors outputs; `perEcho` is refused.
+3. **Fitting:** frame use from preprocessing; averaging over the repetitions that remain; repetition noise, z-shim and the noise factor with missing frames; test with one repetition (bch046 with repetition 2 removed). *Done 2026-11-30:*
+   - `aseFit.sh` passes `ase_frame_use.1D` (`frameUseFile`) and notes how many frames it excludes; `combineAseReps` averages the usable repetitions per point (noise factor 1/√n); `estimateRepNoise` uses the points usable in every repetition (NaN below 10); Gz is fitted from the usable z-shim moments (NaN below `zshim_minMoments` = 4, an error with `dBCorr`); the low-SNR criterion is unavailable when there is no noise estimate; noise weighting falls back to unweighted.
+   - With every frame used, all 30 output maps of a bch046 fit (averaged, repetition noise, z-shim, fit extensions) are identical to the previous code. With 16 sweep and 2 z-shim frames excluded the fit runs (32 points from one repetition, Gz from 6 moments, also with `dBCorr`); with 5 z-shim frames excluded Gz is skipped (an error with `dBCorr`). bch046 with repetition 2 removed fits normally (brain medians R2′ 7.32 vs 7.27, vCBV 0.148 vs 0.148, OEF 0.211 vs 0.211), with the noise and SNR criterion reported unavailable. 4 new unit tests (41 pass).
+4. **Report.** *Done 2026-11-30:* `CoreMatFiles/motionReport.m` draws `aseMotionDecide`'s result: displacement from frame 0 against `threshLow` / `threshHigh` (high frames ringed), the jump between consecutive anchors against `motionJumpThresh` (in-motion intervals shaded), two strips per frame: its flag (none / in motion / high / both: a possible problem) and its action (not corrected / corrected / excluded / excluded with its repetition: what was done), the six parameters, the displacement map, and the decision with counts. Examples: [bch046, default settings](figures/motion/motion_report_bch046.png) (no correction; with the every-frame registration) and [bch046 with test thresholds](figures/motion/motion_report_bch046_test_thresholds.png) (low 0.1, jump 0.1, high 0.2: chosen only to show the markings, including a dropped repetition). Stage 7 writes it to the session (`motionReportName`); `motionReportFullReg` adds the every-frame registration in grey (≈ 2 min; 22 s for the 18 anchors). Run alone, it recomputes the decision from the session's anchor files and recorded settings, or registers the anchors itself for sessions without them. 5 unit tests on a synthetic session (`Tests/test_aseMotionDecide.m`). Stage checks repeated with the MATLAB decision: same decisions and exclusions in every forced case, the rerun triggers, `motionReportFullReg` added without redoing the decision, and failures (MATLAB missing, a bad code folder, an error inside the stage) stop the subject and leave no decision file, so the next run redoes it.
+5. **Evaluation** on bch046 (fit residuals, maps, Gz agreement, repetition noise against the current pipeline), then calibrate the thresholds on cluster subjects with more motion. *bch046 done 2026-11-30* (below); calibration on the cluster pending.
+
+## Evaluation on bch046 (2026-11-30)
+
+The test session was brought up to date first (`fsrecon` anatomy and registration, brain mask from `brainmask.mgz`, `motionMode=anchors`; the previous motion and registration files are kept in `testData/scratch/pre_motion_bch046/`). Its decision: **no correction** (0.238 voxels). Three versions of the same session, identical registration, fitted with the same settings (config defaults, stacked repetitions, quality mask and all diagnostics, ROI statistics):
+
+| | old: every frame (`echo1`) | anchors, corrected (`motionThreshLow=0`) | anchors, not corrected (default) |
+|---|---|---|---|
+| RMS_L / RMS_S, brain | 0.0281 / 0.0108 | 0.0280 / 0.0110 | 0.0298 / 0.0118 |
+| RMS_L / RMS_S, CSF border (tissue next to CSF) | 0.0289 / 0.0112 | 0.0290 / 0.0115 | 0.0316 / 0.0128 |
+| RMS_L / RMS_S, inferior third | 0.0731 / 0.0200 | 0.0715 / 0.0202 | 0.0722 / 0.0210 |
+| repetition noise σ, echo 1 / 2 | 9.01 / 7.43 | 9.32 / 7.74 | 10.02 / 8.26 |
+| \|Gz echo 1 − Gz echo 2\| (µT/m) | 3.30 | 2.89 | 2.90 |
+| flagged implausible / quadSign / vcbvZ (% brain) | 22.2 / 13.6 / 24.6 | 20.5 / 12.0 / 22.1 | 20.5 / 11.6 / 20.8 |
+| quality-kept (% brain); ROI fraction excluded | 41.7; 0.470 | 44.6; 0.438 | 45.4; 0.429 |
+| median R2′ / vCBV / OEF, brain | 8.28 / 0.153 / 0.214 | 8.25 / 0.153 / 0.213 | 8.25 / 0.153 / 0.213 |
+| median R2′ / OEF, inferior third | 13.73 / 0.162 | 13.92 / 0.159 | 13.94 / 0.159 |
+
+Voxelwise median |difference| over the brain, as % of the old median: anchors corrected vs old: R2′ 10.4%, vCBV 9.1%, OEF 4.4%; anchors not corrected vs old: 10.5%, 8.9%, 4.5%; anchors corrected vs not: 1.9%, 1.6%, 0.9%. ROI table (149 regions): mean |OEF difference| 0.006 old vs anchors, 0.003 anchors corrected vs not.
+
+Reading:
+- **Anchors vs the old per-frame registration.** With anchors (corrected or not), fewer voxels fail the criteria that react to a τ-dependent distortion of the decay (implausible, quadSign, vcbvZ: 1.7–3.8 points fewer), the two echoes' Gz agree better (2.9 vs 3.3 µT/m), and about 3–4% more of the brain passes the quality mask. That is the expected effect of no longer reading contrast as motion. The old method's slightly lower residuals and repetition noise do not argue for it: registering every frame to frame 0 also pulls each frame toward frame 0's appearance, and its τ-correlated shift is the same in both repetitions at a given dTE, so it cannot show up in σ.
+- **Correcting or not with anchors.** Correcting lowers the residuals (brain RMS_L 0.0298 → 0.0280, −6%; CSF border −8%) and the repetition noise (−7%), with the maps changing by 1–2% voxelwise. So even this subject's 0.24-voxel real motion is measurable in fit quality, although it barely moves the parameters. This bears on `motionThreshLow`: on bch046, 0.3 voxels skips a correction that does help the fit a little. To weigh against the cohort before choosing the threshold.
+
+**Cohort figure** (*done 2026-11-30*): `CoreMatFiles/motionCohortReport.m` reads every subject's decision file and draws, per subject sorted by motion, the largest displacement and largest jump against the thresholds (coloured by decision) next to a heatmap of displacement per frame with the excluded frames marked; then calibration curves (the share of subjects corrected, or with in-motion or high frames, for any threshold; the share of sweep frames flagged for any jump or high threshold) at the current settings, and a summary (decisions, excluded frames, dropped repetitions, subjects without a decision file, whether the settings agree). It also writes a table with one row per subject. `asePreProcess.sh` draws it in `allSubjDir` after a multi-subject run (`motionCohortReportName`); by hand: `motionCohortReport('<allSubjDir>')`. Tested on a synthetic cohort (22 made-up subjects decided by `aseMotionDecide` with random motion and shifts, plus bch046 and one missing subject): [figures/motion/motion_cohort_synthetic.png](figures/motion/motion_cohort_synthetic.png) — the subjects are not real; the figure only shows the layout.
+
+**Later, only if a subject needs it:** keep the largest group of frames whose positions agree within `motionThreshHigh` (instead of always measuring from frame 0); a data check of the new steady state from same-dTE pairs across repetitions.
+
+## Anchor check (bch046, 2026-11-25)
+
+Displacement = largest over brain voxels (3dAutomask of `ase_base`), in voxels, all relative to frame 0.
+
+| anchors (dTE ≤) | frames | largest gap | max displacement | dTE bias left in the anchors (est.) |
+|---|---|---|---|---|
+| 0 ms | 2 | 45 frames | 0.18 | 0 |
+| 4 ms | 10 | 25 | 0.21 | 0.04 |
+| **8 ms (default)** | **18** | **5 (19 s)** | **0.24** | **0.09** |
+| 9 ms | 20 | 5 | 0.24 | 0.10 |
+| 17 ms | 36 | 4 | 0.26 | 0.18 |
+
+Registering every frame (current pipeline) gives 0.47 voxels on the sweep and 1.44 in the z-shim block, so a threshold near half a voxel would have corrected this subject because of contrast alone. Small windows bunch the anchors in the second half of each repetition (dTE 1–4 are acquired at frames 25–40), so 8 ms is the smallest window with an anchor every 5 frames. Among the 8 ms anchors, dTE explains 2% of dP (83% over all frames). With the pipeline brain mask (afni route) the bch046 metric is 0.23 voxels (0.43 mm): **no correction**, which matches the PI's reading of `reg5_motion.png`.
+
+**Report (first version, 2026-11-25):** the check above used an earlier `motionReport` that registered every frame; the current one is described under implementation step 4. Example: [figures/motion/motion_report_bch046.png](figures/motion/motion_report_bch046.png).
 
 ## The problem
 

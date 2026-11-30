@@ -69,7 +69,8 @@ function [keep, flags, bitInfo, info] = computeVoxelQuality(rawMaps, qual, physB
     enabled(3) = q.useVcbvZ;  avail(3) = has('vCBV_z');
     if enabled(3) && avail(3), setBit(2, abs(qual.vCBV_z) > q.vcbvZ_max); end
     % bit 3: low SNR (lowest SNR over echos)
-    enabled(4) = q.useSNR;  avail(4) = has('SNR');
+    % (no noise estimate, e.g. one repetition: SNR is all NaN -> criterion unavailable)
+    enabled(4) = q.useSNR;  avail(4) = has('SNR') && any(isfinite(qual.SNR(:)));
     if enabled(4) && avail(4), setBit(3, min(qual.SNR,[],4) < q.snr_min); end
     % bit 4: CSF partial volume
     enabled(5) = q.useCSF;  avail(5) = has('csfFrac');

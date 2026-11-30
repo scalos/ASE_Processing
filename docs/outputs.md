@@ -7,18 +7,31 @@
 | `ase_<series>.nii`, `dcm_hdr_<series>.json` | 1 | converted echo series (98 frames) and dcm2niix sidecar |
 | `dcm_hdr_<series>_dtes.txt` | 2 | per frame: DICOM file, frame index, acquisition time (ms since midnight), dTE / z-moment / rep / echo |
 | `ase_hdr.json` | 3 | combined header: actual field `B0_T` (from the imaging frequency) and nominal `MagneticFieldStrength`, `ImagingFrequency`; per echo: TE, dTEs, z-moments, `SliceThickness_mm` |
-| `ase_base.nii.gz` | 4 | echo-1 frame 0 (spin echo): motion and registration reference |
-| `ase_e<k>_proc.nii.gz`, `ase_e<k>_mc.1D` | 4 | motion-corrected echoes and motion parameters (with `motionMode=echo1`, the echo-2 `.1D` is a copy of echo 1's) |
-| `ase_e1_mc_mat.aff12.1D` | 4 | per-frame echo-1 transforms (`motionMode=echo1`) |
-| `anat_fs_T1`, `anat_fs_aseg`, `anat_fs_aparc_aseg`, `anat_fs_wmparc`, `anat_fs_bstem` (`.nii.gz`) | 5 | FreeSurfer volumes converted with `mri_convert` (FreeSurfer's 256³ 1 mm grid, not resampled); list in `fsVolumes` |
-| `anat_fs_brain.nii.gz` | 5 | registration target: T1 × step(aseg), 3dUnifize |
-| `anat_fs_xvent_mask.nii.gz` | 5 | tissue mask: aparc+aseg > 0 minus the ventricles (`xventExcludeLabels`) |
-| `ase_base_al.nii.gz`, `ase_base_al_mat.aff12.1D`, `ase_base_al_inv_mat.aff12.1D` | 6 | ASE → anatomy registration (`ase_base_al` = the ASE base on the anatomy grid) |
-| `ase_base_al_mat_settings.txt` | 6 | the settings the matrix was made with (`anatSource`, target, `registerDof`, `allineateOpts`); a mismatch on a later run re-registers |
-| `anat_fs_aparc_aseg_ase.nii.gz`, `anat_fs_wmparc_ase.nii.gz`, `anat_fs_bstem_ase.nii.gz` | 7 | segmentations in ASE space (on the 1 mm anatomical grid; ROI membership is sub-sampled from these) |
-| `anat_fs_xvent_mask_ase.nii.gz` | 8 | tissue fraction on the ASE grid, used for the CSF criterion |
+| `anat_fs_T1`, `anat_fs_aseg`, `anat_fs_aparc_aseg`, `anat_fs_wmparc`, `anat_fs_bstem`, `anat_fs_brainmask` (`.nii.gz`) | 4 | FreeSurfer volumes converted with `mri_convert` (FreeSurfer's 256³ 1 mm grid, not resampled); list in `fsVolumes` |
+| `anat_fs_brain.nii.gz` | 4 | registration target: T1 × step(aseg), 3dUnifize |
+| `anat_fs_xvent_mask.nii.gz` | 4 | tissue mask: aparc+aseg > 0 minus the ventricles (`xventExcludeLabels`) |
+| `ase_base.nii.gz` | 5 | raw echo-1 frame 0 (spin echo): registration and motion reference (made before motion correction) |
+| `ase_base_al.nii.gz`, `ase_base_al_mat.aff12.1D`, `ase_base_al_inv_mat.aff12.1D` | 5 | ASE → anatomy registration (`ase_base_al` = the ASE base on the anatomy grid) |
+| `ase_base_al_mat_settings.txt` | 5 | the settings the matrix was made with (`anatSource`, target, `registerDof`, `allineateOpts`); a mismatch on a later run re-registers |
+| `ase_brain_mask.nii.gz`, `ase_brain_mask_settings.txt` | 6 | whole-brain mask on the ASE grid (byte, 1 = brain): `brainmask.mgz` (`fsrecon`) or `anat_fs_brain_al_mask` (`afni`), brain fraction > `brainMaskThresh`, enclosed holes filled; and the settings it was made with |
+| `ase_e<k>_proc.nii.gz`, `ase_e<k>_mc.1D` | 7 | motion-corrected echoes (the raw frames when the decision is no correction) and per-frame motion parameters (echo 1's, copied for every echo; `anchors`: interpolated, one row per frame: frame, roll, pitch, yaw, dS, dL, dP) |
+| `ase_e1_mc_mat.aff12.1D` | 7 | per-frame echo-1 transforms (`anchors`: interpolated, written whether applied or not) |
+| `ase_e1_mc_anchor_mat.aff12.1D`, `ase_e1_mc_anchor.1D` | 7 | `anchors`: 3dvolreg matrices and parameters of the anchor frames |
+| `ase_frame_use.1D` | 7 | `anchors`: one 0/1 per frame (1 = use); in-motion, high-motion and dropped-repetition frames are 0 |
+| `motion_report.png` | 7 | `anchors`: motion figure (displacement and jumps against the thresholds; per frame, its flag (in motion / high) and action (not corrected / corrected / excluded); parameters, displacement map, decision) |
+| `ase_e1_mc_full_mat.aff12.1D`, `ase_e1_mc_full.1D` | 7 | `motionReportFullReg=true` only: every echo-1 frame registered, for the report's comparison |
+| `ase_motion_decision.json` | 7 | `anchors`: the decision (`none` / `correct`), the metric and worst frame, the displacement and jump at each anchor, the flagged and excluded frames, the brain mask used, the settings, and the recorded inputs (`sigA`, `sigB`) that decide reruns |
+| `anat_fs_aparc_aseg_ase.nii.gz`, `anat_fs_wmparc_ase.nii.gz`, `anat_fs_bstem_ase.nii.gz` | 8 | segmentations in ASE space (on the 1 mm anatomical grid; ROI membership is sub-sampled from these) |
+| `anat_fs_xvent_mask_ase.nii.gz` | 9 | tissue fraction on the ASE grid, used for the CSF criterion |
 
-With the legacy `anatSource=afni`, stage 5 instead copies `anat_fs_*_al.nii.gz` from `session_afni_nortc` (BOLD-aligned), the stage 7–8 outputs carry `_al` (`anat_fs_aparc_aseg_al_ase.nii.gz`, …), and stage 7b can build the SynthSeg tissue fraction `anat_fs_tissueFrac_al.nii.gz`.
+With the legacy `anatSource=afni`, stage 4 instead copies `anat_fs_*_al.nii.gz` from `session_afni_nortc` (BOLD-aligned), the stage 8–9 outputs carry `_al` (`anat_fs_aparc_aseg_al_ase.nii.gz`, …), and stage 4b can build the SynthSeg tissue fraction `anat_fs_tissueFrac_al.nii.gz`.
+
+## Cohort (`allSubjDir`, after a multi-subject preprocessing run)
+
+| file | contents |
+|---|---|
+| `motion_cohort.png` | motion across the cohort: per subject, largest displacement and jump against the thresholds, displacement per frame, calibration curves for the thresholds, summary (`motionCohortReportName`) |
+| `motion_cohort.csv` | one row per subject: decision, largest displacement (voxels, mm), largest jump, worst frame, frames excluded, repetitions dropped, brain mask, settings |
 
 ## Fit run (`<subject>/session_ase/fits/<timestamp>[_<tag>]/`, prefix `ase_fit_results`)
 

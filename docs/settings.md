@@ -23,25 +23,37 @@ Every setting lives in `BashFiles/ase_config.json`. Precedence: script defaults 
 | `hdrFileName` | `ase_hdr.json` | combined header (TEs, dTEs, z-moments, `SliceThickness_mm`) |
 | `aseProcName`, `motionParamName` | `ase_e%ECHO%_proc.nii.gz`, `ase_e%ECHO%_mc.1D` | motion-corrected data and motion parameters |
 | `volregOpts` | `-Fourier -twopass -twodup` | 3dvolreg options |
-| **`motionMode`** | **`echo1`** (changed) | `echo1`: 3dvolreg on echo 1, same transforms applied to all echoes. `perEcho`: register each echo separately (old behaviour). |
-| `motionMatName`, `motionApplyInterp` | `ase_e1_mc_mat.aff12.1D`, `wsinc5` | saved echo-1 transforms; interpolation used when applying them to echo 2 |
+| **`motionMode`** | **`anchors`** (changed 2026-11-30) | `anchors`: 3dvolreg on the short-τ anchor frames only, transforms interpolated to the other frames, then the motion decision below, computed in MATLAB (`CoreMatFiles/aseMotionDecide.m`; preprocessing then needs MATLAB, see `matlabBin`; the stage fails if MATLAB fails). See docs/motion-correction-plan.md. `echo1`: 3dvolreg on every echo-1 frame (the method from 2026-11-16 to 2026-11-30). Both apply echo 1's transforms to all echoes. `perEcho` was removed. |
+| `motionMatName`, `motionApplyInterp` | `ase_e1_mc_mat.aff12.1D`, `wsinc5` | per-frame echo-1 transforms (`anchors`: interpolated, written whether applied or not); interpolation used when applying them |
+| `motionAnchorMaxDTE` | 8 | `anchors`: sweep frames with dTE ≤ this (ms) are registered (8 ms: 18 frames, one every 5) |
+| `motionThreshLow` | 0.3 (placeholder) | `anchors`: largest brain displacement from frame 0 (voxels: each component / voxel size) below this → no correction and no exclusion; the raw frames are used |
+| `motionJumpThresh`, `motionJumpAction` | 0.5 (placeholder), `exclude` | displacement between consecutive anchors above this → the frames strictly between them are "in motion": `exclude` or `correct` |
+| `motionThreshHigh`, `motionHighAction` | 1.0 (placeholder), `exclude` | frames displaced more than this from frame 0 (in motion or settled) → `exclude` or `correct` |
+| `motionRepDropFrac` | 0.5 | a repetition with more than this fraction of its sweep frames excluded is dropped whole |
+| `motionReportName` | `motion_report.png` | `anchors`: the per-subject motion figure (`CoreMatFiles/motionReport.m`), redrawn whenever the decision is; empty = none |
+| `motionCohortReportName` | `motion_cohort.png` | `anchors`, multi-subject runs: after all subjects, the cohort motion figure (and a `.csv` table) in `allSubjDir`, from every data-list subject with a decision file; a failure is only a warning; empty = none |
+| `motionReportFullReg` | false | also register every echo-1 frame (about 2 min) and show it in grey in the report; report only, never used by the decision; saved as `motionFullMatName`, `motionFullParName` (`ase_e1_mc_full_mat.aff12.1D`, `ase_e1_mc_full.1D`) |
+| `motionAnchorMatName`, `motionAnchorParName`, `motionDecisionName`, `frameUseName` | `ase_e1_mc_anchor_mat.aff12.1D`, `ase_e1_mc_anchor.1D`, `ase_motion_decision.json`, `ase_frame_use.1D` | `anchors` outputs (see outputs.md) |
 | `baseName`, `baseFrame` | `ase_base.nii.gz`, 0 | motion and registration reference (echo-1 frame 0, the spin echo) |
 | **`anatSource`** | **`fsrecon`** (changed) | where the anatomy comes from. `fsrecon`: the FreeSurfer recon, converted with `mri_convert` (needs FreeSurfer on PATH). `afni`: the legacy BOLD-aligned `_al` copies in `transferSrcDir` (`session_afni_nortc`), kept to reproduce old results. Also read by `aseFit.sh` (`--anatSource`) to resolve `auto` names. See [anat-route-report.md](anat-route-report.md). |
 | `fsSubjDir` | `fsrecon` | FreeSurfer subject folder (`fsrecon`): subject-relative, or absolute with `%SUBJ%` for the subject ID, e.g. `/autofs/…/fsrecon/%SUBJ%`. `Scripts/linkO2co2Ase.sh` links `<subj>/fsrecon`. |
 | `fsVolumes` | T1, aseg, aparc+aseg, wmparc, brainstemSsLabels.v13.FSvoxelSpace | `<file in fsSubjDir/mri>=<name>` pairs, converted into `aseSubjDir` (`fsrecon`). `T1.mgz` and `aseg.mgz` are required (registration target); `aparc+aseg.mgz` is required when the xvent mask is used. A missing segmentation (e.g. no brainstem module) is left out with a warning. |
 | `xventName`, `xventExcludeLabels` | `anat_fs_xvent_mask.nii.gz`, `4,5,14,15,43,44` | tissue mask built from aparc+aseg (`fsrecon`): labelled voxels minus these labels (lateral, inferior-lateral, 3rd, 4th ventricles: the old xvent rule) |
-| `regBaseName` | `auto` | registration target. `auto`: `anat_fs_brain.nii.gz` (`fsrecon`: T1 × step(aseg), 3dUnifize, built in stage 5) or `anat_fs_brain_al.nii.gz` (`afni`) |
+| `regBaseName` | `auto` | registration target. `auto`: `anat_fs_brain.nii.gz` (`fsrecon`: T1 × step(aseg), 3dUnifize, built in stage 4) or `anat_fs_brain_al.nii.gz` (`afni`) |
 | **`registerDof`** | **12** | parameters of the ASE → anatomy registration: 12 (affine), 9 (shift, rotation, scale) or 6 (rigid). 12 matches the old route; a rigid fit misses the ~3–4% anterior–posterior compression of the EPI (report §3). Changing it re-registers on the next run. |
 | `baseAlName`, `allineateOpts` | `ase_base_al.nii.gz`, `-twopass -cost lpa+ -autoweight -fineblur 1 -cmass` | registered ASE base on the anatomy grid; 3dAllineate options (no `-warp`: set `registerDof`) |
-| `tformName`, `tformApplyName` | `ase_base_al_mat.aff12.1D`, `…_inv_mat…` | forward and inverse transforms. Their settings are recorded in `<tformName without .aff12.1D>_settings.txt`; if `anatSource`, the target, `registerDof` or `allineateOpts` change, the next run re-registers and redoes stages 7–8. |
+| `tformName`, `tformApplyName` | `ase_base_al_mat.aff12.1D`, `…_inv_mat…` | forward and inverse transforms. Their settings are recorded in `<tformName without .aff12.1D>_settings.txt`; if `anatSource`, the target, `registerDof` or `allineateOpts` change, the next run re-registers and redoes the brain mask (6), segmentations (8) and quality masks (9). |
 | `segNames`, `segSuffix`, `segLUTs` | `auto`; `_ase`; `GM_WM_long.txt` | segmentations moved to ASE space (NN) for the ROI table; empty `segNames` means no ROI stats. `auto`: `anat_fs_aparc_aseg`, `anat_fs_wmparc`, `anat_fs_bstem` (`fsrecon`); `anat_fs_aparc_aseg_al`, `anat_fs_wmparc_al` (`afni`; `aseFit.sh` also looks for `anat_fs_bstem_al`). In `aseFit.sh`, a missing `<seg>_ase` file is left out with a warning (its ROIs are absent from the table); the subject is skipped only when none is found. |
 | `qualityMaskNames` | `auto` | tissue-fraction masks resampled to the ASE grid (linear); CSF = 1 − fraction. `auto`: `xventName` (`fsrecon`) or `anat_fs_xvent_mask_al.nii.gz` (`afni`) |
+| `brainMaskName`, `brainMaskSource`, `brainMaskThresh` | `ase_brain_mask.nii.gz`, `auto`, 0.5 | stage 6: whole-brain mask on the ASE grid. The source's brain (step(source) > 0) is resampled linearly with the inverse registration (a brain fraction per ASE voxel), thresholded at `brainMaskThresh`, and enclosed holes are filled. `auto`: the `brainmask.mgz` entry of `fsVolumes` (`fsrecon`: FreeSurfer's skull-stripped brain, which includes the sulcal CSF that aseg leaves out; required, a missing one fails the subject) or `anat_fs_brain_al_mask.nii.gz` (`afni`). The settings are recorded in `ase_brain_mask_settings.txt`; a change rebuilds the mask (and so redoes the motion decision). Empty `brainMaskName` = not made. Used for the motion decision and by `motionReport.m`. |
 | `transferSrcDir`, `transferNames` | `session_afni_nortc`, brain, mask, xvent, bstem | **`afni` only.** Anatomy copied from AFNI `+orig` to NIfTI. Entries that a later stage reads are required; others (e.g. bstem) are optional: a missing source is a warning. |
 | `tissuePosteriorName` | `""` (off) | **`afni` only.** Optional SynthSeg posteriors (e.g. `anat_fs_al_posteriors.nii.gz`) for an alternative tissue fraction |
 | `tissueFracName`, `posteriorNonTissueVols`, `posteriorNVols` | `anat_fs_tissueFrac_al.nii.gz`, `0,3,4,11,12,16,21,22`, 33 | **`afni` only.** SynthSeg tissue fraction = 1 − (background + CSF + ventricles). To use it, also set `qualityMaskNames` to `tissueFracName`. |
 | `fitsSubdir`, `outPref` | `fits`, `ase_fit_results` | output folder (`<subject>/<aseSubjDir>/<fitsSubdir>/<timestamp>/`) and file prefix. `aseFit.sh --tag <label>` names the run folder `<timestamp>_<label>` so later steps can select it (`--fitTag`). |
-| `matlabBin`, `matdir` | `matlab`, repo | MATLAB location |
+| `matlabBin`, `matdir` | `matlab`, repo | MATLAB location; used by `aseFit.sh` and, with `motionMode=anchors`, by `asePreProcess.sh` stage 7 |
 | **`B0`** | null = header `B0_T` (changed) | field strength (T) for t_crit and the OEF scale. By default the **actual** field from each subject's header, `B0_T` = ImagingFrequency / 42.577478518 MHz/T, written by `asePreProcess.sh`. It used to be the nominal `MagneticFieldStrength` (3). Set a number (or `aseFit.sh --B0`) to override. Headers without `B0_T` are rejected: rerun `asePreProcess.sh --regenHdr`. |
+
+**Motion reruns (`motionMode=anchors`):** the decision file records the inputs of the anchor registration (raw echo 1, `ase_base`, the anchors, `volregOpts`) and of the decision (brain mask, thresholds, actions, `motionApplyInterp`). A later run redoes the registration only when the first group changed, the decision when only the second did, and resamples the echoes only when the applied correction changed; otherwise the stage is skipped.
 
 **Re-running preprocessing stages:** `--regenNifti`, `--regenComments`, `--regenHdr`, `--regenMotion`, `--regenAnat` (old name `--regenTransfer`), `--regenRegister`, `--regenTransform`. Each one also forces the stages downstream of it. Without them, existing outputs are kept.
 
@@ -54,9 +66,9 @@ Every setting lives in `BashFiles/ase_config.json`. Precedence: script defaults 
 | `StO2_max` | 0.6 | sets t_c = 1/δω(1 − StO2_max), and t_crit = 1.5·t_c. Used **only** for the regime split. **Flagged for revisit:** 0.6 is a typical, not a maximal, venous saturation. |
 | **`tCrit_buffer`** | **`[3, 12]`** (changed from 3) | ms below / above t_crit that are excluded. A scalar means symmetric. |
 | `tauRange` | `[]` (all) | restrict τ to [min max] ms |
-| `tauUsePts` | `[]` | 98 × nEchos 0/1 mask of frames to use |
+| `tauUsePts` | `[]` | 98 × nEchos 0/1 mask of frames to use. `aseFit.sh` also passes preprocessing's `ase_frame_use.1D` (pipeline key `frameUseName`; motion exclusion) when present: those frames are left out of the fits, the repetition noise (points not usable in every repetition) and the z-shim Gz fit, for every echo |
 | **`zshimZeroFrameInFit`** | **false** (changed) | include the z-shim block's zero-moment frame (raw frame 96) in the regime fits |
-| `averageReps` | false | average the repetitions before fitting (default: fit them stacked) |
+| `averageReps` | false | average the repetitions before fitting (default: fit them stacked). Each dTE point averages the repetitions whose frame is usable; one is enough (since 2026-11-30; before, a frame excluded in one repetition dropped the point) |
 | `dBCorr` | false | through-slice z-shim correction (settings in `quality.zshim_*`) |
 | `physBd_R2`, `physBd_R2P`, `physBd_vCBV`, `physBd_OEF` | [0 Inf], [0 Inf], [0 1], [0 1] | plausible ranges: output maps are clipped to them, and the quality bit 0 test uses them |
 | `physBdClipVal` | null | null = clip to the bound; a number = set out-of-range values to it |
@@ -84,6 +96,7 @@ Every setting lives in `BashFiles/ase_config.json`. Precedence: script defaults 
 | key | default | meaning |
 |---|---|---|
 | `zshim_GzRange`, `zshim_GzStep` | [−150 150], 1 | Gz search grid (µT/m) |
+| `zshim_minMoments` | 4 | fewest usable z-shim frames (after motion exclusion) to fit Gz; fewer: Gz is NaN with a warning, or an error with `dBCorr` |
 | `zshim_weightF2` | true | weight corrected frames by F² (false = old behaviour: unweighted, NaN below `zshim_Fmin`) |
 | `zshim_Fcut` | 0.1 | frames with F below this are dropped |
 | `zshim_Fmin` | 0.5 | "heavily attenuated" threshold for bit 8 |

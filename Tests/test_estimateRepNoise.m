@@ -53,3 +53,26 @@ function testSingleRepWarnsNaN(tc)
     sigma = tc.verifyWarning(@() estimateRepNoise(data, 1:10), 'estimateRepNoise:tooFew');
     tc.verifyTrue(all(isnan(sigma(:))));
 end
+
+function testUseMaskMatchesSubset(tc)
+    % excluded frames: sigma from the points usable in every rep equals the estimate on that
+    % subset alone; S0 averages the reps still usable at the base point
+    rng(4);
+    nSweep = 45; repInds = [1:45; 46:90];
+    data = 100 + randn(3,3,2,90);
+    mask = true(2, nSweep);  mask(2, 10:14) = false;  mask(1, 30) = false;  mask(2, 1) = false;
+    [sigma, S0] = estimateRepNoise(data, repInds, 'useMask', mask, 'baseInds', 1);
+    keep = all(mask, 1);
+    ref = estimateRepNoise(data(:,:,:,[repInds(1,keep) repInds(2,keep)]), ...
+        reshape(1:2*nnz(keep), nnz(keep), 2).');
+    tc.verifyEqual(sigma, ref, 'AbsTol', 1e-10);
+    tc.verifyEqual(S0, data(:,:,:,1), 'AbsTol', 1e-10);      % rep 2's base frame excluded
+end
+
+function testUseMaskTooFewPointsWarnsNaN(tc)
+    data = rand(2,2,2,20);  repInds = [1:10; 11:20];
+    mask = true(2,10);  mask(2, 1:6) = false;                  % 4 points left in both reps
+    sigma = tc.verifyWarning(@() estimateRepNoise(data, repInds, 'useMask', mask), ...
+        'estimateRepNoise:tooFewPoints');
+    tc.verifyTrue(all(isnan(sigma(:))));
+end

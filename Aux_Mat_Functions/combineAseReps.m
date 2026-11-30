@@ -1,12 +1,14 @@
-function aseData = combineAseReps(aseFiles,hdrInfo, opts)
+function [aseData, nUsed] = combineAseReps(aseFiles,hdrInfo, opts)
 % combineAseReps  Combine per-echo ASE files into one 4D volume.
 %   aseFiles : cell (nEchos x 1), one processed 4D file per echo, ordered by echo
 %   hdrInfo  : info struct (4th output of readASEHeader)
 %   opts.method:
 %     'avg'   -> X x Y x Z x (nSweep*nEchos + nZshim*nEchos), single
 %                [e1 sweep avg | e2 sweep avg | ... | e1 zshim | e2 zshim | ...]
-%                Each sweep frame is averaged across reps (same position in each rep);
+%                Each sweep frame is averaged across the reps whose frame is usable
+%                (opts.useMask; all reps by default); a point usable in no rep is NaN.
 %                z-shim frames are copied as-is.
+%     nUsed  -> nSweep x nEchos, number of reps averaged per sweep point ('avg' only)
 %     'stack' -> X x Y x Z x (ndTE*nEchos), native class
 %                [all e1 frames | all e2 frames | ...]
 %   Frame order within each block is acquisition order (as listed in the header).
@@ -16,6 +18,7 @@ function aseData = combineAseReps(aseFiles,hdrInfo, opts)
         aseFiles cell % nEchos
         hdrInfo struct
         opts.method {mustBeMember(opts.method,{'avg','stack'})} = 'avg';
+        opts.useMask = []   % ndTE x nEchos logical: frames that may enter the average (empty = all)
     end
 
     nEchos  = hdrInfo.nEchos;
@@ -41,6 +44,11 @@ function aseData = combineAseReps(aseFiles,hdrInfo, opts)
     end
     sz = fInfo.ImageSize(1:3);
     zShimInds = nSweep*nReps + (1:nZshim);
+    useMask = opts.useMask;
+    if isempty(useMask), useMask = true(ndTE, nEchos); end
+    assert(isequal(size(useMask), [ndTE, nEchos]), 'useMask must be %d x %d (frames x echoes).', ndTE, nEchos);
+    useMask = logical(useMask);
+    nUsed = zeros(nSweep, nEchos);
 
     switch opts.method
         case 'avg'
@@ -50,9 +58,13 @@ function aseData = combineAseReps(aseFiles,hdrInfo, opts)
                 echoData = single(niftiread(aseFiles{eIdx}));
                 sweepSum = zeros([sz, nSweep], 'single');
                 for rIdx = 1:nReps
-                    sweepSum = sweepSum + echoData(:,:,:,repInds(rIdx,:));
+                    u = useMask(repInds(rIdx,:), eIdx);
+                    sweepSum(:,:,:,u) = sweepSum(:,:,:,u) + echoData(:,:,:,repInds(rIdx,u));
+                    nUsed(u, eIdx) = nUsed(u, eIdx) + 1;
                 end
-                aseData(:,:,:,nSweep*(eIdx-1) + (1:nSweep)) = sweepSum./nReps;
+                n = reshape(single(nUsed(:, eIdx)), 1, 1, 1, nSweep);
+                avg = sweepSum ./ n;                     % 0/0 = NaN where no rep is usable
+                aseData(:,:,:,nSweep*(eIdx-1) + (1:nSweep)) = avg;
                 aseData(:,:,:,zOff + nZshim*(eIdx-1) + (1:nZshim)) = echoData(:,:,:,zShimInds);
             end
 
