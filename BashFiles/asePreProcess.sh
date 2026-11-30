@@ -480,11 +480,10 @@ needTools="dcm2niix dcm2niix_afni 3dinfo 3drefit 3dvolreg 3dcalc"
 ((nSeg > 0)) && needTools+=" 3dAllineate cat_matvec"
 ((nSeg > 0)) && [[ -n $brainMaskName ]] && needTools+=" 3dmask_tool"
 ((nSeg > 0)) && [[ $anatSource == afni ]] && needTools+=" 3dAFNItoNIFTI"
-((nSeg > 0)) && [[ $anatSource == fsrecon ]] && needTools+=" mri_convert 3dUnifize"
+((nSeg > 0)) && [[ $anatSource == fsrecon ]] && needTools+=" 3dUnifize"   # mri_convert: checked when a volume needs converting
 for t in $needTools; do
 	if ! command -v "$t" > /dev/null 2>&1; then
 		echo "Error: $t not found on PATH" >&2
-		[[ $t == mri_convert ]] && echo "       anatSource=fsrecon needs FreeSurfer (source \$FREESURFER_HOME/SetUpFreeSurfer.sh), or set anatSource=afni" >&2
 		exit 1
 	fi
 done
@@ -1219,6 +1218,9 @@ stage_fsrecon() {
 		name=${xferList[j]}; src="$fsBase/mri/${xferSrcList[j]}"
 		echo "[$subjID] Converting $src -> $name"
 		rm -f "$name"
+		if ! command -v mri_convert > /dev/null 2>&1; then
+			procErr+="  - $name must be converted from $src but mri_convert is not on PATH (source \$FREESURFER_HOME/SetUpFreeSurfer.sh, or set anatSource=afni)${nl}"; return 1
+		fi
 		if ! mri_convert "$src" "$subjBase/$name" > /dev/null; then
 			rm -f "$name"
 			procErr+="  - mri_convert failed for $src${nl}"; return 1
