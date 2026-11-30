@@ -132,7 +132,6 @@ end
 function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
     C.int = [42 120 214]/255;  C.full = [150 149 145]/255;  C.ink = [11 11 11]/255;  C.ink2 = [82 81 78]/255;
     C.shade = [0.95 0.95 0.94];  C.jump = [230 159 0]/255;  C.high = [214 69 65]/255;  C.rep = [0.45 0.45 0.45];
-    C.used = [0.90 0.90 0.89];
     nF = R.nFrames;  fr = (0:nF-1)';  an = R.anchors(:);  zs = R.zShimInds(:);  s = R.settings;
     hasFull = ~isempty(full.D);
     f = figure('Visible','off','Color','w','Units','pixels','Position',[0 0 1700 1650]);
@@ -140,7 +139,7 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
     xt = 0:10:nF-1;
 
     % ===== row 1: displacement, jumps, frame use (one layout, so their x axes line up) =====
-    t0 = tiledlayout(f, 7, 1, 'TileSpacing', 'tight', 'Padding', 'tight', 'OuterPosition', rowPos{1});
+    t0 = tiledlayout(f, 8, 1, 'TileSpacing', 'tight', 'Padding', 'tight', 'OuterPosition', rowPos{1});
     inMotion = intervals(R.flagJump);                 % [first last] frame runs (0-based)
 
     % --- displacement from frame 0 ---
@@ -190,27 +189,33 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
     set(ax, 'YTick', s.jumpThresh, 'YTickLabel', {sprintf('in motion above %.2g (%s)', s.jumpThresh, s.jumpAction)});
     ax.YAxis(1).Color = C.ink2;  ax.YAxis(2).Color = C.ink2;  yyaxis(ax, 'left');
 
-    % --- frame use ---
-    ax = nexttile(t0, [1 1]);  hold(ax, 'on');
-    cols = {C.used, C.jump, C.high, C.rep};  names = {'used', 'in motion', 'high motion', 'repetition dropped'};
-    % excluded frames show the rule that excluded them (repetition > high > in motion); kept frames
-    % that a rule flagged (action 'correct') show that flag in a lighter shade
-    exJ = R.flagJump & strcmp(s.jumpAction, 'exclude');  exH = R.flagHigh & strcmp(s.highAction, 'exclude');
-    cat = ones(nF,1);
-    cat(R.use & R.flagJump) = 2;  cat(R.use & R.flagHigh) = 3;
-    cat(~R.use & exJ) = 2;  cat(~R.use & exH) = 3;  cat(R.flagRep) = 4;
-    for k = 1:nF
-        c = cols{cat(k)};  if R.use(k) && cat(k) > 1, c = 0.45 + 0.55*c; end        % flagged but kept: lighter
-        patch(ax, k-1 + [-0.45 0.45 0.45 -0.45], [0 0 1 1], c, 'EdgeColor', 'none', 'HandleVisibility', 'off');
+    % --- flag (possible issue with the frame) and action (what was done with it) ---
+    % flags: in motion (jump between its anchors) and/or high (displacement from frame 0)
+    flagCat = 1 + R.flagJump + 2*R.flagHigh;                      % 1 none, 2 in motion, 3 high, 4 both
+    flagCols = {[0.95 0.95 0.94], C.jump, C.high, [140 40 36]/255};
+    flagNames = {'flag: none', 'flag: in motion', 'flag: high motion', 'flag: in motion and high'};
+    % action: no correction (decision 'none'), corrected, excluded, excluded with its repetition
+    if strcmp(R.decision, 'none'), actCat = ones(nF,1); else, actCat = 2*ones(nF,1); end
+    actCat(~R.use) = 3;  actCat(R.flagRep) = 4;
+    actCols = {[0.85 0.85 0.84], C.int, [0.18 0.18 0.18], [0.55 0.55 0.55]};
+    actNames = {'action: not corrected', 'action: corrected', 'action: excluded', 'action: excluded (repetition dropped)'};
+    strips = {flagCat, flagCols, 'flag'; actCat, actCols, 'action'};
+    for r = 1:2
+        ax = nexttile(t0, [1 1]);  hold(ax, 'on');
+        cats = strips{r,1};  cols = strips{r,2};
+        for k = 1:nF
+            patch(ax, k-1 + [-0.45 0.45 0.45 -0.45], [0 0 1 1], cols{cats(k)}, 'EdgeColor', 'none', 'HandleVisibility', 'off');
+        end
+        xlim(ax, [-1 nF]);  ylim(ax, [0 1]);  styleAx(ax, C);  ax.YTick = [];  ax.YGrid = 'off';
+        ylabel(ax, strips{r,3}, 'Rotation', 0, 'HorizontalAlignment', 'right', 'VerticalAlignment', 'middle');
+        if r == 1, xticks(ax, xt);  ax.XTickLabel = []; end
     end
+    % one legend for both strips (flags, then actions)
+    names = [flagNames actNames];  cols = [flagCols actCols];
     for k = 1:numel(names)
         patch(ax, NaN, NaN, cols{k}, 'EdgeColor', 'none', 'DisplayName', names{k});
     end
-    plot(ax, NaN, NaN, 's', 'MarkerSize', 8, 'MarkerFaceColor', 0.45 + 0.55*C.high, 'MarkerEdgeColor', 'none', ...
-        'DisplayName', 'lighter: flagged but kept (correct)');
-    xlim(ax, [-1 nF]);  ylim(ax, [0 1]);  styleAx(ax, C);  ax.YTick = [];  ax.YGrid = 'off';
-    ylabel(ax, 'frame use');
-    legend(ax, 'Location', 'southoutside', 'Orientation', 'horizontal', 'Box', 'off', 'FontSize', 9);
+    legend(ax, 'Location', 'southoutside', 'NumColumns', 4, 'Box', 'off', 'FontSize', 9);
     xticks(ax, xt);
     if isnan(TR)
         xlabel(ax, 'acquired frame');

@@ -15,8 +15,9 @@
 #   5. register ase_base (raw echo-1 frame <baseFrame>) to the anatomical (3dAllineate,
 #      registerDof parameters) and make the inverse matrix. The settings are recorded next to the
 #      matrix; a change re-registers.
-#   6. brain mask on the ASE grid (brainMaskName): the anatomy's brain (fsrecon: aseg > 0; afni:
-#      brainMaskSource) resampled linearly and thresholded at brainMaskThresh. Empty
+#   6. brain mask on the ASE grid (brainMaskName): the anatomy's whole brain (fsrecon: FreeSurfer's
+#      skull-stripped brainmask.mgz, which includes the sulcal CSF that aseg leaves out; afni:
+#      brainMaskSource) resampled linearly, thresholded at brainMaskThresh, enclosed holes filled. Empty
 #      brainMaskName = off. Used for the motion decision (docs/motion-correction-plan.md).
 #   7. motion -> <aseProcName> (all echoes use echo 1's per-frame transforms: all echoes of a frame
 #      come from the same excitation). motionMode=anchors (default): 3dvolreg on the short-tau
@@ -86,7 +87,7 @@ anatSource=fsrecon                  # fsrecon | afni (legacy: BOLD-aligned volum
 fsSubjDir=fsrecon
 # fsrecon: <file in fsSubjDir/mri>=<name in aseSubjDir>, comma-separated. T1.mgz and aseg.mgz make the
 # registration target, aparc+aseg.mgz the xvent mask; the others are only segmentations.
-fsVolumes="T1.mgz=anat_fs_T1.nii.gz,aseg.mgz=anat_fs_aseg.nii.gz,aparc+aseg.mgz=anat_fs_aparc_aseg.nii.gz,wmparc.mgz=anat_fs_wmparc.nii.gz,brainstemSsLabels.v13.FSvoxelSpace.mgz=anat_fs_bstem.nii.gz"
+fsVolumes="T1.mgz=anat_fs_T1.nii.gz,aseg.mgz=anat_fs_aseg.nii.gz,aparc+aseg.mgz=anat_fs_aparc_aseg.nii.gz,wmparc.mgz=anat_fs_wmparc.nii.gz,brainstemSsLabels.v13.FSvoxelSpace.mgz=anat_fs_bstem.nii.gz,brainmask.mgz=anat_fs_brainmask.nii.gz"
 xventName=anat_fs_xvent_mask.nii.gz          # fsrecon: aparc+aseg > 0 minus xventExcludeLabels
 xventExcludeLabels="4,5,14,15,43,44"         # lateral, inferior-lateral, 3rd and 4th ventricles (as the old xvent)
 # "auto" = the names for anatSource (fsrecon: anat_fs_brain, anat_fs_aparc_aseg, anat_fs_wmparc,
@@ -112,7 +113,7 @@ posteriorNonTissueVols="0,3,4,11,12,16,21,22"      # 0-based sub-bricks: backgro
 posteriorNVols=33                                  # expected sub-bricks (SynthSeg standard label set)
 # ---- brain mask on the ASE grid (stage 6) ----
 brainMaskName=ase_brain_mask.nii.gz          # empty = not made
-brainMaskSource=auto                         # auto: aseg (fsrecon) or anat_fs_brain_al_mask.nii.gz (afni)
+brainMaskSource=auto                         # auto: the brainmask.mgz entry of fsVolumes (fsrecon) or anat_fs_brain_al_mask.nii.gz (afni)
 brainMaskThresh=0.5                          # brain fraction of an ASE voxel needed to count as brain
 
 pipelineKeys="allSubjDir dataList echo1Col echoSpacing nEchos aseSubjDir rawDataDir dcmIndexFile scannerCode commentScript rawNii pattern_dicomHdr pattern_dteHdr aseProcName motionParamName hdrFileName volregOpts motionMode motionMatName motionApplyInterp baseName baseFrame baseAlName anatSource fsSubjDir fsVolumes xventName xventExcludeLabels registerDof regBaseName allineateOpts tformName tformApplyName transferSrcDir transferNames segNames segSuffix qualityMaskNames tissuePosteriorName tissueFracName posteriorNonTissueVols posteriorNVols brainMaskName brainMaskSource brainMaskThresh motionAnchorMaxDTE motionThreshLow motionJumpThresh motionJumpAction motionThreshHigh motionHighAction motionRepDropFrac motionAnchorMatName motionAnchorParName motionDecisionName frameUseName motionReportName motionReportFullReg motionFullMatName motionFullParName matlabBin matdir"
@@ -393,7 +394,7 @@ nQm=${#qmArr[@]}
 # stage-5 items: xferList = names in aseSubjDir; xferSrcList = their source (afni: +orig dataset
 # name; fsrecon: file in <fsSubjDir>/mri)
 xferList=(); xferSrcList=()
-fsT1="" fsAseg="" fsAparc=""
+fsT1="" fsAseg="" fsAparc="" fsBrainmask=""
 if ((nSeg > 0)) && [[ $anatSource == afni ]]; then
 	for name in "${transferArr[@]}" "${segArr[@]}" "${qmArr[@]}"; do
 		[[ -n $tissuePosteriorName && $name == "$tissueFracName" ]] && continue   # built, not transferred
@@ -411,6 +412,7 @@ elif ((nSeg > 0)); then
 		case ${item%%=*} in
 			T1.mgz)         fsT1=${item#*=} ;;
 			aseg.mgz)       fsAseg=${item#*=} ;;
+			brainmask.mgz)  fsBrainmask=${item#*=} ;;
 			aparc+aseg.mgz) fsAparc=${item#*=} ;;
 		esac
 	done
@@ -419,7 +421,16 @@ elif ((nSeg > 0)); then
 	fi
 fi
 nXfer=${#xferList[@]}
-[[ $anatSource == fsrecon && $brainMaskSource == auto ]] && brainMaskSource=$fsAseg
+if [[ $anatSource == fsrecon && $brainMaskSource == auto ]]; then
+	if [[ -n $fsBrainmask ]]; then
+		brainMaskSource=$fsBrainmask
+	elif [[ -n $brainMaskName ]]; then
+		echo "Error: brainMaskSource=auto needs a brainmask.mgz entry in fsVolumes (or set brainMaskSource)" >&2; exit 1
+	fi
+fi
+# what stage 6 was made with; recorded next to the mask so a change rebuilds it
+brainMaskStampName="${brainMaskName%.gz}"; brainMaskStampName="${brainMaskStampName%.nii}_settings.txt"
+brainMaskSettings="source=$brainMaskSource thresh=$brainMaskThresh fillHoles=1"
 # fsrecon: the xvent mask is built when a later stage uses it
 needXvent=0
 if [[ $anatSource == fsrecon ]] && ((nSeg > 0)); then
@@ -440,6 +451,7 @@ xfer_required() {
 	if [[ $anatSource == fsrecon ]]; then
 		[[ $1 == "$fsT1" || $1 == "$fsAseg" ]] && return 0
 		((needXvent == 1)) && [[ $1 == "$fsAparc" ]] && return 0
+		[[ -n $brainMaskName && $1 == "$brainMaskSource" ]] && return 0
 		for e in "${qmArr[@]}"; do [[ $e == "$1" ]] && return 0; done
 		return 1
 	fi
@@ -466,6 +478,7 @@ needTools="dcm2niix dcm2niix_afni 3dinfo 3drefit 3dvolreg 3dcalc"
 [[ $motionMode == echo1 ]] && ((nEchos > 1)) && needTools+=" 3dAllineate"
 [[ $motionMode == anchors ]] && needTools+=" 3dAllineate 3dAutomask 3dTcat"
 ((nSeg > 0)) && needTools+=" 3dAllineate cat_matvec"
+((nSeg > 0)) && [[ -n $brainMaskName ]] && needTools+=" 3dmask_tool"
 ((nSeg > 0)) && [[ $anatSource == afni ]] && needTools+=" 3dAFNItoNIFTI"
 ((nSeg > 0)) && [[ $anatSource == fsrecon ]] && needTools+=" mri_convert 3dUnifize"
 for t in $needTools; do
@@ -703,9 +716,11 @@ check_subject() {
 			srcNew=0
 			if idx=$(xfer_index "$brainMaskSource"); then srcNew=${xferDo[idx]}; fi
 			if ! avail "$brainMaskSource"; then
-				warnMsg+="  - warning: brain mask source $brainMaskSource not available; $brainMaskName not made${nl}"
+				ok=0; missingReasons+="  - brain mask source $brainMaskSource not available (fsrecon: brainmask.mgz in the recon's mri folder; or set brainMaskSource, or brainMaskName= to skip the mask)${nl}"
 			elif ((regenTransform == 1 || doRegister == 1 || srcNew == 1)) || [[ ! -e $subjBase/$brainMaskName ]]; then
 				bmDo=1
+			elif [[ ! -e $subjBase/$brainMaskStampName || $(cat "$subjBase/$brainMaskStampName") != "$brainMaskSettings" ]]; then
+				bmDo=1; warnMsg+="  - note: $brainMaskName was made with other settings (or before they were recorded); rebuilding${nl}"
 			fi
 		fi
 	fi
@@ -1333,21 +1348,23 @@ stage_qualityMasks() {
 	return 0
 }
 
-# brain mask -> ASE grid: step(source) resampled linearly (brain fraction per ASE voxel), then
-# thresholded at brainMaskThresh
+# brain mask -> ASE grid: step(source) resampled linearly (brain fraction per ASE voxel),
+# thresholded at brainMaskThresh, enclosed holes filled; settings recorded next to it
 stage_brainMask() {
 	((nSeg > 0 && bmDo == 1)) || return 0
 	ensure_base || return 1
-	echo "[$subjID] Building $brainMaskName: step($brainMaskSource) on the ASE grid (linear, fraction > $brainMaskThresh; matrix: $tformApplyName)"
-	rm -f "$brainMaskName" .bm_src_tmp.nii.gz .bm_frac_tmp.nii.gz
+	echo "[$subjID] Building $brainMaskName: step($brainMaskSource) on the ASE grid (linear, fraction > $brainMaskThresh, holes filled; matrix: $tformApplyName)"
+	rm -f "$brainMaskName" "$brainMaskStampName" .bm_src_tmp.nii.gz .bm_frac_tmp.nii.gz .bm_thr_tmp.nii.gz
 	if ! 3dcalc -a "$brainMaskSource" -expr 'step(a)' -datum float -prefix .bm_src_tmp.nii.gz -overwrite || \
 			! 3dAllineate -1Dmatrix_apply "$tformApplyName" -source .bm_src_tmp.nii.gz -master "$baseName" \
 				-final linear -prefix .bm_frac_tmp.nii.gz -overwrite || \
-			! 3dcalc -a .bm_frac_tmp.nii.gz -expr "ispositive(a-$brainMaskThresh)" -datum byte -prefix "$brainMaskName" -overwrite; then
-		rm -f "$brainMaskName" .bm_src_tmp.nii.gz .bm_frac_tmp.nii.gz
+			! 3dcalc -a .bm_frac_tmp.nii.gz -expr "ispositive(a-$brainMaskThresh)" -datum byte -prefix .bm_thr_tmp.nii.gz -overwrite || \
+			! 3dmask_tool -input .bm_thr_tmp.nii.gz -fill_holes -datum byte -prefix "$brainMaskName" -overwrite; then
+		rm -f "$brainMaskName" .bm_src_tmp.nii.gz .bm_frac_tmp.nii.gz .bm_thr_tmp.nii.gz
 		procErr+="  - could not build $brainMaskName${nl}"; return 1
 	fi
-	rm -f .bm_src_tmp.nii.gz .bm_frac_tmp.nii.gz
+	rm -f .bm_src_tmp.nii.gz .bm_frac_tmp.nii.gz .bm_thr_tmp.nii.gz
+	printf '%s' "$brainMaskSettings" > "$brainMaskStampName"
 	return 0
 }
 
