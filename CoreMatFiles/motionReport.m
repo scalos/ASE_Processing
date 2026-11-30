@@ -139,12 +139,16 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
     rowPos = {[0.01 0.555 0.98 0.415], [0.01 0.30 0.98 0.24], [0.01 0.01 0.98 0.275]};
     xt = 0:10:nF-1;
 
-    % ===== row 1: displacement, jumps, frame use (one layout, so their x axes line up) =====
-    t0 = tiledlayout(f, 8, 1, 'TileSpacing', 'tight', 'Padding', 'tight', 'OuterPosition', rowPos{1});
+    % ===== row 1: displacement, jumps, frame use =====
+    % Fixed positions (figure units) and plain-text threshold labels in a right margin: on the
+    % cluster (Linux, no display) yyaxis labels and automatic layout rendered clipped.
+    L = 0.065;  W = 0.80;                              % plot area; threshold labels to its right
+    pos = struct('D', [L 0.812 W 0.138], 'J', [L 0.714 W 0.076], 'flag', [L 0.672 W 0.030], ...
+                 'act', [L 0.630 W 0.030], 'leg', [L 0.555 W 0.028]);
     inMotion = intervals(R.flagJump);                 % [first last] frame runs (0-based)
 
     % --- displacement from frame 0 ---
-    ax = nexttile(t0, [4 1]);  yyaxis(ax, 'left');  hold(ax, 'on');
+    ax = axes(f, 'Position', pos.D);  hold(ax, 'on');
     yTop = max([R.D; s.threshHigh*1.15; full.D]);  yl = [0 1.08*yTop];
     zband(ax, zs, yl, C);  runBands(ax, inMotion, yl, C.jump);
     for t = [s.threshLow s.threshHigh]
@@ -167,13 +171,11 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
     legend(ax, 'Location', 'northwest', 'Box', 'off', 'FontSize', 10);
     title(ax, 'Largest displacement of any brain voxel (shaded grey: z-shim block; amber: in motion)', ...
         'FontWeight', 'normal', 'Color', C.ink);
-    yyaxis(ax, 'right');  ylim(ax, yl);
-    set(ax, 'YTick', [s.threshLow s.threshHigh], 'YTickLabel', ...
-        {sprintf('no correction below %.2g', s.threshLow), sprintf('high above %.2g (%s)', s.threshHigh, s.highAction)});
-    ax.YAxis(1).Color = C.ink2;  ax.YAxis(2).Color = C.ink2;  yyaxis(ax, 'left');
+    threshLabels(ax, nF, [s.threshLow s.threshHigh], ...
+        {sprintf('no correction below %.2g', s.threshLow), sprintf('high above %.2g (%s)', s.threshHigh, s.highAction)}, C);
 
     % --- jumps between consecutive anchors ---
-    ax = nexttile(t0, [2 1]);  yyaxis(ax, 'left');  hold(ax, 'on');
+    ax = axes(f, 'Position', pos.J);  hold(ax, 'on');
     yl = [0 1.15*max([R.J; s.jumpThresh])];
     zband(ax, zs, yl, C);  runBands(ax, inMotion, yl, C.jump);
     for k = 2:numel(an)
@@ -186,9 +188,7 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
     xticks(ax, xt);  ax.XTickLabel = [];
     note = '';  if strcmp(R.decision, 'none'), note = ' (applied only when the run is corrected)'; end
     title(ax, ['Displacement between consecutive anchors' note], 'FontWeight', 'normal', 'Color', C.ink, 'FontSize', 10);
-    yyaxis(ax, 'right');  ylim(ax, yl);
-    set(ax, 'YTick', s.jumpThresh, 'YTickLabel', {sprintf('in motion above %.2g (%s)', s.jumpThresh, s.jumpAction)});
-    ax.YAxis(1).Color = C.ink2;  ax.YAxis(2).Color = C.ink2;  yyaxis(ax, 'left');
+    threshLabels(ax, nF, s.jumpThresh, {sprintf('in motion above %.2g (%s)', s.jumpThresh, s.jumpAction)}, C);
 
     % --- flag (possible issue with the frame) and action (what was done with it) ---
     % flags: in motion (jump between its anchors) and/or high (displacement from frame 0)
@@ -200,24 +200,18 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
     actCat(~R.use) = 3;  actCat(R.flagRep) = 4;
     actCols = {[0.85 0.85 0.84], C.int, [0.18 0.18 0.18], [0.55 0.55 0.55]};
     actNames = {'action: not corrected', 'action: corrected', 'action: excluded', 'action: excluded (repetition dropped)'};
-    strips = {flagCat, flagCols, 'flag'; actCat, actCols, 'action'};
+    strips = {flagCat, flagCols, 'flag', pos.flag; actCat, actCols, 'action', pos.act};
     for r = 1:2
-        ax = nexttile(t0, [1 1]);  hold(ax, 'on');
+        ax = axes(f, 'Position', strips{r,4});  hold(ax, 'on');
         cats = strips{r,1};  cols = strips{r,2};
         for k = 1:nF
             patch(ax, k-1 + [-0.45 0.45 0.45 -0.45], [0 0 1 1], cols{cats(k)}, 'EdgeColor', 'none', 'HandleVisibility', 'off');
         end
         xlim(ax, [-1 nF]);  ylim(ax, [0 1]);  styleAx(ax, C);  ax.YTick = [];  ax.YGrid = 'off';
         ylabel(ax, strips{r,3}, 'Rotation', 0, 'HorizontalAlignment', 'right', 'VerticalAlignment', 'middle');
-        if r == 1, xticks(ax, xt);  ax.XTickLabel = []; end
+        xticks(ax, xt);
+        if r == 1, ax.XTickLabel = []; end
     end
-    % one legend for both strips (flags, then actions)
-    names = [flagNames actNames];  cols = [flagCols actCols];
-    for k = 1:numel(names)
-        patch(ax, NaN, NaN, cols{k}, 'EdgeColor', 'none', 'DisplayName', names{k});
-    end
-    legend(ax, 'Location', 'southoutside', 'NumColumns', 4, 'Box', 'off', 'FontSize', 9);
-    xticks(ax, xt);
     if isnan(TR)
         xlabel(ax, 'acquired frame');
     else
@@ -225,6 +219,13 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
         set(ax, 'TickLabelInterpreter', 'tex');
         xlabel(ax, sprintf('acquired frame  /  \\color[rgb]{0.5,0.5,0.5}acquisition time (s, TR %.1f s)', TR));
     end
+    % one legend for both strips (flags, then actions), in its own invisible axes
+    lax = axes(f, 'Position', pos.leg, 'Visible', 'off');  hold(lax, 'on');
+    names = [flagNames actNames];  cols = [flagCols actCols];
+    for k = 1:numel(names)
+        patch(lax, NaN, NaN, cols{k}, 'EdgeColor', 'none', 'DisplayName', names{k});
+    end
+    legend(lax, 'Location', 'north', 'NumColumns', 4, 'Box', 'off', 'FontSize', 9);
 
     % ===== row 2: six parameters (rotations share one y range, translations another) =====
     t2 = tiledlayout(f, 1, 6, 'TileSpacing', 'compact', 'Padding', 'tight', 'OuterPosition', rowPos{2});
@@ -341,6 +342,14 @@ end
 function zband(ax, zs, yl, C)
     patch(ax, [zs(1)-1.5 zs(end)-0.5 zs(end)-0.5 zs(1)-1.5], [yl(1) yl(1) yl(2) yl(2)], C.shade, ...
         'EdgeColor', 'none', 'HandleVisibility', 'off');
+end
+
+function threshLabels(ax, nF, y, str, C)
+    % threshold names just right of the plot (text, not a second y axis)
+    for k = 1:numel(y)
+        text(ax, nF + 0.008*(nF+1), y(k), str{k}, 'Color', C.ink2, 'FontSize', 10, ...
+            'HorizontalAlignment', 'left', 'VerticalAlignment', 'middle', 'Clipping', 'off');
+    end
 end
 
 function styleAx(ax, C)
