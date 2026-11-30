@@ -143,8 +143,8 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
     % Fixed positions (figure units) and plain-text threshold labels in a right margin: on the
     % cluster (Linux, no display) yyaxis labels and automatic layout rendered clipped.
     L = 0.065;  W = 0.80;                              % plot area; threshold labels to its right
-    pos = struct('D', [L 0.812 W 0.138], 'J', [L 0.714 W 0.076], 'flag', [L 0.672 W 0.030], ...
-                 'act', [L 0.630 W 0.030], 'leg', [L 0.555 W 0.028]);
+    pos = struct('D', [L 0.812 W 0.116], 'Dkey', [L 0.930 W 0.036], 'J', [L 0.714 W 0.076], 'flag', [L 0.672 W 0.030], ...
+                 'act', [L 0.630 W 0.030], 'leg', [L 0.552 W 0.034]);
     inMotion = intervals(R.flagJump);                 % [first last] frame runs (0-based)
 
     % --- displacement from frame 0 ---
@@ -168,9 +168,24 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
     end
     xlim(ax, [-1 nF]);  ylim(ax, yl);  ylabel(ax, {'displacement from', 'frame 0 (voxels)'});  styleAx(ax, C);
     xticks(ax, xt);  ax.XTickLabel = [];
-    legend(ax, 'Location', 'northwest', 'Box', 'off', 'FontSize', 10);
-    title(ax, 'Largest displacement of any brain voxel (shaded grey: z-shim block; amber: in motion)', ...
-        'FontWeight', 'normal', 'Color', C.ink);
+    % title and key above the plot, drawn by hand (MATLAB legends did not render on the cluster)
+    kax = axes(f, 'Position', pos.Dkey);
+    keys = {};
+    if hasFull
+        keys{end+1} = {'line', {'o', 'Color', C.full, 'MarkerSize', 4, 'LineWidth', 1}, false, ...
+            'every frame registered (contrast partly read as motion)'};
+    end
+    keys{end+1} = {'line', {'-', 'Color', C.int, 'LineWidth', 2}, true, ...
+        sprintf('anchors (dTE \\leq %g ms) + interpolation', s.anchorMaxDTE)};
+    keys{end+1} = {'line', {'o', 'MarkerFaceColor', C.int, 'MarkerEdgeColor', 'w', 'MarkerSize', 8, 'LineWidth', 1.5}, ...
+        false, 'anchor frames'};
+    if any(R.flagHigh)
+        keys{end+1} = {'line', {'o', 'Color', C.high, 'MarkerSize', 9, 'LineWidth', 1.5}, false, ...
+            sprintf('high motion (> %.2g voxels from frame 0)', s.threshHigh)};
+    end
+    keyGrid(kax, 0.25, keys, 10, C);
+    text(kax, 0.5, 0.85, 'Largest displacement of any brain voxel (shaded grey: z-shim block; amber: in motion)', ...
+        'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle', 'FontSize', 11, 'Color', C.ink);
     threshLabels(ax, nF, [s.threshLow s.threshHigh], ...
         {sprintf('no correction below %.2g', s.threshLow), sprintf('high above %.2g (%s)', s.threshHigh, s.highAction)}, C);
 
@@ -208,7 +223,9 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
             patch(ax, k-1 + [-0.45 0.45 0.45 -0.45], [0 0 1 1], cols{cats(k)}, 'EdgeColor', 'none', 'HandleVisibility', 'off');
         end
         xlim(ax, [-1 nF]);  ylim(ax, [0 1]);  styleAx(ax, C);  ax.YTick = [];  ax.YGrid = 'off';
-        ylabel(ax, strips{r,3}, 'Rotation', 0, 'HorizontalAlignment', 'right', 'VerticalAlignment', 'middle');
+        % row name as plain text left of the strip (a horizontal ylabel was dropped on the cluster)
+        text(ax, -0.01, 0.5, strips{r,3}, 'Units', 'normalized', 'HorizontalAlignment', 'right', ...
+            'VerticalAlignment', 'middle', 'FontSize', 11, 'Color', C.ink, 'Clipping', 'off');
         xticks(ax, xt);
         if r == 1, ax.XTickLabel = []; end
     end
@@ -219,13 +236,14 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
         set(ax, 'TickLabelInterpreter', 'tex');
         xlabel(ax, sprintf('acquired frame  /  \\color[rgb]{0.5,0.5,0.5}acquisition time (s, TR %.1f s)', TR));
     end
-    % one legend for both strips (flags, then actions), in its own invisible axes
-    lax = axes(f, 'Position', pos.leg, 'Visible', 'off');  hold(lax, 'on');
-    names = [flagNames actNames];  cols = [flagCols actCols];
-    for k = 1:numel(names)
-        patch(lax, NaN, NaN, cols{k}, 'EdgeColor', 'none', 'DisplayName', names{k});
+    % one key for both strips (flags on the first row, actions on the second), drawn by hand
+    lax = axes(f, 'Position', pos.leg);
+    keys = cell(2, 4);
+    for k = 1:4
+        keys{1,k} = {'patch', flagCols{k}, false, flagNames{k}};
+        keys{2,k} = {'patch', actCols{k}, false, actNames{k}};
     end
-    legend(lax, 'Location', 'north', 'NumColumns', 4, 'Box', 'off', 'FontSize', 9);
+    keyGrid(lax, [0.75 0.25], keys, 9.5, C);
 
     % ===== row 2: six parameters (rotations share one y range, translations another) =====
     t2 = tiledlayout(f, 1, 6, 'TileSpacing', 'compact', 'Padding', 'tight', 'OuterPosition', rowPos{2});
@@ -342,6 +360,44 @@ end
 function zband(ax, zs, yl, C)
     patch(ax, [zs(1)-1.5 zs(end)-0.5 zs(end)-0.5 zs(1)-1.5], [yl(1) yl(1) yl(2) yl(2)], C.shade, ...
         'EdgeColor', 'none', 'HandleVisibility', 'off');
+end
+
+function keyGrid(ax, ys, items, fs, C)
+    % Hand-drawn key: items is a rows x columns cell, one row per entry of ys (axes units 0-1);
+    % each item {'patch', colour, ~, label} or {'line', plot args, isLine, label}; empty = none.
+    % Column widths come from the label lengths (not measured text extents, which were wrong on
+    % the cluster), sized for the widest font seen (Linux); the whole key is centred.
+    set(ax, 'XLim', [0 1], 'YLim', [0 1], 'Color', 'none', 'XColor', 'none', 'YColor', 'none', ...
+        'XTick', [], 'YTick', []);
+    hold(ax, 'on');
+    if isvector(items) && numel(ys) == 1, items = reshape(items, 1, []); end
+    [nr, nc] = size(items);  wS = 0.016;  gap = 0.005;  sep = 0.022;  h = 0.28 / nr;
+    axPx = ax.Position(3) * ax.Parent.Position(3);              % axes width in figure pixels
+    charW = 0.75 * fs / axPx;                                     % generous average character width
+    nch = zeros(nr, nc);
+    for r = 1:nr
+        for c = 1:nc
+            if ~isempty(items{r,c}), nch(r,c) = numel(regexprep(items{r,c}{4}, '\\[a-z]+', 'x')); end
+        end
+    end
+    colW = wS + gap + charW * max(nch, [], 1);
+    x = max(0, (1 - sum(colW) - sep*(nc - 1)) / 2);
+    for c = 1:nc
+        for r = 1:nr
+            it = items{r,c};
+            if isempty(it), continue; end
+            if strcmp(it{1}, 'patch')
+                patch(ax, x + [0 wS wS 0], ys(r) + h*[-1 -1 1 1], it{2}, 'EdgeColor', 'none');
+            elseif it{3}
+                plot(ax, x + [0 wS], ys(r)*[1 1], it{2}{:});
+            else
+                plot(ax, x + wS/2, ys(r), it{2}{:});
+            end
+            text(ax, x + wS + gap, ys(r), it{4}, 'FontSize', fs, 'Color', C.ink, ...
+                'VerticalAlignment', 'middle', 'Interpreter', 'tex', 'Clipping', 'off');
+        end
+        x = x + colW(c) + sep;
+    end
 end
 
 function threshLabels(ax, nF, y, str, C)

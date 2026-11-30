@@ -40,3 +40,12 @@ Each fit run writes `config_resolved.json`, so every result can be traced to its
 addpath(genpath('CoreMatFiles'), genpath('Aux_Mat_Functions'));
 runtests('Tests')
 ```
+
+## Figures drawn on the cluster
+
+Report figures (`motionReport.m`, `motionCohortReport.m` and any new ones) are drawn without a display on the cluster, and MATLAB's automatic layout there does not match a laptop. In November 2026 the same code gave a correct motion report locally (R2025b, macOS) but a broken one on the cluster (R2026a, Linux, NVIDIA GPU through Vulkan, no Helvetica). Markers were clipped, the `yyaxis` labels were cut off, a horizontal `ylabel` went missing, a `legend` did not appear, and keys spaced by measured text width overlapped. Switching the renderer to `painters` did not help.
+
+When writing a figure that the pipeline draws:
+- **Use plain elements at fixed positions:** `axes(f, 'Position', …)`, `plot`, `patch`, `image` and `text`. These rendered the same on both machines.
+- **Avoid** `legend`, `yyaxis`, horizontal `ylabel`s (`'Rotation', 0`) and layout computed from a text object's measured size (`Extent`). Draw keys by hand from patches and text, with widths estimated from the label lengths and room for a wider font (see `keyGrid` in `motionReport.m`). A `tiledlayout` of simple axes (the parameter row of the motion report) has been fine.
+- **Check one cluster render before running a cohort:** draw one subject's figure on the cluster and compare it with the local copy, e.g. `matlab -batch "addpath('CoreMatFiles','Aux_Mat_Functions'); motionReport('<session_ase>')"`.
