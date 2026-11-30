@@ -208,7 +208,9 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
             patch(ax, k-1 + [-0.45 0.45 0.45 -0.45], [0 0 1 1], cols{cats(k)}, 'EdgeColor', 'none', 'HandleVisibility', 'off');
         end
         xlim(ax, [-1 nF]);  ylim(ax, [0 1]);  styleAx(ax, C);  ax.YTick = [];  ax.YGrid = 'off';
-        ylabel(ax, strips{r,3}, 'Rotation', 0, 'HorizontalAlignment', 'right', 'VerticalAlignment', 'middle');
+        % row name as plain text left of the strip (a horizontal ylabel was dropped on the cluster)
+        text(ax, -0.01, 0.5, strips{r,3}, 'Units', 'normalized', 'HorizontalAlignment', 'right', ...
+            'VerticalAlignment', 'middle', 'FontSize', 11, 'Color', C.ink, 'Clipping', 'off');
         xticks(ax, xt);
         if r == 1, ax.XTickLabel = []; end
     end
