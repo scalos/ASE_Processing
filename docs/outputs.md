@@ -14,8 +14,11 @@
 | `ase_base_al.nii.gz`, `ase_base_al_mat.aff12.1D`, `ase_base_al_inv_mat.aff12.1D` | 5 | ASE → anatomy registration (`ase_base_al` = the ASE base on the anatomy grid) |
 | `ase_base_al_mat_settings.txt` | 5 | the settings the matrix was made with (`anatSource`, target, `registerDof`, `allineateOpts`); a mismatch on a later run re-registers |
 | `ase_brain_mask.nii.gz` | 6 | brain mask on the ASE grid (byte, 1 = brain): aseg (`fsrecon`) or `anat_fs_brain_al_mask` (`afni`), brain fraction > `brainMaskThresh` |
-| `ase_e<k>_proc.nii.gz`, `ase_e<k>_mc.1D` | 7 | motion-corrected echoes and motion parameters (with `motionMode=echo1`, the echo-2 `.1D` is a copy of echo 1's) |
-| `ase_e1_mc_mat.aff12.1D` | 7 | per-frame echo-1 transforms (`motionMode=echo1`) |
+| `ase_e<k>_proc.nii.gz`, `ase_e<k>_mc.1D` | 7 | motion-corrected echoes (the raw frames when the decision is no correction) and per-frame motion parameters (echo 1's, copied for every echo; `anchors`: interpolated, one row per frame: frame, roll, pitch, yaw, dS, dL, dP) |
+| `ase_e1_mc_mat.aff12.1D` | 7 | per-frame echo-1 transforms (`anchors`: interpolated, written whether applied or not) |
+| `ase_e1_mc_anchor_mat.aff12.1D`, `ase_e1_mc_anchor.1D` | 7 | `anchors`: 3dvolreg matrices and parameters of the anchor frames |
+| `ase_frame_use.1D` | 7 | `anchors`: one 0/1 per frame (1 = use); in-motion, high-motion and dropped-repetition frames are 0 |
+| `ase_motion_decision.json` | 7 | `anchors`: the decision (`none` / `correct`), the metric and worst frame, the displacement and jump at each anchor, the flagged and excluded frames, the brain mask used, the settings, and the recorded inputs (`sigA`, `sigB`) that decide reruns |
 | `anat_fs_aparc_aseg_ase.nii.gz`, `anat_fs_wmparc_ase.nii.gz`, `anat_fs_bstem_ase.nii.gz` | 8 | segmentations in ASE space (on the 1 mm anatomical grid; ROI membership is sub-sampled from these) |
 | `anat_fs_xvent_mask_ase.nii.gz` | 9 | tissue fraction on the ASE grid, used for the CSF criterion |
 

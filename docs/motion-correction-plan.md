@@ -37,7 +37,11 @@ Status: **design agreed (2026-11-30), implementation in progress** on branch `mo
 ## Implementation steps
 
 1. **Renumber and reorder the stages.** *Done 2026-11-30:* old and new script on identical fresh copies of bch046 gave the same 29 outputs (images identical in every frame, text files byte-identical); a rerun is a no-op.
-2. **New motion stage:** anchors only, interpolation, the `awk` metric (checked against `motionReport.m`), the decision rules, `ase_frame_use.1D`, the decision file and rerun logic.
+2. **New motion stage:** anchors only, interpolation, the `awk` metric (checked against `motionReport.m`), the decision rules, `ase_frame_use.1D`, the decision file and rerun logic. *Done 2026-11-30* (`motionMode=anchors`, now the default; `BashFiles/aseMotionDecide.awk`). Checks on bch046:
+   - the anchor-only 3dvolreg matrices equal the anchor rows of an every-frame run (difference 0), and the `awk` displacements equal `motionReport.m`'s at all 18 anchors to 4 decimals;
+   - default settings: decision **none** (0.231 voxels at frame 55, `fsrecon` brain mask; 0.240 with the automask fallback), nothing excluded, the raw frames copied;
+   - forced cases: `motionThreshLow` 0.1 → correct; `motionJumpThresh` 0.1 → the frames between anchors 0–5, 15–20, 50–55 and 65–70 excluded; `motionThreshHigh` 0.2 → 31 high frames, repetition 2 dropped (23 of 45 excluded); `motionHighAction=correct` keeps them flagged but used;
+   - reruns: unchanged inputs skip; a threshold change redoes only the decision (and resamples only when the applied correction changes); a new anchor window or a missing decision file redoes the registration; switching to `echo1` removes the anchors outputs; `perEcho` is refused.
 3. **Fitting:** frame use from preprocessing; averaging over the repetitions that remain; repetition noise, z-shim and the noise factor with missing frames; test with one repetition (bch046 with repetition 2 removed).
 4. **Report:** `motionReport.m` reads the decision file and marks in-motion and high-motion frames.
 5. **Evaluation** on bch046 (fit residuals, maps, Gz agreement, repetition noise against the current pipeline), then calibrate the thresholds on cluster subjects with more motion.

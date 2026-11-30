@@ -101,9 +101,11 @@ function R = motionReport(sessDir, opts)
     dMap = nan(size(mask));  dMap(mask) = dMapV;
     % 3dvolreg parameters for display (pipeline's -dfile, else ours, else from the matrices)
     parFile = '';
-    for c = {F('ase_e1_mc.1D'), fullfile(W, 'e1_par.1D')}, if isfile(c{1}), parFile = c{1}; break, end, end
+    % (our own every-frame run first: in motionMode=anchors the session's .1D is interpolated)
+    for c = {fullfile(W, 'e1_par.1D'), F('ase_e1_mc.1D')}, if isfile(c{1}), parFile = c{1}; break, end, end
     if ~isempty(parFile)
-        pFull = load(parFile);  pFull = pFull(:, 2:7);   % -dfile: n roll pitch yaw dS dL dP rms rms
+        pFull = readmatrix(parFile, 'FileType', 'text', 'CommentStyle', '#');
+        pFull = pFull(:, 2:7);                           % n roll pitch yaw dS dL dP [rms rms]
     else
         pFull = matToParams(M);
     end
