@@ -16,16 +16,17 @@ flowchart TD
         S1["1. dcm2niix → ase_{series}.nii + json sidecar"]
         S2["2. dTE / z-moment table from image comments<br/>(Siemens_ase_XA30.sh)"]
         S3["3. combined header ase_hdr.json<br/>(TEs, dTEs, z-moments, slice thickness)"]
-        S4["4. motion correction → ase_eK_proc.nii.gz<br/>3dvolreg on echo 1; same transforms applied to all echoes"]
-        S5["5. FreeSurfer volumes → NIfTI (mri_convert);<br/>target = T1 × step(aseg), unifized; xvent mask"]
-        S6["6. register ase_base to the anatomy<br/>(12 parameters by default); inverse matrix"]
-        S7["7. segmentations → ASE space (nearest neighbour)"]
-        S7b["7b. legacy route only: SynthSeg tissue fraction"]
-        S8["8. quality masks → ASE grid (linear = fractions)"]
-        S9["9. brain mask → ASE grid (ase_brain_mask)"]
-        S1 --> S2 --> S3 --> S4
-        S5 --> S6 --> S7 --> S8 --> S9
-        S7b -.-> S8
+        S4["4. FreeSurfer volumes → NIfTI (mri_convert);<br/>target = T1 × step(aseg), unifized; xvent mask"]
+        S4b["4b. legacy route only: SynthSeg tissue fraction"]
+        S5["5. register ase_base (raw echo-1 frame 0) to the anatomy<br/>(12 parameters by default); inverse matrix"]
+        S6["6. brain mask → ASE grid (ase_brain_mask)"]
+        S7["7. motion correction → ase_eK_proc.nii.gz<br/>3dvolreg on echo 1; same transforms applied to all echoes"]
+        S8["8. segmentations → ASE space (nearest neighbour)"]
+        S9["9. quality masks → ASE grid (linear = fractions)"]
+        S1 --> S2 --> S3 --> S5
+        S4 --> S5 --> S6 --> S7
+        S5 --> S8 --> S9
+        S4b -.-> S9
     end
 
     subgraph FIT["aseFit.sh → runASEFromConfig.m → ASE_fitting.m"]
@@ -37,8 +38,8 @@ flowchart TD
 
     DCM --> S1
     LIST --> PRE
-    ANAT --> S5
-    S4 --> FIT
+    ANAT --> S4
+    S7 --> FIT
     S3 --> FIT
     S7 --> F3
     S8 --> F2

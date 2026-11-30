@@ -5,27 +5,30 @@
 #   1. convert dicoms -> 4D nifti (all frames, acquisition order) + dcm2niix json sidecar; de-oblique
 #   2. build the dTE / z-moment / image-comment header (separate script, see commentScript)
 #   3. build the combined json header (all echos)
-#   4. motion correct -> <aseProcName>. motionMode=echo1 (default): 3dvolreg on echo 1 only, and
-#      the same per-frame transforms applied to the other echoes (all echoes of a frame come from
-#      the same excitation, so they share its head position; avoids cross-TE registration).
-#      motionMode=perEcho: 3dvolreg on each echo against the echo-1 base (legacy).
-#   5. anatomy. anatSource=fsrecon (default): convert the FreeSurfer volumes (fsVolumes) from
+#   4. anatomy. anatSource=fsrecon (default): convert the FreeSurfer volumes (fsVolumes) from
 #      <fsSubjDir>/mri with mri_convert, and build the registration target (T1 x step(aseg),
 #      3dUnifize) and the xvent tissue mask (aparc+aseg > 0 minus the ventricles) on FreeSurfer's
 #      own grid. anatSource=afni (legacy): copy the BOLD-aligned "_al" volumes from transferSrcDir
 #      (+orig -> nifti). See docs/anat-route-report.md.                                [if missing]
-#   6. register ase_base to the anatomical (3dAllineate, registerDof parameters) and make the
-#      inverse matrix. The settings are recorded next to the matrix; a change re-registers.
-#   7. transform segmentations into ASE space (nearest neighbor)
-#   7b. optional (anatSource=afni only): build a tissue fraction (tissueFracName) from SynthSeg
+#   4b. optional (anatSource=afni only): build a tissue fraction (tissueFracName) from SynthSeg
 #       posteriors (tissuePosteriorName): 1 - sum(background, CSF, ventricle posteriors) [if missing]
-#   8. resample quality masks (qualityMaskNames) onto the ASE grid (linear -> fractions 0..1)
-#   9. brain mask on the ASE grid (brainMaskName): the anatomy's brain (fsrecon: aseg > 0; afni:
-#      brainMaskSource) resampled linearly and thresholded at brainMaskThresh. Used by
-#      Scripts/motionReport.m; empty brainMaskName = off.
+#   5. register ase_base (raw echo-1 frame <baseFrame>) to the anatomical (3dAllineate,
+#      registerDof parameters) and make the inverse matrix. The settings are recorded next to the
+#      matrix; a change re-registers.
+#   6. brain mask on the ASE grid (brainMaskName): the anatomy's brain (fsrecon: aseg > 0; afni:
+#      brainMaskSource) resampled linearly and thresholded at brainMaskThresh. Empty
+#      brainMaskName = off. Used for the motion decision (docs/motion-correction-plan.md).
+#   7. motion correct -> <aseProcName>. motionMode=echo1 (default): 3dvolreg on echo 1 only, and
+#      the same per-frame transforms applied to the other echoes (all echoes of a frame come from
+#      the same excitation, so they share its head position; avoids cross-TE registration).
+#      motionMode=perEcho: 3dvolreg on each echo against the echo-1 base (legacy).
+#   8. transform segmentations into ASE space (nearest neighbor)
+#   9. resample quality masks (qualityMaskNames) onto the ASE grid (linear -> fractions 0..1)
+# Stages 4-6 come before motion correction because the motion decision needs the brain mask;
+# registration only uses ase_base, which is made before motion correction.
 # Existing outputs are skipped unless regenerated. Regenerating an upstream stage forces its
 # downstream stages (and overwrites). Settings: script defaults < config "pipeline" section < flags.
-# Stages 5-9 are skipped when segNames is empty.
+# Stages 4-6, 8 and 9 are skipped when segNames is empty.
 
 scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -48,13 +51,13 @@ aseProcName="ase_e%ECHO%_proc.nii.gz"
 motionParamName="ase_e%ECHO%_mc.1D"
 hdrFileName=ase_hdr.json
 volregOpts="-Fourier -twopass -twodup"
-motionMode="echo1"                  # echo1 | perEcho (see stage 4)
+motionMode="echo1"                  # echo1 | perEcho (see stage 7)
 motionMatName="ase_e1_mc_mat.aff12.1D"   # echo-1 per-frame transforms (motionMode=echo1)
 motionApplyInterp="wsinc5"          # 3dAllineate -final for echoes > 1 (motionMode=echo1)
 baseName=ase_base.nii.gz
 baseFrame=0
 baseAlName=ase_base_al.nii.gz
-# ---- anatomy (stage 5) ----
+# ---- anatomy (stage 4) ----
 anatSource=fsrecon                  # fsrecon | afni (legacy: BOLD-aligned volumes from transferSrcDir)
 # fsrecon: FreeSurfer subject folder, subject-relative or absolute; %SUBJ% is replaced by the subject ID
 fsSubjDir=fsrecon
@@ -84,7 +87,7 @@ tissueFracName="anat_fs_tissueFrac_al.nii.gz"      # built from the posteriors (
 posteriorNonTissueVols="0,3,4,11,12,16,21,22"      # 0-based sub-bricks: background, L lat/inf-lat vent,
                                                    #   3rd, 4th vent, CSF (label 24), R lat/inf-lat vent
 posteriorNVols=33                                  # expected sub-bricks (SynthSeg standard label set)
-# ---- brain mask on the ASE grid (stage 9) ----
+# ---- brain mask on the ASE grid (stage 6) ----
 brainMaskName=ase_brain_mask.nii.gz          # empty = not made
 brainMaskSource=auto                         # auto: aseg (fsrecon) or anat_fs_brain_al_mask.nii.gz (afni)
 brainMaskThresh=0.5                          # brain fraction of an ASE voxel needed to count as brain
@@ -122,7 +125,7 @@ Regeneration (overwrites; downstream stages are forced too):
   --regenComments        dTE / image-comment header (forces combined header)
   --regenHdr             combined json header only
   --regenMotion          motion correction only
-  --regenAnat           redo stage 5: FreeSurfer conversion (fsrecon) or transfer (afni); forces
+  --regenAnat           redo stage 4: FreeSurfer conversion (fsrecon) or transfer (afni); forces
                          registration and segmentation transforms. --regenTransfer is the old name.
   --regenRegister        re-register ase_base to anatomical (forces segmentation transforms)
   --regenTransform       segmentation transforms, quality-mask and brain-mask resampling only
@@ -274,7 +277,7 @@ esac
 if [[ " $allineateOpts " == *" -warp "* ]]; then
 	echo "Error: allineateOpts contains -warp; set registerDof instead" >&2; exit 1
 fi
-# what stage 6 was run with; recorded next to the matrix so a change forces a new registration
+# what stage 5 was run with; recorded next to the matrix so a change forces a new registration
 regSettings="anatSource=$anatSource regBaseName=$regBaseName registerDof=$registerDof allineateOpts=$allineateOpts"
 regStampName="${tformName%.aff12.1D}_settings.txt"
 
@@ -1101,16 +1104,16 @@ stage_brainMask() {
 process_subject() {
 	procErr=""
 	mkdir -p "$subjBase" && cd "$subjBase" || { procErr+="  - cannot create/enter $subjBase${nl}"; return 1; }
-	stage_nifti    || return 1
-	stage_comments || return 1
-	stage_header   || return 1
-	stage_motion   || return 1
-	stage_transfer || return 1
-	stage_register || return 1
-	stage_segments || return 1
-	stage_tissueFrac || return 1
-	stage_qualityMasks || return 1
-	stage_brainMask || return 1
+	stage_nifti        || return 1   # 1
+	stage_comments     || return 1   # 2
+	stage_header       || return 1   # 3
+	stage_transfer     || return 1   # 4  anatomy
+	stage_tissueFrac   || return 1   # 4b
+	stage_register     || return 1   # 5
+	stage_brainMask    || return 1   # 6
+	stage_motion       || return 1   # 7
+	stage_segments     || return 1   # 8
+	stage_qualityMasks || return 1   # 9
 	return 0
 }
 

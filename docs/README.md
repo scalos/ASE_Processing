@@ -16,7 +16,7 @@
 ## Quick start
 
 ```bash
-# 1. preprocess (convert, header, motion correction, registration, segmentations, quality masks)
+# 1. preprocess (convert, header, anatomy, registration, brain mask, motion correction, segmentations, quality masks)
 bash BashFiles/asePreProcess.sh --singleSubjID <id>          # or all subjects in datalist_ase
 
 # 2. fit (defaults from BashFiles/ase_config.json; override fit options with --fit)

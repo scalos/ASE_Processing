@@ -1,21 +1,50 @@
 # Motion correction and ASE contrast: problem and plan
 
-Status: **approach chosen, report built, not yet in the pipeline** (written 2026-11-20, updated 2026-11-25). Motion correction in `asePreProcess.sh` is unchanged; the decision report is `Scripts/motionReport.m`.
+Status: **design agreed (2026-11-30), implementation in progress** on branch `motion-anchor-report`. Until the implementation steps below are done, `asePreProcess.sh` still motion-corrects every frame with 3dvolreg; `Scripts/motionReport.m` shows what the new rules would decide.
 
-## Decisions so far (2026-11-25)
+## Design (agreed 2026-11-25 to 2026-11-30)
 
-- **Anchor frames.** Estimate motion only on sweep frames with dTE ≤ `anchorMaxDTE` (near spin-echo contrast), against frame 0. Other frames get transforms interpolated linearly in acquisition order. The window is a setting, so it can be narrowed to dTE = 0 alone.
-- **Z-shim block** is never registered on its own data: it holds the last anchor's transform. **Echo 2** always reuses echo 1's transforms.
-- **Decision metric:** the largest displacement of any brain voxel over the run, in voxels (each component divided by the voxel size along its axis, so anisotropic voxels are handled). The decision covers the whole run (correct all frames or none).
-- **Thresholds:** below `threshLow`, no correction (suggested by the PI: avoid correction artefacts when real motion is small); between, correct; above `threshHigh`, `highAction` = `correct` or `exclude`. **Not calibrated yet** (placeholders 0.3 / 1.0 voxels); calibrate on cluster subjects with more motion. How `exclude` works (frames vs a repetition; effects on `combineAseReps`, `estimateRepNoise`, z-shim) is deferred until a subject needs it.
-- **Brain mask** for the metric: `ase_brain_mask.nii.gz`, now made by `asePreProcess.sh` stage 9.
+### Estimating motion
+- **Anchor frames.** Motion is estimated only on sweep frames with dTE ≤ `motionAnchorMaxDTE` (default 8 ms: 18 frames, one every 5 frames ≈ 19 s), each registered to frame 0 (`ase_base`). The window is a setting, so it can be narrowed to dTE = 0 alone.
+- **Other frames** get transforms interpolated linearly (all 12 matrix entries) in acquisition order. Motion between two anchors is ignored: if it is large, the next anchor shows it; if it is small, it cannot be separated from the contrast-driven estimates anyway (known limitation, accepted).
+- **Z-shim block:** never used for motion; it holds the last anchor's transform. **Echo 2** always reuses echo 1's transforms.
 
-## Next steps
+### Measuring it
+- **Displacement** of a transform T: for each brain-mask voxel centre x, d = T·x − x (mm); divide each component by the voxel size along its axis (1.72, 1.72, 4.8 mm) and take the length. The frame's value is the maximum over the brain mask (`ase_brain_mask.nii.gz`; `3dAutomask` of `ase_base` when there is no anatomy). Linear interpolation means interpolated frames never exceed their anchors.
+- **D** = displacement of each frame from frame 0. **J** = displacement between consecutive anchors (T_next·x − T_prev·x), the jump.
+- Computed in the pipeline with `3dmaskdump -xyz` and `awk` (no MATLAB in preprocessing); must agree with `motionReport.m` to 4 decimals on bch046.
 
-1. **Preprocessing order (to do before the decision goes into the pipeline).** The motion decision needs the brain mask, which needs the registration (stage 6) and the anatomy (stage 5), but motion correction is stage 4. Registration only uses `ase_base` (raw echo-1 frame 0, made before motion correction), so the proposed order is: conversion, header, `ase_base` → anatomy (5) → registration (6) → brain mask → motion estimate on the anchors, decision, and correction → segmentations and quality masks (7–8), which do not depend on motion. To settle: the regeneration flags and their downstream forcing (`--regenAnat` / `--regenRegister` would then force the motion decision), subjects without anatomy (`segNames` empty: fall back to `3dAutomask` of `ase_base`, or skip the decision and keep the current correction), and recording the decision (metric, thresholds, anchors) next to the motion outputs.
-2. **Calibrate the thresholds** on cluster subjects with more motion (`motionReport` on each; then choose `threshLow` / `threshHigh` relative to the voxel size).
-3. **Define `exclude`** once a subject needs it (frames vs a repetition; `combineAseReps`, `estimateRepNoise`, z-shim).
-4. **Pipeline implementation:** register only the anchors, interpolate, apply to both echoes (or skip below `threshLow`); then the evaluation below (fit residuals, maps, Gz agreement, repetition noise) on the chosen settings.
+### Deciding (all thresholds in voxels; placeholders until calibrated)
+1. **Run level:** max D < `motionThreshLow` (0.3) → no correction and no exclusion; the raw frames are used. Otherwise every frame is corrected with the interpolated transforms, then rules 2 and 3 mark frames.
+2. **In motion:** J between anchors n and m > `motionJumpThresh` → the frames strictly between n and m (anchors kept: their positions are measured) get `motionJumpAction` (`correct` | `exclude`, default `exclude`: their interpolated transforms are a guess).
+3. **High motion:** any frame with D > `motionThreshHigh` (1.0), in motion or settled, gets `motionHighAction` (`correct` | `exclude`, default `exclude`). Rationale: beyond this offset the data are no longer comparable with frame 0's position even after the head settles. Receive-coil sensitivity, the shim (dropout, EPI distortion, through-slice dephasing), through-plane partial volume and the z-shim Gz (measured at the final position) all change. With the interleaved dTE order, such a step is read as τ-dependence: bias, not noise. Excitation itself recovers within about one TR.
+4. **Escalation (hooks, thresholds to set when needed):** a repetition losing more than a set fraction of its frames is dropped whole; a subject is flagged when a regime keeps too few points or the z-shim block keeps too few moments.
+
+### Using the result
+- **Frame use:** preprocessing writes `ase_frame_use.1D` (one 0/1 per frame, same for both echoes); `aseFit` ANDs it into `tauUsePts`.
+- **One repetition is allowed per dTE point:** averaging uses the repetitions that remain (noise factor 1/√n per point); `estimateRepNoise` uses the dTE points with both repetitions (NaN below a minimum); a dataset acquired with one repetition must run through the same code.
+- **Z-shim:** Gz from the surviving moments; NaN and a flag below a minimum (with `dBCorr`, a clear error).
+
+### Pipeline order, outputs and reruns
+- **Order (stages renumbered):** 1–3 convert, comments, header → 4 anatomy → 5 register `ase_base` → anatomy → 6 brain mask on the ASE grid → **7 motion** (anchors, interpolate, decide, apply) → 8 segmentations → 9 quality masks. `ase_base` is raw echo-1 frame 0, so registration does not need motion correction; stages 8–9 do not depend on motion.
+- **Outputs:** `ase_eK_proc.nii.gz` always (raw frames when not corrected; both echoes resampled with `motionApplyInterp`), `ase_e1_mc_mat.aff12.1D` (interpolated transforms, applied or not), `ase_frame_use.1D`, and `ase_motion_decision.json`.
+- **Decision file:** written last, only after all motion outputs were written (deleted on failure). It records two groups of inputs and the result:
+  - A, registration: checksums of the raw echo-1 NIfTI and `ase_base`, the anchor list, `volregOpts`;
+  - B, decision: the brain-mask checksum (or "automask"), the thresholds and actions, `motionApplyInterp`, a schema version;
+  - results: D and J per anchor, the metric, the decision, the excluded frames and why.
+- **Reruns:** an A input changed or `--regenMotion` → redo registration and decision; only B changed → recompute the decision and resample only if the transforms or frame use changed (otherwise just rewrite the file); nothing changed → skip ("motion decision up to date"). `--regenNifti` forces everything, as now. The log says why it reran.
+
+## Implementation steps
+
+1. **Renumber and reorder the stages.** *Done 2026-11-30:* old and new script on identical fresh copies of bch046 gave the same 29 outputs (images identical in every frame, text files byte-identical); a rerun is a no-op.
+2. **New motion stage:** anchors only, interpolation, the `awk` metric (checked against `motionReport.m`), the decision rules, `ase_frame_use.1D`, the decision file and rerun logic.
+3. **Fitting:** frame use from preprocessing; averaging over the repetitions that remain; repetition noise, z-shim and the noise factor with missing frames; test with one repetition (bch046 with repetition 2 removed).
+4. **Report:** `motionReport.m` reads the decision file and marks in-motion and high-motion frames.
+5. **Evaluation** on bch046 (fit residuals, maps, Gz agreement, repetition noise against the current pipeline), then calibrate the thresholds on cluster subjects with more motion.
+
+**Pinned (before the cluster runs):** a cohort motion figure showing all subjects' motion together (displacement traces, metrics against the thresholds, decisions).
+
+**Later, only if a subject needs it:** keep the largest group of frames whose positions agree within `motionThreshHigh` (instead of always measuring from frame 0); a data check of the new steady state from same-dTE pairs across repetitions.
 
 ## Anchor check (bch046, 2026-11-25)
 
