@@ -21,7 +21,7 @@
 #   7. motion -> <aseProcName> (all echoes use echo 1's per-frame transforms: all echoes of a frame
 #      come from the same excitation). motionMode=anchors (default): 3dvolreg on the short-tau
 #      anchor frames only (dTE <= motionAnchorMaxDTE), transforms interpolated to the other frames,
-#      then a decision (aseMotionDecide.awk): no correction when the largest brain displacement is
+#      then a decision in MATLAB (CoreMatFiles/aseMotionDecide.m): no correction when the largest brain displacement is
 #      below motionThreshLow, else correct and mark in-motion / high-motion frames (excluded by
 #      default) in <frameUseName>. The decision and its inputs go to <motionDecisionName>; a later
 #      run redoes only what its changed inputs need. motionMode=echo1: 3dvolreg on every echo-1
@@ -71,6 +71,12 @@ motionAnchorMatName="ase_e1_mc_anchor_mat.aff12.1D"   # 3dvolreg matrices of the
 motionAnchorParName="ase_e1_mc_anchor.1D"             # 3dvolreg -dfile of the anchor frames
 motionDecisionName="ase_motion_decision.json"         # decision, its inputs and results
 frameUseName="ase_frame_use.1D"                       # one 0/1 per frame (1 = use), for aseFit
+motionReportName="motion_report.png"                  # per-subject motion figure (empty = none)
+motionReportFullReg=false            # true: also register every frame (~2 min) to show it in the report
+motionFullMatName="ase_e1_mc_full_mat.aff12.1D"       # every-frame registration (report only)
+motionFullParName="ase_e1_mc_full.1D"
+matlabBin=matlab                     # motionMode=anchors runs the decision and report in MATLAB
+matdir=""                            # MATLAB code location (empty = this repository)
 baseName=ase_base.nii.gz
 baseFrame=0
 baseAlName=ase_base_al.nii.gz
@@ -109,7 +115,7 @@ brainMaskName=ase_brain_mask.nii.gz          # empty = not made
 brainMaskSource=auto                         # auto: aseg (fsrecon) or anat_fs_brain_al_mask.nii.gz (afni)
 brainMaskThresh=0.5                          # brain fraction of an ASE voxel needed to count as brain
 
-pipelineKeys="allSubjDir dataList echo1Col echoSpacing nEchos aseSubjDir rawDataDir dcmIndexFile scannerCode commentScript rawNii pattern_dicomHdr pattern_dteHdr aseProcName motionParamName hdrFileName volregOpts motionMode motionMatName motionApplyInterp baseName baseFrame baseAlName anatSource fsSubjDir fsVolumes xventName xventExcludeLabels registerDof regBaseName allineateOpts tformName tformApplyName transferSrcDir transferNames segNames segSuffix qualityMaskNames tissuePosteriorName tissueFracName posteriorNonTissueVols posteriorNVols brainMaskName brainMaskSource brainMaskThresh motionAnchorMaxDTE motionThreshLow motionJumpThresh motionJumpAction motionThreshHigh motionHighAction motionRepDropFrac motionAnchorMatName motionAnchorParName motionDecisionName frameUseName"
+pipelineKeys="allSubjDir dataList echo1Col echoSpacing nEchos aseSubjDir rawDataDir dcmIndexFile scannerCode commentScript rawNii pattern_dicomHdr pattern_dteHdr aseProcName motionParamName hdrFileName volregOpts motionMode motionMatName motionApplyInterp baseName baseFrame baseAlName anatSource fsSubjDir fsVolumes xventName xventExcludeLabels registerDof regBaseName allineateOpts tformName tformApplyName transferSrcDir transferNames segNames segSuffix qualityMaskNames tissuePosteriorName tissueFracName posteriorNonTissueVols posteriorNVols brainMaskName brainMaskSource brainMaskThresh motionAnchorMaxDTE motionThreshLow motionJumpThresh motionJumpAction motionThreshHigh motionHighAction motionRepDropFrac motionAnchorMatName motionAnchorParName motionDecisionName frameUseName motionReportName motionReportFullReg motionFullMatName motionFullParName matlabBin matdir"
 
 # regeneration / logging / retry
 regenNifti=0; regenComments=0; regenHdr=0; regenMotion=0
@@ -293,11 +299,14 @@ esac
 for k in motionAnchorMaxDTE motionThreshLow motionJumpThresh motionThreshHigh motionRepDropFrac; do
 	if [[ ! ${!k} =~ ^[0-9]+([.][0-9]+)?$|^[.][0-9]+$ ]]; then echo "Error: $k must be a non-negative number (got: ${!k})" >&2; exit 1; fi
 done
+if [[ $motionReportFullReg != true && $motionReportFullReg != false ]]; then
+	echo "Error: motionReportFullReg must be true or false (got: $motionReportFullReg)" >&2; exit 1
+fi
 for k in motionJumpAction motionHighAction; do
 	if [[ ${!k} != correct && ${!k} != exclude ]]; then echo "Error: $k must be correct or exclude (got: ${!k})" >&2; exit 1; fi
 done
 # what the motion decision depends on besides its input files (recorded in motionDecisionName)
-motionSchema=1                      # bump when aseMotionDecide.awk's rules change
+motionSchema=1                      # bump when aseMotionDecide.m's rules change
 motionSettingsA="anchorMaxDTE=$motionAnchorMaxDTE baseFrame=$baseFrame volregOpts=$volregOpts"
 motionSettingsB="schema=$motionSchema threshLow=$motionThreshLow jumpThresh=$motionJumpThresh jumpAction=$motionJumpAction threshHigh=$motionThreshHigh highAction=$motionHighAction repDropFrac=$motionRepDropFrac applyInterp=$motionApplyInterp"
 case $registerDof in
@@ -329,6 +338,7 @@ file_md5() {
 	if command -v md5sum > /dev/null 2>&1; then md5sum < "$1" | awk '{print $1}'; else md5 -q "$1"; fi
 }
 # json_str <file> <key>: value of a top-level "key": "string" line (as written by this script)
+mq() { local sq="'"; printf '%s' "${1//$sq/$sq$sq}"; }   # MATLAB single-quoted string content
 json_str() { sed -n "s/^[[:space:]]*\"$2\"[[:space:]]*:[[:space:]]*\"\(.*\)\"[[:space:]]*,\{0,1\}[[:space:]]*$/\1/p" "$1" | head -n 1; }
 
 # motion_frames <header>: frame layout of echo 1 from the combined header (first echo entry):
@@ -454,7 +464,7 @@ avail() {
 # tools
 needTools="dcm2niix dcm2niix_afni 3dinfo 3drefit 3dvolreg 3dcalc"
 [[ $motionMode == echo1 ]] && ((nEchos > 1)) && needTools+=" 3dAllineate"
-[[ $motionMode == anchors ]] && needTools+=" 3dAllineate 3dAutomask 3dmaskdump 3dTcat"
+[[ $motionMode == anchors ]] && needTools+=" 3dAllineate 3dAutomask 3dTcat"
 ((nSeg > 0)) && needTools+=" 3dAllineate cat_matvec"
 ((nSeg > 0)) && [[ $anatSource == afni ]] && needTools+=" 3dAFNItoNIFTI"
 ((nSeg > 0)) && [[ $anatSource == fsrecon ]] && needTools+=" mri_convert 3dUnifize"
@@ -465,6 +475,26 @@ for t in $needTools; do
 		exit 1
 	fi
 done
+# motionMode=anchors decides in MATLAB: locate it (shell aliases are not visible to bash, so fall back
+# to a standard install), and the code (matdir, default: this repository)
+if [[ $motionMode == anchors ]]; then
+	[[ -z $matdir ]] && matdir="$(cd "$scriptDir/.." && pwd)"
+	if [[ ! -e $matdir/CoreMatFiles/aseMotionDecide.m ]]; then
+		echo "Error: matdir has no CoreMatFiles/aseMotionDecide.m: $matdir" >&2; exit 1
+	fi
+	if ! command -v "$matlabBin" > /dev/null 2>&1; then
+		found=""
+		[[ $matlabBin == matlab ]] && found=$(ls -1d /Applications/MATLAB_R*.app/bin/matlab 2>/dev/null | sort | tail -n 1)
+		if [[ -n $found && -x $found ]]; then
+			echo "Note: '$matlabBin' not on PATH; using $found"
+			matlabBin=$found
+		else
+			echo "Error: MATLAB not found ($matlabBin). motionMode=anchors needs it for the motion decision:" >&2
+			echo "       set matlabBin (config or --set), or run without MATLAB with --set motionMode=echo1" >&2
+			exit 1
+		fi
+	fi
+fi
 echo "Anatomy: anatSource=$anatSource, registration $registerDof parameters ($regWarp)"
 
 # AFNI build in use, and whether its 3dAllineate knows the registration cost (old builds,
@@ -727,6 +757,10 @@ plan_motion_anchors() {
 	fi
 	if ((motionDoA == 1)); then
 		motionDoB=1
+	elif [[ -n $motionReportName && ! -e $subjBase/$motionReportName ]]; then
+		motionDoB=1; motionWhy="$motionReportName missing"
+	elif [[ $motionReportFullReg == true && ( ! -e $subjBase/$motionFullMatName || ! -e $subjBase/$motionFullParName ) ]]; then
+		motionDoB=1; motionWhy="every-frame registration requested for the report"
 	elif ((bmDo == 1 || doRegister == 1)); then
 		motionDoB=1; motionWhy="brain mask rebuilt"
 	elif [[ $(motion_sigB) != "$(json_str "$dec" sigB)" ]]; then
@@ -1022,11 +1056,11 @@ stage_motion() {
 }
 
 # motionMode=anchors (docs/motion-correction-plan.md). Part A: 3dvolreg on the anchor frames.
-# Part B: interpolate, decide (aseMotionDecide.awk), write the per-frame transforms, parameters and
+# Part B: interpolate and decide in MATLAB (aseMotionDecide.m, which also draws motionReport), write the per-frame transforms, parameters and
 # frame use; resample the echoes only when the applied correction changed. The decision file is
 # written last, so a failed run leaves none and is redone.
 stage_motion_anchors() {
-	local nii1 nii ei proc mc nv orient ad i vx="" vy="" vz="" mask maskLabel res decision applied
+	local nii1 nii ei proc nv mask maskLabel res decision applied
 	local prevApplied="" resample=0 sigA sigB nAnch tmp=.motion_tmp
 	nii1=$(subst_series "$rawNii" "${echoNums[0]}")
 	if ! motion_frames "$hdrFileName"; then procErr+="  - $mfErr${nl}"; return 1; fi
@@ -1056,33 +1090,56 @@ stage_motion_anchors() {
 		resample=1
 	fi
 
-	# ---- B: decide ----
+	# ---- optional: every frame registered, only for the report's comparison ----
+	if [[ $motionReportFullReg == true && ( ! -e $motionFullMatName || ! -e $motionFullParName ) ]]; then
+		echo "[$subjID] Registering every frame of $nii1 for the motion report (motionReportFullReg)"
+		if ! 3dvolreg $volregOpts -base "$baseName" -dfile "$motionFullParName" -1Dmatrix_save "$motionFullMatName" \
+				-prefix NULL "$nii1"; then
+			rm -f "$motionFullMatName" "$motionFullParName"; rm -rf "$tmp"
+			procErr+="  - 3dvolreg (every frame, for the report) failed for $nii1${nl}"; return 1
+		fi
+	fi
+
+	# ---- B: decide (MATLAB: CoreMatFiles/aseMotionDecide.m, then the report) ----
 	if [[ -n $brainMaskName && -e $brainMaskName ]]; then
-		mask=$brainMaskName; maskLabel=$brainMaskName
+		mask=$subjBase/$brainMaskName; maskLabel=$brainMaskName
 	else
-		mask=$tmp/automask.nii.gz; maskLabel="3dAutomask of $baseName"
+		mask=$subjBase/$tmp/automask.nii.gz; maskLabel="3dAutomask of $baseName"
 		if ! 3dAutomask -prefix "$mask" "$baseName" > /dev/null 2>&1; then
 			rm -rf "$tmp"; procErr+="  - 3dAutomask of $baseName failed${nl}"; return 1
 		fi
 		[[ -n $brainMaskName ]] && warnMsg+="  - note: $brainMaskName not available; motion decision used 3dAutomask of $baseName${nl}"
 	fi
-	if ! 3dmaskdump -mask "$mask" -xyz -noijk -o "$tmp/xyz.txt" "$baseName" > /dev/null 2>&1; then
-		rm -rf "$tmp"; procErr+="  - 3dmaskdump of the brain mask failed${nl}"; return 1
+	sigA=$(motion_sigA) && sigB=$(motion_sigB) || { rm -rf "$tmp"; procErr+="  - could not record the motion inputs${nl}"; return 1; }
+	local T=$subjBase/$tmp rep="''" full=false
+	[[ -n $motionReportName ]] && rep="'$(mq "$subjBase/$motionReportName")'"
+	[[ $motionReportFullReg == true ]] && full=true
+	cat > "$T/motion.m" <<-MAT
+	addpath(genpath('$(mq "$matdir/CoreMatFiles")'), genpath('$(mq "$matdir/Aux_Mat_Functions")'));
+	R = aseMotionDecide('hdrFile','$(mq "$subjBase/$hdrFileName")', 'baseFile','$(mq "$subjBase/$baseName")', ...
+	    'maskFile','$(mq "$mask")', 'maskLabel','$(mq "$maskLabel")', ...
+	    'anchorMatFile','$(mq "$subjBase/$motionAnchorMatName")', 'anchorParFile','$(mq "$subjBase/$motionAnchorParName")', ...
+	    'anchors',[$mfAnchors], 'anchorMaxDTE',$motionAnchorMaxDTE, 'threshLow',$motionThreshLow, ...
+	    'jumpThresh',$motionJumpThresh, 'jumpAction','$motionJumpAction', 'threshHigh',$motionThreshHigh, ...
+	    'highAction','$motionHighAction', 'repDropFrac',$motionRepDropFrac, 'applyInterp','$motionApplyInterp', ...
+	    'volregOpts','$(mq "$volregOpts")', 'sigA','$(mq "$sigA")', 'sigB','$(mq "$sigB")', 'reason','$(mq "$motionWhy")', ...
+	    'schema',$motionSchema, 'outMat','$(mq "$T/mat.1D")', 'outPar','$(mq "$T/par.1D")', ...
+	    'outUse','$(mq "$T/use.1D")', 'outDecision','$(mq "$T/decision.json")');
+	if ~isempty($rep)
+	    motionReport('$(mq "$subjBase")', 'decision', R, 'showFullReg', $full, 'outFile', $rep, ...
+	        'fullMatName','$(mq "$motionFullMatName")', 'fullParName','$(mq "$motionFullParName")');
+	end
+	L = @(v) strjoin(string(v(:)'), ',');
+	fid = fopen('$(mq "$T/result.txt")', 'w');
+	fprintf(fid, 'decision=%s\nmetric=%.4f\nworstFrame=%d\nnExcluded=%d\nexcluded=%s\njumpFrames=%s\nhighFrames=%s\nrepDropped=%s\n', ...
+	    R.decision, R.metric, R.worstFrame, numel(R.excluded), L(R.excluded), L(find(R.flagJump)-1), L(find(R.flagHigh)-1), L(R.repDropped));
+	fclose(fid);
+	MAT
+	if ! "$matlabBin" -batch "run('$(mq "$T/motion.m")')" > "$T/matlab.log" 2>&1 || [[ ! -s $T/result.txt ]]; then
+		procErr+="  - motion decision in MATLAB failed ($matlabBin; log below). To preprocess without MATLAB, set motionMode=echo1.${nl}$(tail -n 15 "$T/matlab.log" | sed 's/^/      /')${nl}"
+		rm -rf "$tmp"; return 1
 	fi
-	# voxel size along the DICOM x (R-L), y (A-P), z (I-S) axes
-	orient=$(3dinfo -orient "$baseName" 2>/dev/null); read -ra ad <<< "$(3dinfo -ad3 "$baseName" 2>/dev/null)"
-	for i in 0 1 2; do
-		case ${orient:i:1} in R|L) vx=${ad[i]} ;; A|P) vy=${ad[i]} ;; I|S) vz=${ad[i]} ;; esac
-	done
-	if [[ -z $vx || -z $vy || -z $vz ]]; then rm -rf "$tmp"; procErr+="  - could not read the voxel axes of $baseName${nl}"; return 1; fi
-	if ! res=$(awk -f "$scriptDir/aseMotionDecide.awk" -v nF="$mfN" -v anchors="$mfAnchors" \
-			-v nReps="$mfReps" -v nSweep="$mfSweep" -v vx="$vx" -v vy="$vy" -v vz="$vz" \
-			-v low="$motionThreshLow" -v jumpT="$motionJumpThresh" -v jumpAct="$motionJumpAction" \
-			-v highT="$motionThreshHigh" -v highAct="$motionHighAction" -v repDrop="$motionRepDropFrac" \
-			-v matFile="$motionAnchorMatName" -v parFile="$motionAnchorParName" -v xyzFile="$tmp/xyz.txt" \
-			-v outMat="$tmp/mat.1D" -v outPar="$tmp/par.1D" -v outUse="$tmp/use.1D"); then
-		rm -rf "$tmp"; procErr+="  - motion decision (aseMotionDecide.awk) failed${nl}"; return 1
-	fi
+	res=$(cat "$T/result.txt")
 	rv() { sed -n "s/^$1=//p" <<< "$res"; }
 	decision=$(rv decision)
 	applied=none; [[ $decision == correct ]] && applied=$motionApplyInterp
@@ -1091,7 +1148,7 @@ stage_motion_anchors() {
 		[[ -e $(subst_echo "$aseProcName" "$((ei + 1))") ]] || resample=1
 	done
 
-	# ---- outputs ----
+	# ---- outputs (the decision file last) ----
 	mv -f "$tmp/mat.1D" "$motionMatName" && mv -f "$tmp/use.1D" "$frameUseName" || { rm -rf "$tmp"; procErr+="  - could not write $motionMatName / $frameUseName${nl}"; return 1; }
 	for ((ei = 0; ei < nEchos; ei++)); do cp -f "$tmp/par.1D" "$(subst_echo "$motionParamName" "$((ei + 1))")"; done
 	if ((resample == 1)); then
@@ -1112,37 +1169,8 @@ stage_motion_anchors() {
 	fi
 
 	echo "[$subjID] Motion decision: $decision (max displacement $(rv metric) voxels at frame $(rv worstFrame); $(rv nExcluded) of $mfN frames excluded)"
+	[[ -n $motionReportName ]] && echo "[$subjID] Motion report: $motionReportName"
 	[[ -n $(rv excluded) ]] && warnMsg+="  - note: motion: frames excluded: $(rv excluded) (in motion: $(rv jumpFrames); high: $(rv highFrames); repetition dropped: $(rv repDropped))${nl}"
-
-	sigA=$(motion_sigA) && sigB=$(motion_sigB) || { rm -rf "$tmp"; procErr+="  - could not record the motion inputs${nl}"; return 1; }
-	arr() { [[ -z $1 ]] && printf '[]' || printf '[%s]' "$1"; }
-	cat > "$tmp/decision.json" <<-JSON
-	{
-	  "schema": $motionSchema,
-	  "created": "$(date +%Y%m%d_%H%M%S)",
-	  "motionMode": "anchors",
-	  "decision": "$decision",
-	  "applied": "$applied",
-	  "reason": "$motionWhy",
-	  "metric_vox": $(rv metric),
-	  "worstFrame": $(rv worstFrame),
-	  "anchorFrames": $(arr "$mfAnchors"),
-	  "anchorDisplacement_vox": $(arr "$(rv anchorD)"),
-	  "anchorJump_vox": $(arr "$(rv anchorJ)"),
-	  "jumpFrames": $(arr "$(rv jumpFrames)"),
-	  "highFrames": $(arr "$(rv highFrames)"),
-	  "repetitionsDropped": $(arr "$(rv repDropped)"),
-	  "excludedFrames": $(arr "$(rv excluded)"),
-	  "nExcluded": $(rv nExcluded),
-	  "nFrames": $mfN,
-	  "brainMask": "$maskLabel",
-	  "nMaskVoxels": $(rv nMaskVoxels),
-	  "voxel_mm": [$vx, $vy, $vz],
-	  "settings": {"anchorMaxDTE_ms": $motionAnchorMaxDTE, "threshLow": $motionThreshLow, "jumpThresh": $motionJumpThresh, "jumpAction": "$motionJumpAction", "threshHigh": $motionThreshHigh, "highAction": "$motionHighAction", "repDropFrac": $motionRepDropFrac, "applyInterp": "$motionApplyInterp", "volregOpts": "$volregOpts"},
-	  "sigA": "$sigA",
-	  "sigB": "$sigB"
-	}
-	JSON
 	mv -f "$tmp/decision.json" "$motionDecisionName" || { rm -rf "$tmp"; procErr+="  - could not write $motionDecisionName${nl}"; return 1; }
 	rm -rf "$tmp"
 	return 0

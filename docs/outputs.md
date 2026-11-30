@@ -18,6 +18,8 @@
 | `ase_e1_mc_mat.aff12.1D` | 7 | per-frame echo-1 transforms (`anchors`: interpolated, written whether applied or not) |
 | `ase_e1_mc_anchor_mat.aff12.1D`, `ase_e1_mc_anchor.1D` | 7 | `anchors`: 3dvolreg matrices and parameters of the anchor frames |
 | `ase_frame_use.1D` | 7 | `anchors`: one 0/1 per frame (1 = use); in-motion, high-motion and dropped-repetition frames are 0 |
+| `motion_report.png` | 7 | `anchors`: motion figure (displacement and jumps against the thresholds, frame use, parameters, displacement map, decision) |
+| `ase_e1_mc_full_mat.aff12.1D`, `ase_e1_mc_full.1D` | 7 | `motionReportFullReg=true` only: every echo-1 frame registered, for the report's comparison |
 | `ase_motion_decision.json` | 7 | `anchors`: the decision (`none` / `correct`), the metric and worst frame, the displacement and jump at each anchor, the flagged and excluded frames, the brain mask used, the settings, and the recorded inputs (`sigA`, `sigB`) that decide reruns |
 | `anat_fs_aparc_aseg_ase.nii.gz`, `anat_fs_wmparc_ase.nii.gz`, `anat_fs_bstem_ase.nii.gz` | 8 | segmentations in ASE space (on the 1 mm anatomical grid; ROI membership is sub-sampled from these) |
 | `anat_fs_xvent_mask_ase.nii.gz` | 9 | tissue fraction on the ASE grid, used for the CSF criterion |

@@ -1,0 +1,410 @@
+function R = motionReport(sessDir, opts)
+% motionReport  Per-subject motion figure (docs/motion-correction-plan.md).
+%
+%   motionReport(sessDir)                       sessDir = <subjID>/session_ase
+%   motionReport(sessDir, 'showFullReg', true)  also show every frame registered (contrast-affected)
+%   motionReport(sessDir, 'decision', R)        draw a decision just made by aseMotionDecide
+%                                               (asePreProcess.sh stage 7 does this)
+%
+% The numbers always come from aseMotionDecide, so the figure shows exactly what the pipeline
+% decided:
+%   - with 'decision' given, that result is drawn;
+%   - else, if the session has motionMode=anchors outputs (ase_motion_decision.json and the anchor
+%     matrices), the decision is recomputed from them with the recorded settings (same result);
+%   - else (e.g. a session processed with motionMode=echo1), the anchors are registered here
+%     (3dvolreg, in opts.workDir) and decided with the settings in opts.
+% showFullReg: also register every echo-1 frame (about 2 min) and draw it in grey, to show how much
+% of the per-frame estimate is ASE contrast. The result is saved in the session
+% (ase_e1_mc_full_mat.aff12.1D, ase_e1_mc_full.1D) and reused.
+%
+% Panels: displacement from frame 0 (thresholds; high frames marked), jumps between consecutive
+% anchors (jump threshold; in-motion intervals shaded), frame use (one cell per frame), the six
+% motion parameters, the displacement map at the largest-motion frame, and the decision.
+% Needs AFNI only when it has to register (no session outputs, or showFullReg without saved files).
+    arguments
+        sessDir (1,:) char
+        opts.decision struct = struct([])
+        opts.outFile (1,:) char = ''
+        opts.showFullReg (1,1) logical = false
+        opts.workDir (1,:) char = ''
+        % settings used only when the session has no motionMode=anchors outputs
+        opts.anchorMaxDTE (1,1) double = 8
+        opts.threshLow (1,1) double = 0.3
+        opts.jumpThresh (1,1) double = 0.5
+        opts.jumpAction (1,:) char = 'exclude'
+        opts.threshHigh (1,1) double = 1.0
+        opts.highAction (1,:) char = 'exclude'
+        opts.repDropFrac (1,1) double = 0.5
+        % file names (asePreProcess.sh defaults)
+        opts.volregOpts (1,:) char = '-Fourier -twopass -twodup'
+        opts.decisionName (1,:) char = 'ase_motion_decision.json'
+        opts.anchorMatName (1,:) char = 'ase_e1_mc_anchor_mat.aff12.1D'
+        opts.anchorParName (1,:) char = 'ase_e1_mc_anchor.1D'
+        opts.maskName (1,:) char = 'ase_brain_mask.nii.gz'
+        opts.fullMatName (1,:) char = 'ase_e1_mc_full_mat.aff12.1D'
+        opts.fullParName (1,:) char = 'ase_e1_mc_full.1D'
+    end
+    F = @(f) fullfile(sessDir, f);
+    h = jsondecode(fileread(F('ase_hdr.json')));
+    subj = '';  if isfield(h, 'subject'), subj = h.subject; end
+    if isempty(opts.outFile), opts.outFile = F('motion_report.png'); end
+    if isempty(opts.workDir), opts.workDir = fullfile(tempdir, ['motionReport_' subj]); end
+    e = h.echos;  if iscell(e), e = e{1}; else, e = e(1); end
+    raw = F(sprintf('ase_%s.nii', e.series));
+    TR = NaN;
+    js = F(sprintf('dcm_hdr_%s.json', e.series));
+    if isfile(js), d = jsondecode(fileread(js)); if isfield(d, 'RepetitionTime'), TR = d.RepetitionTime; end, end
+
+    % ---------- the decision ----------
+    if ~isempty(opts.decision)
+        R = opts.decision;
+    else
+        R = decideHere(sessDir, opts);
+    end
+
+    % ---------- optional: every frame registered (for the grey comparison) ----------
+    full = struct('D', [], 'P', []);
+    if opts.showFullReg
+        fm = F(opts.fullMatName);  fp = F(opts.fullParName);
+        if ~isfile(fm) || ~isfile(fp)
+            fprintf('[%s] registering every echo-1 frame for the report (%s)\n', subj, opts.fullMatName);
+            afni('3dvolreg %s -base %s -dfile %s -1Dmatrix_save %s -prefix NULL %s', opts.volregOpts, ...
+                q(F('ase_base.nii.gz')), q(fp), q(fm), q(raw));
+        end
+        Mf = readRows(fm, 12);  Pf = readRows(fp, 7);
+        assert(size(Mf,1) == R.nFrames, '%s has %d rows, expected %d.', fm, size(Mf,1), R.nFrames);
+        full.D = dispPerFrame(Mf, R.maskFile, F('ase_base.nii.gz'));
+        full.P = Pf(:, 2:7);
+    end
+
+    % ---------- displacement map at the worst frame ----------
+    base = double(niftiread(F('ase_base.nii.gz')));  ii = niftiinfo(F('ase_base.nii.gz'));  A = niftiAffine(ii.raw);
+    mask = niftiread(R.maskFile) > 0;
+    [~, dv] = dispPerFrame(R.matInterp(R.worstFrame+1,:), R.maskFile, F('ase_base.nii.gz'));
+    dMap = nan(size(mask));  dMap(mask) = dv;
+
+    drawFigure(R, full, dMap, base, mask, A, TR, subj, opts.outFile);
+end
+
+%% ===================== the decision when none was passed in =====================
+function R = decideHere(sessDir, opts)
+    F = @(f) fullfile(sessDir, f);
+    W = opts.workDir;  if ~isfolder(W), mkdir(W); end
+    dec = F(opts.decisionName);
+    haveAnchors = isfile(dec) && isfile(F(opts.anchorMatName)) && isfile(F(opts.anchorParName));
+    if haveAnchors
+        J = jsondecode(fileread(dec));  s = J.settings;
+        cfg = {'anchorMaxDTE', s.anchorMaxDTE_ms, 'threshLow', s.threshLow, 'jumpThresh', s.jumpThresh, ...
+               'jumpAction', s.jumpAction, 'threshHigh', s.threshHigh, 'highAction', s.highAction, ...
+               'repDropFrac', s.repDropFrac, 'applyInterp', s.applyInterp};
+        am = F(opts.anchorMatName);  ap = F(opts.anchorParName);
+        [mask, label] = pickMask(sessDir, opts, J.brainMask);
+    else
+        cfg = {'anchorMaxDTE', opts.anchorMaxDTE, 'threshLow', opts.threshLow, 'jumpThresh', opts.jumpThresh, ...
+               'jumpAction', opts.jumpAction, 'threshHigh', opts.threshHigh, 'highAction', opts.highAction, ...
+               'repDropFrac', opts.repDropFrac};
+        [dTE, ~, ~, info] = readASEHeader(F('ase_hdr.json'));
+        sw = 1:info.nSweep*info.nReps;  an = sw(dTE(sw) <= opts.anchorMaxDTE) - 1;
+        h = jsondecode(fileread(F('ase_hdr.json')));  e = h.echos;  if iscell(e), e = e{1}; else, e = e(1); end
+        am = fullfile(W, 'anchor_mat.aff12.1D');  ap = fullfile(W, 'anchor.1D');
+        fprintf('No %s in %s: registering %d anchor frames in %s\n', opts.decisionName, sessDir, numel(an), W);
+        afni('3dvolreg %s -base %s -dfile %s -1Dmatrix_save %s -prefix NULL "%s[%s]"', opts.volregOpts, ...
+            q(F('ase_base.nii.gz')), q(ap), q(am), F(sprintf('ase_%s.nii', e.series)), strjoin(string(an), ','));
+        [mask, label] = pickMask(sessDir, opts, '');
+    end
+    R = aseMotionDecide('hdrFile', F('ase_hdr.json'), 'baseFile', F('ase_base.nii.gz'), 'maskFile', mask, ...
+        'maskLabel', label, 'anchorMatFile', am, 'anchorParFile', ap, cfg{:});
+end
+
+function [mask, label] = pickMask(sessDir, opts, recorded)
+    % the session's brain mask if present (and not recorded as an automask), else 3dAutomask of the base
+    m = fullfile(sessDir, opts.maskName);
+    if isfile(m) && ~startsWith(recorded, '3dAutomask')
+        mask = m;  label = opts.maskName;
+    else
+        mask = fullfile(opts.workDir, 'automask.nii.gz');
+        if ~isfile(mask), afni('3dAutomask -prefix %s %s', q(mask), q(fullfile(sessDir, 'ase_base.nii.gz'))); end
+        label = '3dAutomask of ase_base.nii.gz';
+    end
+end
+
+%% ===================== figure =====================
+function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
+    C.int = [42 120 214]/255;  C.full = [150 149 145]/255;  C.ink = [11 11 11]/255;  C.ink2 = [82 81 78]/255;
+    C.shade = [0.95 0.95 0.94];  C.jump = [230 159 0]/255;  C.high = [214 69 65]/255;  C.rep = [0.45 0.45 0.45];
+    C.used = [0.90 0.90 0.89];
+    nF = R.nFrames;  fr = (0:nF-1)';  an = R.anchors(:);  zs = R.zShimInds(:);  s = R.settings;
+    hasFull = ~isempty(full.D);
+    f = figure('Visible','off','Color','w','Units','pixels','Position',[0 0 1700 1650]);
+    rowPos = {[0.01 0.555 0.98 0.415], [0.01 0.30 0.98 0.24], [0.01 0.01 0.98 0.275]};
+    xt = 0:10:nF-1;
+
+    % ===== row 1: displacement, jumps, frame use (one layout, so their x axes line up) =====
+    t0 = tiledlayout(f, 7, 1, 'TileSpacing', 'tight', 'Padding', 'tight', 'OuterPosition', rowPos{1});
+    inMotion = intervals(R.flagJump);                 % [first last] frame runs (0-based)
+
+    % --- displacement from frame 0 ---
+    ax = nexttile(t0, [4 1]);  yyaxis(ax, 'left');  hold(ax, 'on');
+    yTop = max([R.D; s.threshHigh*1.15; full.D]);  yl = [0 1.08*yTop];
+    zband(ax, zs, yl, C);  runBands(ax, inMotion, yl, C.jump);
+    for t = [s.threshLow s.threshHigh]
+        plot(ax, [-1 nF], [t t], '--', 'Color', C.ink2, 'LineWidth', 0.75, 'HandleVisibility', 'off');
+    end
+    if hasFull
+        plot(ax, fr, full.D, 'o', 'Color', C.full, 'MarkerSize', 4, 'LineWidth', 1, ...
+            'DisplayName', 'every frame registered (contrast partly read as motion)');
+    end
+    plot(ax, fr, R.D, '-', 'Color', C.int, 'LineWidth', 2, ...
+        'DisplayName', sprintf('anchors (dTE \\leq %g ms) + interpolation', s.anchorMaxDTE));
+    plot(ax, fr(an+1), R.D(an+1), 'o', 'MarkerFaceColor', C.int, 'MarkerEdgeColor', 'w', ...
+        'MarkerSize', 8, 'LineWidth', 1.5, 'DisplayName', 'anchor frames');
+    if any(R.flagHigh)
+        plot(ax, fr(R.flagHigh), R.D(R.flagHigh), 'o', 'MarkerEdgeColor', C.high, 'MarkerSize', 9, ...
+            'LineWidth', 1.5, 'DisplayName', sprintf('high motion (> %.2g voxels from frame 0)', s.threshHigh));
+    end
+    xlim(ax, [-1 nF]);  ylim(ax, yl);  ylabel(ax, {'displacement from', 'frame 0 (voxels)'});  styleAx(ax, C);
+    xticks(ax, xt);  ax.XTickLabel = [];
+    legend(ax, 'Location', 'northwest', 'Box', 'off', 'FontSize', 10);
+    title(ax, 'Largest displacement of any brain voxel (shaded grey: z-shim block; amber: in motion)', ...
+        'FontWeight', 'normal', 'Color', C.ink);
+    yyaxis(ax, 'right');  ylim(ax, yl);
+    set(ax, 'YTick', [s.threshLow s.threshHigh], 'YTickLabel', ...
+        {sprintf('no correction below %.2g', s.threshLow), sprintf('high above %.2g (%s)', s.threshHigh, s.highAction)});
+    ax.YAxis(1).Color = C.ink2;  ax.YAxis(2).Color = C.ink2;  yyaxis(ax, 'left');
+
+    % --- jumps between consecutive anchors ---
+    ax = nexttile(t0, [2 1]);  yyaxis(ax, 'left');  hold(ax, 'on');
+    yl = [0 1.15*max([R.J; s.jumpThresh])];
+    zband(ax, zs, yl, C);  runBands(ax, inMotion, yl, C.jump);
+    for k = 2:numel(an)
+        c = C.int;  if R.J(k) > s.jumpThresh, c = C.jump; end
+        x0 = an(k-1) + 0.6;  x1 = an(k) - 0.6;
+        patch(ax, [x0 x1 x1 x0], [0 0 R.J(k) R.J(k)], c, 'EdgeColor', 'none', 'HandleVisibility', 'off');
+    end
+    plot(ax, [-1 nF], s.jumpThresh*[1 1], '--', 'Color', C.ink2, 'LineWidth', 0.75, 'HandleVisibility', 'off');
+    xlim(ax, [-1 nF]);  ylim(ax, yl);  ylabel(ax, {'jump between', 'anchors (voxels)'});  styleAx(ax, C);
+    xticks(ax, xt);  ax.XTickLabel = [];
+    note = '';  if strcmp(R.decision, 'none'), note = ' (applied only when the run is corrected)'; end
+    title(ax, ['Displacement between consecutive anchors' note], 'FontWeight', 'normal', 'Color', C.ink, 'FontSize', 10);
+    yyaxis(ax, 'right');  ylim(ax, yl);
+    set(ax, 'YTick', s.jumpThresh, 'YTickLabel', {sprintf('in motion above %.2g (%s)', s.jumpThresh, s.jumpAction)});
+    ax.YAxis(1).Color = C.ink2;  ax.YAxis(2).Color = C.ink2;  yyaxis(ax, 'left');
+
+    % --- frame use ---
+    ax = nexttile(t0, [1 1]);  hold(ax, 'on');
+    cols = {C.used, C.jump, C.high, C.rep};  names = {'used', 'in motion', 'high motion', 'repetition dropped'};
+    % excluded frames show the rule that excluded them (repetition > high > in motion); kept frames
+    % that a rule flagged (action 'correct') show that flag in a lighter shade
+    exJ = R.flagJump & strcmp(s.jumpAction, 'exclude');  exH = R.flagHigh & strcmp(s.highAction, 'exclude');
+    cat = ones(nF,1);
+    cat(R.use & R.flagJump) = 2;  cat(R.use & R.flagHigh) = 3;
+    cat(~R.use & exJ) = 2;  cat(~R.use & exH) = 3;  cat(R.flagRep) = 4;
+    for k = 1:nF
+        c = cols{cat(k)};  if R.use(k) && cat(k) > 1, c = 0.45 + 0.55*c; end        % flagged but kept: lighter
+        patch(ax, k-1 + [-0.45 0.45 0.45 -0.45], [0 0 1 1], c, 'EdgeColor', 'none', 'HandleVisibility', 'off');
+    end
+    for k = 1:numel(names)
+        patch(ax, NaN, NaN, cols{k}, 'EdgeColor', 'none', 'DisplayName', names{k});
+    end
+    plot(ax, NaN, NaN, 's', 'MarkerSize', 8, 'MarkerFaceColor', 0.45 + 0.55*C.high, 'MarkerEdgeColor', 'none', ...
+        'DisplayName', 'lighter: flagged but kept (correct)');
+    xlim(ax, [-1 nF]);  ylim(ax, [0 1]);  styleAx(ax, C);  ax.YTick = [];  ax.YGrid = 'off';
+    ylabel(ax, 'frame use');
+    legend(ax, 'Location', 'southoutside', 'Orientation', 'horizontal', 'Box', 'off', 'FontSize', 9);
+    xticks(ax, xt);
+    if isnan(TR)
+        xlabel(ax, 'acquired frame');
+    else
+        xticklabels(ax, arrayfun(@(x) sprintf('%d\\newline\\color[rgb]{0.5,0.5,0.5}%.0f s', x, x*TR), xt, 'UniformOutput', false));
+        set(ax, 'TickLabelInterpreter', 'tex');
+        xlabel(ax, sprintf('acquired frame  /  \\color[rgb]{0.5,0.5,0.5}acquisition time (s, TR %.1f s)', TR));
+    end
+
+    % ===== row 2: six parameters (rotations share one y range, translations another) =====
+    t2 = tiledlayout(f, 1, 6, 'TileSpacing', 'compact', 'Padding', 'tight', 'OuterPosition', rowPos{2});
+    pn = {'roll (°)','pitch (°)','yaw (°)','dS (mm)','dL (mm)','dP (mm)'};
+    sw = setdiff((1:nF)', zs);
+    grp = {1:3, 4:6};  ylG = zeros(2,2);
+    for g = 1:2
+        v = reshape(R.parInterp(:,grp{g}),[],1);
+        if hasFull, v = [v; reshape(full.P(sw,grp{g}),[],1)]; end      %#ok<AGROW> z-shim clipped (arrows)
+        pad = 0.08*max(range(v), 0.05);  ylG(g,:) = [min(v)-pad max(v)+pad];
+    end
+    for p = 1:6
+        yl = ylG(1 + (p > 3), :);
+        ax = nexttile(t2);  hold(ax, 'on');
+        zband(ax, zs, yl, C);
+        if hasFull
+            plot(ax, fr, full.P(:,p), '.', 'Color', C.full, 'MarkerSize', 8);
+            hi = zs(full.P(zs,p) > yl(2));  lo = zs(full.P(zs,p) < yl(1));
+            plot(ax, fr(hi), repmat(yl(2), size(hi)), '^', 'Color', C.full, 'MarkerSize', 4, 'MarkerFaceColor', C.full);
+            plot(ax, fr(lo), repmat(yl(1), size(lo)), 'v', 'Color', C.full, 'MarkerSize', 4, 'MarkerFaceColor', C.full);
+        end
+        plot(ax, fr, R.parInterp(:,p), '-', 'Color', C.int, 'LineWidth', 2);
+        plot(ax, fr(an+1), R.parInterp(an+1,p), 'o', 'MarkerFaceColor', C.int, 'MarkerEdgeColor', 'w', 'MarkerSize', 6);
+        xlim(ax, [-1 nF]);  ylim(ax, yl);  title(ax, pn{p}, 'FontWeight', 'normal', 'Color', C.ink);
+        xlabel(ax, 'frame');  styleAx(ax, C);
+    end
+
+    % ===== row 3: displacement map (three planes) and the decision =====
+    tB = tiledlayout(f, 1, 6, 'TileSpacing', 'compact', 'Padding', 'tight', 'OuterPosition', rowPos{3});
+    t3 = tiledlayout(tB, 1, 3, 'TileSpacing', 'compact', 'Padding', 'tight');
+    t3.Layout.Tile = 1;  t3.Layout.TileSpan = [1 4];
+    cmapD = interp1(linspace(0,1,6), [40 11 84; 101 21 110; 159 42 99; 212 72 66; 245 125 21; 250 193 39]/255, ...
+        linspace(0,1,256));
+    cmax = max(dMap(:), [], 'omitnan');
+    [P, side] = threePlanes(dMap, base, mask, A);
+    pnames = {'axial', 'coronal', 'sagittal'};
+    gMax = prctile(base(mask), 99);
+    for k = 1:3
+        ax = nexttile(t3);  pl = P(k);
+        g = min(max(pl.base / gMax, 0), 1);
+        rgb = repmat(g, 1, 1, 3) * 0.9;
+        idx = max(1, min(256, round(pl.d / cmax * 255) + 1));
+        cm = reshape(cmapD(idx(:), :), [size(idx) 3]);
+        m = repmat(pl.mask, 1, 1, 3);  rgb(m) = cm(m);
+        image(ax, 'XData', pl.x, 'YData', pl.y, 'CData', rgb);  hold(ax, 'on');
+        set(ax, 'XLim', pl.cen(1) + [-1 1]*side/2, 'YLim', pl.cen(2) + [-1 1]*side/2, 'YDir', 'reverse', ...
+            'Color', 'k', 'XTick', [], 'YTick', [], 'XColor', 'none', 'YColor', 'none', 'DataAspectRatio', [1 1 1]);
+        xline(ax, pl.cx, '-', 'Color', [1 1 1 0.6], 'LineWidth', 0.75);
+        yline(ax, pl.cy, '-', 'Color', [1 1 1 0.6], 'LineWidth', 0.75);
+        text(ax, 0.03, 0.04, pl.lab{1}, 'Units', 'normalized', 'Color', 'w', 'FontSize', 11, 'VerticalAlignment', 'bottom');
+        text(ax, 0.97, 0.04, pl.lab{2}, 'Units', 'normalized', 'Color', 'w', 'FontSize', 11, ...
+            'VerticalAlignment', 'bottom', 'HorizontalAlignment', 'right');
+        text(ax, 0.03, 0.96, pnames{k}, 'Units', 'normalized', 'Color', 'w', 'FontSize', 10, 'VerticalAlignment', 'top');
+    end
+    colormap(ax, cmapD);  clim(ax, [0 cmax]);
+    cb = colorbar(ax, 'eastoutside');  cb.Label.String = 'displacement (voxels)';  cb.Color = C.ink2;
+    title(t3, sprintf('Displacement at the largest-motion frame (%d, dTE %g ms)', R.worstFrame, R.dTE(R.worstFrame+1)), ...
+        'FontSize', 11, 'Color', C.ink);
+
+    ax = nexttile(tB, 5, [1 2]);
+    set(ax, 'Box', 'on', 'XTick', [], 'YTick', [], 'XColor', C.ink2, 'YColor', C.ink2, 'LineWidth', 1, ...
+        'XLim', [0 1], 'YLim', [0 1]);
+    nJ = nnz(R.flagJump);  nH = nnz(R.flagHigh);  nEx = nnz(~R.use);
+    if strcmp(R.decision, 'none')
+        head = 'NO CORRECTION';  sub = 'Motion is below the lower threshold; all frames used.';
+    elseif nEx == 0
+        head = 'CORRECT';  sub = 'Anchor-interpolated transforms applied to both echoes.';
+    else
+        head = 'CORRECT, FRAMES EXCLUDED';  sub = sprintf('Transforms applied; %d of %d frames excluded.', nEx, nF);
+    end
+    gap = max(diff(an));  if isempty(gap), gap = NaN; end
+    grey = '\color[rgb]{0.32,0.32,0.31}';
+    rep = 'none';  if ~isempty(R.repDropped), rep = strjoin(string(R.repDropped), ', '); end
+    L = {sprintf('\\bf%s\\rm', head), sub, '', ...
+        sprintf('Max displacement:  \\bf%.2f voxels\\rm  (frame %d);  %.2f mm', R.metric, R.worstFrame, R.metric_mm), ...
+        sprintf('Voxel:  %.2f \\times %.2f \\times %.2f mm', R.voxel_mm), '', ...
+        sprintf('No correction below:  %.2g voxels', s.threshLow), ...
+        sprintf('In motion:  jump > %.2g voxels  \\rightarrow  %s  (%d frames)', s.jumpThresh, s.jumpAction, nJ), ...
+        sprintf('High motion:  > %.2g voxels  \\rightarrow  %s  (%d frames)', s.threshHigh, s.highAction, nH), ...
+        sprintf('Repetition dropped (> %.0f%% of it excluded):  %s', 100*s.repDropFrac, rep), '', ...
+        sprintf('Anchors:  dTE \\leq %g ms,  %d frames,  largest gap %d frames%s', s.anchorMaxDTE, numel(an), gap, tsec(gap, TR)), ...
+        sprintf('Brain mask:  %s', strrep(R.maskLabel, '_', '\_'))};
+    if hasFull
+        L{end+1} = sprintf('%sEvery frame registered: sweep max %.2f, z-shim max %.2f vox', grey, ...
+            max(full.D(sw)), max(full.D(zs)));
+    end
+    text(ax, 0.04, 0.95, L, 'Units', 'normalized', 'VerticalAlignment', 'top', 'FontSize', 10.5, 'Color', C.ink, ...
+        'Interpreter', 'tex');
+
+    annotation(f, 'textbox', [0 0.972 1 0.026], 'String', sprintf('Motion: %s', subj), ...
+        'Interpreter', 'none', 'EdgeColor', 'none', 'HorizontalAlignment', 'center', ...
+        'VerticalAlignment', 'middle', 'FontSize', 15, 'Color', C.ink);
+    exportgraphics(f, file, 'Resolution', 200);  close(f);
+    fprintf('wrote %s\n', file);
+end
+
+function runs = intervals(flag)
+    % [first last] (0-based) of each run of true values
+    d = diff([0; flag(:); 0]);  runs = [find(d == 1) find(d == -1) - 1] - 1;
+end
+
+function runBands(ax, runs, yl, c)
+    for k = 1:size(runs,1)
+        patch(ax, [runs(k,1)-0.5 runs(k,2)+0.5 runs(k,2)+0.5 runs(k,1)-0.5], [yl(1) yl(1) yl(2) yl(2)], c, ...
+            'FaceAlpha', 0.18, 'EdgeColor', 'none', 'HandleVisibility', 'off');
+    end
+end
+
+function s = tsec(n, TR)
+    if isnan(TR) || isnan(n), s = ''; else, s = sprintf(' (%.0f s)', n*TR); end
+end
+
+function zband(ax, zs, yl, C)
+    patch(ax, [zs(1)-1.5 zs(end)-0.5 zs(end)-0.5 zs(1)-1.5], [yl(1) yl(1) yl(2) yl(2)], C.shade, ...
+        'EdgeColor', 'none', 'HandleVisibility', 'off');
+end
+
+function styleAx(ax, C)
+    set(ax, 'Box', 'off', 'TickDir', 'out', 'XColor', C.ink2, 'YColor', C.ink2, 'FontSize', 10, ...
+        'YGrid', 'on', 'GridColor', [0.85 0.85 0.85], 'GridAlpha', 1);
+end
+
+function [P, side] = threePlanes(dMap, base, mask, A)
+    % axial, coronal and sagittal slices through the mask centroid, with mm coordinates (so the
+    % 4.8 mm slices are drawn at the right aspect) and the crosshair position of the other planes
+    [~, ax] = max(abs(A(1:3,1:3)), [], 2);
+    vs = sqrt(sum(A(1:3,1:3).^2));  vs = vs([ax(2) ax(1) ax(3)]);   % display dims (A->P, R->L, I->S)
+    [dMap, base, mask] = deal(toDisplay(dMap, A), toDisplay(base, A), toDisplay(mask, A));
+    dMap(~mask) = 0;
+    [r, c, s] = ind2sub(size(mask), find(mask));  ctr = round(mean([r c s]));
+    n = size(mask);  sI = n(3):-1:1;                                  % superior at the top
+    yS = @(k) (n(3) - k + 1) * vs(3);                                 % display y (mm) of slice k
+    sl = {@(V) V(:, :, ctr(3)), ...                                   % axial: A at top, R on left
+          @(V) squeeze(V(ctr(1), :, sI))', ...                        % coronal: S at top, R on left
+          @(V) squeeze(V(:, ctr(2), sI))'};                           % sagittal: S at top, A on left
+    xs = {[1 n(2)]*vs(2), [1 n(2)]*vs(2), [1 n(1)]*vs(1)};
+    ys = {[1 n(1)]*vs(1), [1 n(3)]*vs(3), [1 n(3)]*vs(3)};
+    cx = [ctr(2)*vs(2), ctr(2)*vs(2), ctr(1)*vs(1)];                  % sagittal / sagittal / coronal cut
+    cy = [ctr(1)*vs(1), yS(ctr(3)), yS(ctr(3))];                      % coronal / axial / axial cut
+    lab = {{'R','L'}, {'R','L'}, {'A','P'}};
+    ext = [range(r)*vs(1), range(c)*vs(2), range(s)*vs(3)];  side = 1.2 * max(ext);
+    cen = {[mean(c)*vs(2), mean(r)*vs(1)], [mean(c)*vs(2), yS(mean(s))], [mean(r)*vs(1), yS(mean(s))]};
+    for k = 3:-1:1
+        P(k) = struct('d', sl{k}(dMap), 'base', sl{k}(base), 'mask', logical(sl{k}(mask)), ...
+            'x', xs{k}, 'y', ys{k}, 'cen', cen{k}, 'cx', cx(k), 'cy', cy(k), 'lab', {lab{k}});
+    end
+end
+
+function V = toDisplay(V, A)
+    % permute/flip so dims are (anterior->posterior, right->left, inferior->superior)
+    [~, ax] = max(abs(A(1:3,1:3)), [], 2);    % world axis r -> voxel dim ax(r)
+    V = permute(V, [ax(2) ax(1) ax(3)]);
+    if A(2, ax(2)) > 0, V = flip(V, 1); end    % anterior at the top
+    if A(1, ax(1)) > 0, V = flip(V, 2); end    % patient right on the left
+    if A(3, ax(3)) < 0, V = flip(V, 3); end
+end
+
+%% ===================== transforms and files =====================
+function [D, dv] = dispPerFrame(M, maskFile, baseFile)
+    % voxel-normalised displacement, max over the mask, per matrix row (as aseMotionDecide);
+    % dv = per-voxel values of the last row
+    ii = niftiinfo(baseFile);  A = niftiAffine(ii.raw);
+    mask = niftiread(maskFile) > 0;
+    [i1, i2, i3] = ind2sub(size(mask), find(mask));
+    ras = A * [[i1 i2 i3] - 1, ones(numel(i1),1)]';
+    X = [diag([-1 -1 1]) * ras(1:3,:); ones(1, numel(i1))];
+    toVox = A(1:3,1:3) \ diag([-1 -1 1]);
+    D = zeros(size(M,1), 1);
+    for k = 1:size(M,1)
+        T = reshape(M(k,:), 4, 3)';  dv = sqrt(sum((toVox*(T*X - X(1:3,:))).^2, 1))';  D(k) = max(dv);
+    end
+end
+
+function M = readRows(f, nMin)
+    t = regexprep(fileread(f), '#[^\n]*', '');
+    L = strtrim(splitlines(t));  L = L(~cellfun(@isempty, L));
+    M = zeros(numel(L), nMin);
+    for k = 1:numel(L)
+        v = sscanf(L{k}, '%f')';  M(k,:) = v(1:nMin);
+    end
+end
+
+function s = q(p), s = ['"' p '"']; end
+
+function afni(fmt, varargin)
+    cmd = sprintf(fmt, varargin{:});
+    [st, out] = system(['export PATH="$HOME/abin:$PATH"; export AFNI_NIFTI_TYPE_WARN=NO; ' cmd]);
+    if st ~= 0, error('AFNI command failed:\n%s\n%s', cmd, out); end
+end

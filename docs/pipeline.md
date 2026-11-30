@@ -20,7 +20,7 @@ flowchart TD
         S4b["4b. legacy route only: SynthSeg tissue fraction"]
         S5["5. register ase_base (raw echo-1 frame 0) to the anatomy<br/>(12 parameters by default); inverse matrix"]
         S6["6. brain mask → ASE grid (ase_brain_mask)"]
-        S7["7. motion: 3dvolreg on the short-τ anchor frames, interpolated;<br/>decision (none / correct) and frame use; echo 1's transforms for all echoes"]
+        S7["7. motion: 3dvolreg on the short-τ anchor frames, interpolated;<br/>decision (none / correct), frame use and motion report (MATLAB);<br/>echo 1's transforms for all echoes"]
         S8["8. segmentations → ASE space (nearest neighbour)"]
         S9["9. quality masks → ASE grid (linear = fractions)"]
         S1 --> S2 --> S3 --> S5
