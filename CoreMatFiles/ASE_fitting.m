@@ -23,6 +23,9 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
         opts.zshimZeroFrameInFit = false %use the zero-moment frame of the trailing z-shim block in the
                                          %regime fits (acquired minutes after the sweep; dropped by default)
         opts.tauUsePts = []; %use to restrict tau points used in all fitting operations.  ndTE x nEchos
+        opts.frameUseFile = '' %preprocessing's per-frame use (ase_frame_use.1D: one 0/1 per frame, same
+                               %for all echoes; motion exclusion). Applied to the fits, the repetition
+                               %noise and the z-shim gradient. Empty = all frames.
         opts.physBd_R2 = [0,inf];
         opts.physBd_R2P = [0,inf];
         opts.physBd_vCBV = [0,1];
@@ -104,6 +107,17 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     assert(isequal(size(tauUsePts),[ndTEs,nEchos]), ...
         'tauUsePts must be ndTEs x nEchos.');
 
+    % frames excluded by preprocessing (motion), for every echo
+    frameUse = true(ndTEs,1);
+    if ~isempty(opts.frameUseFile)
+        assert(isfile(opts.frameUseFile), 'frameUseFile not found: %s', opts.frameUseFile);
+        fu = readmatrix(opts.frameUseFile, 'FileType', 'text', 'CommentStyle', '#');
+        assert(numel(fu) == ndTEs, '%s has %d values, the header lists %d frames.', opts.frameUseFile, numel(fu), ndTEs);
+        frameUse = fu(:) ~= 0;
+        tauUsePts(~frameUse,:) = 0;
+        if v; fprintf('Frame use from %s: %d of %d frames excluded\n', opts.frameUseFile, nnz(~frameUse), ndTEs); end
+    end
+
     % frames with a nonzero z-moment never enter the regime fits (with or without dB
     % correction); they are only used to estimate the through-slice gradient Gz. By default the
     % whole trailing z-shim block is left out of the fits, including its zero-moment frame.
@@ -136,16 +150,17 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     echoIdx   = (1:nEchos);
     if opts.averageReps
         if v; fprintf('Averaging %d reps of each of %d echos for fitting...\n',nReps,nEchos); end
-        aseData_combined = combineAseReps(ase_files,info,"method",'avg');
+        % each sweep point averages the reps whose frame is usable (one is enough); nRepUsed
+        % sets its noise factor (1/sqrt(n))
+        [aseData_combined, nRepUsed] = combineAseReps(ase_files,info,"method",'avg','useMask',tauUsePts ~= 0);
         % layout: [e1 sweep | e2 sweep | ... | e1 zshim | e2 zshim | ...]
         frameEcho = [reshape(repmat(echoIdx,nSweep,1),[],1); reshape(repmat(echoIdx,nZshim,1),[],1)];
         frameSrc  = [repmat(repInds(1,:).',nEchos,1);      repmat(zShimInds(:),nEchos,1)];
-        % an averaged sweep point is usable only if it is usable in every rep
-        sweepUse = true(nSweep,nEchos);
-        for r = 1:nReps
-            sweepUse = sweepUse & (tauUsePts(repInds(r,:),:) ~= 0);
-        end
+        sweepUse = nRepUsed > 0;
         usePts_full = [sweepUse(:); reshape(tauUsePts(zShimInds,:) ~= 0,[],1)];
+        if v && nReps > 1 && any(sweepUse(:) & nRepUsed(:) < nReps)
+            fprintf('  %d sweep point(s) (all echoes) average fewer than %d reps\n', nnz(sweepUse(:) & nRepUsed(:) < nReps), nReps);
+        end
     else
         if v; fprintf('Stacking echos unaveraged for fitting (reps fit as extra samples)...\n');end
         aseData_combined = combineAseReps(ase_files,info,"method","stack");
@@ -187,7 +202,8 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
             else
                 echoData = aseData_combined(:,:,:,(e-1)*ndTEs + (1:ndTEs));
             end
-            [qual.sigma(:,:,:,e), qual.S0(:,:,:,e)] = estimateRepNoise(echoData, repInds, 'baseInds', baseInds);
+            [qual.sigma(:,:,:,e), qual.S0(:,:,:,e)] = estimateRepNoise(echoData, repInds, 'baseInds', baseInds, ...
+                'useMask', reshape(frameUse(repInds), size(repInds)));
         end
         clear echoData
         qual.SNR = qual.S0 ./ qual.sigma;
@@ -271,23 +287,34 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
         qual.zshimAmp   = NaN([szV, nEchos]);
         qual.zshimAtten = NaN([szV, nEchos]);
         qual.zshimEdge  = zeros([szV, nEchos]);
-        tDeph = NaN(nEchos,1);  shimY = cell(1,nEchos);  shimM = cell(1,nEchos);
+        tDeph = NaN(nEchos,1);  shimY = cell(1,nEchos);  shimM = cell(1,nEchos);  zshimSkip = false(1,nEchos);
         for e = 1:nEchos
             idx = find(frameEcho == e & ismember(frameSrc, info.zShimInds));
             [~,ord] = sort(frameSrc(idx));  idx = idx(ord);   % same order as info.zMoments
+            % moments whose frame preprocessing excluded (motion) are left out of the Gz fit
+            zKeep = frameUse(frameSrc(idx));
+            if nnz(zKeep) < q.zshim_minMoments
+                msg = sprintf('Echo %d: %d of %d z-shim frames usable (need %d); Gz not estimated.', ...
+                    e, nnz(zKeep), numel(zKeep), q.zshim_minMoments);
+                if opts.dBCorr, error('dBCorr: %s', msg); end
+                warning('ASE_fitting:zshimFrames', '%s', msg);
+                zshimSkip(e) = true;
+                continue
+            end
+            idx = idx(zKeep);
             tD = abs(taus_full(idx));
             assert(all(abs(tD - tD(1)) < 1e-6), 'Echo %d z-shim frames have different dephasing times.', e);
-            o = fitZshimGradient(ase_sorted(:,:,:,idx), info.zMoments(:,e), tD(1)/1000, dz(e), ...
+            o = fitZshimGradient(ase_sorted(:,:,:,idx), info.zMoments(zKeep,e), tD(1)/1000, dz(e), ...
                                  'GzRange', q.zshim_GzRange, 'GzStep', q.zshim_GzStep);
             qual.Gz(:,:,:,e) = o.Gz;          qual.zshimAmp(:,:,:,e)   = o.A;
             qual.zshimAtten(:,:,:,e) = o.atten; qual.zshimEdge(:,:,:,e) = double(o.edge);
-            tDeph(e) = tD(1);  shimY{e} = ase_sorted(:,:,:,idx);  shimM{e} = info.zMoments(:,e);
+            tDeph(e) = tD(1);  shimY{e} = ase_sorted(:,:,:,idx);  shimM{e} = info.zMoments(zKeep,e);
         end
         % Gz used for the correction: one joint estimate from all echoes (the same physical
         % gradient), or each echo's own. The per-echo estimates stay in qual.Gz (diagnostics,
         % bit 7); with the joint fit, amplitude/attenuation/edge come from the joint fit.
         GzCorr = qual.Gz;
-        if q.zshim_jointGz && nEchos > 1
+        if q.zshim_jointGz && nEchos > 1 && ~any(zshimSkip)
             oj = fitZshimGradientJoint(shimY, shimM, tDeph/1000, dz(:), ...
                                        'GzRange', q.zshim_GzRange, 'GzStep', q.zshim_GzStep);
             qual.GzJoint = oj.Gz;
@@ -390,9 +417,9 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
         if needExt
             if ~isempty(fitRes.k)
                 qual.vCBV_quad = fitRes.vCBV_quad;
-                % noise factor per combined frame: averaged sweep frames have sigma/sqrt(nReps)
+                % noise factor per combined frame: an averaged sweep point has sigma/sqrt(n reps used)
                 facFrame = ones(nFrames,1);
-                if opts.averageReps, facFrame(1:nSweep*nEchos) = 1/sqrt(nReps); end
+                if opts.averageReps, facFrame(1:nSweep*nEchos) = 1./sqrt(max(nRepUsed(:),1)); end
                 sigLog = struct('sigma',qual.sigma, ...
                     'echoL',frameEcho(longInds_good), 'facL',facFrame(longInds_good), ...
                     'echoS',frameEcho(shortInds_good),'facS',facFrame(shortInds_good), ...
@@ -501,7 +528,11 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
                 % weight ~ 1/var(log S) = S^2/sigma^2 (echo-1 SNR^2); scaled so a region's
                 % total weight stays comparable. Off by default until compared.
                 w = qual.SNR(:,:,:,1).^2;  w(~isfinite(w)) = 0;
-                M = M .* (w(:).' / median(w(qual.keep & w > 0)));
+                if any(qual.keep(:) & w(:) > 0)
+                    M = M .* (w(:).' / median(w(qual.keep & w > 0)));
+                else
+                    warning('ASE_fitting:noNoise', 'noiseWeighting: no voxel has a noise estimate (e.g. one repetition); unweighted.');
+                end
             end
             lowKept = nVoxKept < q.minVoxKept;
             if v; fprintf('Quality mask: %.1f%% of ROI occupancy excluded; %d region(s) below minVoxKept=%g\n', ...

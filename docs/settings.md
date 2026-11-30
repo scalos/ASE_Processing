@@ -63,9 +63,9 @@ Every setting lives in `BashFiles/ase_config.json`. Precedence: script defaults 
 | `StO2_max` | 0.6 | sets t_c = 1/δω(1 − StO2_max), and t_crit = 1.5·t_c. Used **only** for the regime split. **Flagged for revisit:** 0.6 is a typical, not a maximal, venous saturation. |
 | **`tCrit_buffer`** | **`[3, 12]`** (changed from 3) | ms below / above t_crit that are excluded. A scalar means symmetric. |
 | `tauRange` | `[]` (all) | restrict τ to [min max] ms |
-| `tauUsePts` | `[]` | 98 × nEchos 0/1 mask of frames to use |
+| `tauUsePts` | `[]` | 98 × nEchos 0/1 mask of frames to use. `aseFit.sh` also passes preprocessing's `ase_frame_use.1D` (pipeline key `frameUseName`; motion exclusion) when present: those frames are left out of the fits, the repetition noise (points not usable in every repetition) and the z-shim Gz fit, for every echo |
 | **`zshimZeroFrameInFit`** | **false** (changed) | include the z-shim block's zero-moment frame (raw frame 96) in the regime fits |
-| `averageReps` | false | average the repetitions before fitting (default: fit them stacked) |
+| `averageReps` | false | average the repetitions before fitting (default: fit them stacked). Each dTE point averages the repetitions whose frame is usable; one is enough (since 2026-11-30; before, a frame excluded in one repetition dropped the point) |
 | `dBCorr` | false | through-slice z-shim correction (settings in `quality.zshim_*`) |
 | `physBd_R2`, `physBd_R2P`, `physBd_vCBV`, `physBd_OEF` | [0 Inf], [0 Inf], [0 1], [0 1] | plausible ranges: output maps are clipped to them, and the quality bit 0 test uses them |
 | `physBdClipVal` | null | null = clip to the bound; a number = set out-of-range values to it |
@@ -93,6 +93,7 @@ Every setting lives in `BashFiles/ase_config.json`. Precedence: script defaults 
 | key | default | meaning |
 |---|---|---|
 | `zshim_GzRange`, `zshim_GzStep` | [−150 150], 1 | Gz search grid (µT/m) |
+| `zshim_minMoments` | 4 | fewest usable z-shim frames (after motion exclusion) to fit Gz; fewer: Gz is NaN with a warning, or an error with `dBCorr` |
 | `zshim_weightF2` | true | weight corrected frames by F² (false = old behaviour: unweighted, NaN below `zshim_Fmin`) |
 | `zshim_Fcut` | 0.1 | frames with F below this are dropped |
 | `zshim_Fmin` | 0.5 | "heavily attenuated" threshold for bit 8 |

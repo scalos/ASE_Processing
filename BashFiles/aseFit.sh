@@ -22,6 +22,7 @@ segNames=auto            # auto: fsrecon anat_fs_{aparc_aseg,wmparc,bstem}; afni
 segSuffix="_ase"
 segLUTs="/autofs/space/guasha_004/users/crbc/yen/ase/GM_WM_long.txt"
 qualityMaskNames=auto    # quality masks (before segSuffix); used only if present. auto: anat_fs_xvent_mask[_al]
+frameUseName=ase_frame_use.1D   # asePreProcess.sh per-frame use (motion exclusion); used if present
 fitsSubdir=fits
 outPref=ase_fit_results
 matlabBin=matlab
@@ -158,7 +159,7 @@ if [[ -n $configFile ]]; then
 		echo "Warning: no \"pipeline\" section found in $configFile (script defaults used)"
 	fi
 	for key in allSubjDir dataList nEchos aseSubjDir aseProcName hdrFileName anatSource segNames segSuffix \
-	           segLUTs qualityMaskNames fitsSubdir outPref matlabBin matdir B0; do
+	           segLUTs qualityMaskNames frameUseName fitsSubdir outPref matlabBin matdir B0; do
 		if val=$(cfg_get "$pipeSec" "$key"); then printf -v "$key" '%s' "$val"; fi
 	done
 	echo "Using config: $configFile"
@@ -422,6 +423,14 @@ for x in "${subjlist[@]}"; do
 		((${#qmPthList[@]} > 0)) && qmArgs=",'qualityMaskFiles',$(make_cell "${qmPthList[@]}")"
 	fi
 
+	# ---- frames excluded by preprocessing (motion), if it wrote a frame-use file ----
+	fuArg=""
+	if [[ -n $frameUseName && -e $subjBase/$frameUseName ]]; then
+		fuArg=",'frameUseFile','$(mq "$subjBase/$frameUseName")'"
+		nEx=$(grep -v '^[[:space:]]*#' "$subjBase/$frameUseName" | awk '$1 == 0 {n++} END {print n + 0}')
+		((nEx > 0)) && warnMsg+="  - note: $nEx frame(s) excluded by preprocessing ($frameUseName)${nl}"
+	fi
+
 	if ((okay == 0)); then
 		record_fail "Skipping $x:${nl}${missingReasons}"
 		continue
@@ -443,7 +452,7 @@ for x in "${subjlist[@]}"; do
 
 	{
 		printf '%s\n' "try"
-		printf '%s\n' "    runWithProgress(@() runASEFromConfig(${subjB0},'$(mq "$hdrPth")',${asePths},'$(mq "$runOutDir")'${cfgArg}${ovArg}${segArgs}${qmArgs},'outPref','$(mq "$outPrefFull")'), '$(mq "$x")', ${subj_i}, ${nsubj});"
+		printf '%s\n' "    runWithProgress(@() runASEFromConfig(${subjB0},'$(mq "$hdrPth")',${asePths},'$(mq "$runOutDir")'${cfgArg}${ovArg}${segArgs}${qmArgs}${fuArg},'outPref','$(mq "$outPrefFull")'), '$(mq "$x")', ${subj_i}, ${nsubj});"
 		printf '%s\n' "    fID = fopen('$(mq "$failFile")', 'at');"
 		printf '%s\n' "    if fID ~= -1; fprintf(fID, '+%s\n', '$(mq "$x")'); fclose(fID); end"
 		printf '%s\n' "catch ME"
