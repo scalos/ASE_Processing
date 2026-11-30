@@ -365,21 +365,23 @@ end
 function keyGrid(ax, ys, items, fs, C)
     % Hand-drawn key: items is a rows x columns cell, one row per entry of ys (axes units 0-1);
     % each item {'patch', colour, ~, label} or {'line', plot args, isLine, label}; empty = none.
-    % Columns are as wide as their longest label and the whole key is centred.
-    set(ax, 'XLim', [0 1], 'YLim', [0 1], 'Visible', 'off');  hold(ax, 'on');
+    % Column widths come from the label lengths (not measured text extents, which were wrong on
+    % the cluster), sized for the widest font seen (Linux); the whole key is centred.
+    set(ax, 'XLim', [0 1], 'YLim', [0 1], 'Color', 'none', 'XColor', 'none', 'YColor', 'none', ...
+        'XTick', [], 'YTick', []);
+    hold(ax, 'on');
     if isvector(items) && numel(ys) == 1, items = reshape(items, 1, []); end
     [nr, nc] = size(items);  wS = 0.016;  gap = 0.005;  sep = 0.022;  h = 0.28 / nr;
-    th = gobjects(nr, nc);  tw = zeros(nr, nc);
+    axPx = ax.Position(3) * ax.Parent.Position(3);              % axes width in figure pixels
+    charW = 0.75 * fs / axPx;                                     % generous average character width
+    nch = zeros(nr, nc);
     for r = 1:nr
         for c = 1:nc
-            if isempty(items{r,c}), continue; end
-            th(r,c) = text(ax, 0, ys(r), items{r,c}{4}, 'FontSize', fs, 'Color', C.ink, ...
-                'VerticalAlignment', 'middle', 'Interpreter', 'tex');
-            e = th(r,c).Extent;  tw(r,c) = e(3);
+            if ~isempty(items{r,c}), nch(r,c) = numel(regexprep(items{r,c}{4}, '\\[a-z]+', 'x')); end
         end
     end
-    colW = wS + gap + max(tw, [], 1);
-    x = (1 - sum(colW) - sep*(nc - 1)) / 2;
+    colW = wS + gap + charW * max(nch, [], 1);
+    x = max(0, (1 - sum(colW) - sep*(nc - 1)) / 2);
     for c = 1:nc
         for r = 1:nr
             it = items{r,c};
@@ -391,7 +393,8 @@ function keyGrid(ax, ys, items, fs, C)
             else
                 plot(ax, x + wS/2, ys(r), it{2}{:});
             end
-            th(r,c).Position = [x + wS + gap, ys(r), 0];
+            text(ax, x + wS + gap, ys(r), it{4}, 'FontSize', fs, 'Color', C.ink, ...
+                'VerticalAlignment', 'middle', 'Interpreter', 'tex', 'Clipping', 'off');
         end
         x = x + colW(c) + sep;
     end
