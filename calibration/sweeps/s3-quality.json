@@ -1,0 +1,10 @@
+{
+  "name": "s3-quality",
+  "description": "Stage 3 (quality thresholds), draft 2026-12-01: one diagnostic fit per subject at the stage 1 (motion) and stage 2 (dBCorr) choices, for calibrateQuality(rootDir, 'sweep', 's3-quality'): every quality diagnostic, raw maps, unnormalized imErr (An's-lab imErr < 30 set). Set dBCorr from stage 2 before running; the motion settings are taken from the sessions (stage 1's choice applied as the config default and preprocessing rerun), so this is a plain fit sweep.",
+  "expectedSecPerSubject": 60,
+  "baseline": {"fit": {"writeRawMaps": true, "normErr": false,
+                       "quality": {"enabled": true, "repNoise": true, "zshimEstimate": true, "fitExtensions": true}}},
+  "conditions": [
+    {"name": "diag", "fit": {"dBCorr": false}}
+  ]
+}
