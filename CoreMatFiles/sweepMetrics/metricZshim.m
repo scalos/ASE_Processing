@@ -4,7 +4,7 @@ function T = metricZshim(run, ctx)
 % Needs the Gz_e<k> maps (quality.zshimEstimate); without them, no rows.
     names = fieldnames(ctx.regions);
     G = [];
-    for e = 1:ctx.info.nEchos
+    for e = 1:numel(run.logS)                                      % echoes the run used
         g = readBrainMap(fullfile(run.dir, sprintf('ase_fit_results_Gz_e%d.nii', e)), ctx);
         if isempty(g), T = table(); return, end
         G = [G g]; %#ok<AGROW>

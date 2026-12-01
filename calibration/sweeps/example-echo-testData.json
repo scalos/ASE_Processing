@@ -1,0 +1,13 @@
+{
+  "name": "example-echo",
+  "description": "Single echo vs both echoes on testData (bch046): the reference for stage 2.",
+  "subjects": ["bch046_250816"],
+  "expectedSecPerSubject": 40,
+  "reference": "twoEcho",
+  "aseFitArgs": ["--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt"],
+  "baseline": {"fit": {"quality": {"zshimEstimate": true}}},
+  "conditions": [
+    {"name": "twoEcho", "fit": {}},
+    {"name": "echo1",   "fit": {"nEchosUsed": 1}}
+  ]
+}

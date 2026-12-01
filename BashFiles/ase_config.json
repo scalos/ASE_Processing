@@ -83,6 +83,7 @@
     "physBd_OEF": [0, 1],
     "physBdClipVal": null,
     "normErr": true,
+    "nEchosUsed": null,
     "minOverlapFrac": 0.25,
     "warnSegIssues": true,
     "Hct": 0.42,

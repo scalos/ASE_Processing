@@ -25,7 +25,7 @@ function T = metricResidualCommon(run, ctx)
     BL = readBrainMap(fullfile(run.dir, 'ase_fit_results_CoeffsLong.nii'), ctx);
     BS = readBrainMap(fullfile(run.dir, 'ase_fit_results_CoeffsShort.nii'), ctx);
     assert(~isempty(BL) && ~isempty(BS), 'metricResidualCommon: %s has no CoeffsLong / CoeffsShort (writeOpts "coeffs").', run.dir);
-    info = ctx.info;  nE = info.nEchos;
+    info = ctx.info;  nE = numel(run.logS);                       % echoes the run used
     TE = info.TEs(:)' / 1000;
     if nE > 1, R2 = BL(:,2); else, R2 = zeros(size(BL,1),1); end
     [rl, rs] = deal(zeros(size(BL,1),1));  [nl, ns] = deal(zeros(size(BL,1),1));

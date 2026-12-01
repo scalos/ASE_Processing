@@ -75,6 +75,7 @@ Every setting lives in `BashFiles/ase_config.json`. Precedence: script defaults 
 | `physBd_R2`, `physBd_R2P`, `physBd_vCBV`, `physBd_OEF` | [0 Inf], [0 Inf], [0 1], [0 1] | plausible ranges: output maps are clipped to them, and the quality bit 0 test uses them |
 | `physBdClipVal` | null | null = clip to the bound; a number = set out-of-range values to it |
 | `normErr` | true | normalize the error map by mean signal |
+| `nEchosUsed` | null (all) | fit only the first k echoes of the header (1: echo 1 alone, a single-echo reference); the other echo files are ignored, R2 is not estimated with one echo |
 | `minOverlapFrac` | 0.25 | minimum fraction of an ASE voxel inside a region for it to count as a member |
 | `writeOpts`, `overwriteOpts` | maps, coeffs, stats | what to write and what may be overwritten |
 | `writeRawMaps` | false | also write unclipped `_raw` maps |

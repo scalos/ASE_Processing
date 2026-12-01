@@ -8,15 +8,18 @@ function [M, S] = aseSweepCollect(sweep, opts)
 % For each subject of the sweep, the latest completed run of each condition (tag sw-<sweep>-<cond>,
 % with config_resolved.json) is read, and each metric function is called as rows = f(run, ctx):
 %   run: condition, tag, dir, cfgFit (the run's fit settings), use (frame use, ndTEs x 1), long /
-%        short (frames of each regime fit, ndTEs x nEchos), decision (motion decision used, or []),
-%        logS (cell per echo: ln S of the run's own images at the brain voxels, nBrain x ndTEs)
+%        short (frames of each regime fit, ndTEs x nEchos of the header), decision (motion decision
+%        used, or []), logS (cell per echo the run used, e.g. one with nEchosUsed = 1: ln S of the
+%        run's own images at the brain voxels, nBrain x ndTEs)
 %   ctx: subject, sessDir, info (taus_raw, TEs, repInds, zShimInds, nEchos), gridSize, brainIdx,
 %        regions (logical vectors over the brain voxels), commonUse / commonLong / commonShort (frames
 %        every condition of the subject uses, overall and per regime), ref (the reference run or [])
 % Metrics: CoreMatFiles/sweepMetrics (names, units and how they compare: sweepMetricInfo).
 %
 % Regions: brain (ase_brain_mask); csfBorder (brain tissue, xvent = 1, next to non-tissue brain voxels
-% in-plane); inferior (lowest third of the brain's slices); wm (aseg 2 / 41); cortex (aparc 1000-2999).
+% in-plane); inferior (lowest third of the brain's slices); wm (aseg 2 / 41) and cortex (aseg 3 / 42,
+% aparc 1000-2999), where each covers at least half of the ASE voxel (asegOccupancy: the segmentation
+% is on the 1 mm grid).
 % Per-subject values are also compared with the reference condition of the same subject (relative:
 % value / reference - 1; difference: value - reference), since subjects differ far more than
 % conditions do.
@@ -168,7 +171,7 @@ function r = findRun(sd, fitsSubdir, cond, tag)
     cfg = jsondecode(fileread(fullfile(dirr, 'config_resolved.json')));
     man = jsondecode(fileread(fullfile(dirr, 'ase_fit_results_manifest.json')));
     r = struct('condition', cond, 'tag', tag, 'dir', dirr, 'cfgFit', cfg.fit, 'manifest', man, ...
-        'aseFiles', {cellstr(string(cfg.aseFiles))}, 'frameUseFile', char(string(cfg.frameUseFile)), ...
+        'aseFiles', {cellstr(string(man.sorted_ASE_Files))}, 'frameUseFile', char(string(cfg.frameUseFile)), ...
         'use', [], 'long', [], 'short', [], 'decision', [], 'logS', {{}});
     dec = fullfile(sd, ['ase_motion_decision_' tag '.json']);
     if ~isfile(dec), dec = fullfile(sd, 'ase_motion_decision.json'); end
@@ -220,10 +223,10 @@ function ctx = subjectContext(subj, sd, runs, opts)
         R.inferior = inf3(ctx.brainIdx);
     end
     ag = pickFile(sd, opts.asegName);
-    if ~isempty(ag)
-        a = double(niftiread(ag));  a = a(ctx.brainIdx);
-        R.wm = a == 2 | a == 41;
-        R.cortex = a >= 1000 & a < 3000;
+    if ~isempty(ag)                                    % on the 1 mm grid: occupancy per ASE voxel
+        occ = asegOccupancy(ag, hi);
+        R.wm = occ.wm(ctx.brainIdx) >= 0.5;
+        R.cortex = occ.cortex(ctx.brainIdx) >= 0.5;
     end
     ctx.regions = R;
 end
@@ -262,8 +265,8 @@ end
 
 function run = loadRunData(r, ctx)
     run = ctx.runs{strcmp(cellfun(@(x) x.condition, ctx.runs, 'UniformOutput', false), r.condition)};
-    run.logS = cell(1, ctx.info.nEchos);
-    for e = 1:ctx.info.nEchos
+    run.logS = cell(1, numel(run.aseFiles));               % the echoes the run used (nEchosUsed)
+    for e = 1:numel(run.aseFiles)
         f = run.aseFiles{e};
         assert(isfile(f), '%s: image not found: %s', run.condition, f);
         X = single(niftiread(f));

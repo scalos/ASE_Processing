@@ -84,6 +84,7 @@ function [keep, flags, bitInfo, info] = computeVoxelQuality(rawMaps, qual, physB
         if relVein
             ok = qual.csfFrac < 1 - q.vein_refTissueMin;
             for f = {'R2','R2P','vCBV','OEF'}
+                if ~isfield(rawMaps,f{1}) || isempty(rawMaps.(f{1})), continue; end   % one echo: no R2
                 x = rawMaps.(f{1});
                 ok = ok & isfinite(x) & x >= physBds.(f{1})(1) & x <= physBds.(f{1})(2);
             end

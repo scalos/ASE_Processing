@@ -7,7 +7,7 @@ function T = metricRepMismatch(run, ctx)
     names = fieldnames(ctx.regions);
     R = ctx.info.repInds;                                          % nReps x nSweep raw frames
     T = table();
-    for e = 1:ctx.info.nEchos
+    for e = 1:numel(run.logS)                                      % echoes the run used
         s = zeros(size(run.logS{e},1),1);  n = s;
         for r = 1:size(R,1)-1
             ok = ctx.commonUse(R(r,:)) & ctx.commonUse(R(r+1,:));

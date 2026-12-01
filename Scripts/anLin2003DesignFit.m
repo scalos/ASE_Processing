@@ -9,7 +9,11 @@ function T = anLin2003DesignFit(sessDir, gzFile, asegFile, opts)
 %
 %   sessDir  : session_ase folder (ase_hdr.json, ase_e1_proc.nii.gz, xvent mask on ASE grid)
 %   gzFile   : echo-1 Gz map (uT/m) from a pipeline run with quality.zshimEstimate ([] = none)
-%   asegFile : aparc+aseg resampled to the ASE grid (NN)
+%   asegFile : aparc+aseg in ASE space ('' = the session's anat_fs_aparc_aseg_ase.nii.gz (fsrecon
+%              route), else anat_fs_aparc_aseg_al_ase.nii.gz (afni route)), on the 1 mm grid or the
+%              ASE grid; tissues are taken where they cover at least half of an ASE voxel (clean WM:
+%              0.9, then eroded), via asegOccupancy
+%   The xvent mask is found the same way (anat_fs_xvent_mask_ase, else _al_ase).
 %   opts.longRange : dephasing-time window for the linear fit (ms), default [20 40]
 %   opts.Fcut      : z-shim frames with F below this are dropped (default 0.1)
 %
@@ -39,11 +43,12 @@ function T = anLin2003DesignFit(sessDir, gzFile, asegFile, opts)
 
     Gz = [];
     if ~isempty(gzFile), Gz = double(niftiread(gzFile)); end
-    aseg = double(niftiread(asegFile));
-    tis  = double(niftiread(fullfile(sessDir, 'anat_fs_xvent_mask_al_ase.nii.gz')));
-    wm   = ismember(aseg,[2 41]) & tis > 0.9;
-    clean = imerode(ismember(aseg,[2 41]), ones(3,3,3)) & tis > 0.999;
-    ctx  = aseg >= 1000 & tis > 0.9;
+    if isempty(asegFile), asegFile = sessFile(sessDir, 'anat_fs_aparc_aseg_ase.nii.gz'); end
+    tis  = double(niftiread(sessFile(sessDir, 'anat_fs_xvent_mask_ase.nii.gz')));
+    occ  = asegOccupancy(asegFile, niftiinfo(fullfile(sessDir, 'ase_e1_proc.nii.gz')));   % 1 mm grid -> ASE grid
+    wm   = occ.wm >= 0.5 & tis > 0.9;
+    clean = imerode(occ.wm >= 0.9, ones(3,3,3)) & tis > 0.999;
+    ctx  = occ.cortex >= 0.5 & tis > 0.9;
 
     lg = tau >= opts.longRange(1) & tau <= opts.longRange(2);
     se = tau == 0;
@@ -82,4 +87,11 @@ function T = anLin2003DesignFit(sessDir, gzFile, asegFile, opts)
             opts.longRange, nnz(lg), nnz(se), size(sweep,1));
         disp(T);
     end
+end
+
+function f = sessFile(sessDir, name)
+% the fsrecon route's file, else the afni route's "_al_ase" version
+    f = fullfile(sessDir, name);
+    if ~isfile(f), f = fullfile(sessDir, strrep(name, '_ase.nii', '_al_ase.nii')); end
+    assert(isfile(f), 'Not found in %s: %s (or its _al_ase version)', sessDir, name);
 end
