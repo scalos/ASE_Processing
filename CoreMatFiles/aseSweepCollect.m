@@ -380,10 +380,14 @@ function drawSweep(M, conds, ref, name, file)
         end
         set(ax, 'YDir', 'reverse', 'XTickMode', 'manual', 'YTick', 1:nC, 'TickDir', 'out', 'Box', 'off', ...
             'FontSize', 9, 'XColor', C.ink2, 'YColor', C.ink2, 'XGrid', 'off', 'Layer', 'top');
-        if cc == 0
-            ax.YTickLabel = cellstr(conds);  ax.TickLabelInterpreter = 'none';
-        else
-            ax.YTickLabel = [];
+        ax.YTickLabel = [];
+        if cc == 0                                        % condition names: text at fixed positions in
+            lax = axes(f, 'Units', 'pixels', 'Position', [10 y0 labW-18 rowH-40], ...   % their own axes, not
+                'XLim', [0 1], 'YLim', [0.4 nC+0.6], 'YDir', 'reverse', 'Visible', 'off');  % tick labels
+            for c = 1:nC
+                text(lax, 1, c, char(conds(c)), 'HorizontalAlignment', 'right', 'VerticalAlignment', 'middle', ...
+                    'FontSize', 9, 'Color', C.ink2, 'Interpreter', 'none');
+            end
         end
         switch cmp
             case 'relative',   xl = sprintf('change vs %s (%%)', ref);
