@@ -81,3 +81,58 @@ function testOutputsAndDecisionFile(tc)
     txt = fileread('d.json');                                        % one-line strings for bash
     tc.verifyNotEmpty(regexp(txt, '\n\s*"sigB": "b=2",?\n', 'once'));
 end
+
+% ---------- jump rule 'parameters' (An's lab: per-parameter change between anchors) ----------
+
+function r = decideWith(tc, mats, pars, varargin)
+    % anchors from the given 12-entry matrix rows and 6 parameters (roll pitch yaw deg, dS dL dP mm)
+    mf = fullfile(tc.TestData.dir, 'amat_p.1D');  pf = fullfile(tc.TestData.dir, 'apar_p.1D');
+    fid = fopen(mf,'w'); fid2 = fopen(pf,'w');
+    for k = 1:size(mats,1)
+        fprintf(fid, '%.12g ', mats(k,:)); fprintf(fid, '\n');
+        fprintf(fid2, '%d %.12g %.12g %.12g %.12g %.12g %.12g 0 0\n', k-1, pars(k,:));
+    end
+    fclose(fid); fclose(fid2);
+    r = aseMotionDecide('hdrFile','ase_hdr.json','baseFile','base.nii','maskFile','mask.nii', ...
+        'anchorMatFile',mf,'anchorParFile',pf,'anchorMaxDTE',1,'anchors',[0 4 5 9], varargin{:});
+end
+
+function setup(tc)
+    tc.TestData.dir = pwd;
+end
+
+function testThroughPlaneShiftOnlyDisplacementRule(tc)
+    % 1.5 mm along z (4 mm voxels): 0.375 voxels between anchors 5 and 9, under the 2 mm limit
+    I = [1 0 0 0 0 1 0 0 0 0 1 0];  Z = I;  Z(12) = 1.5;
+    mats = [I; I; I; Z];  pars = [zeros(3,6); 0 0 0 1.5 0 0];
+    rd = decideWith(tc, mats, pars, 'threshLow', 0, 'jumpThresh', 0.3, 'threshHigh', 3);
+    tc.verifyEqual(rd.J(4), 0.375, 'AbsTol', 1e-9);
+    tc.verifyEqual(find(rd.flagJump)'-1, [6 7 8]);
+    rp = decideWith(tc, mats, pars, 'threshLow', 0, 'jumpRule', 'parameters', 'threshHigh', 3);
+    tc.verifyEqual(rp.jumpTrans_mm(4), 1.5, 'AbsTol', 1e-9);
+    tc.verifyFalse(any(rp.flagJump));  tc.verifyTrue(all(rp.use));
+    tc.verifyEqual(rp.decision, 'correct');                       % low 0: every run corrected
+end
+
+function testRotationOnlyParametersRule(tc)
+    % 0.05 rad about z (yaw): over 0.04 rad; displacement stays under a 1-voxel jump threshold
+    th = 0.05;  c = cos(th);  s = sin(th);
+    I = [1 0 0 0 0 1 0 0 0 0 1 0];  R = [c -s 0 0 s c 0 0 0 0 1 0];
+    mats = [I; I; I; R];  pars = [zeros(3,6); 0 0 th*180/pi 0 0 0];
+    rd = decideWith(tc, mats, pars, 'threshLow', 0, 'jumpThresh', 1.0, 'threshHigh', 3);
+    tc.verifyLessThan(rd.J(4), 1.0);  tc.verifyFalse(any(rd.flagJump));
+    rp = decideWith(tc, mats, pars, 'threshLow', 0, 'jumpRule', 'parameters', 'jumpAction', 'exclude', 'threshHigh', 3, ...
+        'repDropFrac', 1);                                         % keep repetition 2 (3 of 5 excluded)
+    tc.verifyEqual(rp.jumpRot_rad(4), th, 'AbsTol', 1e-9);
+    tc.verifyEqual(rp.jumpScore(4), th/0.04, 'AbsTol', 1e-9);
+    tc.verifyEqual(find(rp.flagJump)'-1, [6 7 8]);  tc.verifyEqual(rp.excluded(:)', 6:8);
+end
+
+function testParametersRuleInDecisionFile(tc)
+    decide('threshLow', 0.05, 'jumpRule', 'parameters', 'jumpTransMM', 2.5, 'outDecision', 'dp.json');
+    J = jsondecode(fileread('dp.json'));
+    tc.verifyEqual(J.settings.jumpRule, 'parameters');  tc.verifyEqual(J.settings.jumpTransMM, 2.5);
+    tc.verifyEqual(J.anchorJumpTrans_mm(:)', [0 0.2 0 2.8], 'AbsTol', 1e-9);   % dL changes (mm)
+    tc.verifyEqual(J.jumpAnchors(:)', 9);                          % 2.8 mm > 2.5 between anchors 5 and 9
+    tc.verifyEqual(J.jumpFrames(:)', [6 7 8]);
+end

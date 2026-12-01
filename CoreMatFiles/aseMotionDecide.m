@@ -13,7 +13,8 @@ function R = aseMotionDecide(opts)
 %   anchorParFile 3dvolreg -dfile of the anchor frames (n roll pitch yaw dS dL dP rmsold rmsnew)
 %   anchors       0-based anchor frames as registered (checked against the header; optional)
 % Settings (voxels = displacement components / voxel size): anchorMaxDTE, threshLow, jumpThresh,
-%   jumpAction, threshHigh, highAction, repDropFrac, applyInterp (recorded only)
+%   jumpAction, threshHigh, highAction, repDropFrac, applyInterp (recorded only); jumpRule
+%   ('displacement' | 'parameters'), jumpTransMM, jumpRotRad (used by jumpRule = 'parameters')
 % Outputs, each written only if a file name is given: outMat (per-frame matrices), outPar
 %   (per-frame parameters), outUse (one 0/1 per frame), outDecision (json; with sigA, sigB,
 %   reason, maskLabel, volregOpts recorded as given)
@@ -21,9 +22,12 @@ function R = aseMotionDecide(opts)
 % Method: anchors = sweep frames with dTE <= anchorMaxDTE. Other frames' matrices are interpolated
 % linearly in acquisition order (12 entries); before the first anchor the first is used, after the
 % last anchor (incl. the z-shim block) the last is held. D(frame) = max over mask voxels x of
-% |(T x - x) ./ voxel size|; J(anchor k) = same for T_k x - T_{k-1} x. Decision: max D < threshLow
-% -> 'none' (nothing flagged). Otherwise 'correct'; frames strictly between anchors k-1 and k with
-% J(k) > jumpThresh are in motion; frames with D > threshHigh are high; each is excluded or kept
+% |(T x - x) ./ voxel size|; J(anchor k) = same for T_k x - T_{k-1} x. Jump rule 'parameters' (as
+% An's lab, cal_motion_frame_by_thresholds, applied between anchors): dT(k) = largest |change| of
+% dS, dL, dP (mm), dR(k) = largest |change| of roll, pitch, yaw (rad); a jump when dT > jumpTransMM
+% or dR > jumpRotRad. Decision: max D < threshLow -> 'none' (nothing flagged). Otherwise 'correct';
+% frames strictly between anchors k-1 and k with a jump (J(k) > jumpThresh, or the parameter rule)
+% are in motion; frames with D > threshHigh are high; each is excluded or kept
 % per jumpAction / highAction; a repetition with more than repDropFrac of its sweep frames
 % excluded is dropped whole.
 %
@@ -40,6 +44,9 @@ function R = aseMotionDecide(opts)
         opts.threshLow (1,1) double {mustBeNonnegative} = 0.3
         opts.jumpThresh (1,1) double {mustBeNonnegative} = 0.5
         opts.jumpAction (1,:) char {mustBeMember(opts.jumpAction, {'correct','exclude'})} = 'exclude'
+        opts.jumpRule (1,:) char {mustBeMember(opts.jumpRule, {'displacement','parameters'})} = 'displacement'
+        opts.jumpTransMM (1,1) double {mustBeNonnegative} = 2
+        opts.jumpRotRad (1,1) double {mustBeNonnegative} = 0.04
         opts.threshHigh (1,1) double {mustBeNonnegative} = 1.0
         opts.highAction (1,:) char {mustBeMember(opts.highAction, {'correct','exclude'})} = 'exclude'
         opts.repDropFrac (1,1) double {mustBeNonnegative} = 0.5
@@ -96,6 +103,20 @@ function R = aseMotionDecide(opts)
         T = reshape(Ma(k,:) - Ma(k-1,:), 4, 3)';
         J(k) = sqrt(max(sum((toVox*(T*X)).^2, 1)));
     end
+    % per-parameter changes between consecutive anchors (3dvolreg: roll pitch yaw in degrees, dS dL dP in mm)
+    dT = zeros(numel(an),1);  dR = zeros(numel(an),1);
+    for k = 2:numel(an)
+        dP = abs(Pa(k,:) - Pa(k-1,:));
+        dR(k) = max(dP(1:3)) * pi/180;  dT(k) = max(dP(4:6));
+    end
+    if strcmp(opts.jumpRule, 'parameters')
+        jumpScore = max(dT / opts.jumpTransMM, dR / opts.jumpRotRad);   % > 1: a jump
+        isJump = dT > opts.jumpTransMM | dR > opts.jumpRotRad;
+    else
+        jumpScore = J / opts.jumpThresh;
+        isJump = J > opts.jumpThresh;
+    end
+    isJump(1) = false;
     [metric, wi] = max(D(an));  worst = an(wi);
 
     % ---------- decision and flags ----------
@@ -106,7 +127,7 @@ function R = aseMotionDecide(opts)
     else
         decision = 'correct';
         for k = 2:numel(an)
-            if J(k) > opts.jumpThresh, flagJump(an(k-1)+1 : an(k)-1) = true; end
+            if isJump(k), flagJump(an(k-1)+1 : an(k)-1) = true; end
         end
         flagHigh = D > opts.threshHigh;
         use = ~((flagJump & strcmp(opts.jumpAction,'exclude')) | (flagHigh & strcmp(opts.highAction,'exclude')));
@@ -125,6 +146,7 @@ function R = aseMotionDecide(opts)
                        'maskLabel','sigA','sigB','reason','schema','outMat','outPar','outUse','outDecision','volregOpts'});
     R = struct('decision', decision, 'applied', applied, 'metric', metric, 'metric_mm', max(Dmm), ...
         'worstFrame', worst-1, 'anchors', an-1, 'D', D, 'D_mm', Dmm, 'J', J, ...
+        'jumpTrans_mm', dT, 'jumpRot_rad', dR, 'jumpScore', jumpScore, 'isJump', isJump, ...
         'flagJump', flagJump, 'flagHigh', flagHigh, 'flagRep', flagRep, 'use', use, ...
         'repDropped', repDropped, 'excluded', find(~use)-1, 'nFrames', nF, 'dTE', dTE, ...
         'zShimInds', info.zShimInds(:), 'nSweep', info.nSweep, 'nReps', info.nReps, ...
@@ -148,18 +170,21 @@ function R = aseMotionDecide(opts)
             'motionMode', 'anchors', 'decision', decision, 'applied', applied, 'reason', opts.reason, ...
             'metric_vox', round(metric,4), 'metric_mm', round(max(Dmm),4), 'worstFrame', worst-1, ...
             'anchorFrames', an'-1, 'anchorDisplacement_vox', round(D(an)',4), 'anchorJump_vox', round(J',4), ...
+            'anchorJumpTrans_mm', round(dT',4), 'anchorJumpRot_rad', round(dR',6), 'jumpAnchors', an(isJump)'-1, ...
             'frameDisplacement_vox', round(D',4), 'zShimFrames', info.zShimInds(:)'-1, ...
             'jumpFrames', find(flagJump)'-1, 'highFrames', find(flagHigh)'-1, ...
             'repetitionsDropped', repDropped, 'excludedFrames', find(~use)'-1, 'nExcluded', nnz(~use), ...
             'nFrames', nF, 'brainMask', opts.maskLabel, 'nMaskVoxels', nnz(mask), 'voxel_mm', round(vox,6), ...
             'settings', struct('anchorMaxDTE_ms', opts.anchorMaxDTE, 'threshLow', opts.threshLow, ...
-                'jumpThresh', opts.jumpThresh, 'jumpAction', opts.jumpAction, 'threshHigh', opts.threshHigh, ...
+                'jumpRule', opts.jumpRule, 'jumpThresh', opts.jumpThresh, 'jumpTransMM', opts.jumpTransMM, ...
+                'jumpRotRad', opts.jumpRotRad, 'jumpAction', opts.jumpAction, 'threshHigh', opts.threshHigh, ...
                 'highAction', opts.highAction, 'repDropFrac', opts.repDropFrac, 'applyInterp', opts.applyInterp, ...
                 'volregOpts', opts.volregOpts), ...
             'sigA', opts.sigA, 'sigB', opts.sigB);
         txt = jsonencode(J0, 'PrettyPrint', true);
         % jsonencode writes scalars for 1-element arrays and drops empty ones to []: keep lists as lists
-        for f = {'anchorFrames','anchorDisplacement_vox','anchorJump_vox','frameDisplacement_vox','zShimFrames','jumpFrames','highFrames', ...
+        for f = {'anchorFrames','anchorDisplacement_vox','anchorJump_vox','anchorJumpTrans_mm','anchorJumpRot_rad','jumpAnchors', ...
+                 'frameDisplacement_vox','zShimFrames','jumpFrames','highFrames', ...
                  'repetitionsDropped','excludedFrames'}
             v = J0.(f{1});
             if isscalar(v), txt = regexprep(txt, ['("' f{1} '":\s*)([-0-9.eE]+)'], '$1[$2]'); end

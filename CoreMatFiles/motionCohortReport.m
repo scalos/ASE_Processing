@@ -8,7 +8,9 @@ function T = motionCohortReport(allSubjDir, opts)
 % Writes <outFile> (default <allSubjDir>/motion_cohort.png) and a table with one row per subject
 % (<outFile> with .csv; also returned):
 %   - per subject, sorted by motion: the largest displacement from frame 0 and the largest jump
-%     between consecutive anchors, against the thresholds, coloured by the decision;
+%     between consecutive anchors, against the thresholds, coloured by the decision. With the
+%     parameters jump rule (An's lab) jumps are still drawn in voxels, the voxel jump threshold is
+%     not drawn, and subjects with a jump over the mm / rad limits are filled;
 %   - per subject and frame: displacement from frame 0 (heatmap), excluded frames marked;
 %   - calibration curves: the share of subjects corrected for any motionThreshLow, and the share
 %     of sweep frames flagged for any jump / high threshold, at the current settings marked;
@@ -48,14 +50,18 @@ function T = motionCohortReport(allSubjDir, opts)
     metric = cellfun(@(s) s.metric_vox, S);
     metricMM = nanIfMissing(S, 'metric_mm');
     maxJump = cellfun(@(s) max([s.anchorJump_vox(:); 0]), S);
+    maxTrans = cellfun(@(s) maxField(s, 'anchorJumpTrans_mm'), S);    % NaN for decision schema 1
+    maxRot = cellfun(@(s) maxField(s, 'anchorJumpRot_rad'), S);
+    rule = cellfun(@(s) string(getSetting(s.settings, 'jumpRule', 'displacement')), S);
+    nJumpAnch = cellfun(@(s) numel(getSetting(s, 'jumpAnchors', [])), S);
     decision = cellfun(@(s) s.decision, S, 'UniformOutput', false);
     nEx = cellfun(@(s) s.nExcluded, S);
     nF = cellfun(@(s) s.nFrames, S);
     repDrop = cellfun(@(s) strjoin(string(s.repetitionsDropped(:)'), ' '), S);
     worst = cellfun(@(s) s.worstFrame, S);
     mask = cellfun(@(s) string(s.brainMask), S);
-    setKey = cellfun(@(s) string(sprintf('low %g, jump %g (%s), high %g (%s), drop %g, anchors dTE<=%g', ...
-        s.settings.threshLow, s.settings.jumpThresh, s.settings.jumpAction, s.settings.threshHigh, ...
+    setKey = cellfun(@(s) string(sprintf('low %g, jump %s (%s), high %g (%s), drop %g, anchors dTE<=%g', ...
+        s.settings.threshLow, jumpText(s.settings), s.settings.jumpAction, s.settings.threshHigh, ...
         s.settings.highAction, s.settings.repDropFrac, s.settings.anchorMaxDTE_ms)), S);
     [keys, ~, ki] = unique(setKey);  [~, common] = max(accumarray(ki, 1));
     s0 = S{find(ki == common, 1)}.settings;
@@ -64,8 +70,10 @@ function T = motionCohortReport(allSubjDir, opts)
 
     cat = ones(n,1);                                       % 1 not corrected, 2 corrected, 3 + excluded
     cat(strcmp(decision, 'correct')) = 2;  cat(strcmp(decision, 'correct') & nEx > 0) = 3;
-    T = table(string(subj), string(decision), metric, metricMM, maxJump, worst, nEx, nF, repDrop, mask, setKey, ...
+    T = table(string(subj), string(decision), metric, metricMM, maxJump, maxTrans, maxRot, rule, nJumpAnch, ...
+        worst, nEx, nF, repDrop, mask, setKey, ...
         'VariableNames', {'subject','decision','maxDisplacement_vox','maxDisplacement_mm','maxJump_vox', ...
+                          'maxJumpTrans_mm','maxJumpRot_rad','jumpRule','nJumpAnchors', ...
                           'worstFrame','nExcluded','nFrames','repetitionsDropped','brainMask','settings'});
     T = sortrows(T, 'maxDisplacement_vox', 'descend');
     writetable(T, regexprep(opts.outFile, '\.png$', '') + ".csv");
@@ -114,12 +122,20 @@ function drawCohort(T, cat, Dm, Ex, zs, S, tLow, tJump, tHigh, s0, keys, missing
     for t = [tLow tHigh]
         plot(ax, [t t], [0.5 n+0.5], '--', 'Color', C.ink2, 'LineWidth', 0.75, 'HandleVisibility', 'off');
     end
-    plot(ax, [tJump tJump], [0.5 n+0.5], ':', 'Color', C.jump, 'LineWidth', 1.25, 'HandleVisibility', 'off');
+    byPar = strcmp(getSetting(s0, 'jumpRule', 'displacement'), 'parameters');
+    if ~byPar
+        plot(ax, [tJump tJump], [0.5 n+0.5], ':', 'Color', C.jump, 'LineWidth', 1.25, 'HandleVisibility', 'off');
+    end
     for r = 1:n
         plot(ax, [T.maxJump_vox(r) T.maxDisplacement_vox(r)], [r r], '-', 'Color', [0.85 0.85 0.84], 'HandleVisibility', 'off');
     end
     plot(ax, T.maxJump_vox, y, 'd', 'MarkerEdgeColor', C.jump, 'MarkerFaceColor', 'w', 'MarkerSize', 6, ...
         'LineWidth', 1.25, 'DisplayName', 'largest jump between anchors');
+    if byPar                                            % over the mm / rad limits: filled
+        m = T.nJumpAnchors > 0;
+        plot(ax, T.maxJump_vox(m), y(m), 'd', 'MarkerEdgeColor', C.jump, 'MarkerFaceColor', C.jump, 'MarkerSize', 6, ...
+            'LineWidth', 1.25, 'DisplayName', sprintf('jump over %s (filled)', jumpText(s0)));
+    end
     for c = 1:3
         m = cat == c;
         plot(ax, T.maxDisplacement_vox(m), y(m), 'o', 'MarkerFaceColor', catCols{c}, 'MarkerEdgeColor', 'w', ...
@@ -130,8 +146,12 @@ function drawCohort(T, cat, Dm, Ex, zs, S, tLow, tJump, tHigh, s0, keys, missing
     xlim(ax, [0 xm]);  ylim(ax, [0.5 n+0.5]);  styleAx(ax, C);  ax.XGrid = 'on';  ax.YGrid = 'off';
     xlabel(ax, 'voxels (displacement components / voxel size)');
     legend(ax, 'Location', 'southoutside', 'NumColumns', 2, 'Box', 'off', 'FontSize', 9);
-    title(ax, sprintf('Per subject (sorted): thresholds low %.2g, high %.2g (dashed), jump %.2g (dotted)', tLow, tHigh, tJump), ...
-        'FontWeight', 'normal', 'Color', C.ink, 'FontSize', 10);
+    if byPar
+        ttl = sprintf('Per subject (sorted): thresholds low %.2g, high %.2g (dashed); jumps over %s filled', tLow, tHigh, jumpText(s0));
+    else
+        ttl = sprintf('Per subject (sorted): thresholds low %.2g, high %.2g (dashed), jump %.2g (dotted)', tLow, tHigh, tJump);
+    end
+    title(ax, ttl, 'FontWeight', 'normal', 'Color', C.ink, 'FontSize', 10);
 
     % --- per subject and frame: displacement from frame 0 ---
     ax = nexttile(tTop, [1 4]);  hold(ax, 'on');
@@ -170,7 +190,7 @@ function drawCohort(T, cat, Dm, Ex, zs, S, tLow, tJump, tHigh, s0, keys, missing
     xlim(ax, t([1 end]));  ylim(ax, [0 112]);  styleAx(ax, C);
     vl(ax, tLow, sprintf('low %.2g: %d of %d corrected', tLow, nnz(T.maxDisplacement_vox >= tLow), n), C, 0.99);
     vl(ax, tHigh, sprintf('high %.2g: %d of %d', tHigh, nnz(T.maxDisplacement_vox > tHigh), n), C, 0.93);
-    vl(ax, tJump, sprintf('jump %.2g: %d of %d', tJump, nnz(T.maxJump_vox > tJump), n), C, 0.87);
+    if ~byPar, vl(ax, tJump, sprintf('jump %.2g: %d of %d', tJump, nnz(T.maxJump_vox > tJump), n), C, 0.87); end
     xlabel(ax, 'threshold (voxels)');  ylabel(ax, '% of subjects');
     legend(ax, 'Location', 'southoutside', 'Box', 'off', 'FontSize', 9);
     title(ax, 'Subjects above a threshold', 'FontWeight', 'normal', 'Color', C.ink, 'FontSize', 10);
@@ -184,7 +204,7 @@ function drawCohort(T, cat, Dm, Ex, zs, S, tLow, tJump, tHigh, s0, keys, missing
     plot(ax, t, pj, '-', 'Color', C.jump, 'LineWidth', 2, 'DisplayName', 'in motion (jump between its anchors > t)');
     plot(ax, t, pd, '-', 'Color', C.high, 'LineWidth', 2, 'DisplayName', 'high (displacement from frame 0 > t)');
     xlim(ax, t([1 end]));  ylim(ax, [0 max([pj pd 1])*1.15]);  styleAx(ax, C);
-    vl(ax, tJump, sprintf('jump %.2g: %.1f%%', tJump, 100*sum(Jf > tJump)/nSw), C, 0.99);
+    if ~byPar, vl(ax, tJump, sprintf('jump %.2g: %.1f%%', tJump, 100*sum(Jf > tJump)/nSw), C, 0.99); end
     vl(ax, tHigh, sprintf('high %.2g: %.1f%%', tHigh, 100*sum(Df > tHigh)/nSw), C, 0.93);
     xlabel(ax, 'threshold (voxels)');  ylabel(ax, '% of sweep frames, all subjects');
     legend(ax, 'Location', 'southoutside', 'Box', 'off', 'FontSize', 9);
@@ -202,13 +222,19 @@ function drawCohort(T, cat, Dm, Ex, zs, S, tLow, tJump, tHigh, s0, keys, missing
         sprintf('Frames excluded:  %d of %d  (%.1f%%)', sum(T.nExcluded), sum(T.nFrames), 100*sum(T.nExcluded)/sum(T.nFrames)), ...
         sprintf('Subjects with a repetition dropped:  %d', nRep), '', ...
         sprintf('Largest displacement: median %.2f, max %.2f voxels', median(T.maxDisplacement_vox), max(T.maxDisplacement_vox)), ...
-        sprintf('Largest jump: median %.2f, max %.2f voxels', median(T.maxJump_vox), max(T.maxJump_vox)), ''};
+        sprintf('Largest jump: median %.2f, max %.2f voxels', median(T.maxJump_vox), max(T.maxJump_vox))};
+    if any(isfinite(T.maxJumpTrans_mm))
+        tm = getSetting(s0, 'jumpTransMM', 2);  tr = getSetting(s0, 'jumpRotRad', 0.04);
+        L{end+1} = sprintf('Largest change between anchors: %.2f mm, %.3f rad', max(T.maxJumpTrans_mm), max(T.maxJumpRot_rad));
+        L{end+1} = sprintf('  subjects over %g mm or %g rad:  %d', tm, tr, nnz(T.maxJumpTrans_mm > tm | T.maxJumpRot_rad > tr));
+    end
+    L{end+1} = '';
     if isscalar(keys)
         L{end+1} = 'Settings: the same for every subject';
     else
         L{end+1} = sprintf('\\color[rgb]{0.84,0.27,0.25}Settings differ: %d combinations (see the csv)', numel(keys));
     end
-    L{end+1} = sprintf('  low %g;  jump %g (%s);  high %g (%s)', s0.threshLow, s0.jumpThresh, s0.jumpAction, s0.threshHigh, s0.highAction);
+    L{end+1} = sprintf('  low %g;  jump %s (%s);  high %g (%s)', s0.threshLow, jumpText(s0), s0.jumpAction, s0.threshHigh, s0.highAction);
     L{end+1} = sprintf('  repetition dropped above %g;  anchors dTE \\leq %g ms', s0.repDropFrac, s0.anchorMaxDTE_ms);
     if ~isempty(missing)
         L{end+1} = '';
@@ -259,6 +285,24 @@ function v = nanIfMissing(S, f)
 end
 
 function v = pick(a, b), if isempty(a), v = b; else, v = a; end, end
+
+function v = getSetting(s, f, default)
+    if isfield(s, f), v = s.(f); else, v = default; end
+end
+
+function v = maxField(s, f)
+    % largest value of an anchor list, NaN if the decision file predates it
+    if isfield(s, f), v = max([s.(f)(:); 0]); else, v = NaN; end
+end
+
+function t = jumpText(s)
+    % the jump threshold as text: voxels, or the mm / rad limits of the parameters rule
+    if strcmp(getSetting(s, 'jumpRule', 'displacement'), 'parameters')
+        t = sprintf('%g mm / %g rad', getSetting(s, 'jumpTransMM', 2), getSetting(s, 'jumpRotRad', 0.04));
+    else
+        t = sprintf('%g', s.jumpThresh);
+    end
+end
 
 function styleAx(ax, C)
     set(ax, 'Box', 'off', 'TickDir', 'out', 'XColor', C.ink2, 'YColor', C.ink2, ...

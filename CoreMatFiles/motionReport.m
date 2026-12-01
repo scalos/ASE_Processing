@@ -32,6 +32,9 @@ function R = motionReport(sessDir, opts)
         opts.threshLow (1,1) double = 0.3
         opts.jumpThresh (1,1) double = 0.5
         opts.jumpAction (1,:) char = 'exclude'
+        opts.jumpRule (1,:) char = 'displacement'
+        opts.jumpTransMM (1,1) double = 2
+        opts.jumpRotRad (1,1) double = 0.04
         opts.threshHigh (1,1) double = 1.0
         opts.highAction (1,:) char = 'exclude'
         opts.repDropFrac (1,1) double = 0.5
@@ -97,12 +100,16 @@ function R = decideHere(sessDir, opts)
         cfg = {'anchorMaxDTE', s.anchorMaxDTE_ms, 'threshLow', s.threshLow, 'jumpThresh', s.jumpThresh, ...
                'jumpAction', s.jumpAction, 'threshHigh', s.threshHigh, 'highAction', s.highAction, ...
                'repDropFrac', s.repDropFrac, 'applyInterp', s.applyInterp};
+        if isfield(s, 'jumpRule')                          % decision schema >= 2
+            cfg = [cfg, {'jumpRule', s.jumpRule, 'jumpTransMM', s.jumpTransMM, 'jumpRotRad', s.jumpRotRad}];
+        end
         am = F(opts.anchorMatName);  ap = F(opts.anchorParName);
         [mask, label] = pickMask(sessDir, opts, J.brainMask);
     else
         cfg = {'anchorMaxDTE', opts.anchorMaxDTE, 'threshLow', opts.threshLow, 'jumpThresh', opts.jumpThresh, ...
                'jumpAction', opts.jumpAction, 'threshHigh', opts.threshHigh, 'highAction', opts.highAction, ...
-               'repDropFrac', opts.repDropFrac};
+               'repDropFrac', opts.repDropFrac, 'jumpRule', opts.jumpRule, 'jumpTransMM', opts.jumpTransMM, ...
+               'jumpRotRad', opts.jumpRotRad};
         [dTE, ~, ~, info] = readASEHeader(F('ase_hdr.json'));
         sw = 1:info.nSweep*info.nReps;  an = sw(dTE(sw) <= opts.anchorMaxDTE) - 1;
         h = jsondecode(fileread(F('ase_hdr.json')));  e = h.echos;  if iscell(e), e = e{1}; else, e = e(1); end
@@ -191,19 +198,37 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
 
     % --- jumps between consecutive anchors ---
     ax = axes(f, 'Position', pos.J);  hold(ax, 'on');
-    yl = [0 1.15*max([R.J; s.jumpThresh])];
+    % displacement rule: J (voxels) against jumpThresh; parameters rule (An's lab): the larger of
+    % translation / jumpTransMM and rotation / jumpRotRad against 1
+    byPar = strcmp(s.jumpRule, 'parameters');
+    if byPar, jv = R.jumpScore;  jt = 1;  else, jv = R.J;  jt = s.jumpThresh; end
+    yl = [0 1.15*max([jv; jt])];
     zband(ax, zs, yl, C);  runBands(ax, inMotion, yl, C.jump);
     for k = 2:numel(an)
-        c = C.int;  if R.J(k) > s.jumpThresh, c = C.jump; end
+        c = C.int;  if R.isJump(k), c = C.jump; end
         x0 = an(k-1) + 0.6;  x1 = an(k) - 0.6;
-        patch(ax, [x0 x1 x1 x0], [0 0 R.J(k) R.J(k)], c, 'EdgeColor', 'none', 'HandleVisibility', 'off');
+        patch(ax, [x0 x1 x1 x0], [0 0 jv(k) jv(k)], c, 'EdgeColor', 'none', 'HandleVisibility', 'off');
+        if byPar && R.isJump(k)                            % which limit was exceeded
+            lim = 'rot';  if R.jumpTrans_mm(k)/s.jumpTransMM >= R.jumpRot_rad(k)/s.jumpRotRad, lim = 'trans'; end
+            text(ax, (x0+x1)/2, jv(k), lim, 'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom', ...
+                'FontSize', 8, 'Color', C.ink2);
+        end
     end
-    plot(ax, [-1 nF], s.jumpThresh*[1 1], '--', 'Color', C.ink2, 'LineWidth', 0.75, 'HandleVisibility', 'off');
-    xlim(ax, [-1 nF]);  ylim(ax, yl);  ylabel(ax, {'jump between', 'anchors (voxels)'});  styleAx(ax, C);
+    plot(ax, [-1 nF], jt*[1 1], '--', 'Color', C.ink2, 'LineWidth', 0.75, 'HandleVisibility', 'off');
+    xlim(ax, [-1 nF]);  ylim(ax, yl);  styleAx(ax, C);
+    if byPar
+        ylabel(ax, {'jump / limit', sprintf('(%.3g mm, %.3g rad)', s.jumpTransMM, s.jumpRotRad)});
+        ttl = 'Largest parameter change between consecutive anchors, as a fraction of its limit';
+        tl = sprintf('in motion above 1 (%s)', s.jumpAction);
+    else
+        ylabel(ax, {'jump between', 'anchors (voxels)'});
+        ttl = 'Displacement between consecutive anchors';
+        tl = sprintf('in motion above %.2g (%s)', s.jumpThresh, s.jumpAction);
+    end
     xticks(ax, xt);  ax.XTickLabel = [];
     note = '';  if strcmp(R.decision, 'none'), note = ' (applied only when the run is corrected)'; end
-    title(ax, ['Displacement between consecutive anchors' note], 'FontWeight', 'normal', 'Color', C.ink, 'FontSize', 10);
-    threshLabels(ax, nF, s.jumpThresh, {sprintf('in motion above %.2g (%s)', s.jumpThresh, s.jumpAction)}, C);
+    title(ax, [ttl note], 'FontWeight', 'normal', 'Color', C.ink, 'FontSize', 10);
+    threshLabels(ax, nF, jt, {tl}, C);
 
     % --- flag (possible issue with the frame) and action (what was done with it) ---
     % flags: in motion (jump between its anchors) and/or high (displacement from frame 0)
@@ -317,11 +342,17 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
     gap = max(diff(an));  if isempty(gap), gap = NaN; end
     grey = '\color[rgb]{0.32,0.32,0.31}';
     rep = 'none';  if ~isempty(R.repDropped), rep = strjoin(string(R.repDropped), ', '); end
+    if strcmp(s.jumpRule, 'parameters')
+        jumpLine = sprintf('In motion:  > %.3g mm or %.3g rad  \\rightarrow  %s  (%d frames)', ...
+            s.jumpTransMM, s.jumpRotRad, s.jumpAction, nJ);
+    else
+        jumpLine = sprintf('In motion:  jump > %.2g voxels  \\rightarrow  %s  (%d frames)', s.jumpThresh, s.jumpAction, nJ);
+    end
     L = {sprintf('\\bf%s\\rm', head), sub, '', ...
         sprintf('Max displacement:  \\bf%.2f voxels\\rm  (frame %d);  %.2f mm', R.metric, R.worstFrame, R.metric_mm), ...
         sprintf('Voxel:  %.2f \\times %.2f \\times %.2f mm', R.voxel_mm), '', ...
         sprintf('No correction below:  %.2g voxels', s.threshLow), ...
-        sprintf('In motion:  jump > %.2g voxels  \\rightarrow  %s  (%d frames)', s.jumpThresh, s.jumpAction, nJ), ...
+        jumpLine, ...
         sprintf('High motion:  > %.2g voxels  \\rightarrow  %s  (%d frames)', s.threshHigh, s.highAction, nH), ...
         sprintf('Repetition dropped (> %.0f%% of it excluded):  %s', 100*s.repDropFrac, rep), '', ...
         sprintf('Anchors:  dTE \\leq %g ms,  %d frames,  largest gap %d frames%s', s.anchorMaxDTE, numel(an), gap, tsec(gap, TR)), ...

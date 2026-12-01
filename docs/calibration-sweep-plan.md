@@ -144,7 +144,7 @@ Several units can run at the same time if cores and MATLAB licences allow, becau
 
 ## 6. Implementation steps
 
-0. An's-lab jump rule in the motion stage ([motion-correction-plan.md](motion-correction-plan.md), step 6).
+0. An's-lab jump rule in the motion stage ([motion-correction-plan.md](motion-correction-plan.md), step 6). *Done 2026-12-01.* Before stage 1 on the cluster: one `asePreProcess.sh` run of the cohort (decision only, schema 2) to fill the new cohort CSV columns.
 1. Sweep spec format and `aseSweep.sh` (expansion, skip logic, manifest, progress and timing, `--status`), tested on `testData` with a two-condition fit-only sweep.
 2. Stage 1 prep (corrected image set, per-condition decision and frame use) and sharing identical units.
 3. Metric functions and `aseSweepCollect.m`, starting with the stage 1 metrics; unit tests on a synthetic session.

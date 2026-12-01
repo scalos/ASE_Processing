@@ -28,6 +28,8 @@ Every setting lives in `BashFiles/ase_config.json`. Precedence: script defaults 
 | `motionAnchorMaxDTE` | 8 | `anchors`: sweep frames with dTE ≤ this (ms) are registered (8 ms: 18 frames, one every 5) |
 | `motionThreshLow` | 0.3 (placeholder) | `anchors`: largest brain displacement from frame 0 (voxels: each component / voxel size) below this → no correction and no exclusion; the raw frames are used |
 | `motionJumpThresh`, `motionJumpAction` | 0.5 (placeholder), `exclude` | displacement between consecutive anchors above this → the frames strictly between them are "in motion": `exclude` or `correct` |
+| `motionJumpRule` | `displacement` | how a jump between consecutive anchors is detected: `displacement` (`motionJumpThresh`, voxels) or `parameters` (An's lab: any translation dS / dL / dP changes by more than `motionJumpTransMM` or any rotation by more than `motionJumpRotRad`) |
+| `motionJumpTransMM`, `motionJumpRotRad` | 2, 0.04 | limits of the `parameters` rule, in mm and radians (An's lab: 2 mm, and 0.04 rad = 2 mm at 50 mm radius) |
 | `motionThreshHigh`, `motionHighAction` | 1.0 (placeholder), `exclude` | frames displaced more than this from frame 0 (in motion or settled) → `exclude` or `correct` |
 | `motionRepDropFrac` | 0.5 | a repetition with more than this fraction of its sweep frames excluded is dropped whole |
 | `motionReportName` | `motion_report.png` | `anchors`: the per-subject motion figure (`CoreMatFiles/motionReport.m`), redrawn whenever the decision is; empty = none |

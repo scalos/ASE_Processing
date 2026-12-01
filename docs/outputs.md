@@ -20,7 +20,7 @@
 | `ase_frame_use.1D` | 7 | `anchors`: one 0/1 per frame (1 = use); in-motion, high-motion and dropped-repetition frames are 0 |
 | `motion_report.png` | 7 | `anchors`: motion figure (displacement and jumps against the thresholds; per frame, its flag (in motion / high) and action (not corrected / corrected / excluded); parameters, displacement map, decision) |
 | `ase_e1_mc_full_mat.aff12.1D`, `ase_e1_mc_full.1D` | 7 | `motionReportFullReg=true` only: every echo-1 frame registered, for the report's comparison |
-| `ase_motion_decision.json` | 7 | `anchors`: the decision (`none` / `correct`), the metric and worst frame, the displacement and jump at each anchor, the flagged and excluded frames, the brain mask used, the settings, and the recorded inputs (`sigA`, `sigB`) that decide reruns |
+| `ase_motion_decision.json` | 7 | `anchors`: the decision (`none` / `correct`), the metric and worst frame, the displacement and jump at each anchor (voxels; also the largest translation (mm) and rotation (rad) change since the previous anchor, and the anchors with a jump under the chosen `jumpRule`), the flagged and excluded frames, the brain mask used, the settings, and the recorded inputs (`sigA`, `sigB`) that decide reruns |
 | `anat_fs_aparc_aseg_ase.nii.gz`, `anat_fs_wmparc_ase.nii.gz`, `anat_fs_bstem_ase.nii.gz` | 8 | segmentations in ASE space (on the 1 mm anatomical grid; ROI membership is sub-sampled from these) |
 | `anat_fs_xvent_mask_ase.nii.gz` | 9 | tissue fraction on the ASE grid, used for the CSF criterion |
 
@@ -31,7 +31,7 @@ With the legacy `anatSource=afni`, stage 4 instead copies `anat_fs_*_al.nii.gz` 
 | file | contents |
 |---|---|
 | `motion_cohort.png` | motion across the cohort: per subject, largest displacement and jump against the thresholds, displacement per frame, calibration curves for the thresholds, summary (`motionCohortReportName`) |
-| `motion_cohort.csv` | one row per subject: decision, largest displacement (voxels, mm), largest jump, worst frame, frames excluded, repetitions dropped, brain mask, settings |
+| `motion_cohort.csv` | one row per subject: decision, largest displacement (voxels, mm), largest jump (voxels), largest translation (mm) and rotation (rad) change between anchors, jump rule and the number of anchors with a jump, worst frame, frames excluded, repetitions dropped, brain mask, settings |
 
 ## Fit run (`<subject>/session_ase/fits/<timestamp>[_<tag>]/`, prefix `ase_fit_results`)
 
