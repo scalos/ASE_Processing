@@ -8,6 +8,8 @@
 
 This plan replaces Phases 1–4 of [calibration-plan.md](calibration-plan.md); that file is kept for its history, decisions and log.
 
+**Metric definitions:** [calibration-metrics.md](calibration-metrics.md).
+
 **Goal:** choose the motion, z-shim and quality defaults for the o2co2 cohort from measured effects, not from one subject. Do this by running the cohort under many settings (conditions), measuring each condition with a fixed set of metrics, and comparing.
 
 ## 1. Principles (agreed 2026-12-01)
