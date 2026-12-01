@@ -349,8 +349,15 @@ function drawSweep(M, conds, ref, name, file)
         cmp = 'absolute';  unit = '';
         if ~isempty(ii), cmp = I.compare{ii}; unit = I.unit{ii}; end
         scale = 1;  if strcmp(cmp, 'relative'), scale = 100; end
+        % drawing order: row banding, grid, zero line -> median bars -> subject markers
+        xa = M.paired(sel) * scale;  xa = [xa(isfinite(xa)); 0];   % padded range, 0 included
+        pad = 0.06 * max(max(xa) - min(xa), eps(1));
+        set(ax, 'XLim', [min(xa) - pad, max(xa) + pad], 'YLim', [0.4 nC+0.6]);
         for c = 2:2:nC                                    % light banding: rows are easier to follow
             patch(ax, [-1e9 1e9 1e9 -1e9], c + [-0.5 -0.5 0.5 0.5], [0.965 0.965 0.96], 'EdgeColor', 'none');
+        end
+        for t = ax.XTick                                  % grid drawn as lines, so it stays behind the data
+            plot(ax, [t t], [0.4 nC+0.6], '-', 'Color', C.grid, 'LineWidth', 0.5);
         end
         if ~strcmp(cmp, 'absolute'), plot(ax, [0 0], [0.4 nC+0.6], '-', 'Color', C.ink2, 'LineWidth', 0.75); end
         for c = 1:nC                                      % medians first: the subjects are drawn on top
@@ -366,11 +373,8 @@ function drawSweep(M, conds, ref, name, file)
                     'MarkerEdgeColor', col(k,:)*0.6, 'LineWidth', 0.5);
             end
         end
-        xa = M.paired(sel) * scale;  xa = [xa(isfinite(xa)); 0];   % padded range, 0 included
-        pad = 0.06 * max(max(xa) - min(xa), eps(1));
-        set(ax, 'YDir', 'reverse', 'YLim', [0.4 nC+0.6], 'XLim', [min(xa) - pad, max(xa) + pad], 'YTick', 1:nC, ...
-            'TickDir', 'out', 'Box', 'off', 'FontSize', 9, 'XColor', C.ink2, 'YColor', C.ink2, 'XGrid', 'on', ...
-            'GridColor', C.grid, 'GridAlpha', 1, 'Layer', 'top');
+        set(ax, 'YDir', 'reverse', 'XTickMode', 'manual', 'YTick', 1:nC, 'TickDir', 'out', 'Box', 'off', ...
+            'FontSize', 9, 'XColor', C.ink2, 'YColor', C.ink2, 'XGrid', 'off', 'Layer', 'top');
         if cc == 0
             ax.YTickLabel = cellstr(conds);  ax.TickLabelInterpreter = 'none';
         else
