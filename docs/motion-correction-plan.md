@@ -123,6 +123,33 @@ Direction (pending discussion with the PI):
 
 **Later, only if a subject needs it:** keep the largest group of frames whose positions agree within `motionThreshHigh` (instead of always measuring from frame 0); a data check of the new steady state from same-dTE pairs across repetitions.
 
+## Three-subject comparison (2026-12-01)
+
+Requested by the PI: motion correction on and off for a subject with slow drift (mdh198_250412), one with jumps (bch044_250809) and one with little motion (bch046_250816). Spec `calibration/sweeps/pi-motion-3subj.json` (run on the cluster with `aseSweep.sh --collect`), report `Scripts/motionComparisonReport.m`; metric definitions in [calibration-metrics.md](calibration-metrics.md). All three conditions with the high-motion rule off (3 voxels):
+- `noMC`: no correction (lower threshold 3 voxels, above mdh198's 2.1); the reference;
+- `MC`: every frame corrected, none excluded (jump threshold 10 voxels);
+- `anlab`: corrected, frames between anchors excluded when a parameter changes by more than 2 mm / 0.04 rad.
+
+**An's rule excluded no frames in any of the three subjects** (bch044's largest jump, 1.11 voxels, stays under 2 mm / 0.04 rad), so `anlab` is identical to `MC` here.
+
+**Fit quality, `MC` against `noMC`** ([table](figures/motion/fitQuality_3subj.csv)):
+
+| subject | motion (largest displacement / jump, voxels) | long residual | long residual, CSF border | short residual | repetition mismatch echo 1 / 2 |
+|---|---|---|---|---|---|
+| mdh198 (drift) | 2.10 / 0.69 | −32% | −41% | −33% | −38% / −35% |
+| bch044 (jumps) | 1.51 / 1.11 | −16% | −19% | −20% | −23% / −20% |
+| bch046 (little) | 0.24 / 0.14 | −6% | −8% | −7% | −10% / −12% |
+
+Correction makes the data fit the model much better, and the gain grows with motion; the repetition mismatch (no fit involved) falls by more than a third for mdh198.
+
+**Regional values change little.** ROI fits of whole WM / GM: OEF within ±1.1% for all three (mdh198 WM 0.266 → +0.9%, bch044 GM 0.387 → +0.6%); R2 up to +2.6% (mdh198), R2′ within ±1.6%, vCBV down to −2.5% (mdh198 WM). The brainstem moves more (bch044 R2′ +3.6%, vCBV +2.5%). Median |ΔOEF| over the 160 ROIs: 0.0047 (mdh198), 0.0027 (bch044), 0.0006 (bch046); mdh198 loses a finite OEF in 2 ROIs. Reading: misalignment mostly adds scatter that cancels in averages over large regions; the benefit should show at the voxel level and in small or inferior ROIs more than in whole-WM / GM values.
+
+![Motion correction, three subjects](figures/motion/motion_comparison_3subj.png)
+
+*Per subject: % change against `noMC` of OEF, R2, R2′ and vCBV (ROI fits; reference values in brackets) and of the fit-quality metrics.*
+
+The same run also showed how much the two regional summaries (ROI fit vs voxel median) differ, far more than correction changes either: see [roi-vs-voxel-report.md](roi-vs-voxel-report.md).
+
 ## Anchor check (bch046, 2026-11-25)
 
 Displacement = largest over brain voxels (3dAutomask of `ase_base`), in voxels, all relative to frame 0.
