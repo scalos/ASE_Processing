@@ -33,6 +33,7 @@ bash BashFiles/aseSweep.sh --spec calibration/sweeps/<name>.json --dryRun   # pl
 bash BashFiles/aseSweep.sh --spec calibration/sweeps/<name>.json            # run (rerunnable)
 bash BashFiles/aseSweep.sh --status <name>                                  # progress, from another terminal
 bash BashFiles/aseSweep.sh --status <name> --collect                        # metrics, summaries, figure (<sweep>/metrics)
+bash BashFiles/aseManageSessions.sh --sweep <name>                          # what removing a sweep would free (add --delete)
 
 # 4. group statistics per ROI (subjects from cov_table_ase), painted onto a template
 bash BashFiles/aseFit.sh --tag calib1                          # tag the runs to use

@@ -168,6 +168,23 @@ function P = aseSweepPlan(specFile, opts)
             'overrides', ov, 'args', {[args, extra]});
     end
 
+    % ---------- tags must be unique across the sweeps of allSubjDir ----------
+    % (sweep a / condition b-c and sweep a-b / condition c would both be sw-a-b-c, and each would take
+    % the other's runs as its own)
+    others = dir(fullfile(root, opts.sweepRoot, '*', 'plan.tsv'));
+    for i = 1:numel(others)
+        [~, on] = fileparts(others(i).folder);
+        if strcmp(on, spec.name), continue, end
+        o = readPlan(fullfile(others(i).folder, 'plan.tsv'));
+        clash = intersect({U.tag}, o.tag);
+        assert(isempty(clash), 'Tag(s) %s already belong to sweep %s; rename the sweep or the condition(s).', ...
+            strjoin(clash, ', '), on);
+    end
+    if isMotion                                        % links would clash with the image-set names
+        bad = intersect({U.name}, {'corr','raw'});
+        assert(isempty(bad), 'Condition name(s) %s are reserved in motion sweeps (image sets).', strjoin(bad, ', '));
+    end
+
     % ---------- changed conditions ----------
     planFile = fullfile(sweepDir, 'plan.tsv');
     if isfile(planFile)

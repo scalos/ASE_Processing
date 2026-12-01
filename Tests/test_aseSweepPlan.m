@@ -82,6 +82,13 @@ function testChangedConditionRefused(tc)
     tc.verifyEqual(numel(L), 3);
 end
 
+function testTagClashAcrossSweeps(tc)
+    plan(struct('name','aa','subjects',{{'x'}},'conditions',{{struct('name','b-c','fit',struct())}}));
+    tc.verifyError(@() plan(struct('name','aa-b','subjects',{{'x'}},'conditions',{{struct('name','c','fit',struct())}})), ...
+        ?MException);                                          % both sw-aa-b-c
+    plan(struct('name','aa-b','subjects',{{'x'}},'conditions',{{struct('name','d','fit',struct())}}));   % fine
+end
+
 function testInvalidSpecs(tc)
     tc.verifyError(@() plan(struct('name','bad name','subjects',{{'x'}})), ?MException);
     tc.verifyError(@() plan(struct('name','t7','subjects',{{'x'}}, 'conditions', ...
