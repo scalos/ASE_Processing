@@ -1,0 +1,38 @@
+function makeRegionSeg(allSubjDir, subjects, opts)
+% makeRegionSeg  Write each subject's WM / GM / BS segmentation for ROI fits of whole regions:
+% <subject>/<aseSubjDir>/anat_fs_wmgmbs_ase.nii.gz, on the same 1 mm grid (and header) as
+% anat_fs_aparc_aseg_ase.nii.gz (or the afni route's _al_ase), codes from
+% calibration/luts/wmgmbs_lut.txt:
+%   60001 WM : 2, 41 (cerebral white matter)
+%   60002 GM : cortex 3, 42, 1000-2999 (aparc) and deep GM 10 11 12 13 17 18 26 28 / 49 50 51 52
+%              53 54 58 60 (thalamus, caudate, putamen, pallidum, hippocampus, amygdala, accumbens,
+%              ventral DC; left / right)
+%   60003 BS : 16 (Brain-Stem)
+% Use it in a fit with aseFit.sh --segNames "...,anat_fs_wmgmbs" --segLUTs "...,<repo>/calibration/luts/wmgmbs_lut.txt".
+%
+%   makeRegionSeg('/path/to/ase', ["mdh198_250412","bch044_250809","bch046_250816"])
+    arguments
+        allSubjDir (1,:) char
+        subjects string
+        opts.aseSubjDir (1,:) char = 'session_ase'
+        opts.outName (1,:) char = 'anat_fs_wmgmbs_ase.nii.gz'
+    end
+    for s = subjects(:)'
+        sd = fullfile(allSubjDir, char(s), opts.aseSubjDir);
+        src = fullfile(sd, 'anat_fs_aparc_aseg_ase.nii.gz');
+        if ~isfile(src), src = fullfile(sd, 'anat_fs_aparc_aseg_al_ase.nii.gz'); end
+        if ~isfile(src), warning('makeRegionSeg:missing', '%s: no aparc+aseg in ASE space; skipped.', s); continue, end
+        info = niftiinfo(src);
+        a = round(double(niftiread(info)));
+        out = zeros(size(a), 'int32');
+        out(ismember(a, [2 41])) = 60001;
+        out(ismember(a, [3 42]) | (a >= 1000 & a < 3000) | ...
+            ismember(a, [10 11 12 13 17 18 26 28 49 50 51 52 53 54 58 60])) = 60002;
+        out(a == 16) = 60003;
+        info.Datatype = 'int32';  info.BitsPerPixel = 32;
+        info.MultiplicativeScaling = 1;  info.AdditiveOffset = 0;
+        f = fullfile(sd, opts.outName);
+        niftiwrite(out, regexprep(f, '\.gz$', ''), info, 'Compressed', true);
+        fprintf('%s: wrote %s (WM %d, GM %d, BS %d voxels at 1 mm)\n', s, f, nnz(out == 60001), nnz(out == 60002), nnz(out == 60003));
+    end
+end

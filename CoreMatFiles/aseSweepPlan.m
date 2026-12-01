@@ -15,7 +15,7 @@ function P = aseSweepPlan(specFile, opts)
 %   expectedSecPerSubject time per subject for the ETA until one is measured (default 60)
 %   reference             condition the metrics compare against (aseSweepCollect; default: the first)
 %   aseFitArgs            extra aseFit.sh arguments for every unit, e.g. ["--segLUTs", "%ALLSUBJDIR%/x.txt"]
-%                         (%ALLSUBJDIR% is replaced by allSubjDir)
+%                         (%ALLSUBJDIR% is replaced by allSubjDir, %REPO% by this repository)
 %   baseline              {"fit": {...}}: fit overrides shared by every condition
 %   conditions            [{"name": "...", "fit": {...}}, ...]: fit overrides merged onto the baseline
 %                         (nested blocks such as "quality" merge key by key)
@@ -144,7 +144,7 @@ function P = aseSweepPlan(specFile, opts)
     % ---------- units ----------
     extra = {};
     if isfield(spec, 'aseFitArgs'), extra = cellstr(string(spec.aseFitArgs)); end
-    extra = strrep(extra(:)', '%ALLSUBJDIR%', root);
+    extra = strrep(strrep(extra(:)', '%ALLSUBJDIR%', root), '%REPO%', repo);
     secPer = 60;  if isfield(spec, 'expectedSecPerSubject'), secPer = spec.expectedSecPerSubject; end
     nC = numel(conds);
     U = struct('name', {}, 'tag', {}, 'fit', {}, 'motion', {}, 'overrides', {}, 'args', {});

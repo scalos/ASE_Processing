@@ -19,7 +19,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
 % Regions: brain (ase_brain_mask); csfBorder (brain tissue, xvent = 1, next to non-tissue brain voxels
 % in-plane); inferior (lowest third of the brain's slices); wm (aseg 2 / 41) and cortex (aseg 3 / 42,
 % aparc 1000-2999), where each covers at least half of the ASE voxel (asegOccupancy: the segmentation
-% is on the 1 mm grid).
+% is on the 1 mm grid); gm (cortex + deep GM) and bs (aseg 16) the same way (codes: calibration/luts/README.md).
 % Per-subject values are also compared with the reference condition of the same subject (relative:
 % value / reference - 1; difference: value - reference), since subjects differ far more than
 % conditions do.
@@ -227,6 +227,8 @@ function ctx = subjectContext(subj, sd, runs, opts)
         occ = asegOccupancy(ag, hi);
         R.wm = occ.wm(ctx.brainIdx) >= 0.5;
         R.cortex = occ.cortex(ctx.brainIdx) >= 0.5;
+        R.gm = occ.gm(ctx.brainIdx) >= 0.5;            % cortex + deep GM
+        R.bs = occ.bs(ctx.brainIdx) >= 0.5;            % aseg 16
     end
     ctx.regions = R;
 end
