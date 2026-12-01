@@ -8,7 +8,8 @@
 | [asesync.md](asesync.md) | the local mirror of the cluster data (`asesync`, `asepull`, `asestatus`, `asefree`): setup, commands, settings; design in [asesync-cluster-mirror-plan.md](asesync-cluster-mirror-plan.md) |
 | [decisions.md](decisions.md) | method decisions (what changed, when, and why) and open questions |
 | [anat-route-report.md](anat-route-report.md) | proposal with evidence: take the anatomy from the FreeSurfer recon instead of the BOLD pipeline's `session_afni_nortc` (one-subject comparison, figures, decisions needed) |
-| [calibration-plan.md](calibration-plan.md) | the cohort calibration of the quality thresholds and correction defaults (in progress): method, phases, export, decisions needed |
+| [calibration-sweep-plan.md](calibration-sweep-plan.md) | the cohort calibration (planning): sweeping motion, z-shim and quality settings in three stages, metrics, sweep tooling, cleanup, compute |
+| [calibration-plan.md](calibration-plan.md) | the earlier calibration plan, superseded by the sweep plan; kept for its decisions and log |
 | [quality-mask-plan.md](quality-mask-plan.md) | the original work order (action plan) for the November 2026 quality-mask build |
 | [motion-correction-plan.md](motion-correction-plan.md) | echo-1 motion estimates follow the τ-dependent ASE contrast: chosen approach (short-τ anchor frames, threshold decision), the bch046 check, the per-subject report (`Scripts/motionReport.m`), and next steps including the preprocessing order |
 | [quality-mask-report.md](quality-mask-report.md) | detailed lab log of the November 2026 quality-mask work and review: all numbers, simulations and checks behind decisions.md |

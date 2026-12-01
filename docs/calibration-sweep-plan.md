@@ -1,0 +1,170 @@
+# Calibration sweep: plan
+
+**Status:** planning (started 2026-12-01, branch `calibration-sweep`). Nothing is built yet. This plan replaces Phases 1–4 of [calibration-plan.md](calibration-plan.md); that file is kept for its history, decisions and log.
+
+**Goal:** choose the motion, z-shim and quality defaults for the o2co2 cohort from measured effects, not from one subject. Do this by running the cohort under many settings (conditions), measuring each condition with a fixed set of metrics, and comparing.
+
+## 1. Principles (agreed 2026-12-01)
+
+1. **Three stages, one after another,** each starting from the previous stage's choices:
+   1. **Motion:** frame use and correction (`motionThreshLow`, `motionJumpThresh`, `motionJumpAction`, …).
+   2. **Z-shim and fit model:** `dBCorr` first; later perhaps `zshim_Fcut` and `tCrit_buffer`.
+   3. **Quality thresholds:** the voxel quality mask.
+
+   The baseline for each stage is the current config, revisited at the start of every stage.
+2. **Compare on the common frame set.** Conditions that exclude frames would otherwise look better simply because the hardest frames are gone (lower residuals, different repetition-noise points). For each subject, the decision metrics of stages 1 and 2 are computed on the frames that *every* condition in the batch keeps:
+   - each condition's fit (coefficient maps) is scored by predicting those frames;
+   - the repetition mismatch uses the same-dTE pairs kept in both repetitions by every condition.
+
+   Frames that every condition excludes are never scored. That is a known limitation.
+3. **No between-subject spread as a target.** The cohort may differ in OEF by age and sex, so the between-subject CV is reported as context only. It is never used to choose a setting.
+4. **No ground truth.** Every metric is a proxy, so each decision rests on several metrics that agree, plus a look at the maps.
+5. **Built for the current cluster, portable to a job service.** Each unit of work (one condition for a list of subjects) is one command line, safe to rerun, writes its own status file, and shares no output files with other units. `aseSweep.sh` runs the units one after another today; submitting each one as a job later changes only that loop. Metric collection is a separate step that runs after all units finish.
+
+## 2. Stages
+
+### Stage 1: motion
+
+**Baseline:** current config with `motionThreshHigh = 3` voxels, so the high-motion rule flags nothing. This keeps repetition 2 and the z-shim block for the drift subjects ([motion-correction-plan.md](motion-correction-plan.md), cohort results).
+
+**Draft grid** (to settle before the first batch):
+
+| setting | values |
+|---|---|
+| `motionThreshLow` | 0, 0.15, 0.3 |
+| `motionJumpThresh` | 0.3, 0.5, 0.75, 1.0 |
+| `motionJumpAction` | exclude, correct |
+| `motionThreshHigh` | 3 (fixed) |
+| `motionRepDropFrac` | 0.5 (fixed; barely matters with the high rule off) |
+
+Every combination of these, plus one **An's-lab condition** for comparison: `motionThreshLow = 0` (every subject corrected, as their `mcflirt` step does), `motionJumpRule = parameters` with 2 mm / 0.04 rad, `motionJumpAction = exclude`, `motionThreshHigh = 3`. This needs the parameter jump rule first ([motion-correction-plan.md](motion-correction-plan.md), implementation step 6). For subjects whose jumps stay under 2 mm / 0.04 rad, the condition reduces to "correct every frame, exclude none"; the cohort CSV's new `maxJumpTrans_mm` / `maxJumpRot_rad` columns will show how many subjects it affects.
+
+**Cheap by design.** The decision only chooses between two image sets per subject:
+- the raw frames;
+- the frames corrected with the interpolated anchor transforms. Those transforms do not depend on any threshold.
+
+So the sweep builds both image sets once per subject. Then, per condition and subject, it writes only a decision and a frame-use file (`aseMotionDecide`, seconds). Conditions that give a subject the same image set and the same frame use are fitted once and shared.
+
+| decision metrics | context |
+|---|---|
+| fit residual on the common frame set: brain, CSF border, inferior third | frames excluded, repetitions dropped, Gz available, points left per regime |
+| repetition mismatch at the same dTE, on the common frames (alignment, independent of the fit) | per-ROI change in OEF / R2′ / vCBV against the baseline |
+| agreement between the two echoes' Gz | data lost per site (bch vs mdh) |
+
+### Stage 2: z-shim and fit model
+
+**Conditions:** `dBCorr` off / on; then, if needed, `zshim_Fcut` and `tCrit_buffer` one at a time.
+
+**Single echo vs both echoes (for comparison with An's lab).** Two conditions show what the second echo contributes:
+- the pipeline fitted with echo 1 only (`aseFit.sh --nEchos 1`). The long regime then has only echo 1's τ ≥ 31 ms, and R2 is unavailable. Whether the current code runs cleanly this way is to be checked on `testData` first;
+- An & Lin's 2003 design (`Scripts/anLin2003DesignFit.m`: echo 1, identical τ averaged, a linear fit over 20–40 ms). It is a separate script, not a pipeline setting, so it runs once per subject. Its xvent file name is still the afni route's `anat_fs_xvent_mask_al_ase` and needs updating for `anatSource = fsrecon`.
+
+Both are compared to the two-echo baseline on ROI values and coverage. They are references, not candidates for the default.
+
+| decision metrics | context |
+|---|---|
+| fit residual on the common frame set, inferior third and susceptibility regions | ROI value shifts in the frontal and temporal regions |
+| ROIs with a finite OEF (coverage) | noise amplification (effective F² weight) |
+| | between-subject CV of ROI OEF |
+
+### Stage 3: quality thresholds
+
+The diagnostic maps come from one fit per subject at the stage 1–2 choices (quality enabled with every diagnostic, `writeRawMaps = true`). Thresholds are then applied to the saved maps with `computeVoxelQuality` itself, with no refitting, so dense grids are cheap. This builds on `Scripts/calibrateQuality.m`. Its default segmentation is still the afni route's `anat_fs_aparc_aseg_al_ase`; with `anatSource = fsrecon` it should be `anat_fs_aparc_aseg_ase`.
+
+**What it uses:**
+- **Calibration tissue:** clean deep WM. The definition is still open: see [calibration-plan.md](calibration-plan.md) on mask size.
+- **Per-criterion target:** about 1% false exclusion (clean-WM p99), and below 10% combined, for every validation subject.
+- **Healthy cohort** (ctrl + mdt), split into calibration and validation halves, with leave-one-subject-out on top.
+
+**An's lab filter, for comparison.** Their README recommends using only voxels whose fitting error is below 30 in ROIs. Their `Error` map is the RMS residual of the full static-dephasing (Bessel) model, in raw signal units (`computeOEF_3e_WithoutDB_mc.m`). Our `imErr` is the same kind of quantity when `normErr = false` (`computeASEError.m`): Bessel-model RMS over the used frames, unnormalized. Stage 3 adds it as a comparison threshold set: `imErr < 30`, alone and next to the calibrated mask, reported with the same metrics. Differences to keep in mind:
+- their data are smoothed (3×3 in-plane) before fitting, which lowers the RMS, so 30 is stricter on our unsmoothed data;
+- their model includes the z-shim sinc factor, and their fitted parameters differ from ours.
+
+So it is a like-for-like rule, not identical numbers. On bch046, their own `Error` < 30 kept 88% of ROI voxels ([AnLab report](../AnLab_Comp/results/report.md)). The stage 3 diagnostic fit writes `imErr` unnormalized (`normErr = false`); the normalized version is the unnormalized one divided by the mean valid signal, so both are available.
+
+| decision metrics | context |
+|---|---|
+| false exclusion in clean deep WM, per criterion and combined, per validation subject | flag rates per tissue, group and site |
+| selection bias: per-ROI change against no mask | ROIs that lose most voxels (`minVoxKept`) |
+| | per-subject spread of each threshold; leave-one-subject-out range; between-subject CV |
+
+## 3. Components
+
+| component | what it does |
+|---|---|
+| **sweep spec** (`calibration/sweeps/<name>.json`, in the repo) | sweep name, stage, subjects (or a cov-table selection), baseline, conditions (name + fit and/or motion overrides), grid shorthand |
+| **`BashFiles/aseSweep.sh`** | expands the spec into units; for each unit runs prep (stage 1: decision and frame use) and `aseFit.sh --tag sw-<sweep>-<cond>` with the overrides; skips units whose run exists with a matching `config_resolved.json`; writes `<sweepDir>/manifest.tsv` (unit, condition, subjects, tag, overrides, status, start, end) |
+| **stage 1 prep** (MATLAB + AFNI) | per subject: the corrected image set (once), and per condition the decision and frame use via `aseMotionDecide` |
+| **metric functions** (`CoreMatFiles/metrics/`, MATLAB) | one interface: `rows = metricX(run, ctx)` → table rows (subject, condition, metric, region, value). `ctx` holds the subject's masks, segmentation, common frame set and baseline run, loaded once and cached |
+| **`aseSweepCollect.m`** | runs every metric over every unit into one long CSV; adds cohort-level summaries (per-site, calibration / validation split, spread); writes a summary figure following the cluster figure rules ([README](README.md#figures-drawn-on-the-cluster)) |
+| **`aseManageSessions.sh`** (renamed from `aseManageFits.sh` and extended) | listing and pruning of fit runs and sweep files in `session_ase/`, below |
+
+### Progress and timing
+
+The log should show at a glance how far a sweep has got and when it will finish:
+- **Per subject** (from `aseFit.sh`'s output): subject k of n, elapsed time.
+- **Per unit:** start, end, duration, subjects fitted / failed; then the running mean time per subject, the estimated end of the unit and of the whole sweep (remaining units × subjects × mean time).
+- **Before any measurement:** the spec carries an expected time per subject (`expectedSecPerSubject`, e.g. 60 s for a full diagnostic fit), replaced by the measured mean as soon as the first subject finishes. Stage 1 prep has its own estimate (the corrected image set, once per subject).
+- **`aseSweep.sh --status <sweep>`:** prints the manifest as a progress table (done / running / failed / pending, durations, estimated finish) without starting anything; usable from another terminal while a sweep runs.
+- **Manifest:** stores each unit's measured durations, so later sweeps can take their expected times from earlier ones.
+
+### Naming and cleanup
+
+Everything a sweep writes carries its name, so pruning can never touch a preprocessing output:
+- fit runs: `fits/<timestamp>_sw-<sweep>-<cond>`;
+- in `session_ase/`: `ase_frame_use_sw-<sweep>-<cond>.1D`, `ase_motion_decision_sw-<sweep>-<cond>.json`, and the stage 1 corrected image set `ase_eK_proc_sw-<sweep>-corr.nii.gz`;
+- per sweep: `<allSubjDir>/sweeps/<sweep>/` (spec copy, manifest, status files, logs, metric tables).
+
+`aseManageSessions.sh` (the renamed `aseManageFits.sh`) gains:
+- `--list` (the default): runs per tag and subject, with sizes;
+- selection by `--tag <glob>`, `--sweep <name>` (which also covers the session-level files above), `--olderThan <date>`, and the existing keep / remove latest N;
+- `--delete`, needed to remove anything; without it, a dry run shows what would go and the space freed.
+
+Fixes on the way:
+- `--rmLatestN` skips subjects with fewer runs than N instead of removing all of their runs;
+- unused `singleSubjDir` / `v`.
+
+## 4. Compute
+
+| item | estimate |
+|---|---|
+| one full diagnostic fit (bch046, measured 2026-12-01 on a laptop) | 26 s including MATLAB start; peak 6.2 GB RAM; up to 4 cores; no GPU |
+| on the cluster, allowing for slower CPUs | about 1 min per subject → 20–30 min per condition (23 subjects) |
+| disk | 75 MB per subject and condition → about 1.7 GB per condition; 2.7 TB free on guasha_004 |
+| stage 1 prep (corrected image set, once per subject) | not measured: AFNI resampling of 2 × 98 frames |
+
+Several units can run at the same time if cores and MATLAB licences allow, because no two units write the same file. `aseFit.sh` names its failure log by the second it starts (`fitASE_failures_<timestamp>.txt`), so concurrent units need their own log prefix.
+
+## 5. Before the first batch
+
+1. **Preprocessing:** most likely current. The full cohort run of 2026-11-30 (motion stage) used `anatSource = fsrecon`, so anatomy, registration, brain mask and segmentations were redone with it. To confirm on the cluster: `grep -L 'anatSource=fsrecon' */session_ase/ase_base_al_mat_settings.txt` prints nothing; every session has `anat_fs_aparc_aseg_ase.nii.gz`; bch045 passes in the newest `prepASE_failures_*.txt`.
+2. After step 0 (the jump rule): one preprocessing pass that only recomputes each motion decision (schema 2; seconds per subject, no registration), which also writes the new cohort CSV columns.
+3. Phase 0 QC: motion and a registration check per subject.
+4. The calibration / validation split and the clean-WM definition wait until stage 3 (decided 2026-12-01).
+
+## 6. Implementation steps
+
+0. An's-lab jump rule in the motion stage ([motion-correction-plan.md](motion-correction-plan.md), step 6).
+1. Sweep spec format and `aseSweep.sh` (expansion, skip logic, manifest, progress and timing, `--status`), tested on `testData` with a two-condition fit-only sweep.
+2. Stage 1 prep (corrected image set, per-condition decision and frame use) and sharing identical units.
+3. Metric functions and `aseSweepCollect.m`, starting with the stage 1 metrics; unit tests on a synthetic session.
+4. `aseManageSessions.sh` (rename `aseManageFits.sh`): listing, selection, dry run.
+5. Stage 3: adapt `calibrateQuality.m` to read sweep runs (and fix its default segmentation); add the `imErr < 30` comparison set.
+6. Comparison references: single-echo pipeline fit; `anLin2003DesignFit.m` updated for the fsrecon file names.
+7. Docs: settings, outputs, README.
+
+## 7. Open decisions
+
+- Stage 1 grid (section 2).
+- How many units to run at once on the cluster: one at a time to start; decide after the first batch's measured times.
+- Clean-WM mask definition, and a more robust rule than p99 for zshimEcho (from the 2026-11-18 test run): at stage 3.
+- Calibration / validation split: at stage 3, after the Phase 0 QC.
+- Whether to move to the Martinos job service (waiting on the help desk).
+
+## 8. Log
+
+| date | step | result |
+|---|---|---|
+| 2026-12-01 | plan started | three stages; common frame set; no between-subject CV target; built for the current cluster, portable to a job service |
+| 2026-12-01 | additions | single echo vs both echoes (stage 2); `imErr < 30` comparison set (stage 3); An's-lab motion condition with a new parameter jump rule (stage 1); `aseManageFits.sh` → `aseManageSessions.sh` |
+| 2026-12-01 | resource check | bch046 full diagnostic fit: 26 s, 6.2 GB peak, ≤ 4 cores, no GPU (laptop) |
