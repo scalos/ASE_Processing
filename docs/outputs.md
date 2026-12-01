@@ -104,6 +104,17 @@ Each condition's fit runs are ordinary fit runs tagged `sw-<name>-<condition>` i
 | `sweep.log` | the progress log: a line per unit and per fitted subject, with the estimated end of the unit and of the sweep |
 | `logs/<cond>.log`, `logs/fitASE_failures_<cond>_<timestamp>.txt` | `aseFit.sh` output and failure log of each unit run |
 | `manifest.tsv` | written at the end of a run: per condition, state, subjects done, times, fitted / failed, seconds per subject, overrides |
+| `units/<cond>.motion`, `units/<cond>.decisions.tsv` | motion sweeps: the condition's resolved motion settings; each subject's decision at the last unit start |
+
+**Motion sweeps** also write, in each subject's `session_ase/` (the session's own files are not touched):
+
+| file | contents |
+|---|---|
+| `ase_frame_use_<tag>.1D`, `ase_motion_decision_<tag>.json` | the condition's frame use and decision, from the session's anchor registration |
+| `ase_eK_proc_sw-<sweep>-corr.nii.gz`, `ase_eK_proc_sw-<sweep>-raw.nii.gz` | the sweep's corrected image set (the session's interpolated transforms applied as stage 7 does; identical to stage 7's output) and raw set; built once per subject when first needed |
+| `ase_eK_proc_<tag>.nii.gz` | link to the corrected or raw set, as the condition's decision says; what the condition's fit reads |
+
+The image sets depend on the session's anchor registration: after re-preprocessing that changes it (`--regenMotion`, new raw data), remove the sweep's files and rerun it.
 
 ## Group statistics (`<outPath>/<timestamp>[_<fitTag>]/`, `aseGroupStats.sh`)
 

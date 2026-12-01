@@ -10,6 +10,11 @@
 #   - Progress: <sweepDir>/sweep.log (and the terminal) gets a line per unit and per fitted subject,
 #     with the estimated end of the unit and of the sweep; aseFit output goes to logs/<cond>.log.
 #   - --status prints the progress table from another terminal, without starting anything.
+#   - Motion sweeps (a "motion" block in the spec): before fitting, each subject of a unit is decided
+#     again from the session's anchor registration (aseSweepMotionDecide.m: ase_frame_use_<tag>.1D,
+#     ase_motion_decision_<tag>.json), and ase_eK_proc_<tag>.nii.gz is linked to the sweep's corrected
+#     or raw image set (ase_eK_proc_sw-<sweep>-corr|raw.nii.gz, built once per subject with AFNI, as
+#     asePreProcess.sh stage 7 does). The session's own files are not touched.
 # Written for basic bash (no mapfile, no associative arrays, no external dependencies).
 
 scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -120,7 +125,7 @@ config_allSubjDir() {
 # progress table: one row per planned unit, live counts of finished runs
 print_status() {
 	local cond tag nS todo st start end secs fitted rem=0 row
-	printf '%-34s %-9s %9s %10s %16s %16s\n' condition state done duration started ended
+	printf '%-44s %-9s %9s %10s %16s %16s\n' condition state done duration started ended
 	while IFS=$'\t' read -r cond tag nS _; do
 		[[ $cond == condition || -z $cond ]] && continue
 		todo=$(count_todo "$cond" "$tag")
@@ -133,7 +138,7 @@ print_status() {
 			secs=$(( $(now) - start ))
 		fi
 		((todo == 0)) && [[ $st == pending ]] && st=done
-		row=$(printf '%-34s %-9s %4d/%-4d %10s %16s %16s' "$cond" "$st" $((nS - todo)) "$nS" \
+		row=$(printf '%-44s %-9s %4d/%-4d %10s %16s %16s' "$cond" "$st" $((nS - todo)) "$nS" \
 			"$([[ -n $secs ]] && dur "$secs")" "$([[ -n $start ]] && clock "$start")" \
 			"$([[ -n $end && $st != running ]] && clock "$end")")
 		echo "$row"
@@ -141,6 +146,60 @@ print_status() {
 	done < "$sweepDir/plan.tsv"
 	local r; r=$(rate_now)
 	echo "Subject fits left: $rem; at $(dur "$r") per subject ($(rate_src)): about $(dur $((rem * r))), ending about $(clock $(( $(now) + rem * r )))"
+}
+
+# ---------- motion sweeps: decisions and image sets ----------
+# ensure_set <subject> <corr|raw> <nEchos> <raw files, comma-separated> <transforms> <base> <interp>
+ensure_set() {
+	local sb="$allSubjDir/$1/$aseSubjDir" kind=$2 nE=$3 raws=$4 mat=$5 base=$6 interp=$7 e rawf tgt tmp
+	[[ $nE =~ ^[1-9][0-9]*$ ]] || { echo "ensure_set: bad echo count '$nE' for $1" >> "$unitLog"; return 1; }
+	for ((e = 1; e <= nE; e++)); do
+		tgt="ase_e${e}_proc_sw-${name}-${kind}.nii.gz"
+		[[ -e $sb/$tgt ]] && continue
+		rawf=$(cut -d, -f"$e" <<< "$raws")
+		tmp="ase_e${e}_proc_sw-${name}-${kind}.tmp$$.nii.gz"
+		if [[ $kind == corr ]]; then
+			( cd "$sb" && 3dAllineate -1Dmatrix_apply "$mat" -source "$rawf" -master "$base" \
+				-final "$interp" -prefix "$tmp" -overwrite ) >> "$unitLog" 2>&1
+		else
+			( cd "$sb" && 3dTcat -prefix "$tmp" -overwrite "$rawf" ) >> "$unitLog" 2>&1
+		fi
+		if [[ $? -ne 0 || ! -e $sb/$tmp ]]; then rm -f "$sb/$tmp"; return 1; fi
+		mv -f "$sb/$tmp" "$sb/$tgt" || return 1
+	done
+	return 0
+}
+# prep_motion <cond> <tag>: decisions for the subjects in units/<cond>.todo, then image links
+prep_motion() {
+	local cond=$1 tag=$2 res="$sweepDir/units/$1.decisions.tsv" s sb t1 e
+	local subj ok decision applied nEx rep nE raws mat base msg kind
+	while IFS= read -r s; do                               # no stale links or frame use from earlier attempts
+		[[ -z $s ]] && continue
+		sb="$allSubjDir/$s/$aseSubjDir"
+		rm -f "$sb/ase_frame_use_$tag.1D" "$sb/ase_motion_decision_$tag.json" "$sb"/ase_e*_proc_"$tag".nii.gz
+	done < "$sweepDir/units/$cond.todo"
+	rm -f "$res"
+	log "  $cond: motion decisions (MATLAB)"
+	"$matlabBin" -batch "addpath(genpath('$(mq "$repoDir/CoreMatFiles")'), genpath('$(mq "$repoDir/Aux_Mat_Functions")')); aseSweepMotionDecide('$(mq "$allSubjDir")', '$(mq "$sweepDir/units/$cond.todo")', '$tag', '$(mq "$sweepDir/units/$cond.motion")', 'resultFile', '$(mq "$res")', 'aseSubjDir', '$(mq "$aseSubjDir")');" >> "$unitLog" 2>&1
+	if [[ ! -s $res ]]; then log "  $cond: the motion decisions failed (see logs/$cond.log); no subject can be fitted"; return 1; fi
+	while IFS=$'\t' read -r subj ok decision applied nEx rep nE raws mat base msg; do
+		[[ $subj == subject || -z $subj ]] && continue
+		[[ $rep == - ]] && rep=""
+		if [[ $ok != 1 ]]; then log "  $cond: $subj: no motion decision: $msg"; continue; fi
+		kind=raw; [[ $decision == correct ]] && kind=corr
+		t1=$(now)
+		if ! ensure_set "$subj" "$kind" "$nE" "$raws" "$mat" "$base" "$applied"; then
+			log "  $cond: $subj: building the $kind image set failed (see logs/$cond.log)"; continue
+		fi
+		sb="$allSubjDir/$subj/$aseSubjDir"
+		for ((e = 1; e <= nE; e++)); do
+			ln -sfn "ase_e${e}_proc_sw-${name}-${kind}.nii.gz" "$sb/ase_e${e}_proc_$tag.nii.gz"
+			[[ -e $sb/ase_e${e}_proc_$tag.nii.gz ]] || { log "  $cond: $subj: image link for echo $e is broken"; continue 2; }
+		done
+		t1=$(( $(now) - t1 ))
+		log "  $cond: $subj: $decision, $nEx frame(s) excluded${rep:+, repetition $rep dropped}; $kind images$( ((t1 > 1)) && printf ' (built in %s)' "$(dur "$t1")")"
+	done < "$res"
+	return 0
 }
 
 # ---------- status only ----------
@@ -183,6 +242,12 @@ rm -f "$info"
 sweepLog="$sweepDir/sweep.log"
 expectedSec=$(kv "$sweepDir/sweep.env" expectedSecPerSubject); expectedSec=${expectedSec%.*}
 units=$(kv "$sweepDir/sweep.env" units)
+isMotion=$(kv "$sweepDir/sweep.env" motion)
+if [[ $isMotion == 1 ]]; then
+	for t in 3dAllineate 3dTcat; do
+		command -v $t > /dev/null 2>&1 || { echo "Error: motion sweep needs AFNI ($t not on PATH)" >&2; exit 1; }
+	done
+fi
 
 if ((dryRun == 1)); then
 	echo "Dry run: sweep $name in $sweepDir"
@@ -245,11 +310,12 @@ for cond in "${unitList[@]}"; do
 	log "Unit $k/$nU $cond: $nTodo of $nS subjects to fit (tag $tag); unit about $(dur $((nTodo * r))) (ends about $(clock $((t0 + nTodo * r)))); sweep ends about $(clock $((t0 + totalTodo * r)))"
 	printf 'state=running\nstart=%s\nhost=%s\npid=%s\ntodo=%s\n' "$t0" "$(hostname)" "$$" "$nTodo" > "$sf"
 
+	unitLog="$sweepDir/logs/$cond.log"
+	echo "===== $(date) unit $cond =====" >> "$unitLog"
+	[[ $isMotion == 1 ]] && prep_motion "$cond" "$tag"
 	args=()
 	while IFS= read -r a; do [[ -n $a ]] && args+=("$a"); done < "$ud/$cond.args"
 	cfg=(); [[ -n $configFile ]] && cfg=(--config "$configFile")
-	unitLog="$sweepDir/logs/$cond.log"
-	echo "===== $(date) unit $cond =====" >> "$unitLog"
 	bash "$scriptDir/aseFit.sh" --allSubjDir "$allSubjDir" --dataList "$sweepRel/units/$cond.todo" \
 		--logPrefix "$sweepRel/logs/fitASE_failures_$cond" "${cfg[@]}" "${args[@]}" 2>&1 \
 		| tee -a "$unitLog" \

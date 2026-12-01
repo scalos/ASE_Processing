@@ -1,0 +1,19 @@
+{
+  "name": "s1-motion",
+  "description": "Stage 1 (motion), draft 2026-12-01. High-motion rule off (3 voxels). Grid: lower threshold x jump threshold with jump exclusion. Standalone: jump action 'correct' at each lower threshold (the jump threshold then changes nothing that is fitted), and An's-lab rule (2 mm / 0.04 rad, exclude, every subject corrected). Fit settings to revisit with the stage 1 metrics (implementation step 3).",
+  "expectedSecPerSubject": 60,
+  "baseline": {
+    "fit": {"quality": {"enabled": true, "repNoise": true, "zshimEstimate": true}},
+    "motion": {"motionThreshHigh": 3, "motionJumpRule": "displacement", "motionJumpAction": "exclude"}
+  },
+  "grid": [
+    {"key": "motion.motionThreshLow", "values": [0, 0.15, 0.3]},
+    {"key": "motion.motionJumpThresh", "values": [0.3, 0.5, 0.75, 1.0]}
+  ],
+  "conditions": [
+    {"name": "correct-low0",    "crossGrid": false, "motion": {"motionThreshLow": 0,    "motionJumpAction": "correct"}},
+    {"name": "correct-low0.15", "crossGrid": false, "motion": {"motionThreshLow": 0.15, "motionJumpAction": "correct"}},
+    {"name": "correct-low0.3",  "crossGrid": false, "motion": {"motionThreshLow": 0.3,  "motionJumpAction": "correct"}},
+    {"name": "anlab",           "crossGrid": false, "motion": {"motionThreshLow": 0, "motionJumpRule": "parameters"}}
+  ]
+}

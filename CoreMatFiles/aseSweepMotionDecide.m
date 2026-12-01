@@ -1,0 +1,108 @@
+function T = aseSweepMotionDecide(allSubjDir, subjects, tag, motionFile, opts)
+% aseSweepMotionDecide  Motion decision of one sweep condition for each subject, from the session's
+% own anchor registration (calibration-sweep-plan.md, stage 1; called by aseSweep.sh).
+%
+%   T = aseSweepMotionDecide(allSubjDir, {'s1','s2'}, 'sw-s1-c1', 'units/c1.motion', 'resultFile', 'r.tsv')
+%
+% motionFile: key=value lines of the condition's motion settings (config key names, written by
+% aseSweepPlan): motionThreshLow, motionJumpRule, motionJumpThresh, motionJumpTransMM,
+% motionJumpRotRad, motionJumpAction, motionThreshHigh, motionHighAction, motionRepDropFrac,
+% motionApplyInterp.
+% Per subject, in <allSubjDir>/<subject>/<aseSubjDir>/, it writes ase_frame_use_<tag>.1D and
+% ase_motion_decision_<tag>.json. The session's anchors, their transforms and the anchor window come
+% from its own decision file (asePreProcess.sh, motionMode=anchors); nothing of the session changes.
+% A subject that cannot be decided (no anchors, no brain mask, ...) gets ok = 0 and a message.
+%
+% resultFile (TSV, for aseSweep.sh): subject, ok, decision, applied, nExcluded, repDropped, nEchos,
+% raw (raw NIfTI per echo, comma-separated), matFile, baseFile, message; empty fields are written "-".
+    arguments
+        allSubjDir (1,:) char
+        subjects
+        tag (1,:) char
+        motionFile (1,:) char
+        opts.resultFile (1,:) char = ''
+        opts.aseSubjDir (1,:) char = 'session_ase'
+        opts.hdrFileName (1,:) char = 'ase_hdr.json'
+        opts.baseName (1,:) char = 'ase_base.nii.gz'
+        opts.rawNii (1,:) char = 'ase_%SERIES%.nii'
+        opts.motionDecisionName (1,:) char = 'ase_motion_decision.json'
+        opts.motionAnchorMatName (1,:) char = 'ase_e1_mc_anchor_mat.aff12.1D'
+        opts.motionAnchorParName (1,:) char = 'ase_e1_mc_anchor.1D'
+        opts.motionMatName (1,:) char = 'ase_e1_mc_mat.aff12.1D'
+    end
+    if ischar(subjects) && isfile(subjects)                 % a subject list file
+        L = strtrim(splitlines(fileread(subjects)));  subjects = L(strlength(L) > 0);
+    end
+    subjects = cellstr(string(subjects(:)));
+    M = readKV(motionFile);
+    num = @(k) str2double(M.(k));
+    dset = {'threshLow', num('motionThreshLow'), 'jumpRule', M.motionJumpRule, 'jumpThresh', num('motionJumpThresh'), ...
+        'jumpTransMM', num('motionJumpTransMM'), 'jumpRotRad', num('motionJumpRotRad'), 'jumpAction', M.motionJumpAction, ...
+        'threshHigh', num('motionThreshHigh'), 'highAction', M.motionHighAction, 'repDropFrac', num('motionRepDropFrac'), ...
+        'applyInterp', M.motionApplyInterp};
+
+    n = numel(subjects);
+    T = table(string(subjects), false(n,1), strings(n,1), strings(n,1), nan(n,1), strings(n,1), nan(n,1), ...
+        strings(n,1), strings(n,1), strings(n,1), strings(n,1), 'VariableNames', ...
+        {'subject','ok','decision','applied','nExcluded','repDropped','nEchos','raw','matFile','baseFile','message'});
+    for k = 1:n
+        sd = fullfile(allSubjDir, subjects{k}, opts.aseSubjDir);
+        F = @(f) fullfile(sd, f);
+        try
+            need = {opts.hdrFileName, opts.baseName, opts.motionDecisionName, opts.motionAnchorMatName, ...
+                opts.motionAnchorParName, opts.motionMatName};
+            miss = need(~cellfun(@(f) isfile(F(f)), need));
+            assert(isempty(miss), 'missing in %s: %s (preprocess with motionMode=anchors)', sd, strjoin(miss, ', '));
+            J = jsondecode(fileread(F(opts.motionDecisionName)));
+            assert(isfield(J, 'motionMode') && strcmp(J.motionMode, 'anchors'), 'the session was not motion corrected with anchors');
+            mask = char(J.brainMask);
+            assert(~isempty(mask) && ~startsWith(mask, '3dAutomask') && isfile(F(mask)), ...
+                'no brain mask file recorded in the session decision (%s)', mask);
+            R = aseMotionDecide('hdrFile', F(opts.hdrFileName), 'baseFile', F(opts.baseName), 'maskFile', F(mask), ...
+                'maskLabel', mask, 'anchorMatFile', F(opts.motionAnchorMatName), 'anchorParFile', F(opts.motionAnchorParName), ...
+                'anchors', J.anchorFrames(:)', 'anchorMaxDTE', J.settings.anchorMaxDTE_ms, dset{:}, ...
+                'volregOpts', char(string(J.settings.volregOpts)), 'schema', 2, 'reason', ['sweep condition ' tag], ...
+                'outUse', F(['ase_frame_use_' tag '.1D']), 'outDecision', F(['ase_motion_decision_' tag '.json']));
+            h = jsondecode(fileread(F(opts.hdrFileName)));
+            e = h.echos;  if ~iscell(e), e = num2cell(e); end
+            raw = cellfun(@(x) strrep(opts.rawNii, '%SERIES%', char(string(x.series))), e, 'UniformOutput', false);
+            miss = raw(~cellfun(@(f) isfile(F(f)), raw));
+            assert(isempty(miss), 'raw NIfTI missing in %s: %s', sd, strjoin(miss, ', '));
+            T.ok(k) = true;  T.decision(k) = R.decision;  T.applied(k) = R.applied;
+            T.nExcluded(k) = numel(R.excluded);  T.repDropped(k) = strjoin(string(R.repDropped), ' ');
+            T.nEchos(k) = numel(raw);  T.raw(k) = strjoin(raw, ',');
+            T.matFile(k) = opts.motionMatName;  T.baseFile(k) = opts.baseName;
+        catch ME
+            T.message(k) = string(strrep(ME.message, newline, ' '));
+        end
+    end
+    if ~isempty(opts.resultFile)
+        fid = fopen(opts.resultFile, 'w');  assert(fid > 0, 'Cannot write %s', opts.resultFile);
+        fprintf(fid, 'subject\tok\tdecision\tapplied\tnExcluded\trepDropped\tnEchos\traw\tmatFile\tbaseFile\tmessage\n');
+        d = @(x) dash(x);                                  % no empty fields: bash's read would merge them
+        for k = 1:n
+            fprintf(fid, '%s\t%d\t%s\t%s\t%g\t%s\t%g\t%s\t%s\t%s\t%s\n', T.subject(k), T.ok(k), d(T.decision(k)), ...
+                d(T.applied(k)), T.nExcluded(k), d(T.repDropped(k)), T.nEchos(k), d(T.raw(k)), d(T.matFile(k)), ...
+                d(T.baseFile(k)), d(strrep(T.message(k), sprintf('\t'), ' ')));
+        end
+        fclose(fid);
+    end
+end
+
+function x = dash(x)
+    if strlength(x) == 0, x = "-"; end
+end
+
+function M = readKV(f)
+    M = struct();
+    L = strtrim(splitlines(fileread(f)));
+    for i = 1:numel(L)
+        if isempty(L{i}) || startsWith(L{i}, '#'), continue, end
+        p = strsplit(L{i}, '=');
+        M.(strtrim(p{1})) = strtrim(strjoin(p(2:end), '='));
+    end
+    need = {'motionThreshLow','motionJumpRule','motionJumpThresh','motionJumpTransMM','motionJumpRotRad', ...
+        'motionJumpAction','motionThreshHigh','motionHighAction','motionRepDropFrac','motionApplyInterp'};
+    miss = need(~isfield(M, need));
+    assert(isempty(miss), '%s lacks: %s', f, strjoin(miss, ', '));
+end
