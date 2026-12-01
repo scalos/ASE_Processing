@@ -353,6 +353,10 @@ function drawSweep(M, conds, ref, name, file)
             patch(ax, [-1e9 1e9 1e9 -1e9], c + [-0.5 -0.5 0.5 0.5], [0.965 0.965 0.96], 'EdgeColor', 'none');
         end
         if ~strcmp(cmp, 'absolute'), plot(ax, [0 0], [0.4 nC+0.6], '-', 'Color', C.ink2, 'LineWidth', 0.75); end
+        for c = 1:nC                                      % medians first: the subjects are drawn on top
+            x = M.paired(sel & M.condition == conds(c)) * scale;  xm = median(x(isfinite(x)));
+            if ~isempty(xm) && isfinite(xm), plot(ax, xm*[1 1], c + [-0.45 0.45], '-', 'Color', C.ink, 'LineWidth', 2); end
+        end
         for c = 1:nC
             sc = sel & M.condition == conds(c);
             for k = 1:nS
@@ -361,8 +365,6 @@ function drawSweep(M, conds, ref, name, file)
                 plot(ax, x, c + off(k) + zeros(size(x)), mk{k}, 'MarkerSize', 4.5, 'MarkerFaceColor', col(k,:), ...
                     'MarkerEdgeColor', col(k,:)*0.6, 'LineWidth', 0.5);
             end
-            x = M.paired(sc) * scale;  xm = median(x(isfinite(x)));
-            if ~isempty(xm) && isfinite(xm), plot(ax, xm*[1 1], c + [-0.45 0.45], '-', 'Color', C.ink, 'LineWidth', 2); end
         end
         xa = M.paired(sel) * scale;  xa = [xa(isfinite(xa)); 0];   % padded range, 0 included
         pad = 0.06 * max(max(xa) - min(xa), eps(1));
@@ -382,7 +384,7 @@ function drawSweep(M, conds, ref, name, file)
         xlabel(ax, xl, 'Interpreter', 'none');
         title(ax, sprintf('%s  (%s)', m, r), 'Interpreter', 'none', 'FontWeight', 'normal', 'FontSize', 10, 'Color', C.ink);
     end
-    exportgraphics(f, file, 'Resolution', 150);  close(f);
+    exportgraphics(f, file, 'Resolution', 300);  close(f);
 end
 
 function [col, mk] = subjectStyle(n)
