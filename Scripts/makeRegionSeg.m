@@ -11,13 +11,20 @@ function makeRegionSeg(allSubjDir, subjects, opts)
 % Use it in a fit with aseFit.sh --segNames "...,anat_fs_wmgmbs" --segLUTs "...,<repo>/calibration/luts/wmgmbs_lut.txt".
 %
 %   makeRegionSeg('/path/to/ase', ["mdh198_250412","bch044_250809","bch046_250816"])
+%   makeRegionSeg('/path/to/ase')            % every subject of <allSubjDir>/datalist_ase
     arguments
         allSubjDir (1,:) char
-        subjects string
+        subjects string = strings(0,1)
         opts.aseSubjDir (1,:) char = 'session_ase'
         opts.outName (1,:) char = 'anat_fs_wmgmbs_ase.nii.gz'
+        opts.dataList (1,:) char = 'datalist_ase'
     end
     assert(~isempty(allSubjDir) && isfolder(allSubjDir), 'makeRegionSeg: allSubjDir is not a folder: "%s"', allSubjDir);
+    if isempty(subjects)
+        L = strtrim(splitlines(fileread(fullfile(allSubjDir, opts.dataList))));
+        L = L(~startsWith(L, '#') & strlength(L) > 0);
+        subjects = string(cellfun(@strtok, L, 'UniformOutput', false));
+    end
     for s = subjects(:)'
         sd = fullfile(allSubjDir, char(s), opts.aseSubjDir);
         src = fullfile(sd, 'anat_fs_aparc_aseg_ase.nii.gz');

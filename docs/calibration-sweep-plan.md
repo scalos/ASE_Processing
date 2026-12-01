@@ -3,7 +3,7 @@
 **Status (2026-12-01, paused):** implementation steps 0–6 built and checked on `testData` (branch `calibration-sweep`, pushed; 65 tests pass). Open before any cohort run:
 1. **Residual metrics for `dBCorr` runs** (z-shim-corrected data and F² weights): currently NaN; stage 2's main metric (`metricResidualCommon.m`).
 2. **Step 7, docs:** final pass on settings / outputs / README.
-3. **Stage 1 values** to settle with the PI: the grid in `calibration/sweeps/s1-motion.json` (a lower threshold of 0.15 corrects the same subjects as 0: every subject's largest displacement was ≥ 0.24 voxels), the reference condition, and the fit settings of the sweep.
+3. **Stage 1 values: settled 2026-12-01** after the three-subject check: every subject is corrected (lower threshold 0) and the high-motion rule stays off (3 voxels); only the handling of jumps is swept (`calibration/sweeps/s1-motion.json`, 6 conditions): jump threshold 0.3 / 0.5 / 0.75 / 1.0 voxels with exclusion, `correct` (jumps corrected, nothing excluded; the reference) and `anlab` (2 mm / 0.04 rad, exclude). Fit settings as the three-subject check (quality mask off, z-shim estimate, WM / GM / BS ROI fits).
 4. **Cluster checks:** a `--dryRun` of the stage 1 spec (paths, AFNI on PATH, timing) and the cluster render of the sweep figure (`Scripts/sweepFigureCheck.m`).
 
 This plan replaces Phases 1–4 of [calibration-plan.md](calibration-plan.md); that file is kept for its history, decisions and log.
