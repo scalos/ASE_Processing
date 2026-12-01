@@ -155,6 +155,7 @@ flowchart TD
 |---|---|
 | preprocessing, stages 1–8 | `BashFiles/asePreProcess.sh` (dTE comments: `BashFiles/Siemens_ase_XA30.sh`; cohort link tree: `Scripts/linkO2co2Ase.sh`) |
 | batch fitting | `BashFiles/aseFit.sh` → `CoreMatFiles/runASEFromConfig.m` → `CoreMatFiles/ASE_fitting.m` |
+| calibration sweeps | `BashFiles/aseSweep.sh` (plan: `CoreMatFiles/aseSweepPlan.m`; specs in `calibration/sweeps/`) → `aseFit.sh` per condition |
 | header parsing | `Aux_Mat_Functions/readASEHeader.m` |
 | log-linear least squares | `CoreMatFiles/fitMultiRegressor.m` |
 | z-shim | `CoreMatFiles/fitZshimGradient.m`, `fitZshimGradientJoint.m`, `zshimAttenuation.m` |

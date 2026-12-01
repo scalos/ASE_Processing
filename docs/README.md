@@ -28,6 +28,11 @@ bash BashFiles/aseFit.sh --singleSubjID <id> --fit dBCorr=true --fit 'quality={"
 # 3. look at a run
 bash BashFiles/aseView.sh <subject>/session_ase/fits/<timestamp>
 
+# calibration sweep: one tagged fit run per condition and subject (docs/calibration-sweep-plan.md)
+bash BashFiles/aseSweep.sh --spec calibration/sweeps/<name>.json --dryRun   # plan, estimate the time
+bash BashFiles/aseSweep.sh --spec calibration/sweeps/<name>.json            # run (rerunnable)
+bash BashFiles/aseSweep.sh --status <name>                                  # progress, from another terminal
+
 # 4. group statistics per ROI (subjects from cov_table_ase), painted onto a template
 bash BashFiles/aseFit.sh --tag calib1                          # tag the runs to use
 bash BashFiles/aseGroupStats.sh --fitTag calib1 --select group=ctrl,mdt --covariates age \
