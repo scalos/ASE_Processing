@@ -17,11 +17,16 @@ function makeRegionSeg(allSubjDir, subjects, opts)
         opts.aseSubjDir (1,:) char = 'session_ase'
         opts.outName (1,:) char = 'anat_fs_wmgmbs_ase.nii.gz'
     end
+    assert(~isempty(allSubjDir) && isfolder(allSubjDir), 'makeRegionSeg: allSubjDir is not a folder: "%s"', allSubjDir);
     for s = subjects(:)'
         sd = fullfile(allSubjDir, char(s), opts.aseSubjDir);
         src = fullfile(sd, 'anat_fs_aparc_aseg_ase.nii.gz');
         if ~isfile(src), src = fullfile(sd, 'anat_fs_aparc_aseg_al_ase.nii.gz'); end
-        if ~isfile(src), warning('makeRegionSeg:missing', '%s: no aparc+aseg in ASE space; skipped.', s); continue, end
+        if ~isfile(src)
+            warning('makeRegionSeg:missing', '%s: no aparc+aseg in ASE space (looked for %s and %s); skipped.', s, ...
+                fullfile(sd, 'anat_fs_aparc_aseg_ase.nii.gz'), fullfile(sd, 'anat_fs_aparc_aseg_al_ase.nii.gz'));
+            continue
+        end
         info = niftiinfo(src);
         a = round(double(niftiread(info)));
         out = zeros(size(a), 'int32');
