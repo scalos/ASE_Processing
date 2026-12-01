@@ -1,0 +1,36 @@
+function I = sweepMetricInfo()
+% sweepMetricInfo  The calibration sweep metrics: name, unit, role and how conditions are compared
+% (docs/calibration-sweep-plan.md). Used by aseSweepCollect for summaries and the figure.
+%
+% role:    decision (chooses a setting) | context (reported next to it)
+% compare: relative   per subject, value / reference - 1 (shown in %)
+%          difference per subject, value - reference
+%          absolute   the value itself
+% Metric functions (same folder) return rows with these names; "<name>_e<k>" is the per-echo form.
+    m = {
+    % name                unit          role        compare       description
+    'residualLong',       'log units',  'decision', 'relative',   'RMS residual of the long-regime fit on the common frame set (frames every condition uses in that regime), corrected for the run''s own fit size (sqrt(n/(n-p))), voxel median'
+    'residualShort',      'log units',  'decision', 'relative',   'RMS residual of the short-regime fit on the common frame set, corrected for the run''s own fit size, voxel median'
+    'repMismatch',        'log units',  'decision', 'relative',   'RMS difference of ln S between the two repetitions at the same dTE, on pairs every condition keeps, divided by sqrt(2), voxel median'
+    'gzEchoDiff',         'uT/m',       'decision', 'difference', '|Gz echo 1 - Gz echo 2|, voxel median (needs quality.zshimEstimate)'
+    'gzAvailable',        'fraction',   'context',  'absolute',   'fraction of the region with a finite Gz for every echo'
+    'nExcluded',          'frames',     'context',  'absolute',   'frames excluded by the frame use of the run'
+    'repsDropped',        'repetitions','context',  'absolute',   'repetitions dropped by the motion decision'
+    'corrected',          '0/1',        'context',  'absolute',   '1 if the run used motion-corrected images'
+    'nLong',              'frames',     'context',  'absolute',   'frames (all echoes) in the long-regime fit'
+    'nShort',             'frames',     'context',  'absolute',   'frames in the short-regime fit'
+    'nCommonLong',        'frames',     'context',  'absolute',   'frames in the common long set (the same for every condition of a subject)'
+    'nCommonShort',       'frames',     'context',  'absolute',   'frames in the common short set'
+    'OEF',                '',           'context',  'difference', 'voxel median of the OEF map'
+    'R2P',                '1/s',        'context',  'difference', 'voxel median of the R2'' map'
+    'vCBV',               '',           'context',  'difference', 'voxel median of the vCBV map'
+    'R2',                 '1/s',        'context',  'difference', 'voxel median of the R2 map'
+    'roiAbsDiff_OEF',     '',           'context',  'absolute',   'median over ROIs of |OEF - reference OEF| (ROI fits)'
+    'roiDiff_OEF',        '',           'context',  'absolute',   'median over ROIs of OEF - reference OEF'
+    'roiAbsDiff_R2P',     '1/s',        'context',  'absolute',   'median over ROIs of |R2'' - reference|'
+    'roiAbsDiff_vCBV',    '',           'context',  'absolute',   'median over ROIs of |vCBV - reference|'
+    'roiFinite_OEF',      'ROIs',       'context',  'absolute',   'ROIs with a finite OEF'
+    'roiLost_OEF',        'ROIs',       'context',  'absolute',   'ROIs with a finite OEF in the reference but not here'
+    };
+    I = cell2table(m, 'VariableNames', {'metric','unit','role','compare','description'});
+end

@@ -13,6 +13,7 @@ function P = aseSweepPlan(specFile, opts)
 %   subjects              list of subject IDs (optional; default: first column of dataList)
 %   dataList              subject list file in allSubjDir (default datalist_ase), used without subjects
 %   expectedSecPerSubject time per subject for the ETA until one is measured (default 60)
+%   reference             condition the metrics compare against (aseSweepCollect; default: the first)
 %   aseFitArgs            extra aseFit.sh arguments for every unit, e.g. ["--segLUTs", "%ALLSUBJDIR%/x.txt"]
 %                         (%ALLSUBJDIR% is replaced by allSubjDir)
 %   baseline              {"fit": {...}}: fit overrides shared by every condition

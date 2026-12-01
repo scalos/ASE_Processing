@@ -25,6 +25,7 @@ allSubjDir=""
 statusOf=""
 only=""
 dryRun=0
+collect=0
 configFile=""
 matlabBin=matlab
 aseSubjDir=session_ase
@@ -42,6 +43,8 @@ Options:
   --allSubjDir <path>    Subjects folder (default: the spec's allSubjDir, then the config's)
   --only <c1,c2,...>     Run only these conditions
   --dryRun               Plan and print the progress table and time estimate; fit nothing
+  --collect              After the units: metrics, summaries and figure (aseSweepCollect.m) in
+                         <sweepDir>/metrics. Alone with --status <name>: collect only, no fitting
   --status <name|dir>    Print the progress table of a sweep (name in <allSubjDir>/$sweepRoot, or its folder)
   --config <file>        Config passed to aseSweepPlan.m and aseFit.sh (default: BashFiles/ase_config.json)
   --matlabBin <path>     [$matlabBin]
@@ -59,6 +62,7 @@ while [[ $# -gt 0 ]]; do
 		--allSubjDir)  need_arg "$@"; allSubjDir=$2; shift 2 ;;
 		--only)        need_arg "$@"; only=$2;       shift 2 ;;
 		--dryRun)      dryRun=1; shift ;;
+		--collect)     collect=1; shift ;;
 		--status)      need_arg "$@"; statusOf=$2;   shift 2 ;;
 		--config)      need_arg "$@"; configFile=$2; shift 2 ;;
 		--matlabBin)   need_arg "$@"; matlabBin=$2;  shift 2 ;;
@@ -202,6 +206,17 @@ prep_motion() {
 	return 0
 }
 
+# run_collect: metrics of every completed run (MATLAB)
+run_collect() {
+	log "Collecting metrics (aseSweepCollect.m) into $sweepDir/metrics"
+	if "$matlabBin" -batch "addpath('$(mq "$repoDir/CoreMatFiles")'); aseSweepCollect('$(mq "$sweepDir")', 'aseSubjDir', '$(mq "$aseSubjDir")', 'fitsSubdir', '$(mq "$fitsSubdir")');" \
+		>> "$sweepDir/logs/collect.log" 2>&1; then
+		log "Metrics written: $sweepDir/metrics (metrics.csv, summary.csv, sweep_metrics.png)"
+	else
+		log "Collecting the metrics failed: see $sweepDir/logs/collect.log"; return 1
+	fi
+}
+
 # ---------- status only ----------
 if [[ -n $statusOf ]]; then
 	if [[ -d $statusOf ]]; then
@@ -216,6 +231,14 @@ if [[ -n $statusOf ]]; then
 	expectedSec=$(kv "$sweepDir/sweep.env" expectedSecPerSubject); expectedSec=${expectedSec%.*}
 	echo "Sweep $(kv "$sweepDir/sweep.env" name): $sweepDir"
 	print_status
+	if ((collect == 1)); then
+		sweepLog="$sweepDir/sweep.log"
+		if ! command -v "$matlabBin" > /dev/null 2>&1; then
+			found=$(ls -1d /Applications/MATLAB_R*.app/bin/matlab 2>/dev/null | sort | tail -n 1)
+			[[ -n $found ]] && matlabBin=$found
+		fi
+		run_collect || exit 1
+	fi
 	exit 0
 fi
 
@@ -368,5 +391,6 @@ done
 	done < "$sweepDir/plan.tsv"
 } > "$sweepDir/manifest.tsv"
 log "Sweep $name finished: $nU unit(s), $nPartial with subjects left; manifest $sweepDir/manifest.tsv"
+((collect == 1)) && run_collect
 ((nPartial > 0)) && exit 2
 exit 0
