@@ -1,6 +1,12 @@
 # Calibration sweep: plan
 
-**Status:** planning (started 2026-12-01, branch `calibration-sweep`). Nothing is built yet. This plan replaces Phases 1–4 of [calibration-plan.md](calibration-plan.md); that file is kept for its history, decisions and log.
+**Status (2026-12-01, paused):** implementation steps 0–6 built and checked on `testData` (branch `calibration-sweep`, pushed; 65 tests pass). Open before any cohort run:
+1. **Residual metrics for `dBCorr` runs** (z-shim-corrected data and F² weights): currently NaN; stage 2's main metric (`metricResidualCommon.m`).
+2. **Step 7, docs:** final pass on settings / outputs / README.
+3. **Stage 1 values** to settle with the PI: the grid in `calibration/sweeps/s1-motion.json` (a lower threshold of 0.15 corrects the same subjects as 0: every subject's largest displacement was ≥ 0.24 voxels), the reference condition, and the fit settings of the sweep.
+4. **Cluster checks:** a `--dryRun` of the stage 1 spec (paths, AFNI on PATH, timing) and the cluster render of the sweep figure (`Scripts/sweepFigureCheck.m`).
+
+This plan replaces Phases 1–4 of [calibration-plan.md](calibration-plan.md); that file is kept for its history, decisions and log.
 
 **Goal:** choose the motion, z-shim and quality defaults for the o2co2 cohort from measured effects, not from one subject. Do this by running the cohort under many settings (conditions), measuring each condition with a fixed set of metrics, and comparing.
 
@@ -197,4 +203,5 @@ Several units can run at the same time if cores and MATLAB licences allow, becau
 |---|---|---|
 | 2026-12-01 | plan started | three stages; common frame set; no between-subject CV target; built for the current cluster, portable to a job service |
 | 2026-12-01 | additions | single echo vs both echoes (stage 2); `imErr < 30` comparison set (stage 3); An's-lab motion condition with a new parameter jump rule (stage 1); `aseManageFits.sh` → `aseManageSessions.sh` |
+| 2026-12-01 | steps 0–6 built | motion jump rule; sweep runner, motion sweeps, metrics and collection, session cleanup, stage 3 via calibrateQuality, single-echo and An & Lin references; see section 6. Paused with the open items above |
 | 2026-12-01 | resource check | bch046 full diagnostic fit: 26 s, 6.2 GB peak, ≤ 4 cores, no GPU (laptop) |
