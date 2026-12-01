@@ -28,7 +28,8 @@ function [M, S] = aseSweepCollect(sweep, opts)
 %
 % opts: allSubjDir (with a sweep name), reference (condition; default the spec's "reference", else the
 % first condition), subjects, metrics (cell of function handles), outDir, aseSubjDir, fitsSubdir,
-% brainMaskName, xventName, asegName, figure (true), verbose (true).
+% brainMaskName, xventName, asegName, figure (true), verbose (true), redraw (true: only redraw the
+% figure from an earlier metrics.csv in outDir, with the reference recorded next to it).
     arguments
         sweep (1,:) char
         opts.allSubjDir (1,:) char = ''
@@ -43,6 +44,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
         opts.xventName (1,:) char = 'anat_fs_xvent_mask_ase.nii.gz'
         opts.asegName (1,:) char = 'anat_fs_aparc_aseg_ase.nii.gz'
         opts.figure (1,1) logical = true
+        opts.redraw (1,1) logical = false
         opts.verbose (1,1) logical = true
     end
     here = fileparts(mfilename('fullpath'));
@@ -72,6 +74,13 @@ function [M, S] = aseSweepCollect(sweep, opts)
     if isempty(opts.outDir), opts.outDir = fullfile(sweepDir, 'metrics'); end
     if ~isfolder(opts.outDir), mkdir(opts.outDir); end
     say = @(varargin) opts.verbose && fprintf(varargin{:});
+    if opts.redraw                                     % the figure only, from an earlier collection
+        M = readtable(fullfile(opts.outDir, 'metrics.csv'), 'TextType', 'string');  S = table();
+        rf = fullfile(opts.outDir, 'reference.txt');  if isfile(rf), ref = strtrim(fileread(rf)); end
+        drawSweep(M, string(P.cond), ref, spec_name(spec, sweepDir), fullfile(opts.outDir, 'sweep_metrics.png'));
+        say('Wrote %s\n', fullfile(opts.outDir, 'sweep_metrics.png'));
+        return
+    end
     say('Sweep %s: %d condition(s), %d subject(s); reference %s\n', spec_name(spec, sweepDir), numel(P.cond), numel(subjects), ref);
 
     % ---------- per subject ----------
@@ -127,6 +136,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
     M = removevars(M, 'condOrder');
     writetable(M, fullfile(opts.outDir, 'metrics.csv'));
     writetable(miss, fullfile(opts.outDir, 'missing.csv'));
+    fid = fopen(fullfile(opts.outDir, 'reference.txt'), 'w');  fprintf(fid, '%s\n', ref);  fclose(fid);
     S = summarize(M, string(P.cond));
     writetable(S, fullfile(opts.outDir, 'summary.csv'));
     say('Wrote %s (%d rows), summary.csv, missing.csv (%d)\n', fullfile(opts.outDir, 'metrics.csv'), height(M), height(miss));
@@ -293,25 +303,45 @@ end
 
 %% ===================== figure =====================
 function drawSweep(M, conds, ref, name, file)
-    % One panel per metric: each subject's change against the reference condition (dots; colour =
-    % site) and the median per condition (black bar). Plain axes, plot and text only (cluster rules).
+    % One panel per main metric: each subject's change against the reference condition and the
+    % median per condition (black bar). Every subject has its own colour and marker and the same
+    % height within each condition row in every panel; a key maps them to subject IDs.
+    % Plain axes, plot and text only, at fixed positions (cluster figure rules).
     panels = {'residualLong','brain'; 'residualShort','brain'; 'residualLong','csfBorder'; 'residualLong','inferior'; ...
               'repMismatch_e1','brain'; 'gzEchoDiff','brain'; 'nExcluded','subject'; 'roiAbsDiff_OEF','roi'};
     have = cellfun(@(m, r) any(M.metric == m & M.region == r & isfinite(M.paired)), panels(:,1), panels(:,2));
     panels = panels(have, :);
     if isempty(panels), return, end
     I = sweepMetricInfo();
-    nC = numel(conds);  nP = size(panels, 1);  nCol = min(4, nP);  nRow = ceil(nP / nCol);
-    sites = unique(M.site);
-    siteCol = [42 120 214; 230 120 30; 0 150 115; 120 80 200] / 255;
+    subj = unique(M.subject, 'stable');  nS = numel(subj);
+    [col, mk] = subjectStyle(nS);
     C.ink = [11 11 11]/255;  C.ink2 = [82 81 78]/255;  C.grid = [0.88 0.88 0.87];
-    labW = 330;  pw = 300;  gapX = 40;  rowH = 70 + 22*nC;  topPx = 100;  botPx = 30;
-    W = labW + nCol*pw + (nCol-1)*gapX + 30;  H = topPx + nRow*rowH + (nRow-1)*60 + botPx;
+    nC = numel(conds);  nP = size(panels, 1);  nCol = min(4, nP);  nRow = ceil(nP / nCol);
+    labW = 330;  pw = 300;  gapX = 40;  rowH = 70 + max(22, 4 + 1.2*nS)*nC;  W = labW + nCol*pw + (nCol-1)*gapX + 30;
+    % key: one entry per subject (marker + ID), widths estimated from the longest ID with room for a
+    % wider font
+    entW = 26 + 8.5*max(strlength(subj));  perRow = max(1, floor((W - 60) / entW));
+    keyRows = ceil(nS / perRow);  keyH = 22*keyRows + 26;
+    topPx = 50 + keyH + 30;  botPx = 30;
+    H = topPx + nRow*rowH + (nRow-1)*60 + botPx;
     f = figure('Visible', 'off', 'Color', 'w', 'Units', 'pixels', 'Position', [0 0 W H]);
     f.Renderer = 'painters';
+    annotation(f, 'textbox', [0 (H-40)/H 1 36/H], 'String', sprintf('Calibration sweep %s: metrics per condition (reference %s)', name, ref), ...
+        'Interpreter', 'none', 'EdgeColor', 'none', 'HorizontalAlignment', 'center', 'FontSize', 13, 'Color', C.ink);
+    kax = axes(f, 'Units', 'pixels', 'Position', [30 H-50-keyH W-60 keyH], 'XLim', [0 W-60], 'YLim', [0 keyH], 'Visible', 'off');
+    hold(kax, 'on');
+    text(kax, 0, keyH - 8, 'Subjects (the same symbol and the same height within each row in every panel); black bar: median per condition', ...
+        'FontSize', 9.5, 'Color', C.ink2, 'VerticalAlignment', 'middle', 'Interpreter', 'none');
+    for k = 1:nS
+        r = floor((k-1) / perRow);  c = mod(k-1, perRow);
+        x = c*entW;  y = keyH - 30 - 22*r;
+        plot(kax, x + 8, y, mk{k}, 'MarkerSize', 6, 'MarkerFaceColor', col(k,:), 'MarkerEdgeColor', col(k,:)*0.6);
+        text(kax, x + 18, y, char(subj(k)), 'FontSize', 9, 'Color', C.ink, 'VerticalAlignment', 'middle', 'Interpreter', 'none');
+    end
+    off = 0.7 * ((1:nS) - (nS+1)/2) / max(nS, 1);       % each subject's height within a row
     for p = 1:nP
-        col = mod(p-1, nCol);  row = floor((p-1) / nCol);
-        x0 = labW + col*(pw + gapX);  y0 = H - topPx - (row+1)*rowH - row*60 + 40;
+        cc = mod(p-1, nCol);  row = floor((p-1) / nCol);
+        x0 = labW + cc*(pw + gapX);  y0 = H - topPx - (row+1)*rowH - row*60 + 40;
         ax = axes(f, 'Units', 'pixels', 'Position', [x0 y0 pw rowH-40]);  hold(ax, 'on');
         m = panels{p,1};  r = panels{p,2};
         sel = M.metric == m & M.region == r;
@@ -319,23 +349,27 @@ function drawSweep(M, conds, ref, name, file)
         cmp = 'absolute';  unit = '';
         if ~isempty(ii), cmp = I.compare{ii}; unit = I.unit{ii}; end
         scale = 1;  if strcmp(cmp, 'relative'), scale = 100; end
-        for c = 1:nC
-            x = M.paired(sel & M.condition == conds(c)) * scale;
-            st = M.site(sel & M.condition == conds(c));
-            for k = 1:numel(sites)
-                xs = x(st == sites(k));
-                plot(ax, xs, c + 0.12*(k - (numel(sites)+1)/2) + zeros(size(xs)), 'o', 'MarkerSize', 4, ...
-                    'MarkerFaceColor', siteCol(1+mod(k-1,4),:), 'MarkerEdgeColor', 'none');
-            end
-            xm = median(x(isfinite(x)));
-            if ~isempty(xm) && isfinite(xm), plot(ax, xm*[1 1], c + [-0.35 0.35], '-', 'Color', C.ink, 'LineWidth', 2); end
+        for c = 2:2:nC                                    % light banding: rows are easier to follow
+            patch(ax, [-1e9 1e9 1e9 -1e9], c + [-0.5 -0.5 0.5 0.5], [0.965 0.965 0.96], 'EdgeColor', 'none');
         end
         if ~strcmp(cmp, 'absolute'), plot(ax, [0 0], [0.4 nC+0.6], '-', 'Color', C.ink2, 'LineWidth', 0.75); end
+        for c = 1:nC
+            sc = sel & M.condition == conds(c);
+            for k = 1:nS
+                x = M.paired(sc & M.subject == subj(k)) * scale;
+                if isempty(x), continue, end
+                plot(ax, x, c + off(k) + zeros(size(x)), mk{k}, 'MarkerSize', 4.5, 'MarkerFaceColor', col(k,:), ...
+                    'MarkerEdgeColor', col(k,:)*0.6, 'LineWidth', 0.5);
+            end
+            x = M.paired(sc) * scale;  xm = median(x(isfinite(x)));
+            if ~isempty(xm) && isfinite(xm), plot(ax, xm*[1 1], c + [-0.45 0.45], '-', 'Color', C.ink, 'LineWidth', 2); end
+        end
         xa = M.paired(sel) * scale;  xa = [xa(isfinite(xa)); 0];   % padded range, 0 included
-        pad = 0.06 * max(range(xa), eps(1));  xlim(ax, [min(xa) - pad, max(xa) + pad]);
-        set(ax, 'YDir', 'reverse', 'YLim', [0.4 nC+0.6], 'YTick', 1:nC, 'TickDir', 'out', 'Box', 'off', ...
-            'FontSize', 9, 'XColor', C.ink2, 'YColor', C.ink2, 'XGrid', 'on', 'GridColor', C.grid, 'GridAlpha', 1);
-        if col == 0
+        pad = 0.06 * max(max(xa) - min(xa), eps(1));
+        set(ax, 'YDir', 'reverse', 'YLim', [0.4 nC+0.6], 'XLim', [min(xa) - pad, max(xa) + pad], 'YTick', 1:nC, ...
+            'TickDir', 'out', 'Box', 'off', 'FontSize', 9, 'XColor', C.ink2, 'YColor', C.ink2, 'XGrid', 'on', ...
+            'GridColor', C.grid, 'GridAlpha', 1, 'Layer', 'top');
+        if cc == 0
             ax.YTickLabel = cellstr(conds);  ax.TickLabelInterpreter = 'none';
         else
             ax.YTickLabel = [];
@@ -348,17 +382,17 @@ function drawSweep(M, conds, ref, name, file)
         xlabel(ax, xl, 'Interpreter', 'none');
         title(ax, sprintf('%s  (%s)', m, r), 'Interpreter', 'none', 'FontWeight', 'normal', 'FontSize', 10, 'Color', C.ink);
     end
-    % title and a key as one TeX-coloured text line (no legend, nothing measured)
-    annotation(f, 'textbox', [0 (H-40)/H 1 36/H], 'String', sprintf('Calibration sweep %s: metrics per condition (reference %s)', name, ref), ...
-        'Interpreter', 'none', 'EdgeColor', 'none', 'HorizontalAlignment', 'center', 'FontSize', 13, 'Color', C.ink);
-    key = 'dots: subjects, coloured by site (';
-    for k = 1:numel(sites)
-        c = siteCol(1+mod(k-1,4),:);
-        key = [key sprintf('\\color[rgb]{%.3f,%.3f,%.3f}\\bf%s\\rm\\color[rgb]{%.3f,%.3f,%.3f}', c, char(sites(k)), C.ink2)]; %#ok<AGROW>
-        if k < numel(sites), key = [key ', ']; end %#ok<AGROW>
-    end
-    key = [key '); black bar: median per condition'];
-    kax = axes(f, 'Units', 'pixels', 'Position', [labW H-68 W-labW-30 16], 'Visible', 'off', 'XLim', [0 1], 'YLim', [0 1]);
-    text(kax, 0, 0.5, key, 'FontSize', 9.5, 'Color', C.ink2, 'VerticalAlignment', 'middle', 'Interpreter', 'tex');
     exportgraphics(f, file, 'Resolution', 150);  close(f);
+end
+
+function [col, mk] = subjectStyle(n)
+    % distinct colour x marker per subject: 12 colours, then the next marker shape
+    P = [31 119 180; 255 127 14; 44 160 44; 214 39 40; 148 103 189; 140 86 75; 227 119 194; 127 127 127; ...
+         188 189 34; 23 190 207; 0 0 128; 128 128 0] / 255;
+    shapes = {'o','s','^','d','v'};
+    col = zeros(n, 3);  mk = cell(n, 1);
+    for k = 1:n
+        col(k,:) = P(1 + mod(k-1, size(P,1)), :);
+        mk{k} = shapes{1 + mod(floor((k-1) / size(P,1)), numel(shapes))};
+    end
 end
