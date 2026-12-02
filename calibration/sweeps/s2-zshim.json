@@ -1,6 +1,6 @@
 {
   "name": "s2-zshim",
-  "description": "Stage 2 (z-shim and fit model), draft 2026-12-01: z-shim correction off / on, and echo 1 alone as a reference (not a candidate). Motion settings from the sessions after stage 1. NOTE: the residual metrics are not yet computed for dBCorr runs (NaN); add before running. An & Lin 2003's design is a separate script (Scripts/anLin2003DesignFit.m).",
+  "description": "Stage 2 (z-shim and fit model), draft 2026-12-01: z-shim correction off / on, and echo 1 alone as a reference (not a candidate). Motion settings from the sessions after stage 1. Residuals for dBCorr runs are scored on the raw images with F put back (step 8). An & Lin 2003's design is a separate script (Scripts/anLin2003DesignFit.m).",
   "expectedSecPerSubject": 60,
   "reference": "noDB",
   "baseline": {"fit": {"quality": {"enabled": true, "repNoise": true, "zshimEstimate": true}}},

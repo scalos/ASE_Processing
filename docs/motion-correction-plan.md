@@ -106,13 +106,13 @@ bch046 (base at frame 45, corrected), brain means: repetition-difference RMS 22.
 
 ### 3. Choice of the spin echo used as `ase_base`
 
-New setting `baseSpinEcho`: the spin echo of repetition 1, 2, … or `middle` (the spin echo nearest the middle of the series). It sits next to `baseFrame`, which still takes any frame; setting both is an error. With 2 repetitions the spin echoes are frames 0 and 45 of 98, so `middle` is frame 45, and slow drift is split around the base instead of growing from frame 0.
+New setting `baseSpinEcho`: the spin echo of repetition 1, 2, … or `middle` (the spin echo nearest the middle of the series); **`middle` is the default since 2026-12-02**. `baseFrame` still takes any frame and, when set, takes precedence (`baseFrame=0` gives the old base). With 2 repetitions the spin echoes are frames 0 and 45 of 98, so `middle` is frame 45, and slow drift is split around the base instead of growing from frame 0.
 
 - `ase_base_settings.txt` records the frame the base was made from. A change rebuilds `ase_base` and forces everything that depends on it: registration to the anatomy, brain mask, motion (anchors, decision, report, QC images), segmentations and quality masks. Asking for the same frame another way (`middle` → `2`) redoes nothing. Bases made before this was recorded are taken as frame 0. Reconverting echo 1 now also rebuilds the base (before, the old base was kept).
 - The decision file records `baseFrame`, and the report marks it and labels the axis "displacement from the base". Displacements, `motionThreshLow` and `motionThreshHigh` are all relative to the base, so a new base means a new calibration: stage 1 of the calibration sweep is rerun with it.
 - bch046 with the base at frame 45: the largest anchor displacement is 0.22 voxels at frame 5 (0.24 at frame 55 with the base at frame 0).
 
-**Checks:** a run with the defaults recorded the existing base as frame 0 and redid nothing else; `baseSpinEcho=middle` rebuilt the base from frame 45 and redid stages 5–9; a rerun, and `baseSpinEcho=2`, skip; `baseSpinEcho=3` (2 repetitions), `baseSpinEcho=first` and `baseFrame=5` with `baseSpinEcho=2` stop with a clear message. A first version reused the every-frame registration made against the old base; it is now removed whenever the anchors are registered again. MATLAB tests: 66 pass (one new: the base frame is recorded and does not change the displacements).
+**Checks:** a run with the defaults recorded the existing base as frame 0 and redid nothing else; `baseSpinEcho=middle` rebuilt the base from frame 45 and redid stages 5–9; a rerun, and `baseSpinEcho=2`, skip; `baseSpinEcho=3` (2 repetitions) and `baseSpinEcho=first` stop with a clear message. A first version reused the every-frame registration made against the old base; it is now removed whenever the anchors are registered again. MATLAB tests: 66 pass (one new: the base frame is recorded and does not change the displacements).
 
 ## Evaluation on bch046 (2026-11-30)
 

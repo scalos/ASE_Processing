@@ -183,7 +183,8 @@ function ctx = subjectContext(subj, sd, runs, opts)
     nd = numel(taus_raw);  nE = info.nEchos;
     ctx.subject = subj;  ctx.sessDir = sd;
     ctx.info = struct('taus_raw', taus_raw(:), 'TEs', TEs(:), 'repInds', info.repInds, ...
-        'zShimInds', info.zShimInds(:), 'nEchos', nE, 'ndTEs', nd);
+        'zShimInds', info.zShimInds(:), 'nEchos', nE, 'ndTEs', nd, ...
+        'sliceThk_m', info.SliceThickness_mm(:) / 1000);
     % frame use and regime frames of every run; common sets
     [cu, cl, cs] = deal(true(nd,1), true(nd,nE), true(nd,nE));
     for k = 1:numel(runs)
@@ -231,6 +232,18 @@ function ctx = subjectContext(subj, sd, runs, opts)
         R.bs = occ.bs(ctx.brainIdx) >= 0.5;            % aseg 16
     end
     ctx.regions = R;
+    % voxel-frames any dBCorr condition left out of its fit (F below its cutoff): the residual
+    % metrics leave them out for every condition, so z-shim off and on are scored on the same set
+    drop = {};
+    for k = 1:numel(runs)
+        r = runs{k};
+        if ~(isfield(r.cfgFit, 'dBCorr') && isequal(r.cfgFit.dBCorr, true)), continue, end
+        [~, d] = zshimLogF(r, ctx);
+        if isempty(d), continue, end
+        if isempty(drop), drop = repmat({false(numel(ctx.brainIdx), nd)}, 1, nE); end
+        for e = 1:numel(d), drop{e} = drop{e} | d{e}; end
+    end
+    ctx.zshimDrop = drop;
 end
 
 function f = pickFile(sd, name)

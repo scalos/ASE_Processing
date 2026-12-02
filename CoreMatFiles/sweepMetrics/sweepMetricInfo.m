@@ -9,7 +9,7 @@ function I = sweepMetricInfo()
 % Metric functions (same folder) return rows with these names; "<name>_e<k>" is the per-echo form.
     m = {
     % name                unit          role        compare       description
-    'residualLong',       'log units',  'decision', 'relative',   'RMS residual of the long-regime fit on the common frame set (frames every condition uses in that regime), corrected for the run''s own fit size (sqrt(n/(n-p))), voxel median'
+    'residualLong',       'log units',  'decision', 'relative',   'RMS residual of the long-regime fit on the common frame set (frames every condition uses in that regime), corrected for the run''s own fit size (sqrt(n/(n-p))), voxel median; dBCorr runs: on the raw images with the z-shim attenuation put back, and voxel-frames any dBCorr condition dropped are left out for every condition'
     'residualShort',      'log units',  'decision', 'relative',   'RMS residual of the short-regime fit on the common frame set, corrected for the run''s own fit size, voxel median'
     'repMismatch',        'log units',  'decision', 'relative',   'RMS difference of ln S between the two repetitions at the same dTE, on pairs every condition keeps, divided by sqrt(2), voxel median'
     'gzEchoDiff',         'uT/m',       'decision', 'difference', '|Gz echo 1 - Gz echo 2|, voxel median (needs quality.zshimEstimate)'
