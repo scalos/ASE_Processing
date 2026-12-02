@@ -1,0 +1,154 @@
+# asesync: a local mirror of the cluster data
+
+`asesync` keeps `ASE_Code/mirror/` in step with the cluster's data tree. Every cluster file appears there under the same path. Small review files download by themselves; anything else downloads with one command. Copying runs one way only, cluster to Mac: nothing is ever copied to the cluster or deleted there.
+
+Design and decisions: [asesync-cluster-mirror-plan.md](asesync-cluster-mirror-plan.md). Code: `BashFiles/asesync.sh` (entry point) and `BashFiles/asesync/asesync.py`. Tests: `python3 Tests/test_asesync.py`.
+
+## Setup
+
+```bash
+brew install rsync                     # rsync 3.x; the macOS rsync has no overall progress
+BashFiles/asesync/install.sh           # config + commands in ~/.local/bin; prints lines for ~/.zshrc
+```
+
+Add the printed alias line to `~/.zshrc`:
+
+```bash
+alias asesync='noglob asesync' asepull='noglob asepull' asestatus='noglob asestatus' asefree='noglob asefree'
+```
+
+With `noglob`, a pattern such as `fits/*/*OEF*` reaches `asepull` unexpanded and is matched against the cluster listing. Without it, zsh expands patterns itself against the local placeholders, or stops with "no matches found". Either quote patterns or use the aliases.
+
+Then run `asesync` once to create the mirror (about 33,000 entries; the listing takes a few seconds).
+
+## What the mirror holds
+
+The remote root is `/autofs/space/guasha_004/users/crbc/yen`, and two of its folders are mirrored (`include=ase o2co2_ase`):
+
+- `mirror/ase/`: the subject folders, sweeps, group statistics.
+- `mirror/o2co2_ase/`: the older tree that most links under `ase/` point into (`analyzed/` for `session_afni_nortc`, `raw_data/` for DICOMs, `fsrecon/` for FreeSurfer).
+
+Cluster links are recreated as relative links, so `mirror/ase/bch001_231231/fsrecon/mri/aseg.mgz` opens the file in `mirror/o2co2_ase/fsrecon/bch001_231231/mri/` once it is downloaded.
+
+Each file is in one of these states:
+
+| state | what you see | how it changes |
+| --- | --- | --- |
+| placeholder | 0 bytes, gray Finder tag, the cluster's modification time | `asepull` downloads it |
+| downloaded | the real file | becomes stale when the cluster copy changes |
+| stale | downloaded, but changed on the cluster since (e.g. a re-run) | `asepull`, or `asesync` for auto-pull types, refreshes it |
+| orphaned | downloaded, but gone from the cluster | kept; `asefree` refuses it, since it is the only copy |
+| local only | a file you made in the mirror | never touched |
+
+The bookkeeping in `mirror/.asesync/` decides what is real, not file sizes, so an empty file on the cluster is never mistaken for a placeholder. In a shell, a placeholder can be recognized by its extended attribute: `xattr -p user.asesync <file>` prints the cluster size and time.
+
+## Commands
+
+Every command accepts a mirror path (absolute, or relative to the current folder), a cluster path pasted from a cluster terminal, or a path relative to the mirror. A bare path that doesn't start with `ase/` or `o2co2_ase/` is read in `ase/`, so `bch046` means `ase/bch046`.
+
+### asesync: update the mirror
+
+```bash
+asesync                     # whole mirror
+asesync bch046              # one subject
+asesync --dry-run           # what would change
+```
+
+`asesync` lists the cluster, adds placeholders for new files, removes placeholders for deleted files, and downloads files that match the auto-pull rules and are missing or stale. It reports newly orphaned files and conflicts: local files that asesync didn't make, sitting at a cluster path. Conflicts are left alone.
+
+### asepull: download
+
+```bash
+asepull bch046/session_ase/fits/20261201_120000_calib1          # a folder
+asepull 'bch046/session_ase/fits/*_calib1/*OEF*'                # a pattern (quote it, or use noglob)
+asepull bch046/fsrecon/mri/aseg.mgz                             # through a link: lands in o2co2_ase/
+asepull /autofs/space/guasha_004/users/crbc/yen/ase/bch046/session_ase/ase_hdr.json   # a cluster path
+```
+
+`asepull` refreshes the listing of the paths first, so it works without a recent `asesync`. It prints the file count, size and estimated time (`412 files, 18.6 GB, about 26 min at 12 MB/s`), then starts at once, with rsync showing overall progress. Patterns: `*` and `?` stay within one folder, `**` spans folders. A folder's links are followed: pulling `session_afni_nortc` pulls the files its links point to.
+
+Ctrl-C stops safely: finished files are recorded, the interrupted file stays a placeholder, and the same command resumes. A file changed locally since download is not overwritten without `--force`. `--dry-run` prints the count and size only.
+
+**Shortcuts for the pipeline** (layout in [outputs.md](outputs.md)):
+
+| command | downloads |
+| --- | --- |
+| `asepull bch046 latest` | the newest untagged fit run of the subject |
+| `asepull bch046 latest calib1` | the newest run tagged `calib1` |
+| `asepull bch046 latest calib1 --maps OEF,R2P,qualityMask` | only those maps of that run, found through its `_manifest.json` |
+| `asepull --all latest calib1 --maps OEF` | that map from every subject's newest `calib1` run |
+| `asepull --sweep s1-motion --maps OEF` | that map from the newest run of every condition `sw-s1-motion-<condition>` of every subject |
+| `asepull bch046 preproc` | the files for checking preprocessing (`preproc_set` in the config) |
+
+A run folder without a `_manifest.json` is still being written (the fit writes the manifest last), so the shortcuts skip it and say so. When `latest` finds nothing, the message lists the tags that exist. Map names are the keys of the manifest's `paths` (`OEF`, `R2P`, `vCBV`, `R2`, `OEF_raw`, `qualityMask`, `ROI_Stats`, …). An unknown name lists them.
+
+### asestatus: what is where
+
+```bash
+asestatus                   # counts and sizes for the whole mirror
+asestatus bch046            # one subject
+asestatus --stale           # every stale file
+asestatus --list orphaned   # every file of one kind (placeholder, downloaded, stale, orphaned, edited, conflict, missing, local)
+```
+
+`asestatus` reads the bookkeeping only and does not contact the cluster: run `asesync` first for current stale counts.
+
+### asefree: give disk space back
+
+```bash
+asefree bch046/session_ase/fits
+asefree --dry-run 'bch*/session_ase/fits/*_sw-*'
+```
+
+`asefree` turns downloaded files back into placeholders. It refuses files changed since download, and orphaned files.
+
+## Settings
+
+`~/.config/asesync/config`, written by the installer; lines are `key=value`.
+
+| key | default | meaning |
+| --- | --- | --- |
+| `host` | `guasha` | ssh alias from `~/.ssh/config` |
+| `remote_root` | `/autofs/space/guasha_004/users/crbc/yen` | the cluster folder the mirror is relative to |
+| `include` | `ase o2co2_ase` | folders of `remote_root` to mirror; empty means all of it |
+| `subjects_dir` | `ase` | where subject folders live, for the shortcuts and bare paths |
+| `remote_aliases` | | other spellings of `remote_root` accepted in pasted paths |
+| `local_root` | `<repo>/mirror` | the mirror; must be git-ignored if inside a repo |
+| `auto_pull_types` | `json csv tsv txt 1D png log md mat` | extensions `asesync` downloads by itself… |
+| `auto_pull_max_mb` | `5` | …when not larger than this |
+| `preproc_set` | `ase_base_al.nii.gz anat_fs_brain.nii.gz ase_brain_mask.nii.gz motion_report.png` | files for `asepull <subject> preproc` |
+| `ase_subdir`, `fits_subdir` | `session_ase`, `fits` | the subject layout |
+| `ssh_cmd` | `ssh` | ssh command for listings and rsync |
+| `rsync` | first rsync 3.x found | local rsync |
+| `rsync_extra` | | extra rsync options, e.g. `--bwlimit=20m` |
+| `remote_rsync`, `remote_find` | `rsync`, `find` | cluster programs (`find` must be GNU find) |
+
+Login to guasha uses your ssh key, with no Duo or password prompt. If that changes, ssh connection sharing lets one login cover every command for a few hours:
+
+```
+Host guasha
+    ControlMaster auto
+    ControlPath ~/.ssh/cm-%r@%h:%p
+    ControlPersist 4h
+```
+
+## Safety rules
+
+These are built in and cannot be configured.
+
+1. **One way only.** Nothing is copied to the cluster or deleted there.
+2. **Your files stay.** `asesync` removes only placeholders, links and empty folders it made. Downloaded files gone from the cluster are kept as orphaned.
+3. **No overwriting local edits.** A downloaded file whose size or time differs from the record is skipped by `asepull` unless `--force` is given, and refused by `asefree`.
+4. **Git-ignored location required.** If `local_root` is inside a git repo but not ignored, every command stops. The repo ignores `/mirror/`.
+5. **No half files.** rsync writes into `.asesync/tmp` and moves a file into place only when complete. Files are recorded only after they arrive whole.
+6. **One run at a time.** A lock stops two commands from changing the mirror at once (`asestatus` only reads, so it does not wait).
+
+If the remote root or an included folder is missing (e.g. the file system is not mounted), `asesync` stops without changing anything. If a listing reports errors (e.g. an unreadable folder), nothing is removed in that run.
+
+## Dropbox
+
+The mirror is inside `ASE_Code`, so Dropbox syncs it. Pulled files upload to Dropbox, and other computers linked to this Dropbox, including collaborators' if they share `ASE_Code`, receive the mirror too, unless they set `mirror/` to online-only. Run `asesync` from one Mac only: the bookkeeping in `.asesync/` belongs to the Mac that runs it. On other computers, placeholders are plain empty files.
+
+## For Claude
+
+See the note in the repo's `CLAUDE.md`. Search tools skip git-ignored files by default, so the mirror doesn't flood searches. Any mirror path can still be opened directly. Before reading a file under `mirror/`, check whether it is a placeholder (0 bytes, `xattr -p user.asesync` succeeds), and if so run `asepull <path>`.
