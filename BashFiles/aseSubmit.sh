@@ -22,8 +22,11 @@
 #   --subjects <a,b,...>  these subjects (default: every subject of the data list)
 #   --retry <file>        the subjects not listed as completed (+subject) in this run log
 #   --cpus <n> --mem <m> --time <d-hh:mm:ss>   per subject (slurm.prep)
-#   --maxConcurrent <n>   tasks running at once (default: slurm.maxMatlabJobs: every task starts
-#                         MATLAB, and MLSC allows 5 licensed MATLAB jobs per user)
+#   --compiled auto|no    auto (slurm.compiled): the MATLAB steps run as a compiled build (no license,
+#                         no limit on tasks at once); built by a compile job first if this version of
+#                         the MATLAB code has no build in <allSubjDir>/<binRoot>. no: MATLAB itself.
+#   --maxConcurrent <n>   tasks running at once (compiled: slurm.maxConcurrent, 0 = no limit; MATLAB:
+#                         slurm.maxMatlabJobs, as MLSC allows 5 licensed MATLAB jobs per user)
 #   --mail <type>         END, FAIL, ALL or NONE, for the final job (slurm.mailType)
 #   --dryRun              make the run folder and print the sbatch commands; submit nothing
 # Everything after -- goes to asePreProcess.sh (e.g. -- --set motionQC=true --regenMotion).
@@ -35,7 +38,7 @@ repoDir="$(cd "$scriptDir/.." && pwd)"
 SBATCH=${SBATCH:-sbatch}
 SACCT=${SACCT:-sacct}
 
-usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "Error: $*" >&2; exit 1; }
 
 # cfg <file> <dotted.key> [default]: a value of the JSON config (python3: present on MLSC and macOS)
@@ -66,7 +69,9 @@ run_status() {
 	arr=$(sed -n 's/^array=//p' "$jobs"); fin=$(sed -n 's/^finish=//p' "$jobs")
 	echo "Run $run"
 	sed -n 's/^/  /p' "$run/COMMIT"
-	echo "Subjects: $(wc -l < "$run/subjects.txt"); array job $arr, final job $fin"
+	local cmp; cmp=$(sed -n 's/^compile=//p' "$jobs")
+	echo "Subjects: $(wc -l < "$run/subjects.txt" | tr -d ' '); array job $arr, final job $fin"
+	[[ -n $cmp ]] && echo "Compile job $cmp: $("$SACCT" -X -n -P -j "$cmp" -o State 2>/dev/null | head -n 1)"
 	"$SACCT" -X -n -P -j "$arr" -o JobID,State 2>/dev/null | awk -F'|' '
 		{ s = $2; sub(/ .*/, "", s); n[s]++ }
 		END { for (k in n) printf "  %-12s %d\n", k, n[k] }'
@@ -76,7 +81,7 @@ run_status() {
 
 # ===================================================================== preprocess
 run_preprocess() {
-	local config="" allSubjDir="" subjects="" retry="" cpus="" mem="" time="" maxc="" mail="" dry=0
+	local config="" allSubjDir="" subjects="" retry="" cpus="" mem="" time="" maxc="" mail="" dry=0 compiled=""
 	local prepArgs=()
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
@@ -89,6 +94,7 @@ run_preprocess() {
 			--time)          time=$2; shift 2 ;;
 			--maxConcurrent) maxc=$2; shift 2 ;;
 			--mail)          mail=$2; shift 2 ;;
+			--compiled)      compiled=$2; shift 2 ;;
 			--dryRun)        dry=1; shift ;;
 			--)              shift; prepArgs=("$@"); break ;;
 			-h|--help)       usage; exit 0 ;;
@@ -97,7 +103,7 @@ run_preprocess() {
 	done
 	for a in "${prepArgs[@]+"${prepArgs[@]}"}"; do
 		case $a in
-			--singleSubjID|--failFile|--allSubjDir|--config|--cohortOnly|--retryMostRecent|--retryFromFile)
+			--singleSubjID|--failFile|--allSubjDir|--config|--cohortOnly|--retryMostRecent|--retryFromFile|matlabCompiled=*|matlabRuntime=*)
 				die "$a is set by aseSubmit.sh (use --subjects, --retry, --allSubjDir, --config)" ;;
 		esac
 	done
@@ -108,6 +114,9 @@ run_preprocess() {
 	commit=$(git -C "$repoDir" rev-parse --short HEAD)
 	branch=$(git -C "$repoDir" rev-parse --abbrev-ref HEAD)
 	dirty=$(git -C "$repoDir" status --porcelain --untracked-files=no -- BashFiles CoreMatFiles Aux_Mat_Functions)
+	local mtree                                   # the MATLAB code's version: its two git trees
+	mtree=$( { git -C "$repoDir" rev-parse HEAD:CoreMatFiles; git -C "$repoDir" rev-parse HEAD:Aux_Mat_Functions; } \
+		| git hash-object --stdin | cut -c1-12)
 
 	# ---- settings: config "slurm" section < options ----
 	local cfgSrc=${config:-$repoDir/BashFiles/ase_config.json}
@@ -124,11 +133,21 @@ run_preprocess() {
 	[[ -n $cpus ]] || cpus=$(cfg "$cfgSrc" slurm.prep.cpus 2)
 	[[ -n $mem ]]  || mem=$(cfg "$cfgSrc" slurm.prep.mem 8G)
 	[[ -n $time ]] || time=$(cfg "$cfgSrc" slurm.prep.time 0-01:00:00)
-	[[ -n $maxc ]] || maxc=$(cfg "$cfgSrc" slurm.maxMatlabJobs 5)
+	[[ -n $compiled ]] || compiled=$(cfg "$cfgSrc" slurm.compiled auto)
+	case $compiled in auto|no) ;; *) die "--compiled must be auto or no (got $compiled)" ;; esac
+	if [[ -z $maxc ]]; then
+		if [[ $compiled == auto ]]; then maxc=$(cfg "$cfgSrc" slurm.maxConcurrent 0); else maxc=$(cfg "$cfgSrc" slurm.maxMatlabJobs 5); fi
+	fi
+	local matlabRoot binRoot ccpus cmem ctime
+	matlabRoot=$(cfg "$cfgSrc" slurm.matlabRoot /usr/pubsw/common/matlab/current)
+	binRoot=$(cfg "$cfgSrc" slurm.binRoot slurm/bin)
+	ccpus=$(cfg "$cfgSrc" slurm.compile.cpus 2); cmem=$(cfg "$cfgSrc" slurm.compile.mem 8G); ctime=$(cfg "$cfgSrc" slurm.compile.time 0-00:30:00)
 	[[ -n $mail ]] || mail=$(cfg "$cfgSrc" slurm.mailType END)
 	local fcpus fmem ftime
 	fcpus=$(cfg "$cfgSrc" slurm.finish.cpus 1); fmem=$(cfg "$cfgSrc" slurm.finish.mem 4G); ftime=$(cfg "$cfgSrc" slurm.finish.time 0-00:30:00)
-	[[ $cpus =~ ^[1-9][0-9]*$ && $maxc =~ ^[1-9][0-9]*$ ]] || die "--cpus and --maxConcurrent must be positive integers"
+	[[ $cpus =~ ^[1-9][0-9]*$ ]] || die "--cpus must be a positive integer"
+	[[ $maxc =~ ^[0-9]+$ ]] || die "--maxConcurrent must be a whole number (0: no limit)"
+	[[ $compiled == no && $maxc == 0 ]] && die "--compiled no needs a --maxConcurrent limit (MLSC: at most 5 MATLAB jobs)"
 	case $mail in END|FAIL|ALL|NONE) ;; *) die "--mail must be END, FAIL, ALL or NONE (got $mail)" ;; esac
 
 	# ---- subjects ----
@@ -156,14 +175,40 @@ run_preprocess() {
 	mkdir -p "$run/code" "$run/logs" "$run/status" || die "cannot create $run"
 	printf '%s\n' "${list[@]}" > "$run/subjects.txt"
 	git -C "$repoDir" archive HEAD BashFiles CoreMatFiles Aux_Mat_Functions | tar -x -C "$run/code" || die "git archive failed"
+	echo "$mtree" > "$run/code/MATLAB_TREE"
 	cp "$cfgSrc" "$run/config.json"
 	{
 		echo "commit $commit"
 		echo "branch $branch"
 		echo "checkout $repoDir"
+		echo "matlab code $mtree"
 		if [[ -n $dirty ]]; then echo "uncommitted changes in the checkout (NOT in this snapshot):"; printf '%s\n' "$dirty" | sed 's/^/  /'; fi
 	} > "$run/COMMIT"
 	printf '%q ' "${prepArgs[@]+"${prepArgs[@]}"}" > "$run/options.txt"; echo >> "$run/options.txt"
+
+	# ---- MATLAB: a compiled build of this code version (made first if missing), or MATLAB itself ----
+	local bin="" needBuild=0 licLine="#SBATCH --license=$license" arrayLine="#SBATCH --array=1-$n"
+	if [[ $compiled == auto ]]; then
+		bin=$allSubjDir/$binRoot/${mtree}_$(basename "$(cd "$matlabRoot" 2>/dev/null && pwd -P || echo "$matlabRoot")")
+		[[ -x $bin/run_aseMatlab.sh ]] || needBuild=1
+		prepArgs+=(--set "matlabCompiled=$bin" --set "matlabRuntime=$matlabRoot")
+		licLine="# (compiled MATLAB: no license)"
+		cat > "$run/compile.sbatch" <<-EOF
+		#!/bin/bash
+		#SBATCH --job-name=ase_compile
+		#SBATCH --account=$account
+		#SBATCH --partition=$partition
+		#SBATCH --nodes=1
+		#SBATCH --ntasks-per-node=1
+		#SBATCH --cpus-per-task=$ccpus
+		#SBATCH --mem=$cmem
+		#SBATCH --time=$ctime
+		#SBATCH --output=$run/logs/compile.out
+		# the MATLAB steps of this code version, compiled with the MATLAB the jobs run with
+		bash "$run/code/BashFiles/aseCompile.sh" "$bin" --mcc "$matlabRoot/bin/mcc"
+		EOF
+	fi
+	((maxc > 0)) && arrayLine+="%$maxc"
 
 	local sargs="" a
 	for a in "${prepArgs[@]+"${prepArgs[@]}"}"; do sargs+=" $(printf '%q' "$a")"; done
@@ -180,8 +225,8 @@ run_preprocess() {
 	#SBATCH --cpus-per-task=$cpus
 	#SBATCH --mem=$mem
 	#SBATCH --time=$time
-	#SBATCH --license=$license
-	#SBATCH --array=1-$n%$maxc
+	$licLine
+	$arrayLine
 	#SBATCH --output=$run/logs/slurm_%a.out
 	# one subject per task (line SLURM_ARRAY_TASK_ID of subjects.txt), with the run's code snapshot
 	subj=\$(sed -n "\${SLURM_ARRAY_TASK_ID}p" "$run/subjects.txt")
@@ -203,7 +248,7 @@ run_preprocess() {
 	#SBATCH --cpus-per-task=$fcpus
 	#SBATCH --mem=$fmem
 	#SBATCH --time=$ftime
-	#SBATCH --license=$license
+	$licLine
 	#SBATCH --output=$run/logs/finish.out
 	$mailLine
 	# after every task: cohort figure, merged run log, summary
@@ -218,21 +263,37 @@ run_preprocess() {
 		echo "WARNING: the checkout has uncommitted changes in the pipeline code; the jobs run the committed code ($commit), not them:"
 		printf '%s\n' "$dirty" | sed 's/^/  /'
 	fi
-	echo "Subjects: $n; per subject $cpus core(s), $mem, $time; at most $maxc at once; account $account, partition $partition; mail $mail"
+	local limit="at most $maxc at once"; ((maxc == 0)) && limit="no limit on tasks at once"
+	echo "Subjects: $n; per subject $cpus core(s), $mem, $time; $limit; account $account, partition $partition; mail $mail"
+	if [[ $compiled == auto ]]; then
+		if ((needBuild == 1)); then echo "MATLAB: compiled; no build of this version yet: a compile job builds $bin first"
+		else echo "MATLAB: compiled build $bin"; fi
+	else
+		echo "MATLAB: MATLAB itself ($license per task)"
+	fi
+	local dep=""
 	if ((dry == 1)); then
 		echo "Dry run: nothing submitted. To submit:"
-		echo "  $SBATCH --parsable $run/prep_array.sbatch"
+		((needBuild == 1)) && echo "  $SBATCH --parsable $run/compile.sbatch" && dep=" --dependency=afterok:<compile job> --kill-on-invalid-dep=yes"
+		echo "  $SBATCH --parsable$dep $run/prep_array.sbatch"
 		echo "  $SBATCH --parsable --dependency=afterany:<array job> $run/finish.sbatch"
 		return 0
 	fi
-	local arr fin
-	arr=$("$SBATCH" --parsable "$run/prep_array.sbatch") || die "sbatch (array) failed"
+	local cmp="" arr fin
+	if ((needBuild == 1)); then
+		cmp=$("$SBATCH" --parsable "$run/compile.sbatch") || die "sbatch (compile job) failed"
+		cmp=${cmp%%;*}
+		arr=$("$SBATCH" --parsable --dependency=afterok:"$cmp" --kill-on-invalid-dep=yes "$run/prep_array.sbatch") \
+			|| die "sbatch (array) failed; compile job $cmp is submitted"
+	else
+		arr=$("$SBATCH" --parsable "$run/prep_array.sbatch") || die "sbatch (array) failed"
+	fi
 	arr=${arr%%;*}
-	printf 'array=%s\nsubmitted=%s\n' "$arr" "$(date)" > "$run/jobs.txt"      # before the final job can start
+	{ [[ -n $cmp ]] && echo "compile=$cmp"; printf 'array=%s\nsubmitted=%s\n' "$arr" "$(date)"; } > "$run/jobs.txt"   # before the final job can start
 	fin=$("$SBATCH" --parsable --dependency=afterany:"$arr" "$run/finish.sbatch") || die "sbatch (final job) failed; array $arr is submitted"
 	fin=${fin%%;*}
 	printf 'finish=%s\n' "$fin" >> "$run/jobs.txt"
-	echo "Submitted: array job $arr ($n tasks), final job $fin"
+	echo "Submitted: ${cmp:+compile job $cmp, }array job $arr ($n tasks), final job $fin"
 	echo "Progress: bash BashFiles/aseSubmit.sh status $(basename "$run")"
 }
 
@@ -292,8 +353,14 @@ run_finish() {
 		[[ -e $f ]] || continue
 		awk '/^(Run started|Completed subjects:)/ || /^\+/ {next} {print}' "$f" >> "$out"
 	done
+	local cmp cst
+	cmp=$(sed -n 's/^compile=//p' "$run/jobs.txt" 2>/dev/null)
 	{
 		echo
+		if [[ -n $cmp ]]; then
+			cst=$("$SACCT" -X -n -P -j "$cmp" -o State 2>/dev/null | head -n 1); cst=${cst%% *}
+			echo "Compile job $cmp: ${cst:-unknown}$([[ ${cst:-} != COMPLETED ]] && echo " (the tasks did not run: see logs/compile.out)")"
+		fi
 		echo "$nok done, $nfail failed or ended early, of $(wc -l < "$run/subjects.txt" | tr -d ' '). Run log: $out"
 		if grep -q "Cohort motion report:" "$run/logs/cohort.log" 2>/dev/null; then
 			echo "Cohort figure: $(sed -n 's/^Cohort motion report: //p' "$run/logs/cohort.log")"

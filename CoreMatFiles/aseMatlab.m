@@ -14,6 +14,8 @@ function aseMatlab(entry, argsFile)
         entry (1,:) char
         argsFile (1,:) char
     end
+    n = str2double(getenv('SLURM_CPUS_PER_TASK'));          % a SLURM job: its cores, not the node's
+    if isfinite(n) && n >= 1, maxNumCompThreads(n); end
     A = jsondecode(fileread(argsFile));
     A = tidy(A);
     switch entry

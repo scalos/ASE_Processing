@@ -92,6 +92,8 @@ motionQC=false                       # true: images for checking the correction 
 motionQCDir=motion_qc
 matlabBin=matlab                     # motionMode=anchors runs the decision and report in MATLAB
 matdir=""                            # MATLAB code location (empty = this repository)
+matlabCompiled=""                    # folder of a compiled build (BashFiles/aseCompile.sh): no MATLAB license used
+matlabRuntime=""                     # MATLAB (or Runtime) root of the build's version, for matlabCompiled
 baseName=ase_base.nii.gz
 baseSpinEcho=middle                  # the spin echo that becomes baseName: of repetition 1, 2, ... or middle (the
                                      #     spin echo nearest the middle of the series; frame 45 of 98 with 2 repetitions)
@@ -132,7 +134,7 @@ brainMaskName=ase_brain_mask.nii.gz          # empty = not made
 brainMaskSource=auto                         # auto: the brainmask.mgz entry of fsVolumes (fsrecon) or anat_fs_brain_al_mask.nii.gz (afni)
 brainMaskThresh=0.5                          # brain fraction of an ASE voxel needed to count as brain
 
-pipelineKeys="allSubjDir dataList echo1Col echoSpacing nEchos aseSubjDir rawDataDir dcmIndexFile scannerCode commentScript rawNii pattern_dicomHdr pattern_dteHdr aseProcName motionParamName hdrFileName volregOpts motionMode motionMatName motionApplyInterp baseName baseFrame baseSpinEcho baseAlName anatSource fsSubjDir fsVolumes xventName xventExcludeLabels registerDof regBaseName allineateOpts tformName tformApplyName transferSrcDir transferNames segNames segSuffix qualityMaskNames tissuePosteriorName tissueFracName posteriorNonTissueVols posteriorNVols brainMaskName brainMaskSource brainMaskThresh motionAnchorMaxDTE motionThreshLow motionJumpRule motionJumpThresh motionJumpTransMM motionJumpRotRad motionJumpAction motionThreshHigh motionHighAction motionRepDropFrac motionAnchorMatName motionAnchorParName motionDecisionName frameUseName motionReportName motionCohortReportName motionReportFullReg motionFullMatName motionFullParName motionAfterMatName motionAfterParName motionAfterFullMatName motionAfterFullParName motionQC motionQCDir matlabBin matdir"
+pipelineKeys="allSubjDir dataList echo1Col echoSpacing nEchos aseSubjDir rawDataDir dcmIndexFile scannerCode commentScript rawNii pattern_dicomHdr pattern_dteHdr aseProcName motionParamName hdrFileName volregOpts motionMode motionMatName motionApplyInterp baseName baseFrame baseSpinEcho baseAlName anatSource fsSubjDir fsVolumes xventName xventExcludeLabels registerDof regBaseName allineateOpts tformName tformApplyName transferSrcDir transferNames segNames segSuffix qualityMaskNames tissuePosteriorName tissueFracName posteriorNonTissueVols posteriorNVols brainMaskName brainMaskSource brainMaskThresh motionAnchorMaxDTE motionThreshLow motionJumpRule motionJumpThresh motionJumpTransMM motionJumpRotRad motionJumpAction motionThreshHigh motionHighAction motionRepDropFrac motionAnchorMatName motionAnchorParName motionDecisionName frameUseName motionReportName motionCohortReportName motionReportFullReg motionFullMatName motionFullParName motionAfterMatName motionAfterParName motionAfterFullMatName motionAfterFullParName motionQC motionQCDir matlabBin matdir matlabCompiled matlabRuntime"
 
 # regeneration / logging / retry
 regenNifti=0; regenComments=0; regenHdr=0; regenMotion=0
@@ -382,9 +384,15 @@ mq() { local sq="'"; printf '%s' "${1//$sq/$sq$sq}"; }   # MATLAB single-quoted 
 # json_s <text>: a JSON string; json_n <number>: a JSON number (".5" -> "0.5")
 json_s() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; s=${s//$'\n'/\\n}; printf '"%s"' "$s"; }
 json_n() { local v=$1; [[ $v == .* ]] && v="0$v"; printf '%s' "$v"; }
-# run_matlab <entry> <args.json> <log>: one MATLAB step (CoreMatFiles/aseMatlab.m), output to the log
+# run_matlab <entry> <args.json> <log>: one MATLAB step (CoreMatFiles/aseMatlab.m), output to the log;
+# the compiled build when matlabCompiled is set (its cache in the job's temporary folder), else MATLAB
 run_matlab() {
-	"$matlabBin" $matlabOpts -batch "addpath(genpath('$(mq "$matdir/CoreMatFiles")'), genpath('$(mq "$matdir/Aux_Mat_Functions")')); aseMatlab('$1', '$(mq "$2")')" > "$3" 2>&1
+	if [[ -n $matlabCompiled ]]; then
+		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="${TMPDIR:-/tmp}/mcr_cache_$$" \
+			"$matlabCompiled/run_aseMatlab.sh" "$matlabRuntime" "$1" "$2" > "$3" 2>&1
+	else
+		"$matlabBin" $matlabOpts -batch "addpath(genpath('$(mq "$matdir/CoreMatFiles")'), genpath('$(mq "$matdir/Aux_Mat_Functions")')); aseMatlab('$1', '$(mq "$2")')" > "$3" 2>&1
+	fi
 }
 json_str() { sed -n "s/^[[:space:]]*\"$2\"[[:space:]]*:[[:space:]]*\"\(.*\)\"[[:space:]]*,\{0,1\}[[:space:]]*$/\1/p" "$1" | head -n 1; }
 
@@ -567,7 +575,11 @@ if [[ $motionMode == anchors ]]; then
 	if [[ ! -e $matdir/CoreMatFiles/aseMotionDecide.m ]]; then
 		echo "Error: matdir has no CoreMatFiles/aseMotionDecide.m: $matdir" >&2; exit 1
 	fi
-	if ! command -v "$matlabBin" > /dev/null 2>&1; then
+	if [[ -n $matlabCompiled ]]; then
+		[[ -x $matlabCompiled/run_aseMatlab.sh ]] || { echo "Error: matlabCompiled has no run_aseMatlab.sh: $matlabCompiled" >&2; exit 1; }
+		[[ -d $matlabRuntime ]] || { echo "Error: matlabRuntime (the build's MATLAB or Runtime root) not found: '$matlabRuntime'" >&2; exit 1; }
+		echo "MATLAB steps: compiled build $matlabCompiled (runtime $matlabRuntime)"
+	elif ! command -v "$matlabBin" > /dev/null 2>&1; then
 		found=""
 		[[ $matlabBin == matlab ]] && found=$(ls -1d /Applications/MATLAB_R*.app/bin/matlab 2>/dev/null | sort | tail -n 1)
 		if [[ -n $found && -x $found ]]; then

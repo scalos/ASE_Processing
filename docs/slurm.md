@@ -14,10 +14,15 @@
 | `account`, `partition` | `yen`, `basic` | Slurm account and partition (`basic`: CPU nodes, 24 cores and 373 GB each) |
 | `runRoot` | `slurm` | run folders go to `<allSubjDir>/<runRoot>/` |
 | `mailType` | `END` | mail from the final job: `END`, `FAIL`, `ALL` or `NONE` (`--mail` for one run) |
-| `maxMatlabJobs` | 5 | tasks running at once: every task starts MATLAB, and MLSC allows 5 licensed MATLAB jobs per user |
-| `matlabLicense` | `matlab:1` | `--license` of every job that runs MATLAB |
+| `compiled` | `auto` | `auto`: the MATLAB steps run as a compiled build (no license); `no`: MATLAB itself (`--compiled` for one run) |
+| `matlabRoot` | `/usr/pubsw/common/matlab/26.1` | the MATLAB that compiles the build and runs it (one version for both) |
+| `binRoot` | `slurm/bin` | compiled builds go to `<allSubjDir>/<binRoot>/<MATLAB code version>_<MATLAB version>/` |
+| `maxConcurrent` | 0 | compiled: tasks running at once (0: no limit) |
+| `maxMatlabJobs` | 5 | not compiled: tasks running at once (MLSC allows 5 licensed MATLAB jobs per user) |
+| `matlabLicense` | `matlab:1` | not compiled: `--license` of every job that runs MATLAB |
 | `prep.cpus`, `prep.mem`, `prep.time` | see below | per subject; `--cpus`, `--mem`, `--time` for one run |
 | `finish.cpus`, `finish.mem`, `finish.time` | 1, `4G`, 30 min | the final job |
+| `compile.cpus`, `compile.mem`, `compile.time` | 2, `8G`, 30 min | the compile job |
 
 ## Preprocessing
 
@@ -66,11 +71,23 @@ bch046 on a `basic` node, base rebuilt from the middle spin echo (stages 5–9),
 
 So the defaults are 4 cores, 8 GB and 1 hour per subject. The registration scales poorly with cores and is the bulk of a rerun that rebuilds the base; reruns that skip it (e.g. only the motion stage) take about 3 minutes.
 
-**The MATLAB limit sets the wall time.** At most 5 tasks run at once, and SLURM holds each task's MATLAB license for the whole task, including the registration. The 23 subjects therefore run in 5 rounds, about 85 minutes for a base rebuild, instead of about 17 minutes with all subjects at once. Compiling the MATLAB steps removes that limit.
+**With MATLAB itself (`--compiled no`) the MATLAB limit sets the wall time.** At most 5 tasks run at once, and SLURM holds each task's MATLAB license for the whole task, including the registration. The 23 subjects therefore run in 5 rounds, about 85 minutes for a base rebuild, instead of about 17 minutes with all subjects at once. The compiled build (the default) removes that limit.
+
+## Compiled MATLAB
+
+The pipeline's MATLAB steps (motion decision, motion report, cohort figure) go through one entry point, `CoreMatFiles/aseMatlab.m`, with JSON arguments. `BashFiles/aseCompile.sh` compiles it with `mcc` into one program. The program needs no MATLAB license, which MLSC asks for non-interactive jobs ("in practice all non-interactive jobs using MATLAB should be compiled").
+
+- **When it builds:** a build is made once per version of the MATLAB code (the git trees of `CoreMatFiles` and `Aux_Mat_Functions`) and MATLAB release. Changes to the bash scripts don't need one.
+  - When a run's code has no build, `aseSubmit.sh` first submits a compile job: a few minutes, and one of the site's 2 MATLAB Compiler licenses.
+  - The array waits for that job; if the compile fails, SLURM cancels the tasks and `summary.txt` says so.
+  - Two runs building the same version at once keep the first finished build.
+- **Running it:** the tasks call `<build>/run_aseMatlab.sh <matlabRoot> <entry> <args.json>`. Its cache goes to the job's temporary folder (`MCR_CACHE_ROOT`), so parallel jobs don't share one in the home folder.
+- **Using it outside `aseSubmit.sh`:** `asePreProcess.sh --set matlabCompiled=<build> --set matlabRuntime=<matlabRoot>`. Without them it starts MATLAB as before.
+- **Startup files:** `mcc` builds in the user's `startup.m`. At Martinos that file adds FreeSurfer's MATLAB folders when `FREESURFER_HOME` / `FSFAST_HOME` are set, so both are unset while compiling and running.
+- **Checked on the Mac (R2025b):** the compiled motion decision equals the one from MATLAB in all 30 recorded fields, the report is byte-for-byte the same size, and the cohort figure is made. On macOS the compiled program needs a Java runtime.
 
 ## Not yet
 
-- **Compiled MATLAB:** every task now starts MATLAB, so at most 5 run at once. A compiled build (`mcc`, MATLAB Runtime R2026b) needs no license and lifts that limit. The MATLAB steps already go through one entry point, `CoreMatFiles/aseMatlab.m`, so only the build and its lookup are missing.
 - **Fitting and sweeps** on SLURM.
 
 Tests: `python3 Tests/test_aseSubmit.py`, with a fake `sbatch`/`sacct` and a stub pipeline; no cluster needed.
