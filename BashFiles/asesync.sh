@@ -3,6 +3,7 @@
 #
 # Installed (BashFiles/asesync/install.sh) as four commands, all links to this script:
 #   asesync   [subtree] [--dry-run]          list the cluster, update placeholders, auto-pull review files
+#             [--prune | --exact] [--yes]    also delete orphans (--prune) or match the cluster exactly (--exact)
 #   asepull   <path or glob>... | shortcuts   download files or folders
 #   asestatus [path] [--stale] [--list KIND]  placeholders, downloaded, stale, orphaned
 #   asefree   <path>... [--dry-run]           turn downloaded files back into placeholders

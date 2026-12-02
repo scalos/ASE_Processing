@@ -56,6 +56,22 @@ asesync --dry-run           # what would change
 
 `asesync` lists the cluster, adds placeholders for new files, removes placeholders for deleted files, and downloads files that match the auto-pull rules and are missing or stale. It reports newly orphaned files and conflicts: local files that asesync didn't make, sitting at a cluster path. Conflicts are left alone.
 
+**Cleaning up.** Two options remove local files. Both list what they would remove, with the total size, and ask `y/N` before doing it. `--yes` skips the question; `--dry-run` only lists. Neither runs if the listing reported errors.
+
+```bash
+asesync --prune             # delete downloaded files that are gone from the cluster (orphaned)
+asesync --prune --force     # ... including orphans changed locally since download
+asesync --exact             # make the mirror match the cluster exactly (warns first)
+asesync bch046 --exact      # the same, for one subject only
+```
+
+- **`--prune`** deletes orphaned files, and folders left empty that are no longer on the cluster. Orphans changed locally are kept unless `--force` is given. Files you made in the mirror stay.
+- **`--exact`** does everything `--prune --force` does, and also:
+  - deletes every local-only file and folder;
+  - turns downloaded files changed locally, and local files sitting at cluster paths, back into placeholders. Auto-pull types are downloaded again in the same run.
+
+  What `--exact` deletes can't be recovered from the cluster.
+
 ### asepull: download
 
 ```bash
@@ -137,7 +153,7 @@ Host guasha
 These are built in and cannot be configured.
 
 1. **One way only.** Nothing is copied to the cluster or deleted there.
-2. **Your files stay.** `asesync` removes only placeholders, links and empty folders it made. Downloaded files gone from the cluster are kept as orphaned.
+2. **Your files stay unless you ask.** `asesync` removes only placeholders, links and empty folders it made. Downloaded files gone from the cluster are kept as orphaned. Only `--prune` and `--exact` delete local files, after listing them and asking.
 3. **No overwriting local edits.** A downloaded file whose size or time differs from the record is skipped by `asepull` unless `--force` is given, and refused by `asefree`.
 4. **Git-ignored location required.** If `local_root` is inside a git repo but not ignored, every command stops. The repo ignores `/mirror/`.
 5. **No half files.** rsync writes into `.asesync/tmp` and moves a file into place only when complete. Files are recorded only after they arrive whole.
