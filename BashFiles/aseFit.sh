@@ -26,6 +26,9 @@ frameUseName=ase_frame_use.1D   # asePreProcess.sh per-frame use (motion exclusi
 fitsSubdir=fits
 outPref=ase_fit_results
 matlabBin=matlab
+matlabCompiled=""        # folder of a compiled build (BashFiles/aseCompile.sh): no MATLAB license used
+matlabRuntime=""         # MATLAB (or Runtime) root of the build's version, for matlabCompiled
+failFileArg=""           # run log path (aseSubmit.sh: one per subject); default <allSubjDir>/<logPrefix>_<timestamp>.txt
 matdir=$repoDir
 B0=""                    # empty = read B0_T (actual field, from the imaging frequency) from each subject's header
 configFile=""
@@ -78,6 +81,10 @@ Pipeline options (override the config; defaults in brackets):
                               aseGroupStats.sh / paintStats.sh --fitTag <label>.
   --outPref <str>             [$outPref]
   --matlabBin <path>          [$matlabBin]
+  --matlabCompiled <dir>      Run the fits with a compiled build (BashFiles/aseCompile.sh; no MATLAB license)
+  --matlabRuntime <dir>       MATLAB (or Runtime) root of that build's version
+  --failFile <file>           Write the run log here instead of <allSubjDir>/<logPrefix>_<timestamp>.txt;
+                              kept even without failures (aseSubmit.sh: one per subject)
   --matdir <path>             MATLAB code location [$matdir]
   --B0 <value>                Override field strength in T (default: B0_T in each subject's header,
                               i.e. ImagingFrequency / 42.5775; written by asePreProcess.sh)
@@ -109,6 +116,10 @@ need_arg() {
 mq() { local sq="'"; printf '%s' "${1//$sq/$sq$sq}"; }
 
 # make_cell a b c -> {'a','b','c'}
+# json_s <text>: a JSON string; json_n <number>; json_arr <items...>: a JSON list of strings
+json_s() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; s=${s//$'\n'/\\n}; printf '"%s"' "$s"; }
+json_n() { local v=$1; [[ $v == .* ]] && v="0$v"; [[ $v == -.* ]] && v="-0${v#-}"; printf '%s' "$v"; }
+json_arr() { local out="" i; for i in "$@"; do out+="${out:+, }$(json_s "$i")"; done; printf '[%s]' "$out"; }
 make_cell() {
 	local out="" item
 	for item in "$@"; do out+="${out:+,}'$(mq "$item")'"; done
@@ -170,7 +181,7 @@ if [[ -n $configFile ]]; then
 		echo "Warning: no \"pipeline\" section found in $configFile (script defaults used)"
 	fi
 	for key in allSubjDir dataList nEchos aseSubjDir aseProcName hdrFileName anatSource segNames segSuffix \
-	           segLUTs qualityMaskNames frameUseName fitsSubdir outPref matlabBin matdir B0; do
+	           segLUTs qualityMaskNames frameUseName fitsSubdir outPref matlabBin matdir B0 matlabCompiled matlabRuntime; do
 		if val=$(cfg_get "$pipeSec" "$key"); then printf -v "$key" '%s' "$val"; fi
 	done
 	echo "Using config: $configFile"
@@ -200,6 +211,9 @@ while [[ $# -gt 0 ]]; do
 		--tag)            need_arg "$@"; fitTag=$2;         shift 2 ;;
 		--outPref)        need_arg "$@"; outPref=$2;        shift 2 ;;
 		--matlabBin)      need_arg "$@"; matlabBin=$2;      shift 2 ;;
+		--matlabCompiled) need_arg "$@"; matlabCompiled=$2; shift 2 ;;
+		--matlabRuntime)  need_arg "$@"; matlabRuntime=$2;  shift 2 ;;
+		--failFile)       need_arg "$@"; failFileArg=$2;    shift 2 ;;
 		--matdir)         need_arg "$@"; matdir=$2;         shift 2 ;;
 		--B0)             need_arg "$@"; B0=$2;             shift 2 ;;
 		--retryFromFile)  need_arg "$@"; retryFromFile=$2;  shift 2 ;;
@@ -279,7 +293,11 @@ for ((li = 0; li < ${#lutList[@]}; li++)); do
 done
 if [[ -n $matdir && $matdir != /* && -d $matdir ]]; then matdir="$(cd "$matdir" && pwd)"; fi
 # locate matlab: shell aliases (e.g. zsh) are not visible to bash, so fall back to a standard install
-if ! command -v "$matlabBin" > /dev/null 2>&1; then
+if [[ -n $matlabCompiled ]]; then
+	[[ -x $matlabCompiled/run_aseMatlab.sh ]] || { echo "Error: matlabCompiled has no run_aseMatlab.sh: $matlabCompiled" >&2; exit 1; }
+	[[ -d $matlabRuntime ]] || { echo "Error: matlabRuntime (the build's MATLAB or Runtime root) not found: '$matlabRuntime'" >&2; exit 1; }
+	echo "MATLAB: compiled build $matlabCompiled (runtime $matlabRuntime)"
+elif ! command -v "$matlabBin" > /dev/null 2>&1; then
 	found=""
 	if [[ $matlabBin == matlab ]]; then
 		found=$(ls -1d /Applications/MATLAB_R*.app/bin/matlab 2>/dev/null | sort | tail -n 1)
@@ -332,7 +350,8 @@ if [[ -n $retryFile ]]; then
 	for subj in "${completedSubjs[@]}"; do printf '  - %s\n' "$subj"; done
 fi
 
-failFile="$allSubjDir/${logPrefix}_${runTimestamp}.txt"
+failFile=${failFileArg:-"$allSubjDir/${logPrefix}_${runTimestamp}.txt"}
+[[ -n $failFileArg ]] && mkdir -p "$(dirname "$failFile")"
 if [[ ! -d $(dirname "$failFile") ]]; then
 	echo "Error: folder for the failure log not found: $(dirname "$failFile") (--logPrefix)" >&2; exit 1
 fi
@@ -340,8 +359,8 @@ echo "Run started: $(date)" > "$failFile"
 echo "Completed subjects:" >> "$failFile"
 
 tmpDir=$(mktemp -d)
-mfile="$tmpDir/run_ase_fit_batch.m"
-echo "addpath(genpath('$(mq "$matdir")'));" > "$mfile"
+jobsFile="$tmpDir/fit_jobs.json"      # one job per subject, run by aseMatlab('fit', ...) (CoreMatFiles/aseMatlab.m)
+jobsJson=""
 
 failLog=""; nfail=0; exitCode=0
 
@@ -375,14 +394,14 @@ for x in "${subjlist[@]}"; do
 	fi
 
 	# ---- ase files: one processed file per echo -> nEchos x 1 cell (rows = echos) ----
-	aseList=""
+	aseList=""; aseArr=()
 	for ((ei = 1; ei <= nEchos; ei++)); do
 		fn=${aseProcName//"$echoTok"/$ei}
 		if [[ ! -e $subjBase/$fn ]]; then
 			okay=0; missingReasons+="  - echo $ei file not found: $subjBase/$fn $prepHint${nl}"
 			continue
 		fi
-		aseList+="${aseList:+;}'$(mq "$subjBase/$fn")'"
+		aseList+="${aseList:+;}'$(mq "$subjBase/$fn")'"; aseArr+=("$subjBase/$fn")
 	done
 	asePths="{${aseList}}"
 
@@ -457,9 +476,9 @@ for x in "${subjlist[@]}"; do
 	fi
 
 	# ---- frames excluded by preprocessing (motion), if it wrote a frame-use file ----
-	fuArg=""
+	fuArg=""; fuPath=""
 	if [[ -n $frameUseName && -e $subjBase/$frameUseName ]]; then
-		fuArg=",'frameUseFile','$(mq "$subjBase/$frameUseName")'"
+		fuArg=",'frameUseFile','$(mq "$subjBase/$frameUseName")'"; fuPath="$subjBase/$frameUseName"
 		nEx=$(grep -v '^[[:space:]]*#' "$subjBase/$frameUseName" | awk '$1 == 0 {n++} END {print n + 0}')
 		((nEx > 0)) && warnMsg+="  - note: $nEx frame(s) excluded by preprocessing ($frameUseName)${nl}"
 	fi
@@ -483,26 +502,31 @@ for x in "${subjlist[@]}"; do
 	[[ -n $configFile ]]    && cfgArg=",'cfgFile','$(mq "$configFile")'"
 	[[ -n $overridesJson ]] && ovArg=",'overrides','$(mq "$overridesJson")'"
 
-	{
-		printf '%s\n' "try"
-		printf '%s\n' "    runWithProgress(@() runASEFromConfig(${subjB0},'$(mq "$hdrPth")',${asePths},'$(mq "$runOutDir")'${cfgArg}${ovArg}${segArgs}${qmArgs}${fuArg},'outPref','$(mq "$outPrefFull")'), '$(mq "$x")', ${subj_i}, ${nsubj});"
-		printf '%s\n' "    fID = fopen('$(mq "$failFile")', 'at');"
-		printf '%s\n' "    if fID ~= -1; fprintf(fID, '+%s\n', '$(mq "$x")'); fclose(fID); end"
-		printf '%s\n' "catch ME"
-		printf '%s\n' "    fprintf(2, 'ERROR for %s: %s\n', '$(mq "$x")', ME.message);"
-		printf '%s\n' "    fID = fopen('$(mq "$failFile")', 'at');"
-		printf '%s\n' "    if fID ~= -1; fprintf(fID, 'Failed %s (MATLAB error):\n  - %s\n', '$(mq "$x")', strrep(ME.message, newline, ' ')); fclose(fID); end"
-		printf '%s\n' "end"
-	} >> "$mfile"
+	segJ=(); qmJ=()
+	((nSeg > 0)) && segJ=("${segPthList[@]+"${segPthList[@]}"}")
+	((${#qmList[@]} > 0)) && qmJ=("${qmPthList[@]+"${qmPthList[@]}"}")
+	jobsJson+="${jobsJson:+,}
+  {\"subject\": $(json_s "$x"), \"index\": $subj_i, \"n\": $nsubj, \"B0\": $(json_n "$subjB0"),
+   \"hdrFile\": $(json_s "$hdrPth"), \"aseFiles\": $(json_arr "${aseArr[@]}"), \"runOutDir\": $(json_s "$runOutDir"),
+   \"outPref\": $(json_s "$outPrefFull"), \"cfgFile\": $(json_s "$configFile"), \"overrides\": $(json_s "$overridesJson"),
+   \"segFiles\": $(json_arr "${segJ[@]+"${segJ[@]}"}"), \"segLUTs\": $(json_arr "${lutList[@]+"${lutList[@]}"}"),
+   \"qualityMaskFiles\": $(json_arr "${qmJ[@]+"${qmJ[@]}"}"), \"frameUseFile\": $(json_s "$fuPath")}"
 done
 cd "$allSubjDir" || exit 1
 
-# ---- run matlab once; failures are isolated by try/catch per subject ----
+# ---- run matlab once; failures are isolated by try/catch per subject (aseMatlab fit) ----
 nqueued=${#queuedSubjs[@]}
 matStatus=0
 if ((nqueued > 0)); then
-	echo "Opening MATLAB for $nqueued subject(s)..."
-	"$matlabBin" -batch "run('$(mq "$mfile")')"
+	printf '{"failFile": %s, "jobs": [%s\n]}\n' "$(json_s "$failFile")" "$jobsJson" > "$jobsFile"
+	if [[ -n $matlabCompiled ]]; then
+		echo "Running the compiled fits for $nqueued subject(s)..."
+		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="${TMPDIR:-/tmp}/mcr_cache_$$" \
+			"$matlabCompiled/run_aseMatlab.sh" "$matlabRuntime" fit "$jobsFile"
+	else
+		echo "Opening MATLAB for $nqueued subject(s)..."
+		"$matlabBin" -batch "addpath(genpath('$(mq "$matdir")')); aseMatlab('fit', '$(mq "$jobsFile")')"
+	fi
 	matStatus=$?
 else
 	echo "No subjects queued; skipping matlab."
@@ -529,7 +553,7 @@ echo "=================================================="
 echo "Run complete: $nqueued subject(s) queued, $((nqueued - nMatFail)) fitted, $nMatFail failed in MATLAB, $nfail skipped before MATLAB"
 if ((nfail == 0 && nMatFail == 0)); then
 	echo "No failures."
-	rm -f "$failFile"
+	[[ -z $failFileArg ]] && rm -f "$failFile"
 else
 	exitCode=1
 	if ((nfail > 0)); then echo "Skipped before MATLAB:"; printf '%s' "$failLog"; fi

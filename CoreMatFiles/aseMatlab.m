@@ -9,6 +9,10 @@ function aseMatlab(entry, argsFile)
 %                 outResult: key=value text read back by the pipeline (decision, metric, frames)
 %   motionReport  motionReport(sessDir, 'decision', R, ...); sessDir, decisionMat (the outR file)
 %   motionCohort  motionCohortReport(allSubjDir, ...); allSubjDir
+%   fit           runASEFromConfig for each of jobs (aseFit.sh), each in its own try/catch; failFile:
+%                 the run log, which gets "+<subject>" or "Failed <subject> (MATLAB error):" per job.
+%                 A job: subject, index, n, B0, hdrFile, aseFiles (one per echo), runOutDir, outPref,
+%                 cfgFile, overrides, segFiles, segLUTs, qualityMaskFiles, frameUseFile
 % Numeric lists are passed as row vectors and empty strings as 1x0 char (JSON loses both shapes).
     arguments
         entry (1,:) char
@@ -39,9 +43,40 @@ function aseMatlab(entry, argsFile)
             [root, A] = take(A, 'allSubjDir');
             nv = namedargs2cell(A);
             motionCohortReport(root, nv{:});
+        case 'fit'
+            [jobs, A] = take(A, 'jobs');  failFile = take(A, 'failFile');
+            if isstruct(jobs), jobs = num2cell(jobs); end
+            for k = 1:numel(jobs)
+                fitOne(jobs{k}, failFile);
+            end
         otherwise
-            error('aseMatlab: unknown entry "%s" (motionDecide, motionReport, motionCohort).', entry);
+            error('aseMatlab: unknown entry "%s" (motionDecide, motionReport, motionCohort, fit).', entry);
     end
+end
+
+function fitOne(J, failFile)
+    % one subject: runASEFromConfig, its outcome appended to the run log
+    cells = @(v) reshape(cellstr(v(:)), 1, []);                 % a JSON list (or one string) -> row cell
+    lst = @(v) cellsOrEmpty(v, cells);
+    try
+        runWithProgress(@() runASEFromConfig(J.B0, J.hdrFile, reshape(cellstr(J.aseFiles(:)), [], 1), J.runOutDir, ...
+            'cfgFile', J.cfgFile, 'overrides', J.overrides, 'segFiles', lst(J.segFiles), 'segLUTs', lst(J.segLUTs), ...
+            'qualityMaskFiles', lst(J.qualityMaskFiles), 'frameUseFile', J.frameUseFile, 'outPref', J.outPref), ...
+            J.subject, J.index, J.n);
+        logLine(failFile, sprintf('+%s\n', J.subject));
+    catch ME
+        fprintf(2, 'ERROR for %s: %s\n', J.subject, ME.message);
+        logLine(failFile, sprintf('Failed %s (MATLAB error):\n  - %s\n', J.subject, strrep(ME.message, newline, ' ')));
+    end
+end
+
+function c = cellsOrEmpty(v, cells)
+    if isempty(v), c = {}; else, c = cells(v); end
+end
+
+function logLine(f, txt)
+    fid = fopen(f, 'at');
+    if fid ~= -1, fprintf(fid, '%s', txt); fclose(fid); end
 end
 
 function [v, A] = take(A, f)

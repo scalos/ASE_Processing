@@ -110,6 +110,7 @@ class TestSubmit(unittest.TestCase):
         shutil.copy(SUBMIT, os.path.join(self.repo, "BashFiles", "aseSubmit.sh"))
         self.write("repo/BashFiles/asePreProcess.sh", STUB)
         self.write("repo/BashFiles/aseCompile.sh", STUB_COMPILE)
+        self.write("repo/BashFiles/aseFit.sh", STUB)                    # the same stub stands in for aseFit.sh
         self.mroot = os.path.join(self.tmp, "matlab", "26.1")
         os.makedirs(self.mroot)
         self.write("repo/CoreMatFiles/a.m", "% stub\n")
@@ -120,6 +121,7 @@ class TestSubmit(unittest.TestCase):
                    '           "compiled": "auto", "matlabRoot": "%s", "binRoot": "slurm/bin", "maxConcurrent": 0,\n'
                    '           "maxMatlabJobs": 5, "matlabLicense": "matlab:1",\n'
                    '           "prep": {"cpus": 2, "mem": "8G", "time": "0-01:00:00"},\n'
+                   '           "fit": {"cpus": 3, "mem": "12G", "time": "0-02:00:00"},\n'
                    '           "finish": {"cpus": 1, "mem": "4G", "time": "0-00:30:00"},\n'
                    '           "compile": {"cpus": 2, "mem": "8G", "time": "0-00:30:00"}}}\n' % (self.data, self.mroot))
         self.write("ase/datalist_ase", "#subj cols\nsubjA x\nbad1 x\nwarnC x\n")
@@ -198,6 +200,30 @@ class TestSubmit(unittest.TestCase):
         r = self.submit("status", os.path.basename(run))
         self.assertRegex(r.stdout, r"COMPLETED\s+2")
         self.assertRegex(r.stdout, r"FAILED\s+1")
+
+    def test_fit_run(self):
+        r = self.submit("fit", "--", "--tag", "init", "--fit", "writeRawMaps=true")
+        run = self.run_dir(r)
+        self.assertTrue(run.endswith("_fit"))
+        arr = self.read(os.path.join(run, "prep_array.sbatch"))
+        self.assertIn("--job-name=ase_fit", arr)
+        self.assertIn("--cpus-per-task=3", arr)                          # slurm.fit
+        self.assertIn("--mem=12G", arr)
+        self.assertIn("BashFiles/aseFit.sh", arr)
+        calls = self.read(os.path.join(self.data, "calls.txt"))
+        self.assertIn("--tag init --fit writeRawMaps=true --matlabCompiled", calls)
+        self.assertNotIn("--cohortOnly", calls)                          # no cohort figure for fits
+        log = os.path.join(self.data, "fitASE_failures_" + os.path.basename(run)[:-4] + ".txt")
+        txt = self.read(log)
+        self.assertIn("+subjA", txt)
+        self.assertIn("Failed bad1:", txt)
+        summ = self.read(os.path.join(run, "summary.txt"))
+        self.assertIn("2 done, 1 failed or ended early, of 3", summ)
+        self.assertNotIn("Cohort figure", summ)
+        r = self.submit("status")                                        # the latest run: this one
+        self.assertIn(os.path.basename(run), r.stdout)
+        r = self.submit("fit", "--", "--logPrefix", "x", rc=1)
+        self.assertIn("is set by aseSubmit.sh", r.stderr)
 
     def test_build_reused_and_matlab_fallback(self):
         r = self.submit("preprocess", "--subjects", "subjA")
