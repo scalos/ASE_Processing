@@ -114,9 +114,9 @@ run_preprocess() {
 	commit=$(git -C "$repoDir" rev-parse --short HEAD)
 	branch=$(git -C "$repoDir" rev-parse --abbrev-ref HEAD)
 	dirty=$(git -C "$repoDir" status --porcelain --untracked-files=no -- BashFiles CoreMatFiles Aux_Mat_Functions)
-	local mtree                                   # the MATLAB code's version: its two git trees
-	mtree=$( { git -C "$repoDir" rev-parse HEAD:CoreMatFiles; git -C "$repoDir" rev-parse HEAD:Aux_Mat_Functions; } \
-		| git hash-object --stdin | cut -c1-12)
+	local mtree                                   # the build's version: the MATLAB code and the compile recipe
+	mtree=$( { git -C "$repoDir" rev-parse HEAD:CoreMatFiles; git -C "$repoDir" rev-parse HEAD:Aux_Mat_Functions
+	           git -C "$repoDir" rev-parse HEAD:BashFiles/aseCompile.sh; } | git hash-object --stdin | cut -c1-12)
 
 	# ---- settings: config "slurm" section < options ----
 	local cfgSrc=${config:-$repoDir/BashFiles/ase_config.json}

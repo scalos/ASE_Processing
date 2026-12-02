@@ -29,6 +29,12 @@ tmp="$out.tmp.$$"
 rm -rf "$tmp"; mkdir -p "$tmp" || exit 1
 incl=()
 while IFS= read -r d; do incl+=(-I "$d"); done < <(find "$repoDir/CoreMatFiles" "$repoDir/Aux_Mat_Functions" -type d -not -name '.*')
+# MATLAB files the dependency analysis misses, added when the MATLAB has them (paths below matlabroot):
+#   R2026a: niftiinfo -> affine3d -> images.internal.affine3dImpl calls coder.gpu.internal.isGpuEnabled
+#   (a .p file of GPU Coder's shared folder); without it the build fails with undefinedVarOrClass
+extras=(toolbox/shared/gpucoder/gpucoder/+coder/+gpu/+internal/isGpuEnabled.p)
+mroot=$(cd "$(dirname "$(command -v "$mccBin")")/.." && pwd -P)
+for x in "${extras[@]}"; do [[ -e $mroot/$x ]] && incl+=(-a "$mroot/$x") && echo "Adding $x"; done
 echo "Compiling $repoDir/CoreMatFiles/aseMatlab.m with $(command -v "$mccBin") -> $out"
 t0=$(date +%s)
 # mcc builds in the user's startup.m (userpath). At Martinos it adds FreeSurfer's MATLAB folders when
