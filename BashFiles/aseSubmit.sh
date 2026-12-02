@@ -176,6 +176,7 @@ run_preprocess() {
 	printf '%s\n' "${list[@]}" > "$run/subjects.txt"
 	git -C "$repoDir" archive HEAD BashFiles CoreMatFiles Aux_Mat_Functions | tar -x -C "$run/code" || die "git archive failed"
 	echo "$mtree" > "$run/code/MATLAB_TREE"
+	echo "commit $commit" > "$run/code/COMMIT"                # the code version provenance records name
 	cp "$cfgSrc" "$run/config.json"
 	{
 		echo "commit $commit"

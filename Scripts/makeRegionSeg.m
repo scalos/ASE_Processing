@@ -45,6 +45,20 @@ function makeRegionSeg(allSubjDir, subjects, opts)
         info.MultiplicativeScaling = 1;  info.AdditiveOffset = 0;
         f = fullfile(sd, opts.outName);
         niftiwrite(out, regexprep(f, '\.gz$', ''), info, 'Compressed', true);
+        writeProvenance(f, src);
         fprintf('%s: wrote %s (WM %d, GM %d, BS %d voxels at 1 mm)\n', s, f, nnz(out == 60001), nnz(out == 60002), nnz(out == 60003));
     end
+end
+
+function writeProvenance(f, src)
+% the provenance record of the new file (BashFiles/aseProvenance.py; docs/outputs.md), so fits can
+% tell when it no longer matches the aparc+aseg it was made from
+    repo = fileparts(fileparts(mfilename('fullpath')));
+    [st, code] = system(sprintf('git -C "%s" rev-parse --short HEAD', repo));
+    code = strtrim(code);  if st ~= 0, code = 'unknown'; end
+    cmd = sprintf(['python3 "%s" write "%s" --madeBy makeRegionSeg --input "%s" --code "%s" ' ...
+        '--setting "labels=60001 WM: 2 41; 60002 GM: 3 42 1000-2999 10 11 12 13 17 18 26 28 49 50 51 52 53 54 58 60; 60003 BS: 16"'], ...
+        fullfile(repo, 'BashFiles', 'aseProvenance.py'), f, src, code);
+    [st, out] = system(cmd);
+    assert(st == 0, 'makeRegionSeg: could not write the provenance record of %s:\n%s', f, out);
 end

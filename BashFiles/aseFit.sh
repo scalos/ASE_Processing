@@ -33,6 +33,7 @@ fitTag=""                # optional run label: run folder becomes <timestamp>_<t
 fitOverrides=""          # accumulated "key":value items from --fit
 
 omitFailLog=0
+allowStale=0             # 1: fit with *_ase files whose provenance is not current (warned)
 retryMostRecent=0
 retryFromFile=""
 logPrefix="fitASE_failures"
@@ -80,6 +81,11 @@ Pipeline options (override the config; defaults in brackets):
   --matdir <path>             MATLAB code location [$matdir]
   --B0 <value>                Override field strength in T (default: B0_T in each subject's header,
                               i.e. ImagingFrequency / 42.5775; written by asePreProcess.sh)
+
+Provenance:
+  --allowStale                Fit even when a segmentation or quality mask (*_ase) is not current:
+                              changed upstream since it was made, or without a provenance record.
+                              Default: the subject is skipped, with the reason (BashFiles/aseProvenance.py)
 
 Logging / retry:
   --omitFailLog               Do not keep a log file
@@ -200,6 +206,7 @@ while [[ $# -gt 0 ]]; do
 		--retryMostRecent) retryMostRecent=1; shift ;;
 		--logPrefix)      need_arg "$@"; logPrefix=$2;      shift 2 ;;
 		--omitFailLog)    omitFailLog=1;      shift ;;
+		--allowStale)     allowStale=1;       shift ;;
 		-h|--help)        usage; exit 0 ;;
 		*)
 			echo "Unknown option: $1" >&2
@@ -431,6 +438,22 @@ for x in "${subjlist[@]}"; do
 			fi
 		done
 		((${#qmPthList[@]} > 0)) && qmArgs=",'qualityMaskFiles',$(make_cell "${qmPthList[@]}")"
+	fi
+
+	# ---- provenance: every *_ase file the fit uses must be current (made from today's inputs) ----
+	provFiles=("${segPthList[@]+"${segPthList[@]}"}" "${qmPthList[@]+"${qmPthList[@]}"}")
+	if ((nSeg == 0)); then provFiles=("${qmPthList[@]+"${qmPthList[@]}"}"); fi
+	if ((${#provFiles[@]} > 0)); then
+		provOut=$(python3 "$scriptDir/aseProvenance.py" check --quiet "${provFiles[@]}" 2>&1 | sed "s#$subjBase/##g")
+		if [[ -n $provOut ]]; then
+			if ((allowStale == 1)); then
+				warnMsg+="$(sed 's/^/  - warning (--allowStale): used although /' <<< "$provOut")${nl}"
+			else
+				okay=0
+				missingReasons+="$(sed 's/^/  - not current: /' <<< "$provOut")${nl}"
+				missingReasons+="  - rerun asePreProcess.sh (it redoes stale *_ase files; Scripts/makeRegionSeg.m for anat_fs_wmgmbs_ase), or fit anyway with --allowStale${nl}"
+			fi
+		fi
 	fi
 
 	# ---- frames excluded by preprocessing (motion), if it wrote a frame-use file ----
