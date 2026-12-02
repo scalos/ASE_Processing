@@ -82,6 +82,16 @@ function testOutputsAndDecisionFile(tc)
     tc.verifyNotEmpty(regexp(txt, '\n\s*"sigB": "b=2",?\n', 'once'));
 end
 
+function testBaseFrameRecorded(tc)
+    % the base frame is recorded (default 0) and does not change the displacements, which are
+    % always relative to the base image the anchors were registered to
+    r0 = decide('threshLow', 0.05);
+    r5 = decide('threshLow', 0.05, 'baseFrame', 5, 'outDecision', 'd5.json');
+    tc.verifyEqual(r0.baseFrame, 0);  tc.verifyEqual(r5.baseFrame, 5);
+    tc.verifyEqual(r5.D, r0.D);
+    J = jsondecode(fileread('d5.json'));  tc.verifyEqual(J.baseFrame, 5);
+end
+
 % ---------- jump rule 'parameters' (An's lab: per-parameter change between anchors) ----------
 
 function r = decideWith(tc, mats, pars, varargin)

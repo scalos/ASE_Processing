@@ -7,11 +7,11 @@ function T = motionCohortReport(allSubjDir, opts)
 %
 % Writes <outFile> (default <allSubjDir>/motion_cohort.png) and a table with one row per subject
 % (<outFile> with .csv; also returned):
-%   - per subject, sorted by motion: the largest displacement from frame 0 and the largest jump
+%   - per subject, sorted by motion: the largest displacement from the base frame and the largest jump
 %     between consecutive anchors, against the thresholds, coloured by the decision. With the
 %     parameters jump rule (An's lab) jumps are still drawn in voxels, the voxel jump threshold is
 %     not drawn, and subjects with a jump over the mm / rad limits are filled;
-%   - per subject and frame: displacement from frame 0 (heatmap), excluded frames marked;
+%   - per subject and frame: displacement from the base frame (heatmap), excluded frames marked;
 %   - calibration curves: the share of subjects corrected for any motionThreshLow, and the share
 %     of sweep frames flagged for any jump / high threshold, at the current settings marked;
 %   - a summary (decisions, excluded frames, dropped repetitions, subjects without a decision
@@ -153,7 +153,7 @@ function drawCohort(T, cat, Dm, Ex, zs, S, tLow, tJump, tHigh, s0, keys, missing
     end
     title(ax, ttl, 'FontWeight', 'normal', 'Color', C.ink, 'FontSize', 10);
 
-    % --- per subject and frame: displacement from frame 0 ---
+    % --- per subject and frame: displacement from the base frame ---
     ax = nexttile(tTop, [1 4]);  hold(ax, 'on');
     cmapD = interp1(linspace(0,1,6), [40 11 84; 101 21 110; 159 42 99; 212 72 66; 245 125 21; 250 193 39]/255, ...
         linspace(0,1,256));
@@ -171,7 +171,7 @@ function drawCohort(T, cat, Dm, Ex, zs, S, tLow, tJump, tHigh, s0, keys, missing
     set(ax, 'YDir', 'reverse', 'YTick', [], 'FontSize', 10);
     xlim(ax, [-0.5 nF-0.5]);  ylim(ax, [0.5 n+0.5]);  styleAx(ax, C);  ax.YGrid = 'off';
     xlabel(ax, 'acquired frame');
-    cb = colorbar(ax, 'eastoutside');  cb.Label.String = 'displacement from frame 0 (voxels)';  cb.Color = C.ink2;
+    cb = colorbar(ax, 'eastoutside');  cb.Label.String = 'displacement from the base frame (voxels)';  cb.Color = C.ink2;
     if any(Ex(:)), legend(ax, 'Location', 'southoutside', 'Box', 'off', 'FontSize', 9, 'TextColor', C.ink); end
     ttl = 'Displacement per frame (rows as on the left)';
     if approx, ttl = [ttl '; some subjects: anchors only, interpolated']; end
@@ -202,7 +202,7 @@ function drawCohort(T, cat, Dm, Ex, zs, S, tLow, tJump, tHigh, s0, keys, missing
     pj = arrayfun(@(x) 100*sum(Jf > x)/nSw, t);
     pd = arrayfun(@(x) 100*sum(Df > x)/nSw, t);
     plot(ax, t, pj, '-', 'Color', C.jump, 'LineWidth', 2, 'DisplayName', 'in motion (jump between its anchors > t)');
-    plot(ax, t, pd, '-', 'Color', C.high, 'LineWidth', 2, 'DisplayName', 'high (displacement from frame 0 > t)');
+    plot(ax, t, pd, '-', 'Color', C.high, 'LineWidth', 2, 'DisplayName', 'high (displacement from the base frame > t)');
     xlim(ax, t([1 end]));  ylim(ax, [0 max([pj pd 1])*1.15]);  styleAx(ax, C);
     if ~byPar, vl(ax, tJump, sprintf('jump %.2g: %.1f%%', tJump, 100*sum(Jf > tJump)/nSw), C, 0.99); end
     vl(ax, tHigh, sprintf('high %.2g: %.1f%%', tHigh, 100*sum(Df > tHigh)/nSw), C, 0.93);
@@ -255,7 +255,7 @@ end
 
 function [Jf, Df, nSw] = frameMeasures(S)
     % per sweep frame of every subject: the jump of the anchor interval it lies in (0 for anchors
-    % and frames outside an interval) and its displacement from frame 0
+    % and frames outside an interval) and its displacement from the base frame
     Jf = [];  Df = [];  nSw = 0;
     for k = 1:numel(S)
         s = S{k};  a = s.anchorFrames(:);  j = s.anchorJump_vox(:);
