@@ -384,6 +384,18 @@ mq() { local sq="'"; printf '%s' "${1//$sq/$sq$sq}"; }   # MATLAB single-quoted 
 # json_s <text>: a JSON string; json_n <number>: a JSON number (".5" -> "0.5")
 json_s() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; s=${s//$'\n'/\\n}; printf '"%s"' "$s"; }
 json_n() { local v=$1; [[ $v == .* ]] && v="0$v"; printf '%s' "$v"; }
+# provenance records of derived files (BashFiles/aseProvenance.py; docs/outputs.md): prov <command> ...;
+# prov_reason <file>: why it is not current (empty when current)
+prov() { python3 "$scriptDir/aseProvenance.py" "$@"; }
+prov_reason() { python3 "$scriptDir/aseProvenance.py" check --quiet "$1" 2>&1 | head -n 1; }
+codeVersion=$(git -C "$scriptDir/.." rev-parse --short HEAD 2>/dev/null)
+if [[ -n $codeVersion ]]; then
+	[[ -n $(git -C "$scriptDir/.." status --porcelain --untracked-files=no 2>/dev/null) ]] && codeVersion+="+uncommitted"
+else
+	codeVersion=$(sed -n 's/^commit //p' "$scriptDir/../COMMIT" 2>/dev/null | head -n 1)   # aseSubmit.sh snapshot
+	[[ -n $codeVersion ]] || codeVersion=unknown
+fi
+
 matlab_label() { if [[ -n $matlabCompiled ]]; then printf 'compiled build %s' "$matlabCompiled"; else printf '%s' "$matlabBin"; fi; }
 # run_matlab <entry> <args.json> <log>: one MATLAB step (CoreMatFiles/aseMatlab.m), output to the log;
 # the compiled build when matlabCompiled is set (its cache in the job's temporary folder), else MATLAB
@@ -559,7 +571,7 @@ needTools="dcm2niix dcm2niix_afni 3dinfo 3drefit 3dvolreg 3dcalc"
 [[ $motionMode == echo1 ]] && ((nEchos > 1)) && needTools+=" 3dAllineate"
 [[ $motionMode == anchors ]] && needTools+=" 3dAllineate 3dAutomask 3dTcat"
 [[ $motionMode == anchors && $motionQC == true ]] && needTools+=" 3dTstat"
-((nSeg > 0)) && needTools+=" 3dAllineate cat_matvec"
+((nSeg > 0)) && needTools+=" 3dAllineate cat_matvec python3"
 ((nSeg > 0)) && [[ -n $brainMaskName ]] && needTools+=" 3dmask_tool"
 ((nSeg > 0)) && [[ $anatSource == afni ]] && needTools+=" 3dAFNItoNIFTI"
 ((nSeg > 0)) && [[ $anatSource == fsrecon ]] && needTools+=" 3dUnifize"   # mri_convert: checked when a volume needs converting
@@ -763,6 +775,8 @@ check_subject() {
 			elif idx=$(xfer_index "$name"); then srcNew=${xferDo[idx]}; fi
 			if ((regenTransform == 1 || doRegister == 1 || srcNew == 1)) || [[ ! -e $subjBase/${base}${segSuffix}.nii.gz ]]; then
 				segDo[k]=1
+			elif why=$(prov_reason "$subjBase/${base}${segSuffix}.nii.gz") && [[ -n $why ]]; then
+				segDo[k]=1; warnMsg+="  - note: redoing ${base}${segSuffix}.nii.gz: ${why##*: }${nl}"
 			fi
 		done
 
@@ -794,6 +808,8 @@ check_subject() {
 			qmDo[k]=0
 			if ((regenTransform == 1 || doRegister == 1)) || [[ ! -e $subjBase/${base}${segSuffix}.nii.gz ]] || ((srcNew == 1)); then
 				qmDo[k]=1
+			elif why=$(prov_reason "$subjBase/${base}${segSuffix}.nii.gz") && [[ -n $why ]]; then
+				qmDo[k]=1; warnMsg+="  - note: redoing ${base}${segSuffix}.nii.gz: ${why##*: }${nl}"
 			fi
 		done
 
@@ -1457,6 +1473,9 @@ stage_segments() {
 		if [[ ! -e $out ]]; then
 			procErr+="  - expected output not found after 3dAllineate: $out${nl}"; return 1
 		fi
+		prov write "$out" --madeBy "asePreProcess stage 8 (segmentation to ASE space)" --input "$seg" \
+			--input "$tformApplyName" --setting interp=NN --setting master="$seg" --code "$codeVersion" \
+			|| { procErr+="  - could not write the provenance record of $out${nl}"; return 1; }
 		t1=$(date +%s)
 		echo "[$subjID]   done in $((t1 - t0))s"
 	done
@@ -1509,6 +1528,9 @@ stage_qualityMasks() {
 		if [[ ! -e $out ]]; then
 			procErr+="  - expected output not found after 3dAllineate: $out${nl}"; return 1
 		fi
+		prov write "$out" --madeBy "asePreProcess stage 9 (quality mask to the ASE grid)" --input "$qm" \
+			--input "$tformApplyName" --input "$baseName" --setting interp=linear --setting master="$baseName" \
+			--code "$codeVersion" || { procErr+="  - could not write the provenance record of $out${nl}"; return 1; }
 	done
 	return 0
 }

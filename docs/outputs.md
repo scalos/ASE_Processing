@@ -29,6 +29,22 @@
 
 With the legacy `anatSource=afni`, stage 4 instead copies `anat_fs_*_al.nii.gz` from `session_afni_nortc` (BOLD-aligned), the stage 8–9 outputs carry `_al` (`anat_fs_aparc_aseg_al_ase.nii.gz`, …), and stage 4b can build the SynthSeg tissue fraction `anat_fs_tissueFrac_al.nii.gz`.
 
+## Provenance (`<subject>/session_ase/provenance/`)
+
+Every `*_ase` file has a record, `provenance/<name>.json`. It holds the step that made the file, when, the code version, the settings, and each input with its MD5. Stages 8 and 9 write them for the segmentations and quality masks; `Scripts/makeRegionSeg.m` writes one for `anat_fs_wmgmbs_ase`. `BashFiles/aseProvenance.py check` reports a file as:
+
+- **current:** the file and its inputs are unchanged since it was made, and so is every input with a record of its own, down the chain;
+- **stale:** an input changed or is gone (e.g. a new registration matrix), or the file itself changed afterwards;
+- **unknown:** it has no record (made before 2026-12-02, or by hand).
+
+Where it is checked:
+
+- **`asePreProcess.sh`** redoes any `*_ase` file of stages 8–9 that is not current. Its run log gives the reason ("note: redoing …").
+- **`aseFit.sh`** skips a subject when a segmentation or quality mask it would use is not current, and names the file and the input that changed. `--allowStale` fits anyway, with a warning.
+- **On request:** `python3 BashFiles/aseProvenance.py report <allSubjDir>` lists every `*_ase` file of every session that is not current (`--all`: every file).
+
+`anat_fs_wmgmbs_ase` is not remade by preprocessing: after a new registration it is stale until `makeRegionSeg` is run again.
+
 ## Cohort (`allSubjDir`, after a multi-subject preprocessing run)
 
 | file | contents |
