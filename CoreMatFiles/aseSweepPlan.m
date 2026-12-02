@@ -161,8 +161,9 @@ function P = aseSweepPlan(specFile, opts)
             movr = mergeStruct(baseMot, conds(k).motion);
             mot = mergeStruct(motDefault, movr);
             ov = canonicalJson(struct('fit', fit, 'motion', movr));
-            args = [args, {'--aseProcName', ['ase_e%ECHO%_proc_' tag '.nii.gz'], ...
-                '--frameUseName', ['ase_frame_use_' tag '.1D']}]; %#ok<AGROW>
+            sub = ['sweeps/' spec.name '/'];                % the sweep's folder in each session
+            args = [args, {'--aseProcName', [sub 'ase_e%ECHO%_proc_' tag '.nii.gz'], ...
+                '--frameUseName', [sub 'ase_frame_use_' tag '.1D']}]; %#ok<AGROW>
         end
         U(k) = struct('name', conds(k).name, 'tag', tag, 'fit', fit, 'motion', mot, ...
             'overrides', ov, 'args', {[args, extra]});

@@ -223,8 +223,8 @@ function drawComparison(P, M, subj, conds, ref, allSubjDir, aseSubjDir, tags, fi
         end
         exc = strings(0,1);
         for o = others'
-            jf = fullfile(allSubjDir, s, aseSubjDir, "ase_motion_decision_" + tags(conds == o) + ".json");
-            if isfile(jf), Jo = jsondecode(fileread(jf)); exc(end+1) = sprintf('%s: %d excluded', o, Jo.nExcluded); end %#ok<AGROW>
+            jf = sweepSessionFile(fullfile(allSubjDir, s, aseSubjDir), char("ase_motion_decision_" + tags(conds == o) + ".json"));
+            if ~isempty(jf), Jo = jsondecode(fileread(jf)); exc(end+1) = sprintf('%s: %d excluded', o, Jo.nExcluded); end %#ok<AGROW>
         end
         if ~isempty(exc), ttl = sprintf('%s\n%s', ttl, strjoin(exc, ', ')); end
         tax = axes(f, 'Units', 'pixels', 'Position', [x0 H-top+5 pw 50], 'XLim', [0 1], 'YLim', [0 1], 'Visible', 'off');

@@ -8,8 +8,8 @@ function T = aseSweepMotionDecide(allSubjDir, subjects, tag, motionFile, opts)
 % aseSweepPlan): motionThreshLow, motionJumpRule, motionJumpThresh, motionJumpTransMM,
 % motionJumpRotRad, motionJumpAction, motionThreshHigh, motionHighAction, motionRepDropFrac,
 % motionApplyInterp.
-% Per subject, in <allSubjDir>/<subject>/<aseSubjDir>/, it writes ase_frame_use_<tag>.1D and
-% ase_motion_decision_<tag>.json. The session's anchors, their transforms and the anchor window come
+% Per subject, in <allSubjDir>/<subject>/<aseSubjDir>/<outDir>/ (aseSweep.sh: sweeps/<sweep>), it writes
+% ase_frame_use_<tag>.1D and ase_motion_decision_<tag>.json. The session's anchors, their transforms and the anchor window come
 % from its own decision file (asePreProcess.sh, motionMode=anchors); nothing of the session changes.
 % A subject that cannot be decided (no anchors, no brain mask, ...) gets ok = 0 and a message.
 %
@@ -22,6 +22,7 @@ function T = aseSweepMotionDecide(allSubjDir, subjects, tag, motionFile, opts)
         motionFile (1,:) char
         opts.resultFile (1,:) char = ''
         opts.aseSubjDir (1,:) char = 'session_ase'
+        opts.outDir (1,:) char = ''                         % relative to the session folder
         opts.hdrFileName (1,:) char = 'ase_hdr.json'
         opts.baseName (1,:) char = 'ase_base.nii.gz'
         opts.rawNii (1,:) char = 'ase_%SERIES%.nii'
@@ -48,6 +49,8 @@ function T = aseSweepMotionDecide(allSubjDir, subjects, tag, motionFile, opts)
     for k = 1:n
         sd = fullfile(allSubjDir, subjects{k}, opts.aseSubjDir);
         F = @(f) fullfile(sd, f);
+        O = @(f) fullfile(sd, opts.outDir, f);                 % the sweep's files
+        if ~isempty(opts.outDir) && ~isfolder(fullfile(sd, opts.outDir)), mkdir(fullfile(sd, opts.outDir)); end
         try
             need = {opts.hdrFileName, opts.baseName, opts.motionDecisionName, opts.motionAnchorMatName, ...
                 opts.motionAnchorParName, opts.motionMatName};
@@ -63,7 +66,7 @@ function T = aseSweepMotionDecide(allSubjDir, subjects, tag, motionFile, opts)
                 'anchors', J.anchorFrames(:)', 'baseFrame', getfieldOr(J, 'baseFrame', 0), ...
                 'anchorMaxDTE', J.settings.anchorMaxDTE_ms, dset{:}, ...
                 'volregOpts', char(string(J.settings.volregOpts)), 'schema', 2, 'reason', ['sweep condition ' tag], ...
-                'outUse', F(['ase_frame_use_' tag '.1D']), 'outDecision', F(['ase_motion_decision_' tag '.json']));
+                'outUse', O(['ase_frame_use_' tag '.1D']), 'outDecision', O(['ase_motion_decision_' tag '.json']));
             h = jsondecode(fileread(F(opts.hdrFileName)));
             e = h.echos;  if ~iscell(e), e = num2cell(e); end
             raw = cellfun(@(x) strrep(opts.rawNii, '%SERIES%', char(string(x.series))), e, 'UniformOutput', false);

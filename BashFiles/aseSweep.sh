@@ -11,7 +11,8 @@
 #     with the estimated end of the unit and of the sweep; aseFit output goes to logs/<cond>.log.
 #   - --status prints the progress table from another terminal, without starting anything.
 #   - Motion sweeps (a "motion" block in the spec): before fitting, each subject of a unit is decided
-#     again from the session's anchor registration (aseSweepMotionDecide.m: ase_frame_use_<tag>.1D,
+#     again from the session's anchor registration, in each session's sweeps/<sweep>/ folder
+#     (since 2026-12-02; before, in the session folder itself) (aseSweepMotionDecide.m: ase_frame_use_<tag>.1D,
 #     ase_motion_decision_<tag>.json), and ase_eK_proc_<tag>.nii.gz is linked to the sweep's corrected
 #     or raw image set (ase_eK_proc_sw-<sweep>-corr|raw.nii.gz, built once per subject with AFNI, as
 #     asePreProcess.sh stage 7 does). The session's own files are not touched.
@@ -156,12 +157,14 @@ print_status() {
 # ensure_set <subject> <corr|raw> <nEchos> <raw files, comma-separated> <transforms> <base> <interp>
 ensure_set() {
 	local sb="$allSubjDir/$1/$aseSubjDir" kind=$2 nE=$3 raws=$4 mat=$5 base=$6 interp=$7 e rawf tgt tmp
+	local sub="sweeps/$name"                         # the sweep's own folder in the session
 	[[ $nE =~ ^[1-9][0-9]*$ ]] || { echo "ensure_set: bad echo count '$nE' for $1" >> "$unitLog"; return 1; }
+	mkdir -p "$sb/$sub" || return 1
 	for ((e = 1; e <= nE; e++)); do
-		tgt="ase_e${e}_proc_sw-${name}-${kind}.nii.gz"
+		tgt="$sub/ase_e${e}_proc_sw-${name}-${kind}.nii.gz"
 		[[ -e $sb/$tgt ]] && continue
 		rawf=$(cut -d, -f"$e" <<< "$raws")
-		tmp="ase_e${e}_proc_sw-${name}-${kind}.tmp$$.nii.gz"
+		tmp="$sub/ase_e${e}_proc_sw-${name}-${kind}.tmp$$.nii.gz"
 		if [[ $kind == corr ]]; then
 			( cd "$sb" && 3dAllineate -1Dmatrix_apply "$mat" -source "$rawf" -master "$base" \
 				-final "$interp" -prefix "$tmp" -overwrite ) >> "$unitLog" 2>&1
@@ -180,11 +183,11 @@ prep_motion() {
 	while IFS= read -r s; do                               # no stale links or frame use from earlier attempts
 		[[ -z $s ]] && continue
 		sb="$allSubjDir/$s/$aseSubjDir"
-		rm -f "$sb/ase_frame_use_$tag.1D" "$sb/ase_motion_decision_$tag.json" "$sb"/ase_e*_proc_"$tag".nii.gz
+		rm -f "$sb/sweeps/$name/ase_frame_use_$tag.1D" "$sb/sweeps/$name/ase_motion_decision_$tag.json" "$sb/sweeps/$name"/ase_e*_proc_"$tag".nii.gz
 	done < "$sweepDir/units/$cond.todo"
 	rm -f "$res"
 	log "  $cond: motion decisions (MATLAB)"
-	"$matlabBin" -batch "addpath(genpath('$(mq "$repoDir/CoreMatFiles")'), genpath('$(mq "$repoDir/Aux_Mat_Functions")')); aseSweepMotionDecide('$(mq "$allSubjDir")', '$(mq "$sweepDir/units/$cond.todo")', '$tag', '$(mq "$sweepDir/units/$cond.motion")', 'resultFile', '$(mq "$res")', 'aseSubjDir', '$(mq "$aseSubjDir")');" >> "$unitLog" 2>&1
+	"$matlabBin" -batch "addpath(genpath('$(mq "$repoDir/CoreMatFiles")'), genpath('$(mq "$repoDir/Aux_Mat_Functions")')); aseSweepMotionDecide('$(mq "$allSubjDir")', '$(mq "$sweepDir/units/$cond.todo")', '$tag', '$(mq "$sweepDir/units/$cond.motion")', 'resultFile', '$(mq "$res")', 'aseSubjDir', '$(mq "$aseSubjDir")', 'outDir', 'sweeps/$(mq "$name")');" >> "$unitLog" 2>&1
 	if [[ ! -s $res ]]; then log "  $cond: the motion decisions failed (see logs/$cond.log); no subject can be fitted"; return 1; fi
 	while IFS=$'\t' read -r subj ok decision applied nEx rep nE raws mat base msg; do
 		[[ $subj == subject || -z $subj ]] && continue
@@ -197,8 +200,8 @@ prep_motion() {
 		fi
 		sb="$allSubjDir/$subj/$aseSubjDir"
 		for ((e = 1; e <= nE; e++)); do
-			ln -sfn "ase_e${e}_proc_sw-${name}-${kind}.nii.gz" "$sb/ase_e${e}_proc_$tag.nii.gz"
-			[[ -e $sb/ase_e${e}_proc_$tag.nii.gz ]] || { log "  $cond: $subj: image link for echo $e is broken"; continue 2; }
+			ln -sfn "ase_e${e}_proc_sw-${name}-${kind}.nii.gz" "$sb/sweeps/$name/ase_e${e}_proc_$tag.nii.gz"
+			[[ -e $sb/sweeps/$name/ase_e${e}_proc_$tag.nii.gz ]] || { log "  $cond: $subj: image link for echo $e is broken"; continue 2; }
 		done
 		t1=$(( $(now) - t1 ))
 		log "  $cond: $subj: $decision, $nEx frame(s) excluded${rep:+, repetition $rep dropped}; $kind images$( ((t1 > 1)) && printf ' (built in %s)' "$(dur "$t1")")"
