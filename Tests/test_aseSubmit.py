@@ -253,6 +253,13 @@ class TestSubmit(unittest.TestCase):
         r = self.submit("status", os.path.basename(run), rc=1)
         self.assertIn("not submitted", r.stderr)
 
+    def test_no_sbatch_stops_before_the_run_folder(self):
+        r = self.submit("preprocess", rc=1, SBATCH="sbatch_that_does_not_exist")
+        self.assertIn("submit from the MLSC login node", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.data, "slurm")))
+        r = self.submit("preprocess", "--dryRun", SBATCH="sbatch_that_does_not_exist")   # a dry run still works
+        self.assertIn("Dry run: nothing submitted", r.stdout)
+
     def test_options_set_by_submit_refused(self):
         r = self.submit("preprocess", "--", "--singleSubjID", "x", rc=1)
         self.assertIn("is set by aseSubmit.sh", r.stderr)

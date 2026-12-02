@@ -108,6 +108,11 @@ run_preprocess() {
 		esac
 	done
 
+	# ---- submitting needs SLURM: only the MLSC login node has it (a dry run works anywhere) ----
+	if ((dry == 0)) && ! command -v "$SBATCH" > /dev/null 2>&1; then
+		die "$SBATCH not found on $(hostname -s): submit from the MLSC login node (ssh mlsc), or add --dryRun"
+	fi
+
 	# ---- the code snapshot comes from the checkout's HEAD ----
 	git -C "$repoDir" rev-parse --git-dir > /dev/null 2>&1 || die "$repoDir is not a git checkout"
 	local commit branch dirty
