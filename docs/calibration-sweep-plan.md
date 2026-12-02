@@ -118,7 +118,7 @@ The log should show at a glance how far a sweep has got and when it will finish:
 
 Everything a sweep writes carries its name, so pruning can never touch a preprocessing output:
 - fit runs: `fits/<timestamp>_sw-<sweep>-<cond>`;
-- in `session_ase/`: `ase_frame_use_sw-<sweep>-<cond>.1D`, `ase_motion_decision_sw-<sweep>-<cond>.json`, and the stage 1 corrected image set `ase_eK_proc_sw-<sweep>-corr.nii.gz`;
+- in `session_ase/sweeps/<sweep>/` (since 2026-12-02; before, in `session_ase/`): `ase_frame_use_sw-<sweep>-<cond>.1D`, `ase_motion_decision_sw-<sweep>-<cond>.json`, and the stage 1 corrected image set `ase_eK_proc_sw-<sweep>-corr.nii.gz`;
 - per sweep: `<allSubjDir>/sweeps/<sweep>/` (spec copy, manifest, status files, logs, metric tables).
 
 `aseManageSessions.sh` (the renamed `aseManageFits.sh`) gains:

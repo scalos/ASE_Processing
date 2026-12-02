@@ -6,7 +6,8 @@
 # Without --delete nothing is removed: the selected items are listed with their sizes (a dry run).
 # Only two kinds of item can ever be selected:
 #   - fit runs: folders <aseSubjDir>/<fitsSubdir>/<timestamp>[_<tag>]
-#   - sweep files in <aseSubjDir> written by aseSweep.sh: ase_frame_use_<tag>.1D,
+#   - sweep files written by aseSweep.sh, in <aseSubjDir>/sweeps/<sweep>/ (since 2026-12-02; before, in
+#     <aseSubjDir> itself): ase_frame_use_<tag>.1D,
 #     ase_motion_decision_<tag>.json, ase_e<k>_proc_<tag>.nii.gz and the image sets
 #     ase_e<k>_proc_sw-<sweep>-corr|raw.nii.gz; and with --sweepFolder the sweep's own folder in
 #     <allSubjDir>/sweeps/
@@ -176,7 +177,7 @@ for subj in "${subjlist[@]}"; do
 	[[ -d $sb ]] || continue
 	shopt -s nullglob
 	runs=( "$sb/$fitsSubdir"/[0-9]*_[0-9]* )
-	sfiles=( "$sb"/*sw-* )
+	sfiles=( "$sb"/*sw-* "$sb"/sweeps/*/*sw-* )
 	shopt -u nullglob
 	allRunsN=$((allRunsN + ${#runs[@]}));  allFilesN=$((allFilesN + ${#sfiles[@]}))
 
@@ -211,7 +212,7 @@ for subj in "${subjlist[@]}"; do
 		for d in "${runs[@]}"; do k=$(sizeK "$d"); say "  run   $(basename "$d")  $(human "$k")"; totRunsK=$((totRunsK + k)); done
 		for f in "${sfiles[@]}"; do
 			k=$(sizeK "$f"); [[ -L $f ]] && k=0
-			say "  file  $(basename "$f")$([[ -L $f ]] && printf ' -> %s' "$(readlink "$f")")  $(human "$k")"
+			say "  file  ${f#"$sb"/}$([[ -L $f ]] && printf ' -> %s' "$(readlink "$f")")  $(human "$k")"
 			totFilesK=$((totFilesK + k))
 		done
 		continue
@@ -226,9 +227,12 @@ for subj in "${subjlist[@]}"; do
 	for f in "${fsel[@]}"; do
 		k=$(sizeK "$f"); [[ -L $f ]] && k=0
 		totFilesK=$((totFilesK + k)); totFiles=$((totFiles + 1))
-		say "  file  $(basename "$f")  $(human "$k")"
+		say "  file  ${f#"$sb"/}  $(human "$k")"
 		((doDelete == 1)) && rm -f "$f"
 	done
+	if ((doDelete == 1)); then                        # a sweep's session folder, once empty
+		for d in "$sb"/sweeps/*/ "$sb"/sweeps/; do [[ -d $d ]] && rmdir "$d" 2>/dev/null; done
+	fi
 done
 
 # the sweep's own folder

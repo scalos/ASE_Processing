@@ -173,8 +173,8 @@ function r = findRun(sd, fitsSubdir, cond, tag)
     r = struct('condition', cond, 'tag', tag, 'dir', dirr, 'cfgFit', cfg.fit, 'manifest', man, ...
         'aseFiles', {cellstr(string(man.sorted_ASE_Files))}, 'frameUseFile', char(string(cfg.frameUseFile)), ...
         'use', [], 'long', [], 'short', [], 'decision', [], 'logS', {{}});
-    dec = fullfile(sd, ['ase_motion_decision_' tag '.json']);
-    if ~isfile(dec), dec = fullfile(sd, 'ase_motion_decision.json'); end
+    dec = sweepSessionFile(sd, ['ase_motion_decision_' tag '.json']);
+    if isempty(dec), dec = fullfile(sd, 'ase_motion_decision.json'); end
     if isfile(dec), r.decision = jsondecode(fileread(dec)); end
 end
 

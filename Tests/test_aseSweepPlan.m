@@ -119,8 +119,9 @@ function testMotionConditions(tc)
     tc.verifyEqual(u.motion.motionThreshHigh, 3);  tc.verifyEqual(u.motion.motionJumpAction, 'exclude');   % default
     tc.verifyEqual(u.overrides, ['{"fit":{},"motion":{"motionJumpRule":"parameters","motionJumpThresh":0.5,' ...
         '"motionThreshHigh":3,"motionThreshLow":0}}']);
-    tc.verifyTrue(any(strcmp(u.args, '--aseProcName')) && any(strcmp(u.args, ['ase_e%ECHO%_proc_' u.tag '.nii.gz'])));
-    tc.verifyTrue(any(strcmp(u.args, ['ase_frame_use_' u.tag '.1D'])));
+    sub = 'sweeps/m1/';                                    % the sweep's folder in each session
+    tc.verifyTrue(any(strcmp(u.args, '--aseProcName')) && any(strcmp(u.args, [sub 'ase_e%ECHO%_proc_' u.tag '.nii.gz'])));
+    tc.verifyTrue(any(strcmp(u.args, [sub 'ase_frame_use_' u.tag '.1D'])));
     m = fileread(fullfile('subj','sweeps','m1','units','anlab_motionJumpThresh-0.5.motion'));
     tc.verifyNotEmpty(strfind(m, 'motionJumpRule=parameters'));  tc.verifyNotEmpty(strfind(m, 'motionApplyInterp=wsinc5'));
     tc.verifyNotEmpty(strfind(fileread(fullfile('subj','sweeps','m1','sweep.env')), 'motion=1'));

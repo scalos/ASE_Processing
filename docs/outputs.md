@@ -116,7 +116,7 @@ Each condition's fit runs are ordinary fit runs tagged `sw-<name>-<condition>` i
 
 Metric names, units and definitions: `CoreMatFiles/sweepMetrics/sweepMetricInfo.m`.
 
-**Motion sweeps** also write, in each subject's `session_ase/` (the session's own files are not touched):
+**Motion sweeps** also write, in each subject's `session_ase/sweeps/<sweep>/` (since 2026-12-02; before, in `session_ase/` itself; the session's own files are not touched). `aseManageSessions.sh --sweep <name>` lists and removes them:
 
 | file | contents |
 |---|---|
