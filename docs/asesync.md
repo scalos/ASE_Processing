@@ -151,4 +151,4 @@ The mirror is inside `ASE_Code`, so Dropbox syncs it. Pulled files upload to Dro
 
 ## For Claude
 
-See the note in the repo's `CLAUDE.md`. Search tools skip git-ignored files by default, so the mirror doesn't flood searches. Any mirror path can still be opened directly. Before reading a file under `mirror/`, check whether it is a placeholder (0 bytes, `xattr -p user.asesync` succeeds), and if so run `asepull <path>`.
+Search tools skip git-ignored files by default, so the mirror doesn't flood searches. Any mirror path can still be opened directly. Before reading a file under `mirror/`, check whether it is a placeholder (0 bytes, `xattr -p user.asesync` succeeds), and if so run `asepull <path>`.

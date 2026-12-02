@@ -17,7 +17,7 @@ Today a pull means opening sftp, navigating to a path you have to remember, and 
 | What can be pulled | Anything, raw DICOMs and FreeSurfer files included; the auto-pull rules only decide what downloads without asking | No file is ever out of reach from the mirror |
 | Interface | Command line only; no Finder right-click actions planned | Quick Actions would need Terminal windows, absolute paths and extra permissions for little gain |
 | Mirror location | `ASE_Code/mirror/`, inside the repo, with `/mirror/` in `.gitignore` | Claude sessions working in the repo can read pulled results; Dropbox has room for the data |
-| Claude access | A note in the repo's `CLAUDE.md` explains placeholders and `asepull` | So Claude treats a 0-byte file under `mirror/` as a placeholder and knows how to fetch it |
+| Claude access | `docs/asesync.md` explains placeholders and `asepull` | So Claude treats a 0-byte file under `mirror/` as a placeholder and knows how to fetch it |
 | Code location | Scripts in the repo (`BashFiles/asesync.sh` and helpers); personal settings in `~/.config/asesync/config` | Collaborators reuse the scripts with their own host and paths |
 | Language | Bash entry point, Python 3 standard library for the bookkeeping, ssh and rsync calls; tests in Python | MATLAB start-up is too slow for a command-line tool; no extra dependencies |
 | Host | `guasha` (key login, no Duo; GNU find 4.8, rsync 3.2.7; login shell tcsh) | Checked Dec 2, 2026 |
@@ -30,7 +30,7 @@ Because `/mirror/` is in `.gitignore`, git never sees the data. Dropbox still sy
 - Other computers linked to this Dropbox download the mirror too, unless the folder is set to online-only there. If `ASE_Code` is shared, collaborators receive it as well.
 - On other computers, placeholders are plain empty files: only the Mac that runs `asesync` keeps the records. Run `asesync` from one Mac only, so two copies of `.asesync/` never conflict.
 
-For Claude: Claude Code's search tools skip git-ignored files by default, so a repo-wide search does not wade through thousands of placeholders, while any mirror path can still be opened directly. The `CLAUDE.md` note tells Claude to check whether a file is a placeholder and to run `asepull` before reading it.
+For Claude: Claude Code's search tools skip git-ignored files by default, so a repo-wide search does not wade through thousands of placeholders, while any mirror path can still be opened directly. Claude should check whether a file is a placeholder and run `asepull` before reading it (see `docs/asesync.md`).
 
 ## Design
 
