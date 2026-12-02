@@ -1,6 +1,6 @@
 # Running the pipeline on the MLSC cluster (SLURM)
 
-`BashFiles/aseSubmit.sh` runs preprocessing on the Martinos MLSC cluster, with one job per subject, so a cohort rerun takes about as long as its slowest subject plus the queue wait. Fitting and sweeps will follow the same pattern later. Cluster guide: https://it.martinos.org/mlsc-cluster/
+`BashFiles/aseSubmit.sh` runs preprocessing and fitting on the Martinos MLSC cluster, with one job per subject, so a cohort run takes about as long as its slowest subject plus the queue wait. Sweeps will follow the same pattern later. Cluster guide: https://it.martinos.org/mlsc-cluster/
 
 ## Setup
 
@@ -21,6 +21,7 @@
 | `maxMatlabJobs` | 5 | not compiled: tasks running at once (MLSC allows 5 licensed MATLAB jobs per user) |
 | `matlabLicense` | `matlab:1` | not compiled: `--license` of every job that runs MATLAB |
 | `prep.cpus`, `prep.mem`, `prep.time` | see below | per subject; `--cpus`, `--mem`, `--time` for one run |
+| `fit.cpus`, `fit.mem`, `fit.time` | 2, `12G`, 1 h | per subject, fitting (a full diagnostic fit peaked at 6.2 GB) |
 | `finish.cpus`, `finish.mem`, `finish.time` | 1, `4G`, 30 min | the final job |
 | `compile.cpus`, `compile.mem`, `compile.time` | 2, `8G`, 30 min | the compile job |
 
@@ -57,6 +58,23 @@ A run:
 The subject outputs go to the subject folders as usual. The run folders sit inside the mirror, so `asesync slurm` brings the summaries and logs to the Mac.
 
 Inside the jobs, AFNI uses the job's cores (`OMP_NUM_THREADS`), and MATLAB runs single-threaded on one core.
+
+## Fitting
+
+```bash
+bash BashFiles/aseSubmit.sh fit -- --tag init --fit writeRawMaps=true    # every subject, aseFit.sh options after --
+bash BashFiles/aseSubmit.sh fit --subjects bch046_250816 -- --tag test
+bash BashFiles/aseSubmit.sh fit --retry /autofs/space/guasha_004/users/crbc/yen/ase/fitASE_failures_<run>.txt -- --tag init
+```
+
+The same machinery as preprocessing:
+- a run folder `<allSubjDir>/slurm/<timestamp>_fit/`;
+- one task per subject (`aseFit.sh --singleSubjID`), running the compiled build;
+- a final job that merges the run log `fitASE_failures_<timestamp>.txt` and writes `summary.txt`, with no cohort figure.
+
+Each subject's fit lands in its own `fits/<timestamp>[_<tag>]/` as usual; the timestamps differ between subjects by when each task started. A subject whose segmentations or quality masks are not current is skipped (provenance; `--allowStale` after `--` fits anyway).
+
+`aseFit.sh` hands every MATLAB fit to `aseMatlab('fit', <jobs.json>)` (`CoreMatFiles/aseMatlab.m`), in one MATLAB session or one compiled process for all its subjects. Checked on bch046: the MATLAB and compiled fits gave byte-identical maps and ROI tables.
 
 ## Resources and timing
 
@@ -104,6 +122,6 @@ Copies of bch046, bch044 and mdh198 in `ase_slurm_test/trial/`, plus one made-up
 
 ## Not yet
 
-- **Fitting and sweeps** on SLURM.
+- **Sweeps** on SLURM: one job per condition and subject.
 
 Tests: `python3 Tests/test_aseSubmit.py`, with a fake `sbatch`/`sacct` and a stub pipeline; no cluster needed.

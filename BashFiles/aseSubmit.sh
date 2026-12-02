@@ -2,18 +2,20 @@
 # aseSubmit.sh: run the pipeline on the MLSC SLURM cluster, one job per subject (docs/slurm.md).
 #
 #   aseSubmit.sh preprocess [options] [-- asePreProcess.sh options]   submit a preprocessing run
+#   aseSubmit.sh fit [options] [-- aseFit.sh options]                 submit a fitting run (e.g. -- --tag init)
 #   aseSubmit.sh status [<run folder or name>]                        progress of a run (default: latest)
 #
 # Run it on the MLSC login node (mlsc.nmr.mgh.harvard.edu), from the repository checkout. A run:
-#   1. makes a run folder <allSubjDir>/<runRoot>/<timestamp>_prep with the subject list, the options,
+#   1. makes a run folder <allSubjDir>/<runRoot>/<timestamp>_prep (or _fit) with the subject list, the options,
 #      a snapshot of the code at the checkout's HEAD (git archive; every job runs this snapshot, so
 #      pulling or editing during the run changes nothing) and the job scripts;
-#   2. submits a job array, one task per subject: asePreProcess.sh --singleSubjID <subject>, its
+#   2. submits a job array, one task per subject: asePreProcess.sh (aseFit.sh) --singleSubjID <subject>, its
 #      output in logs/<subject>.log and its result (completed / failed, with the reasons) in
 #      status/<subject>.txt;
 #   3. submits a final job that starts when every task has ended (whatever their outcome): the cohort
-#      motion figure, the run log <allSubjDir>/prepASE_failures_<timestamp>.txt (merged from the
-#      status files, so --retry and asePreProcess.sh --retryFromFile work as before) and summary.txt
+#      motion figure (preprocessing), the run log <allSubjDir>/prepASE_failures_<timestamp>.txt
+#      (fitting: fitASE_failures_<timestamp>.txt; merged from the status files, so --retry and the
+#      scripts' --retryFromFile work as before) and summary.txt
 #      (per subject: outcome, time, memory, from sacct). SLURM mails the final job's end (mailType).
 #
 # Options (defaults from the config's "slurm" section, then these):
@@ -21,7 +23,7 @@
 #   --allSubjDir <path>   subjects folder (default: the config's pipeline allSubjDir)
 #   --subjects <a,b,...>  these subjects (default: every subject of the data list)
 #   --retry <file>        the subjects not listed as completed (+subject) in this run log
-#   --cpus <n> --mem <m> --time <d-hh:mm:ss>   per subject (slurm.prep)
+#   --cpus <n> --mem <m> --time <d-hh:mm:ss>   per subject (slurm.prep, slurm.fit)
 #   --compiled auto|no    auto (slurm.compiled): the MATLAB steps run as a compiled build (no license,
 #                         no limit on tasks at once); built by a compile job first if this version of
 #                         the MATLAB code has no build in <allSubjDir>/<binRoot>. no: MATLAB itself.
@@ -29,7 +31,8 @@
 #                         slurm.maxMatlabJobs, as MLSC allows 5 licensed MATLAB jobs per user)
 #   --mail <type>         END, FAIL, ALL or NONE, for the final job (slurm.mailType)
 #   --dryRun              make the run folder and print the sbatch commands; submit nothing
-# Everything after -- goes to asePreProcess.sh (e.g. -- --set motionQC=true --regenMotion).
+# Everything after -- goes to asePreProcess.sh (e.g. -- --set motionQC=true --regenMotion) or aseFit.sh
+# (e.g. -- --tag init --fit writeRawMaps=true).
 # Test hooks: SBATCH, SACCT (commands used instead of sbatch / sacct).
 
 set -u
@@ -38,7 +41,7 @@ repoDir="$(cd "$scriptDir/.." && pwd)"
 SBATCH=${SBATCH:-sbatch}
 SACCT=${SACCT:-sacct}
 
-usage() { sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "Error: $*" >&2; exit 1; }
 
 # cfg <file> <dotted.key> [default]: a value of the JSON config (python3: present on MLSC and macOS)
@@ -58,7 +61,7 @@ run_status() {
 	local run=${1:-} root jobs arr fin
 	if [[ -z $run ]]; then
 		root=$(cfg "$repoDir/BashFiles/ase_config.json" pipeline.allSubjDir)/$(cfg "$repoDir/BashFiles/ase_config.json" slurm.runRoot slurm)
-		run=$(ls -1d "$root"/*_prep 2>/dev/null | sort | tail -n 1)
+		run=$(ls -1d "$root"/*_prep "$root"/*_fit 2>/dev/null | sort | tail -n 1)
 		[[ -n $run ]] || die "no run folder in $root"
 	elif [[ ! -d $run ]]; then
 		root=$(cfg "$repoDir/BashFiles/ase_config.json" pipeline.allSubjDir)/$(cfg "$repoDir/BashFiles/ase_config.json" slurm.runRoot slurm)
@@ -80,7 +83,11 @@ run_status() {
 }
 
 # ===================================================================== preprocess
-run_preprocess() {
+# run_submit <prep|fit> [options] [-- script options]
+run_submit() {
+	local kind=$1; shift
+	local script=asePreProcess.sh logName=prepASE_failures
+	[[ $kind == fit ]] && script=aseFit.sh && logName=fitASE_failures
 	local config="" allSubjDir="" subjects="" retry="" cpus="" mem="" time="" maxc="" mail="" dry=0 compiled=""
 	local prepArgs=()
 	while [[ $# -gt 0 ]]; do
@@ -103,7 +110,7 @@ run_preprocess() {
 	done
 	for a in "${prepArgs[@]+"${prepArgs[@]}"}"; do
 		case $a in
-			--singleSubjID|--failFile|--allSubjDir|--config|--cohortOnly|--retryMostRecent|--retryFromFile|matlabCompiled=*|matlabRuntime=*)
+			--singleSubjID|--failFile|--allSubjDir|--config|--cohortOnly|--retryMostRecent|--retryFromFile|matlabCompiled=*|matlabRuntime=*|--matlabCompiled|--matlabRuntime|--logPrefix|--omitFailLog)
 				die "$a is set by aseSubmit.sh (use --subjects, --retry, --allSubjDir, --config)" ;;
 		esac
 	done
@@ -135,9 +142,9 @@ run_preprocess() {
 	runRoot=$(cfg "$cfgSrc" slurm.runRoot slurm)
 	license=$(cfg "$cfgSrc" slurm.matlabLicense matlab:1)
 	dataList=$(cfg "$cfgSrc" pipeline.dataList datalist_ase)
-	[[ -n $cpus ]] || cpus=$(cfg "$cfgSrc" slurm.prep.cpus 2)
-	[[ -n $mem ]]  || mem=$(cfg "$cfgSrc" slurm.prep.mem 8G)
-	[[ -n $time ]] || time=$(cfg "$cfgSrc" slurm.prep.time 0-01:00:00)
+	[[ -n $cpus ]] || cpus=$(cfg "$cfgSrc" slurm.$kind.cpus 2)
+	[[ -n $mem ]]  || mem=$(cfg "$cfgSrc" slurm.$kind.mem 8G)
+	[[ -n $time ]] || time=$(cfg "$cfgSrc" slurm.$kind.time 0-01:00:00)
 	[[ -n $compiled ]] || compiled=$(cfg "$cfgSrc" slurm.compiled auto)
 	case $compiled in auto|no) ;; *) die "--compiled must be auto or no (got $compiled)" ;; esac
 	if [[ -z $maxc ]]; then
@@ -176,7 +183,7 @@ run_preprocess() {
 	# ---- the run folder ----
 	local stamp run
 	stamp=$(date +%Y%m%d_%H%M%S)
-	run=$allSubjDir/$runRoot/${stamp}_prep
+	run=$allSubjDir/$runRoot/${stamp}_$kind
 	mkdir -p "$run/code" "$run/logs" "$run/status" || die "cannot create $run"
 	printf '%s\n' "${list[@]}" > "$run/subjects.txt"
 	git -C "$repoDir" archive HEAD BashFiles CoreMatFiles Aux_Mat_Functions | tar -x -C "$run/code" || die "git archive failed"
@@ -197,7 +204,8 @@ run_preprocess() {
 	if [[ $compiled == auto ]]; then
 		bin=$allSubjDir/$binRoot/${mtree}_$(basename "$(cd "$matlabRoot" 2>/dev/null && pwd -P || echo "$matlabRoot")")
 		[[ -x $bin/run_aseMatlab.sh ]] || needBuild=1
-		prepArgs+=(--set "matlabCompiled=$bin" --set "matlabRuntime=$matlabRoot")
+		if [[ $kind == prep ]]; then prepArgs+=(--set "matlabCompiled=$bin" --set "matlabRuntime=$matlabRoot")
+		else prepArgs+=(--matlabCompiled "$bin" --matlabRuntime "$matlabRoot"); fi
 		licLine="# (compiled MATLAB: no license)"
 		cat > "$run/compile.sbatch" <<-EOF
 		#!/bin/bash
@@ -220,10 +228,12 @@ run_preprocess() {
 	for a in "${prepArgs[@]+"${prepArgs[@]}"}"; do sargs+=" $(printf '%q' "$a")"; done
 	local mailLine=""
 	[[ $mail != NONE ]] && mailLine="#SBATCH --mail-type=$mail"
+	local cohortLine="# (fitting: no cohort figure)"
+	[[ $kind == prep ]] && cohortLine="bash \"$run/code/BashFiles/asePreProcess.sh\" --config \"$run/config.json\" --allSubjDir \"$allSubjDir\" --cohortOnly$sargs > \"$run/logs/cohort.log\" 2>&1 || echo \"cohort figure failed: logs/cohort.log\""
 
 	cat > "$run/prep_array.sbatch" <<-EOF
 	#!/bin/bash
-	#SBATCH --job-name=ase_prep
+	#SBATCH --job-name=ase_$kind
 	#SBATCH --account=$account
 	#SBATCH --partition=$partition
 	#SBATCH --nodes=1
@@ -237,7 +247,7 @@ run_preprocess() {
 	# one subject per task (line SLURM_ARRAY_TASK_ID of subjects.txt), with the run's code snapshot
 	subj=\$(sed -n "\${SLURM_ARRAY_TASK_ID}p" "$run/subjects.txt")
 	echo "task \$SLURM_ARRAY_TASK_ID: \$subj on \$(hostname), \$SLURM_CPUS_PER_TASK core(s), \$(date)"
-	bash "$run/code/BashFiles/asePreProcess.sh" --config "$run/config.json" --allSubjDir "$allSubjDir" \\
+	bash "$run/code/BashFiles/$script" --config "$run/config.json" --allSubjDir "$allSubjDir" \\
 	    --singleSubjID "\$subj" --failFile "$run/status/\$subj.txt"$sargs > "$run/logs/\$subj.log" 2>&1
 	rc=\$?
 	echo "exit \$rc, \$(date)"
@@ -246,7 +256,7 @@ run_preprocess() {
 
 	cat > "$run/finish.sbatch" <<-EOF
 	#!/bin/bash
-	#SBATCH --job-name=ase_prep_finish
+	#SBATCH --job-name=ase_${kind}_finish
 	#SBATCH --account=$account
 	#SBATCH --partition=$partition
 	#SBATCH --nodes=1
@@ -257,9 +267,8 @@ run_preprocess() {
 	$licLine
 	#SBATCH --output=$run/logs/finish.out
 	$mailLine
-	# after every task: cohort figure, merged run log, summary
-	bash "$run/code/BashFiles/asePreProcess.sh" --config "$run/config.json" --allSubjDir "$allSubjDir" \\
-	    --cohortOnly$sargs > "$run/logs/cohort.log" 2>&1 || echo "cohort figure failed: logs/cohort.log"
+	# after every task: (preprocessing) cohort figure; merged run log, summary
+	$cohortLine
 	bash "$run/code/BashFiles/aseSubmit.sh" finish "$run"
 	EOF
 
@@ -311,9 +320,10 @@ run_finish() {
 	local run=$1 allSubjDir stamp arr out sum s f i acct
 	[[ -d $run ]] || die "no run folder $run"
 	allSubjDir=$(dirname "$(dirname "$run")")
-	stamp=$(basename "$run"); stamp=${stamp%_prep}
+	stamp=$(basename "$run"); local kind=${stamp##*_}; stamp=${stamp%_*}
+	local logName=prepASE_failures; [[ $kind == fit ]] && logName=fitASE_failures
 	arr=$(sed -n 's/^array=//p' "$run/jobs.txt" 2>/dev/null)
-	out=$allSubjDir/prepASE_failures_${stamp}.txt
+	out=$allSubjDir/${logName}_${stamp}.txt
 	sum=$run/summary.txt
 	# task index | state | elapsed | memory (memory is reported on the batch step)
 	acct=$run/.acct.txt
@@ -368,7 +378,9 @@ run_finish() {
 			echo "Compile job $cmp: ${cst:-unknown}$([[ ${cst:-} != COMPLETED ]] && echo " (the tasks did not run: see logs/compile.out)")"
 		fi
 		echo "$nok done, $nfail failed or ended early, of $(wc -l < "$run/subjects.txt" | tr -d ' '). Run log: $out"
-		if grep -q "Cohort motion report:" "$run/logs/cohort.log" 2>/dev/null; then
+		if [[ $kind != prep ]]; then
+			:
+		elif grep -q "Cohort motion report:" "$run/logs/cohort.log" 2>/dev/null; then
 			echo "Cohort figure: $(sed -n 's/^Cohort motion report: //p' "$run/logs/cohort.log")"
 		else
 			echo "Cohort figure: not made (see logs/cohort.log)"
@@ -380,9 +392,10 @@ run_finish() {
 cmd=${1:-}
 [[ -n $cmd ]] && shift
 case $cmd in
-	preprocess) run_preprocess "$@" ;;
+	preprocess) run_submit prep "$@" ;;
+	fit)        run_submit fit "$@" ;;
 	status)     run_status "${1:-}" ;;
 	finish)     run_finish "$1" ;;
 	-h|--help|"") usage ;;
-	*) die "unknown command $cmd (preprocess, status)" ;;
+	*) die "unknown command $cmd (preprocess, fit, status)" ;;
 esac

@@ -149,6 +149,7 @@
     "maxMatlabJobs": 5,
     "matlabLicense": "matlab:1",
     "prep": {"cpus": 4, "mem": "8G", "time": "0-01:00:00"},
+    "fit": {"cpus": 2, "mem": "12G", "time": "0-01:00:00"},
     "finish": {"cpus": 1, "mem": "4G", "time": "0-00:30:00"},
     "compile": {"cpus": 2, "mem": "8G", "time": "0-00:30:00"}
   }
