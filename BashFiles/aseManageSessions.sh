@@ -4,12 +4,16 @@
 # (formerly aseManageFits.sh).
 #
 # Without --delete nothing is removed: the selected items are listed with their sizes (a dry run).
-# Only two kinds of item can ever be selected:
+# Only three kinds of item can ever be selected:
 #   - fit runs: folders <aseSubjDir>/<fitsSubdir>/<timestamp>[_<tag>]
 #   - sweep files in <aseSubjDir> written by aseSweep.sh: ase_frame_use_<tag>.1D,
 #     ase_motion_decision_<tag>.json, ase_e<k>_proc_<tag>.nii.gz and the image sets
 #     ase_e<k>_proc_sw-<sweep>-corr|raw.nii.gz; and with --sweepFolder the sweep's own folder in
 #     <allSubjDir>/sweeps/
+#   - with --legacy, the anatomy of the old afni route in <aseSubjDir> (BOLD-aligned, from
+#     session_afni_nortc): anat_fs_*_al.nii*, anat_fs_*_al_ase.nii*, anat_fs_*_al_mask.nii*. Unused
+#     with anatSource=fsrecon; refused when the config's anatSource is afni. ase_base_al* (the
+#     registration to the FreeSurfer anatomy) never matches.
 # --sweep takes the sweep's exact tags from its plan (<allSubjDir>/sweeps/<name>/plan.tsv) and compares
 # whole names: sweep and condition names can begin other names (example / example-motion,
 # correct-low0 / correct-low0.15), so prefixes are never used.
@@ -24,6 +28,7 @@ fitsSubdir=fits
 tagGlob=""
 sweep=""
 sweepFolder=0
+legacy=0
 olderThan=""
 untagged=0
 keepLatestN=""
@@ -54,6 +59,8 @@ Selection (fit runs must match every run filter given):
                            runs with its tags and its session files (frame use, decisions, image sets
                            and links), by exact name from <allSubjDir>/sweeps/<name>/plan.tsv
   --sweepFolder            With --sweep: also its folder <allSubjDir>/sweeps/<name> (plan, logs, metrics)
+  --legacy                 The old afni route's anatomy in the session folder (anat_fs_*_al*, 8 files per
+                           subject); unused with anatSource=fsrecon
   --keepLatestN <n>        Per subject, select all but the n latest runs (of those matching the filters)
   --rmLatestN <n>          Per subject, select the n latest runs (of those matching the filters)
   --allRuns                Every run (the old --clearAllFits)
@@ -66,6 +73,7 @@ Examples:
   $0                                          # what is there
   $0 --sweep example-motion                   # what removing that sweep would free
   $0 --sweep example-motion --delete          # remove its runs and session files
+  $0 --legacy                                 # the old afni-route anatomy files: what removing them frees
   $0 --tag 'calDiag-*' --keepLatestN 1 --delete
 EOF
 }
@@ -84,6 +92,7 @@ while [[ $# -gt 0 ]]; do
 		--olderThan)    need_arg "$@"; olderThan=${2//-/}; shift 2 ;;
 		--sweep)        need_arg "$@"; sweep=$2;        shift 2 ;;
 		--sweepFolder)  sweepFolder=1; shift ;;
+		--legacy)       legacy=1; shift ;;
 		--keepLatestN)  need_arg "$@"; keepLatestN=$2;  shift 2 ;;
 		--rmLatestN)    need_arg "$@"; rmLatestN=$2;    shift 2 ;;
 		--allRuns|--clearAllFits) allRuns=1; shift ;;
@@ -101,10 +110,13 @@ if [[ -n $olderThan && ! $olderThan =~ ^[0-9]{8}$ ]]; then echo "Error: --olderT
 if [[ -n $keepLatestN && -n $rmLatestN ]]; then echo "Error: use --keepLatestN or --rmLatestN, not both" >&2; exit 1; fi
 if ((sweepFolder == 1)) && [[ -z $sweep ]]; then echo "Error: --sweepFolder needs --sweep" >&2; exit 1; fi
 if [[ -n $sweep && $sweep == *[/]* ]]; then echo "Error: --sweep takes a name or glob, not a path" >&2; exit 1; fi
+if ((legacy == 1)) && grep -q '"anatSource"[[:space:]]*:[[:space:]]*"afni"' "$(dirname "${BASH_SOURCE[0]}")/ase_config.json" 2>/dev/null; then
+	echo "Error: --legacy: the config's anatSource is afni, so these files are in use" >&2; exit 1
+fi
 
 selecting=0
 [[ -n $tagGlob || -n $olderThan || -n $sweep || -n $keepLatestN || -n $rmLatestN ]] && selecting=1
-((untagged == 1 || allRuns == 1)) && selecting=1
+((untagged == 1 || allRuns == 1 || legacy == 1)) && selecting=1
 runFilter=0
 [[ -n $tagGlob || -n $olderThan || -n $sweep ]] && runFilter=1
 ((untagged == 1 || allRuns == 1)) && runFilter=1
@@ -168,7 +180,7 @@ run_matches() {
 	return 0
 }
 
-totRunsK=0; totRuns=0; totFilesK=0; totFiles=0; allRunsN=0; allFilesN=0
+totRunsK=0; totRuns=0; totFilesK=0; totFiles=0; allRunsN=0; allFilesN=0; totLegK=0; totLeg=0
 say() { ((quiet == 0)) && printf '%s\n' "$*"; }
 
 for subj in "${subjlist[@]}"; do
@@ -216,7 +228,14 @@ for subj in "${subjlist[@]}"; do
 		done
 		continue
 	fi
-	((${#sel[@]} + ${#fsel[@]} > 0)) || continue
+	# legacy afni-route anatomy (--legacy)
+	lsel=()
+	if ((legacy == 1)); then
+		shopt -s nullglob
+		lsel=( "$sb"/anat_fs_*_al.nii* "$sb"/anat_fs_*_al_ase.nii* "$sb"/anat_fs_*_al_mask.nii* )
+		shopt -u nullglob
+	fi
+	((${#sel[@]} + ${#fsel[@]} + ${#lsel[@]} > 0)) || continue
 	say "$subj:"
 	for d in "${sel[@]}"; do
 		k=$(sizeK "$d"); totRunsK=$((totRunsK + k)); totRuns=$((totRuns + 1))
@@ -227,6 +246,11 @@ for subj in "${subjlist[@]}"; do
 		k=$(sizeK "$f"); [[ -L $f ]] && k=0
 		totFilesK=$((totFilesK + k)); totFiles=$((totFiles + 1))
 		say "  file  $(basename "$f")  $(human "$k")"
+		((doDelete == 1)) && rm -f "$f"
+	done
+	for f in "${lsel[@]+"${lsel[@]}"}"; do
+		k=$(sizeK "$f"); totLegK=$((totLegK + k)); totLeg=$((totLeg + 1))
+		say "  legacy  $(basename "$f")  $(human "$k")"
 		((doDelete == 1)) && rm -f "$f"
 	done
 done
@@ -249,9 +273,9 @@ if ((selecting == 0)); then
 	echo "Listed: $allRunsN fit run(s) ($(human $totRunsK)), $allFilesN sweep file(s) ($(human $totFilesK)) in ${#subjlist[@]} subject(s)."
 	echo "Nothing selected; see --help to choose what to remove."
 else
-	tot=$((totRunsK + totFilesK + folderK))
+	tot=$((totRunsK + totFilesK + folderK + totLegK))
 	verb="Would remove"; ((doDelete == 1)) && verb="Removed"
-	echo "$verb: $totRuns fit run(s) ($(human $totRunsK)), $totFiles sweep file(s) ($(human $totFilesK))$( ((sweepFolder == 1)) && printf ', %d sweep folder(s) (%s)' "${#folders[@]}" "$(human $folderK)"); $(human $tot) in all."
+	echo "$verb: $totRuns fit run(s) ($(human $totRunsK)), $totFiles sweep file(s) ($(human $totFilesK))$( ((sweepFolder == 1)) && printf ', %d sweep folder(s) (%s)' "${#folders[@]}" "$(human $folderK)")$( ((legacy == 1)) && printf ', %d legacy file(s) (%s)' "$totLeg" "$(human $totLegK)"); $(human $tot) in all."
 	((doDelete == 0)) && echo "Dry run: nothing removed. Add --delete to remove."
 fi
 exit 0
