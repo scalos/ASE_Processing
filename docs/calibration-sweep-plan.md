@@ -189,6 +189,41 @@ Several units can run at the same time if cores and MATLAB licences allow, becau
    - Draft cohort spec: `calibration/sweeps/s2-zshim.json` (dBCorr off / on, echo 1 alone). It needs the residual metrics for dBCorr runs first.
 7. Docs: settings, outputs, README. *Done 2026-12-02:* the sweep's flags and fit options in settings.md, its outputs in outputs.md, the commands in README.md.
 
+8. Residuals for `dBCorr` runs (needed by stage 2). *Done 2026-12-02:*
+   - Every condition is scored against the **raw** images. A `dBCorr` run fitted S / F, so its prediction gets ln F back (`CoreMatFiles/sweepMetrics/zshimLogF.m`: F rebuilt from the run's own `GzJoint` or `Gz_e<k>` map with the fitter's `zshimAttenuation`, F = 1 without a Gz estimate). Z-shim off and on are then compared on the same data, and the residual is unweighted (in raw log space the noise does not depend on F).
+   - Voxel-frames that any `dBCorr` condition of a subject left out of its fit (F below `zshim_Fcut`, or `zshim_Fmin` without F² weights) are left out for every condition of that subject (`ctx.zshimDrop`), so the sets match.
+   - Checks: 3 unit tests (model × F with known noise gives the plain run's residual; a dropped voxel-frame is left out of the plain run too; a `dBCorr` run without Gz maps is an error); 68 MATLAB tests pass. bch046 (`example-testData.json`, base at frame 45, corrected): z-shim on vs off, long-regime residual brain −6.8%, WM −6.6%, cortex −7.0%, **inferior third +13.8%**; short regime unchanged (F ≈ 1 at short τ), as it should be. Whether the inferior-third increase holds across the cohort is a stage 2 question.
+
+## Runbook (2026-12-02)
+
+What to run, in order, and what each stage decides for the next. The sweeps themselves are settled before running (section 7). Everything runs on the cluster, one sweep at a time; SLURM submission comes later, once this works.
+
+**0. Preprocessing with the new base.** `baseSpinEcho = middle` is the config default, so the next run rebuilds every subject's `ase_base` from the middle spin echo and redoes registration, brain mask, motion, segmentations and quality masks (stages 5–9).
+
+```bash
+bash BashFiles/asePreProcess.sh --set motionQC=true          # every subject of datalist_ase; motion_cohort.png at the end
+matlab -batch "addpath(genpath('Scripts')); makeRegionSeg('<allSubjDir>')"   # WM / GM / BS segmentation, from the new aparc+aseg
+bash BashFiles/aseManageSessions.sh --sweep s1-motion        # the first stage 1 round (frame-0 base): what removing it frees
+bash BashFiles/aseManageSessions.sh --sweep s1-motion --delete
+```
+
+Check `motion_cohort.png` and a few `motion_report.png` (Phase 0 QC: motion and registration per subject).
+
+**1. Stage 1: motion** (a new sweep name; `s1-motion.json` is the template). Decides the jump handling (`motionJumpThresh`, `motionJumpAction`, or An's rule) and, from the same runs, whether the high-motion rule stays off.
+
+```bash
+bash BashFiles/aseSweep.sh --spec calibration/sweeps/<stage-1 spec>.json --dryRun
+bash BashFiles/aseSweep.sh --spec calibration/sweeps/<stage-1 spec>.json --collect
+```
+
+Then set the chosen motion settings in `BashFiles/ase_config.json` and rerun `asePreProcess.sh`: only the motion decision (part B) and, where it changed, the resampling are redone.
+
+**2. Stage 2: z-shim and fit model** (`s2-zshim.json`: `dBCorr` off / on, echo 1 alone as a reference). Decides `dBCorr` (and its weighting) for the fit defaults. `Scripts/anLin2003DesignFit.m` is the An & Lin 2003 comparison.
+
+**3. Stage 3: quality thresholds** (`s3-quality.json`, one diagnostic fit per subject with `dBCorr` from stage 2). Then `calibrateQuality('<allSubjDir>', 'sweep', 's3-quality')` proposes the thresholds; the clean-WM definition and the calibration / validation split are decided here (section 7).
+
+Results come to the Mac with `asepull sweeps/<name>/metrics` (or `asesync sweeps/<name>`).
+
 ## 7. Open decisions
 
 - Stage 1 grid (section 2).
@@ -207,3 +242,4 @@ Several units can run at the same time if cores and MATLAB licences allow, becau
 | 2026-12-01 | resource check | bch046 full diagnostic fit: 26 s, 6.2 GB peak, ≤ 4 cores, no GPU (laptop) |
 | 2026-12-01 | stage 1 design | always correct, high rule off; sweep only the jump handling (`s1-motion.json`) |
 | 2026-12-02 | stage 1, first round | run on the cohort (base: frame 0); collected. Base changed to the middle spin echo after the motion presentation: stage 1 is rerun with it |
+| 2026-12-02 | ready to run | `dBCorr` residuals (step 8); `baseSpinEcho = middle` the default; runbook. Which sweeps to run: to be discussed |

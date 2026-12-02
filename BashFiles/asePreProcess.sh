@@ -12,7 +12,7 @@
 #      (+orig -> nifti). See docs/anat-route-report.md.                                [if missing]
 #   4b. optional (anatSource=afni only): build a tissue fraction (tissueFracName) from SynthSeg
 #       posteriors (tissuePosteriorName): 1 - sum(background, CSF, ventricle posteriors) [if missing]
-#   5. register ase_base (raw echo-1 frame <baseFrame>, or the spin echo of repetition <baseSpinEcho>)
+#   5. register ase_base (raw echo-1 spin echo of repetition <baseSpinEcho>, default the middle one; or frame <baseFrame>)
 #      to the anatomical (3dAllineate,
 #      registerDof parameters) and make the inverse matrix. The settings are recorded next to the
 #      matrix; a change re-registers.
@@ -92,9 +92,9 @@ motionQCDir=motion_qc
 matlabBin=matlab                     # motionMode=anchors runs the decision and report in MATLAB
 matdir=""                            # MATLAB code location (empty = this repository)
 baseName=ase_base.nii.gz
-baseFrame=0                          # echo-1 frame (0-based) that becomes baseName ...
-baseSpinEcho=""                      # ... or the spin echo of this repetition: 1, 2, ... or middle (the spin echo
-                                     #     nearest the middle of the series); empty = use baseFrame. Set one of the two.
+baseSpinEcho=middle                  # the spin echo that becomes baseName: of repetition 1, 2, ... or middle (the
+                                     #     spin echo nearest the middle of the series; frame 45 of 98 with 2 repetitions)
+baseFrame=""                         # any echo-1 frame (0-based) instead; when set, it takes precedence
 baseAlName=ase_base_al.nii.gz
 # ---- anatomy (stage 4) ----
 anatSource=fsrecon                  # fsrecon | afni (legacy: BOLD-aligned volumes from transferSrcDir)
@@ -272,7 +272,7 @@ fi
 
 # ---- validate settings ----
 is_int() { [[ $1 =~ ^[0-9]+$ ]]; }
-for k in nEchos echo1Col echoSpacing scannerCode baseFrame; do
+for k in nEchos echo1Col echoSpacing scannerCode; do
 	if ! is_int "${!k}"; then echo "Error: $k must be a non-negative integer (got: ${!k})" >&2; exit 1; fi
 done
 if ((nEchos < 1)); then echo "Error: nEchos must be >= 1" >&2; exit 1; fi
@@ -318,13 +318,10 @@ done
 for k in motionReportFullReg motionQC; do
 	if [[ ${!k} != true && ${!k} != false ]]; then echo "Error: $k must be true or false (got: ${!k})" >&2; exit 1; fi
 done
-if [[ -n $baseSpinEcho ]]; then
-	if [[ ! $baseSpinEcho =~ ^[1-9][0-9]*$ && $baseSpinEcho != middle ]]; then
-		echo "Error: baseSpinEcho must be a repetition number (1, 2, ...), middle, or empty (got: $baseSpinEcho)" >&2; exit 1
-	fi
-	if ((baseFrame != 0)); then
-		echo "Error: set baseFrame or baseSpinEcho, not both (baseFrame=$baseFrame, baseSpinEcho=$baseSpinEcho)" >&2; exit 1
-	fi
+if [[ -n $baseFrame ]]; then
+	if ! is_int "$baseFrame"; then echo "Error: baseFrame must be empty or a non-negative integer (got: $baseFrame)" >&2; exit 1; fi
+elif [[ ! $baseSpinEcho =~ ^[1-9][0-9]*$ && $baseSpinEcho != middle ]]; then
+	echo "Error: baseSpinEcho must be a repetition number (1, 2, ...) or middle (got: $baseSpinEcho); or set baseFrame" >&2; exit 1
 fi
 if [[ $motionJumpRule != displacement && $motionJumpRule != parameters ]]; then
 	echo "Error: motionJumpRule must be displacement or parameters (got: $motionJumpRule)" >&2; exit 1
@@ -334,7 +331,7 @@ for k in motionJumpAction motionHighAction; do
 done
 # what the motion decision depends on besides its input files (recorded in motionDecisionName)
 motionSchema=2                      # bump when aseMotionDecide.m's rules change (2: jump rules)
-motionSettingsA="anchorMaxDTE=$motionAnchorMaxDTE baseFrame=$baseFrame volregOpts=$volregOpts"
+motionSettingsA="anchorMaxDTE=$motionAnchorMaxDTE volregOpts=$volregOpts"   # the base itself: its checksum (motion_sigA)
 motionSettingsB="schema=$motionSchema threshLow=$motionThreshLow jumpRule=$motionJumpRule jumpThresh=$motionJumpThresh jumpTransMM=$motionJumpTransMM jumpRotRad=$motionJumpRotRad jumpAction=$motionJumpAction threshHigh=$motionThreshHigh highAction=$motionHighAction repDropFrac=$motionRepDropFrac applyInterp=$motionApplyInterp"
 case $registerDof in
 	12) regWarp=affine_general ;;
@@ -396,13 +393,13 @@ motion_frames() {
 	return 0
 }
 
-# base_frame <header>: the echo-1 frame that becomes baseName: baseFrame, or the spin echo of repetition
-# baseSpinEcho (middle: the spin echo nearest the middle of the series). Sets bfFrame and bfWhy;
+# base_frame <header>: the echo-1 frame that becomes baseName: baseFrame if set, else the spin echo of
+# repetition baseSpinEcho (middle: the spin echo nearest the middle of the series). Sets bfFrame and bfWhy;
 # returns 1 with bfErr set
 base_frame() {
 	local se k
 	bfErr=""
-	if [[ -z $baseSpinEcho ]]; then bfFrame=$baseFrame; bfWhy="frame $baseFrame"; return 0; fi
+	if [[ -n $baseFrame ]]; then bfFrame=$baseFrame; bfWhy="frame $baseFrame (baseFrame)"; return 0; fi
 	motion_frames "$1" || { bfErr=$mfErr; return 1; }
 	if [[ $mfSE == - ]]; then bfErr="baseSpinEcho: no spin echo (dTE = 0) among the sweep frames in $1"; return 1; fi
 	IFS=',' read -ra se <<< "$mfSE"

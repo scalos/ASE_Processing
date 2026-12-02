@@ -13,7 +13,7 @@ function setupOnce(tc)
     % 4 x 4 x 2 grid, every voxel brain; 2 echoes (TE 60 / 90 ms), 2 repetitions of dTE 0 10 20 ms
     sz = [4 4 2];  nV = prod(sz);
     info = struct('taus_raw', [0 10 20 0 10 20]', 'TEs', [60; 90], 'repInds', [1 2 3; 4 5 6], ...
-        'zShimInds', zeros(0,1), 'nEchos', 2, 'ndTEs', 6);
+        'zShimInds', zeros(0,1), 'nEchos', 2, 'ndTEs', 6, 'sliceThk_m', [0.0048; 0.0048]);
     BL = [7 12 6];  BS = [7.3 -50];                        % [c R2 R2'], [b0 b1]
     niftiwrite(single(repmat(reshape(BL,1,1,1,3), [sz 1])), 'ase_fit_results_CoeffsLong.nii');
     niftiwrite(single(repmat(reshape(BS,1,1,1,2), [sz 1])), 'ase_fit_results_CoeffsShort.nii');
@@ -33,7 +33,7 @@ function setupOnce(tc)
     end
     Y{1}(:, 4:6) = Y{1}(:, 4:6) + 0.03;                    % repetition 2 of echo 1 offset by 0.03
     run = struct('condition', 'c', 'dir', pwd, 'cfgFit', struct('dBCorr', false), 'use', true(6,1), ...
-        'long', long, 'short', short, 'decision', [], 'logS', {Y});
+        'long', long, 'short', short, 'decision', [], 'logS', {Y}, 'aseFiles', {{'e1.nii','e2.nii'}});
     ctx = struct('subject', 's', 'info', info, 'gridSize', sz, 'brainIdx', (1:nV)', ...
         'regions', struct('brain', true(nV,1), 'half', [true(nV/2,1); false(nV/2,1)]), ...
         'commonUse', true(6,1), 'commonLong', long, 'commonShort', short, 'ref', []);
@@ -59,10 +59,52 @@ function testResidualOnCommonSetOnly(tc)
         tc.TestData.a*sqrt(6/3), 'AbsTol', 1e-6);
 end
 
-function testDBCorrGivesNaN(tc)
+function [run, ctx, F] = dbCorrCase(tc, Gz)
+    % a dBCorr run: its raw images are the model times the z-shim attenuation F of a constant Gz
+    % (joint map), with the same +/- a noise as the plain run
+    run = tc.TestData.run;  ctx = tc.TestData.ctx;  info = ctx.info;
+    d = fullfile(pwd, 'db');  if ~isfolder(d), mkdir(d); end
+    niftiwrite(single(Gz*ones(ctx.gridSize)), fullfile(d, 'ase_fit_results_GzJoint.nii'));
+    copyfile('ase_fit_results_Coeffs*.nii', d);
+    run.dir = d;
+    run.cfgFit = struct('dBCorr', true, 'quality', struct('zshim_weightF2', true, 'zshim_Fcut', 0.3));
+    TE = info.TEs'/1000;  F = cell(1,2);
+    for e = 1:2
+        tau = abs(info.taus_raw'/1000 + TE(e) - TE(1));
+        F{e} = zshimAttenuation(Gz*ones(1,6), tau, 0.0048);
+        run.logS{e} = run.logS{e} + log(F{e});
+    end
+end
+
+function testDBCorrScoredInRawSpace(tc)
+    % model x F, with the same noise: the same residual as the plain run on the frames kept
+    % (Gz = 120 uT/m: echo-2 frames at F 0.32, 0.02, 0.17; two of the three dTEs below the cutoff 0.3)
+    [run, ctx, F] = dbCorrCase(tc, 120);
+    tc.assertTrue(any(F{2} < 0.3) && any(F{2} >= 0.3));
+    [~, drop] = zshimLogF(run, ctx);
+    ctx.zshimDrop = drop;
+    T = metricResidualCommon(run, ctx);
+    tc.verifyEqual(T.value(T.metric == "residualLong" & T.region == "brain"), ...
+        tc.TestData.a*sqrt(6/3), 'AbsTol', 1e-6);             % +/- a on every kept frame
+    tc.verifyEqual(nnz(drop{2}(1,:)), nnz(F{2} < 0.3));
+end
+
+function testDropMaskAppliesToEveryCondition(tc)
+    % a frame dropped by the dBCorr condition is left out of the plain run's residual too
+    [runDB, ctx] = dbCorrCase(tc, 120);
+    [~, drop] = zshimLogF(runDB, ctx);
+    ctx.zshimDrop = drop;
+    run = tc.TestData.run;
+    f = find(drop{2}(1,:), 1);
+    run.logS{2}(:, f) = run.logS{2}(:, f) + 5;                % huge error on a dropped frame: no effect
+    T = metricResidualCommon(run, ctx);
+    tc.verifyEqual(T.value(T.metric == "residualLong" & T.region == "brain"), ...
+        tc.TestData.a*sqrt(6/3), 'AbsTol', 1e-6);
+end
+
+function testDBCorrWithoutGzFails(tc)
     run = tc.TestData.run;  run.cfgFit.dBCorr = true;
-    T = metricResidualCommon(run, tc.TestData.ctx);
-    tc.verifyTrue(all(isnan(T.value)));
+    tc.verifyError(@() metricResidualCommon(run, tc.TestData.ctx), ?MException);
 end
 
 function testRepMismatch(tc)

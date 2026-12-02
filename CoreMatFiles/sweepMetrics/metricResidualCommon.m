@@ -14,14 +14,19 @@ function T = metricResidualCommon(run, ctx)
 % does not. Common frames are in every run's own fit set, so a run fitted to fewer frames would fit
 % them more closely (in-sample residuals shrink by about sqrt(1 - p/n)); each regime's RMS is
 % therefore scaled by sqrt(n / (n - p)), n = frames in the run's own regime fit, p = coefficients, so
-% every condition estimates the same noise level. Runs with dBCorr (z-shim corrected data and
-% weights) give NaN: not modelled here yet.
+% every condition estimates the same noise level.
+% Runs with dBCorr fitted S / F (F: z-shim attenuation, zshimLogF). They are scored on the raw images
+% like every other run, with F put back into the prediction (ln S = model + ln F), so z-shim off and
+% on are compared on the same data. Voxel-frames that any dBCorr condition of the subject left out
+% (F below its cutoff: ctx.zshimDrop) are left out for every condition, so the sets match; the
+% residual is unweighted (in raw log space the noise does not depend on F).
     names = fieldnames(ctx.regions);
+    lnF = {};
     if isfield(run.cfgFit, 'dBCorr') && isequal(run.cfgFit.dBCorr, true)
-        T = [sweepRows(run, ctx, 'residualLong', names, nan(numel(names),1)); ...
-             sweepRows(run, ctx, 'residualShort', names, nan(numel(names),1))];
-        return
+        lnF = zshimLogF(run, ctx);
+        assert(~isempty(lnF), 'metricResidualCommon: dBCorr run %s has no Gz maps.', run.dir);
     end
+    drop = {};  if isfield(ctx, 'zshimDrop'), drop = ctx.zshimDrop; end
     BL = readBrainMap(fullfile(run.dir, 'ase_fit_results_CoeffsLong.nii'), ctx);
     BS = readBrainMap(fullfile(run.dir, 'ase_fit_results_CoeffsShort.nii'), ctx);
     assert(~isempty(BL) && ~isempty(BS), 'metricResidualCommon: %s has no CoeffsLong / CoeffsShort (writeOpts "coeffs").', run.dir);
@@ -32,6 +37,8 @@ function T = metricResidualCommon(run, ctx)
     for e = 1:nE
         tau = abs(info.taus_raw(:)' / 1000 + TE(e) - TE(1));      % 1 x ndTEs
         Y = run.logS{e};                                           % nB x ndTEs
+        if ~isempty(lnF), Y = Y - lnF{e}; end                      % raw data vs model x F
+        if ~isempty(drop), Y(drop{e}) = NaN; end                   % left out for every condition
         fl = find(ctx.commonLong(:,e))';
         if ~isempty(fl)
             if nE > 1, P = BL(:,1) - BL(:,2)*TE(e) - BL(:,3)*tau(fl);
