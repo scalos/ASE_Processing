@@ -84,7 +84,23 @@ The pipeline's MATLAB steps (motion decision, motion report, cohort figure) go t
 - **Running it:** the tasks call `<build>/run_aseMatlab.sh <matlabRoot> <entry> <args.json>`. Its cache goes to the job's temporary folder (`MCR_CACHE_ROOT`), so parallel jobs don't share one in the home folder.
 - **Using it outside `aseSubmit.sh`:** `asePreProcess.sh --set matlabCompiled=<build> --set matlabRuntime=<matlabRoot>`. Without them it starts MATLAB as before.
 - **Startup files:** `mcc` builds in the user's `startup.m`. At Martinos that file adds FreeSurfer's MATLAB folders when `FREESURFER_HOME` / `FSFAST_HOME` are set, so both are unset while compiling and running.
+- **Files `mcc` misses:** `aseCompile.sh` adds MATLAB files that the dependency analysis does not find, when the MATLAB in use has them. R2026a: `niftiinfo` → `affine3d` calls GPU Coder's `coder.gpu.internal.isGpuEnabled` (a `.p` file), and a build without it fails with `undefinedVarOrClass`. The build's version includes `aseCompile.sh`, so a changed recipe gets a new build.
 - **Checked on the Mac (R2025b):** the compiled motion decision equals the one from MATLAB in all 30 recorded fields, the report is byte-for-byte the same size, and the cohort figure is made. On macOS the compiled program needs a Java runtime.
+
+## Trial run (2026-12-02)
+
+Copies of bch046, bch044 and mdh198 in `ase_slurm_test/trial/`, plus one made-up subject, run with `--set motionQC=true --set motionReportFullReg=true` on the config's motion settings (always correct, nothing excluded):
+
+- **First submission:**
+  - the compile job (28 s) and the dependencies worked;
+  - the made-up subject was skipped and reported;
+  - the bases were rebuilt from frame 45 and registered (about 18 min per subject).
+  - The compiled motion decision failed in all three subjects: R2026a needed GPU Coder's `isGpuEnabled` in the build, which is now added.
+- **Second submission:**
+  - a new build;
+  - all three subjects done in 10.7–11.8 min each, in parallel, with 1.1 GB peak memory: the motion stage with both every-frame registrations, but not the base registrations, which the first submission had done;
+  - decision `correct` with nothing excluded, base frame 45, 8 QC images, the "after correction" curves;
+  - the cohort figure, `summary.txt` and the merged run log.
 
 ## Not yet
 

@@ -384,6 +384,7 @@ mq() { local sq="'"; printf '%s' "${1//$sq/$sq$sq}"; }   # MATLAB single-quoted 
 # json_s <text>: a JSON string; json_n <number>: a JSON number (".5" -> "0.5")
 json_s() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; s=${s//$'\n'/\\n}; printf '"%s"' "$s"; }
 json_n() { local v=$1; [[ $v == .* ]] && v="0$v"; printf '%s' "$v"; }
+matlab_label() { if [[ -n $matlabCompiled ]]; then printf 'compiled build %s' "$matlabCompiled"; else printf '%s' "$matlabBin"; fi; }
 # run_matlab <entry> <args.json> <log>: one MATLAB step (CoreMatFiles/aseMatlab.m), output to the log;
 # the compiled build when matlabCompiled is set (its cache in the job's temporary folder), else MATLAB
 run_matlab() {
@@ -1290,7 +1291,7 @@ stage_motion_anchors() {
 	 "outDecision": $(json_s "$T/decision.json"), "outR": $(json_s "$T/R.mat"), "outResult": $(json_s "$T/result.txt")}
 	JSON
 	if ! run_matlab motionDecide "$T/decide.json" "$T/matlab.log" || [[ ! -s $T/result.txt ]]; then
-		procErr+="  - motion decision in MATLAB failed ($matlabBin; log below). To preprocess without MATLAB, set motionMode=echo1.${nl}$(tail -n 15 "$T/matlab.log" | sed 's/^/      /')${nl}"
+		procErr+="  - motion decision in MATLAB failed ($(matlab_label); log below). To preprocess without MATLAB, set motionMode=echo1.${nl}$(grep -v '^ *$' "$T/matlab.log" | tail -n 15 | sed 's/^/      /')${nl}"
 		rm -rf "$tmp"; return 1
 	fi
 	res=$(cat "$T/result.txt")
@@ -1335,7 +1336,7 @@ stage_motion_anchors() {
 		 "afterFullMatName": $(json_s "$motionAfterFullMatName"), "afterFullParName": $(json_s "$motionAfterFullParName")}
 		JSON
 		if ! run_matlab motionReport "$T/report.json" "$T/report.log"; then
-			procErr+="  - motion report in MATLAB failed ($matlabBin; log below)${nl}$(tail -n 15 "$T/report.log" | sed 's/^/      /')${nl}"
+			procErr+="  - motion report in MATLAB failed ($(matlab_label); log below)${nl}$(grep -v '^ *$' "$T/report.log" | tail -n 15 | sed 's/^/      /')${nl}"
 			rm -rf "$tmp"; return 1
 		fi
 	fi
