@@ -1,6 +1,6 @@
 # Motion correction and ASE contrast: problem and plan
 
-Status: **implemented and merged (2026-11-30)**; `motionMode=anchors` is the default. First cohort run done; the thresholds are being reconsidered (see "Cohort results" below).
+Status: **implemented and merged (2026-11-30)**; `motionMode=anchors` is the default. First cohort run done; the thresholds are being reconsidered (see "Cohort results" below). **Added 2026-12-01:** an optional jump rule matching An's lab (implementation step 6), for the calibration sweep ([calibration-sweep-plan.md](calibration-sweep-plan.md), stage 1).
 
 ## Design (agreed 2026-11-25 to 2026-11-30)
 
@@ -18,6 +18,7 @@ Status: **implemented and merged (2026-11-30)**; `motionMode=anchors` is the def
 1. **Run level:** max D < `motionThreshLow` (0.3) → no correction and no exclusion; the raw frames are used. Otherwise every frame is corrected with the interpolated transforms, then rules 2 and 3 mark frames.
 2. **In motion:** J between anchors n and m > `motionJumpThresh` → the frames strictly between n and m (anchors kept: their positions are measured) get `motionJumpAction` (`correct` | `exclude`, default `exclude`: their interpolated transforms are a guess).
 3. **High motion:** any frame with D > `motionThreshHigh` (1.0), in motion or settled, gets `motionHighAction` (`correct` | `exclude`, default `exclude`). Rationale: beyond this offset the data are no longer comparable with frame 0's position even after the head settles. Receive-coil sensitivity, the shim (dropout, EPI distortion, through-slice dephasing), through-plane partial volume and the z-shim Gz (measured at the final position) all change. With the interleaved dTE order, such a step is read as τ-dependence: bias, not noise. Excitation itself recovers within about one TR.
+   - *An's-lab jump rule* (`motionJumpRule = parameters`, step 6, done 2026-12-01). Instead of J, a jump between anchors n and m is flagged when any translation (dS, dL, dP) changes by more than `motionJumpTransMM` (2 mm) or any rotation (roll, pitch, yaw) by more than `motionJumpRotRad` (0.04 rad = 2.29°). This is An's lab's `cal_motion_frame_by_thresholds` (AnLab_Comp/Data_and_scripts), applied between anchors instead of between frames; same flagged frames and `motionJumpAction` as rule 2. The default rule (`displacement`) is unchanged.
 4. **Escalation (hooks, thresholds to set when needed):** a repetition losing more than a set fraction of its frames is dropped whole; a subject is flagged when a regime keeps too few points or the z-shim block keeps too few moments.
 
 ### Using the result
@@ -46,7 +47,28 @@ Status: **implemented and merged (2026-11-30)**; `motionMode=anchors` is the def
    - `aseFit.sh` passes `ase_frame_use.1D` (`frameUseFile`) and notes how many frames it excludes; `combineAseReps` averages the usable repetitions per point (noise factor 1/√n); `estimateRepNoise` uses the points usable in every repetition (NaN below 10); Gz is fitted from the usable z-shim moments (NaN below `zshim_minMoments` = 4, an error with `dBCorr`); the low-SNR criterion is unavailable when there is no noise estimate; noise weighting falls back to unweighted.
    - With every frame used, all 30 output maps of a bch046 fit (averaged, repetition noise, z-shim, fit extensions) are identical to the previous code. With 16 sweep and 2 z-shim frames excluded the fit runs (32 points from one repetition, Gz from 6 moments, also with `dBCorr`); with 5 z-shim frames excluded Gz is skipped (an error with `dBCorr`). bch046 with repetition 2 removed fits normally (brain medians R2′ 7.32 vs 7.27, vCBV 0.148 vs 0.148, OEF 0.211 vs 0.211), with the noise and SNR criterion reported unavailable. 4 new unit tests (41 pass).
 4. **Report.** *Done 2026-11-30:* `CoreMatFiles/motionReport.m` draws `aseMotionDecide`'s result: displacement from frame 0 against `threshLow` / `threshHigh` (high frames ringed), the jump between consecutive anchors against `motionJumpThresh` (in-motion intervals shaded), two strips per frame: its flag (none / in motion / high / both: a possible problem) and its action (not corrected / corrected / excluded / excluded with its repetition: what was done), the six parameters, the displacement map, and the decision with counts. Examples: [bch046, default settings](figures/motion/motion_report_bch046.png) (no correction; with the every-frame registration) and [bch046 with test thresholds](figures/motion/motion_report_bch046_test_thresholds.png) (low 0.1, jump 0.1, high 0.2: chosen only to show the markings, including a dropped repetition). Stage 7 writes it to the session (`motionReportName`); `motionReportFullReg` adds the every-frame registration in grey (≈ 2 min; 22 s for the 18 anchors). Run alone, it recomputes the decision from the session's anchor files and recorded settings, or registers the anchors itself for sessions without them. 5 unit tests on a synthetic session (`Tests/test_aseMotionDecide.m`). Stage checks repeated with the MATLAB decision: same decisions and exclusions in every forced case, the rerun triggers, `motionReportFullReg` added without redoing the decision, and failures (MATLAB missing, a bad code folder, an error inside the stage) stop the subject and leave no decision file, so the next run redoes it.
-5. **Evaluation** on bch046 (fit residuals, maps, Gz agreement, repetition noise against the current pipeline), then calibrate the thresholds on cluster subjects with more motion. *bch046 done 2026-11-30* (below); calibration on the cluster pending.
+5. **Evaluation** on bch046 (fit residuals, maps, Gz agreement, repetition noise against the current pipeline), then calibrate the thresholds on cluster subjects with more motion. *bch046 done 2026-11-30* (below); calibration on the cluster pending ([calibration-sweep-plan.md](calibration-sweep-plan.md)).
+6. **An's-lab jump rule.** *Done 2026-12-01* (checks at the end of this step). Planned changes, as built:
+   - `aseMotionDecide.m`: settings `jumpRule` (`displacement` default | `parameters`), `jumpTransMM` (2), `jumpRotRad` (0.04). Per pair of consecutive anchors, ΔT = largest |change| of dS, dL, dP (mm) and ΔR = largest |change| of roll, pitch, yaw (3dvolreg degrees → rad); flag when ΔT > `jumpTransMM` or ΔR > `jumpRotRad`. Flagged frames and actions as rule 2. ΔT and ΔR per anchor in the result and the decision JSON, with the new settings.
+   - `asePreProcess.sh` / `ase_config.json`: keys `motionJumpRule`, `motionJumpTransMM`, `motionJumpRotRad` (defaults, pipeline keys, flags, MATLAB call); added to the decision's B inputs, so changing them redoes only the decision; `motionSchema` 1 → 2 (existing sessions recompute their decision once, identical under the default rule).
+   - `motionReport.m`: under the parameter rule the jump panel shows max(ΔT / `jumpTransMM`, ΔR / `jumpRotRad`) per anchor against 1, labelled with the limit that was hit (one axis, no `yyaxis`). `motionCohortReport.m`: the largest-jump column and the jump calibration curve use the same ratio; the CSV gains `jumpRule`, `maxJumpTrans_mm`, `maxJumpRot_rad`.
+   - Tests (`Tests/test_aseMotionDecide.m`): a pure 1.5 mm through-plane shift (0.31 voxels) is flagged by the displacement rule at 0.3 but not by the parameter rule; a 0.05 rad rotation is flagged by the parameter rule; the default rule is unchanged.
+   - Docs: settings.md, outputs.md (decision JSON fields), this section.
+   - **Remaining differences from An's lab** (accepted 2026-12-01):
+
+     | | An's lab | adapted rule |
+     |---|---|---|
+     | compared | consecutive frames (3.8 s), `mcflirt` (mutual information) on every frame | consecutive anchors (19 s), 3dvolreg on anchors only (free of contrast-driven shifts) |
+     | excluded | only the frame after the jump | the frames between the two anchors (anchors kept) |
+     | echoes | echo 2 registered and flagged separately | echo 2 uses echo 1's transforms and flags |
+
+     Over 19 s, slow drift adds to the jump, so the adapted rule usually flags at least where theirs would. The exception is a movement that returns within one anchor interval: their frame-to-frame rule would flag it, the anchor difference may not. A closer match, if ever needed: apply the rule frame to frame on the every-frame registration (`motionReportFullReg`), which brings back the contrast-driven shifts.
+   - **Checks (2026-12-01):**
+     - Unit tests: 3 new (a 1.5 mm through-plane shift flagged only by the displacement rule; a 0.05 rad rotation flagged only by the parameter rule; the new decision-file fields); all 50 tests pass.
+     - bch046, default settings: the schema change recomputed only the decision. Same result (none, 0.2375 voxels, nothing excluded); `ase_eK_proc`, frame use and transforms unchanged; a second run skips.
+     - bch046 under An's limits (low 0, parameters 2 mm / 0.04 rad, high 3): corrected, nothing excluded. Its largest change between anchors is 0.16 mm and 0.0024 rad, far under the limits.
+     - Forced limits (0.1 mm / 0.001 rad): 9 anchor intervals flagged (6 by rotation, 3 by translation), 36 frames excluded; the report labels each bar by the limit hit. Back to the defaults: the raw frames are copied again (identical voxel data).
+     - The cohort report reads decision files with and without the new fields (older ones: NaN in the new CSV columns).
 
 ## Evaluation on bch046 (2026-11-30)
 
@@ -100,6 +122,33 @@ Direction (pending discussion with the PI):
 4. **Lower threshold:** 0.3 or 0 (correct every subject) changes only the 5 low-motion subjects; the bch046 result leans towards 0.
 
 **Later, only if a subject needs it:** keep the largest group of frames whose positions agree within `motionThreshHigh` (instead of always measuring from frame 0); a data check of the new steady state from same-dTE pairs across repetitions.
+
+## Three-subject comparison (2026-12-01)
+
+Requested by the PI: motion correction on and off for a subject with slow drift (mdh198_250412), one with jumps (bch044_250809) and one with little motion (bch046_250816). Spec `calibration/sweeps/pi-motion-3subj.json` (run on the cluster with `aseSweep.sh --collect`), report `Scripts/motionComparisonReport.m`; metric definitions in [calibration-metrics.md](calibration-metrics.md). All three conditions with the high-motion rule off (3 voxels):
+- `noMC`: no correction (lower threshold 3 voxels, above mdh198's 2.1); the reference;
+- `MC`: every frame corrected, none excluded (jump threshold 10 voxels);
+- `anlab`: corrected, frames between anchors excluded when a parameter changes by more than 2 mm / 0.04 rad.
+
+**An's rule excluded no frames in any of the three subjects** (bch044's largest jump, 1.11 voxels, stays under 2 mm / 0.04 rad), so `anlab` is identical to `MC` here.
+
+**Fit quality, `MC` against `noMC`** ([table](figures/motion/fitQuality_3subj.csv)):
+
+| subject | motion (largest displacement / jump, voxels) | long residual | long residual, CSF border | short residual | repetition mismatch echo 1 / 2 |
+|---|---|---|---|---|---|
+| mdh198 (drift) | 2.10 / 0.69 | −32% | −41% | −33% | −38% / −35% |
+| bch044 (jumps) | 1.51 / 1.11 | −16% | −19% | −20% | −23% / −20% |
+| bch046 (little) | 0.24 / 0.14 | −6% | −8% | −7% | −10% / −12% |
+
+Correction makes the data fit the model much better, and the gain grows with motion; the repetition mismatch (no fit involved) falls by more than a third for mdh198.
+
+**Regional values change little.** ROI fits of whole WM / GM: OEF within ±1.1% for all three (mdh198 WM 0.266 → +0.9%, bch044 GM 0.387 → +0.6%); R2 up to +2.6% (mdh198), R2′ within ±1.6%, vCBV down to −2.5% (mdh198 WM). The brainstem moves more (bch044 R2′ +3.6%, vCBV +2.5%). Median |ΔOEF| over the 160 ROIs: 0.0047 (mdh198), 0.0027 (bch044), 0.0006 (bch046); mdh198 loses a finite OEF in 2 ROIs. Reading: misalignment mostly adds scatter that cancels in averages over large regions; the benefit should show at the voxel level and in small or inferior ROIs more than in whole-WM / GM values.
+
+![Motion correction, three subjects](figures/motion/motion_comparison_3subj.png)
+
+*Per subject: % change against `noMC` of OEF, R2, R2′ and vCBV (ROI fits; reference values in brackets) and of the fit-quality metrics.*
+
+The same run also showed how much the two regional summaries (ROI fit vs voxel median) differ, far more than correction changes either: see [roi-vs-voxel-report.md](roi-vs-voxel-report.md).
 
 ## Anchor check (bch046, 2026-11-25)
 

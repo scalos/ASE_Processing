@@ -1,6 +1,6 @@
 # Calibration plan: quality thresholds and correction defaults across the o2co2 cohort
 
-**Status:** in progress. See [Current status and where to pick up](#current-status-and-where-to-pick-up) below.
+**Status:** superseded on 2026-12-01 by [calibration-sweep-plan.md](calibration-sweep-plan.md), which replaces Phases 1–4. Kept for its decisions (section 5) and log (section 6). The status notes below are from 2026-11-24: the re-preprocessing with the FreeSurfer anatomy they ask for was most likely done by the 2026-11-30 full cohort run (to confirm: see the sweep plan, section 5).
 
 **Goal:** turn the voxel quality mask from a one-subject prototype into a default the group analyses can rely on. Everything in [decisions.md](decisions.md) so far comes from one subject (`bch046_250816`), and "set C" was calibrated and evaluated on that same subject, before the November-16 fit changes. This plan recalibrates on the cohort, with subjects held out for validation, and ends with a decision on what to turn on by default.
 

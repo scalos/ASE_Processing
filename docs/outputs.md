@@ -20,7 +20,7 @@
 | `ase_frame_use.1D` | 7 | `anchors`: one 0/1 per frame (1 = use); in-motion, high-motion and dropped-repetition frames are 0 |
 | `motion_report.png` | 7 | `anchors`: motion figure (displacement and jumps against the thresholds; per frame, its flag (in motion / high) and action (not corrected / corrected / excluded); parameters, displacement map, decision) |
 | `ase_e1_mc_full_mat.aff12.1D`, `ase_e1_mc_full.1D` | 7 | `motionReportFullReg=true` only: every echo-1 frame registered, for the report's comparison |
-| `ase_motion_decision.json` | 7 | `anchors`: the decision (`none` / `correct`), the metric and worst frame, the displacement and jump at each anchor, the flagged and excluded frames, the brain mask used, the settings, and the recorded inputs (`sigA`, `sigB`) that decide reruns |
+| `ase_motion_decision.json` | 7 | `anchors`: the decision (`none` / `correct`), the metric and worst frame, the displacement and jump at each anchor (voxels; also the largest translation (mm) and rotation (rad) change since the previous anchor, and the anchors with a jump under the chosen `jumpRule`), the flagged and excluded frames, the brain mask used, the settings, and the recorded inputs (`sigA`, `sigB`) that decide reruns |
 | `anat_fs_aparc_aseg_ase.nii.gz`, `anat_fs_wmparc_ase.nii.gz`, `anat_fs_bstem_ase.nii.gz` | 8 | segmentations in ASE space (on the 1 mm anatomical grid; ROI membership is sub-sampled from these) |
 | `anat_fs_xvent_mask_ase.nii.gz` | 9 | tissue fraction on the ASE grid, used for the CSF criterion |
 
@@ -31,7 +31,7 @@ With the legacy `anatSource=afni`, stage 4 instead copies `anat_fs_*_al.nii.gz` 
 | file | contents |
 |---|---|
 | `motion_cohort.png` | motion across the cohort: per subject, largest displacement and jump against the thresholds, displacement per frame, calibration curves for the thresholds, summary (`motionCohortReportName`) |
-| `motion_cohort.csv` | one row per subject: decision, largest displacement (voxels, mm), largest jump, worst frame, frames excluded, repetitions dropped, brain mask, settings |
+| `motion_cohort.csv` | one row per subject: decision, largest displacement (voxels, mm), largest jump (voxels), largest translation (mm) and rotation (rad) change between anchors, jump rule and the number of anchors with a jump, worst frame, frames excluded, repetitions dropped, brain mask, settings |
 
 ## Fit run (`<subject>/session_ase/fits/<timestamp>[_<tag>]/`, prefix `ase_fit_results`)
 
@@ -88,6 +88,40 @@ One row per region of the LUT. **The values come from fitting each region's aver
 
 - **`<outName>.nii.gz`** (default `template_painted_<stat>.nii.gz`, in the fit run folder; table mode: in `--outDir`): every voxel of a region holds that region's value; NaN outside painted regions and for regions without a value.
 - **`<outName with %STAT% → paint_report>.txt`:** regions placed and dropped (overlap, not in the template, omitted), table rows not in the LUT, placed regions with no table row, and per column the regions whose value is NaN.
+
+## Calibration sweep (`<allSubjDir>/sweeps/<name>/`, `aseSweep.sh`)
+
+Each condition's fit runs are ordinary fit runs tagged `sw-<name>-<condition>` in each subject's `fits/`. The sweep folder holds:
+
+| file | contents |
+|---|---|
+| `spec.json` | the spec as last planned |
+| `plan.tsv` | one row per condition: name, tag, number of subjects, fit overrides (compact JSON). A condition whose overrides change under the same name is refused |
+| `sweep.env` | name, expected seconds per subject, units of the last plan |
+| `units/<cond>.subjects`, `.args`, `.todo` | the unit's subjects, its `aseFit.sh` arguments, the subjects still to fit at its last start |
+| `units/<cond>.status` | `state` (running / done / partial), start and end (epoch s), seconds, subjects to do / fitted / failed, seconds per subject, `aseFit.sh` exit status |
+| `units/<cond>.lock/` | present while a runner works on the unit (`owner`: host, pid) |
+| `sweep.log` | the progress log: a line per unit and per fitted subject, with the estimated end of the unit and of the sweep |
+| `logs/<cond>.log`, `logs/fitASE_failures_<cond>_<timestamp>.txt` | `aseFit.sh` output and failure log of each unit run |
+| `manifest.tsv` | written at the end of a run: per condition, state, subjects done, times, fitted / failed, seconds per subject, overrides |
+| `units/<cond>.motion`, `units/<cond>.decisions.tsv` | motion sweeps: the condition's resolved motion settings; each subject's decision at the last unit start |
+
+| `metrics/metrics.csv` | `aseSweepCollect.m` (`aseSweep.sh --collect`): one row per subject, condition, metric and region: `value`, `paired` (change against the reference condition of the same subject: relative, difference or none, column `compare`), `site` |
+| `metrics/summary.csv` | per condition, metric and region: n, median and quartiles of the values and of the paired change, and the paired median per site |
+| `metrics/missing.csv`, `metrics/sweep_metrics.png` | subject / condition pairs without a completed run; the figure (one panel per main metric: each subject's change against the reference, median per condition; every subject has its own colour and marker and the same height within each row, with a key of subject IDs; `aseSweepCollect(..., 'redraw', true)` redraws it from `metrics.csv`) |
+| `logs/collect.log` | MATLAB output of the collection |
+
+Metric names, units and definitions: `CoreMatFiles/sweepMetrics/sweepMetricInfo.m`.
+
+**Motion sweeps** also write, in each subject's `session_ase/` (the session's own files are not touched):
+
+| file | contents |
+|---|---|
+| `ase_frame_use_<tag>.1D`, `ase_motion_decision_<tag>.json` | the condition's frame use and decision, from the session's anchor registration |
+| `ase_eK_proc_sw-<sweep>-corr.nii.gz`, `ase_eK_proc_sw-<sweep>-raw.nii.gz` | the sweep's corrected image set (the session's interpolated transforms applied as stage 7 does; identical to stage 7's output) and raw set; built once per subject when first needed |
+| `ase_eK_proc_<tag>.nii.gz` | link to the corrected or raw set, as the condition's decision says; what the condition's fit reads |
+
+The image sets depend on the session's anchor registration: after re-preprocessing that changes it (`--regenMotion`, new raw data), remove the sweep's files and rerun it.
 
 ## Group statistics (`<outPath>/<timestamp>[_<fitTag>]/`, `aseGroupStats.sh`)
 

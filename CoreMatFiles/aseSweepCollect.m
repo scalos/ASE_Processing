@@ -1,0 +1,413 @@
+function [M, S] = aseSweepCollect(sweep, opts)
+% aseSweepCollect  Metrics of every run of a calibration sweep, summaries and a figure
+% (docs/calibration-sweep-plan.md, implementation step 3).
+%
+%   [M, S] = aseSweepCollect('<allSubjDir>/sweeps/<name>')
+%   [M, S] = aseSweepCollect('<name>', 'allSubjDir', '/path/to/ase', 'reference', 'low03')
+%
+% For each subject of the sweep, the latest completed run of each condition (tag sw-<sweep>-<cond>,
+% with config_resolved.json) is read, and each metric function is called as rows = f(run, ctx):
+%   run: condition, tag, dir, cfgFit (the run's fit settings), use (frame use, ndTEs x 1), long /
+%        short (frames of each regime fit, ndTEs x nEchos of the header), decision (motion decision
+%        used, or []), logS (cell per echo the run used, e.g. one with nEchosUsed = 1: ln S of the
+%        run's own images at the brain voxels, nBrain x ndTEs)
+%   ctx: subject, sessDir, info (taus_raw, TEs, repInds, zShimInds, nEchos), gridSize, brainIdx,
+%        regions (logical vectors over the brain voxels), commonUse / commonLong / commonShort (frames
+%        every condition of the subject uses, overall and per regime), ref (the reference run or [])
+% Metrics: CoreMatFiles/sweepMetrics (names, units and how they compare: sweepMetricInfo).
+%
+% Regions: brain (ase_brain_mask); csfBorder (brain tissue, xvent = 1, next to non-tissue brain voxels
+% in-plane); inferior (lowest third of the brain's slices); wm (aseg 2 / 41) and cortex (aseg 3 / 42,
+% aparc 1000-2999), where each covers at least half of the ASE voxel (asegOccupancy: the segmentation
+% is on the 1 mm grid); gm (cortex + deep GM) and bs (aseg 16) the same way (codes: calibration/luts/README.md).
+% Per-subject values are also compared with the reference condition of the same subject (relative:
+% value / reference - 1; difference: value - reference), since subjects differ far more than
+% conditions do.
+%
+% Writes, in <sweepDir>/metrics/ (opts.outDir): metrics.csv (subject, site, condition, metric, region,
+% value, paired), summary.csv (per condition, metric and region: n, median and quartiles of the values
+% and of the paired change, and the paired median per site), missing.csv (subject / condition pairs
+% without a completed run) and sweep_metrics.png.
+%
+% opts: allSubjDir (with a sweep name), reference (condition; default the spec's "reference", else the
+% first condition), subjects, metrics (cell of function handles), outDir, aseSubjDir, fitsSubdir,
+% brainMaskName, xventName, asegName, figure (true), verbose (true), redraw (true: only redraw the
+% figure from an earlier metrics.csv in outDir, with the reference recorded next to it).
+    arguments
+        sweep (1,:) char
+        opts.allSubjDir (1,:) char = ''
+        opts.reference (1,:) char = ''
+        opts.subjects string = strings(0,1)
+        opts.metrics cell = {@metricFrameUse, @metricResidualCommon, @metricRepMismatch, @metricZshim, ...
+                             @metricValues, @metricRoiChange}
+        opts.outDir (1,:) char = ''
+        opts.aseSubjDir (1,:) char = 'session_ase'
+        opts.fitsSubdir (1,:) char = 'fits'
+        opts.brainMaskName (1,:) char = 'ase_brain_mask.nii.gz'
+        opts.xventName (1,:) char = 'anat_fs_xvent_mask_ase.nii.gz'
+        opts.asegName (1,:) char = 'anat_fs_aparc_aseg_ase.nii.gz'
+        opts.figure (1,1) logical = true
+        opts.redraw (1,1) logical = false
+        opts.verbose (1,1) logical = true
+    end
+    here = fileparts(mfilename('fullpath'));
+    addpath(here, fullfile(here, 'sweepMetrics'), fullfile(fileparts(here), 'Aux_Mat_Functions'));
+
+    % ---------- the sweep ----------
+    if isfolder(sweep), sweepDir = sweep;
+    else, assert(~isempty(opts.allSubjDir), 'Give the sweep folder, or its name with allSubjDir.');
+          sweepDir = fullfile(opts.allSubjDir, 'sweeps', sweep); end
+    if ~startsWith(sweepDir, filesep), sweepDir = fullfile(pwd, sweepDir); end
+    sweepDir = regexprep(sweepDir, '[/\\]+$', '');
+    allSubjDir = fileparts(fileparts(sweepDir));
+    P = readPlan(fullfile(sweepDir, 'plan.tsv'));
+    spec = struct();  if isfile(fullfile(sweepDir, 'spec.json')), spec = jsondecode(fileread(fullfile(sweepDir, 'spec.json'))); end
+    ref = opts.reference;
+    if isempty(ref) && isfield(spec, 'reference'), ref = spec.reference; end
+    if isempty(ref), ref = P.cond{1}; end
+    assert(any(strcmp(P.cond, ref)), 'Reference condition %s is not in the plan.', ref);
+    subjects = opts.subjects;
+    if isempty(subjects)
+        for k = 1:numel(P.cond)
+            f = fullfile(sweepDir, 'units', [P.cond{k} '.subjects']);
+            if isfile(f), L = strtrim(splitlines(fileread(f))); subjects = [subjects; string(L(strlength(L) > 0))]; end %#ok<AGROW>
+        end
+        subjects = unique(subjects, 'stable');
+    end
+    if isempty(opts.outDir), opts.outDir = fullfile(sweepDir, 'metrics'); end
+    if ~isfolder(opts.outDir), mkdir(opts.outDir); end
+    say = @(varargin) opts.verbose && fprintf(varargin{:});
+    if opts.redraw                                     % the figure only, from an earlier collection
+        M = readtable(fullfile(opts.outDir, 'metrics.csv'), 'TextType', 'string');  S = table();
+        rf = fullfile(opts.outDir, 'reference.txt');  if isfile(rf), ref = strtrim(fileread(rf)); end
+        drawSweep(M, string(P.cond), ref, spec_name(spec, sweepDir), fullfile(opts.outDir, 'sweep_metrics.png'));
+        say('Wrote %s\n', fullfile(opts.outDir, 'sweep_metrics.png'));
+        return
+    end
+    say('Sweep %s: %d condition(s), %d subject(s); reference %s\n', spec_name(spec, sweepDir), numel(P.cond), numel(subjects), ref);
+
+    % ---------- per subject ----------
+    M = table();  miss = table('Size', [0 2], 'VariableTypes', {'string','string'}, 'VariableNames', {'subject','condition'});
+    for s = 1:numel(subjects)
+        subj = char(subjects(s));  sd = fullfile(allSubjDir, subj, opts.aseSubjDir);
+        t0 = tic;
+        runs = {};
+        for k = 1:numel(P.cond)
+            r = findRun(sd, opts.fitsSubdir, P.cond{k}, P.tag{k});
+            if isempty(r), miss(end+1,:) = {string(subj), string(P.cond{k})}; else, runs{end+1} = r; end %#ok<AGROW>
+        end
+        if isempty(runs), say('  %s: no completed run\n', subj); continue, end
+        try
+            ctx = subjectContext(subj, sd, runs, opts);
+        catch ME
+            say('  %s: skipped (%s)\n', subj, ME.message);  continue
+        end
+        isRef = cellfun(@(r) strcmp(r.condition, ref), runs);
+        ctx.ref = [];  if any(isRef), ctx.ref = runs{find(isRef, 1)}; end
+        for k = 1:numel(runs)
+            run = loadRunData(runs{k}, ctx);
+            for m = 1:numel(opts.metrics)
+                try
+                    M = [M; opts.metrics{m}(run, ctx)]; %#ok<AGROW>
+                catch ME
+                    say('  %s %s: %s failed: %s\n', subj, run.condition, func2str(opts.metrics{m}), ME.message);
+                end
+            end
+        end
+        say('  %s: %d condition(s) in %.0f s\n', subj, numel(runs), toc(t0));
+    end
+    assert(~isempty(M), 'No metric rows: no completed runs found.');
+
+    % ---------- paired change against the reference, summaries ----------
+    M.site = string(regexp(M.subject, '^[A-Za-z]+', 'match', 'once'));
+    M = movevars(M, 'site', 'After', 'subject');
+    R = M(M.condition == ref, {'subject','metric','region','value'});
+    R.Properties.VariableNames{'value'} = 'refValue';
+    M = outerjoin(M, R, 'Keys', {'subject','metric','region'}, 'MergeKeys', true, 'Type', 'left');
+    I = sweepMetricInfo();                                 % after the join: it reorders the rows
+    base = regexprep(M.metric, '_e\d+$', '');
+    [tf, li] = ismember(base, string(I.metric));
+    cmp = repmat("absolute", height(M), 1);  cmp(tf) = string(I.compare(li(tf)));
+    M.paired = M.value;
+    rel = cmp == "relative";  dif = cmp == "difference";
+    M.paired(rel) = M.value(rel) ./ M.refValue(rel) - 1;
+    M.paired(dif) = M.value(dif) - M.refValue(dif);
+    M.compare = cmp;
+    M = removevars(M, 'refValue');
+    [~, co] = ismember(M.condition, string(P.cond));
+    M = sortrows(addvars(M, co, 'NewVariableNames', 'condOrder'), {'subject','condOrder','metric','region'});
+    M = removevars(M, 'condOrder');
+    writetable(M, fullfile(opts.outDir, 'metrics.csv'));
+    writetable(miss, fullfile(opts.outDir, 'missing.csv'));
+    fid = fopen(fullfile(opts.outDir, 'reference.txt'), 'w');  fprintf(fid, '%s\n', ref);  fclose(fid);
+    S = summarize(M, string(P.cond));
+    writetable(S, fullfile(opts.outDir, 'summary.csv'));
+    say('Wrote %s (%d rows), summary.csv, missing.csv (%d)\n', fullfile(opts.outDir, 'metrics.csv'), height(M), height(miss));
+    if opts.figure
+        drawSweep(M, string(P.cond), ref, spec_name(spec, sweepDir), fullfile(opts.outDir, 'sweep_metrics.png'));
+        say('Wrote %s\n', fullfile(opts.outDir, 'sweep_metrics.png'));
+    end
+end
+
+%% ===================== runs and context =====================
+function P = readPlan(f)
+    L = splitlines(strtrim(fileread(f)));  L = L(2:end);
+    P.cond = cell(numel(L),1);  P.tag = cell(numel(L),1);
+    for i = 1:numel(L), p = strsplit(L{i}, sprintf('\t')); P.cond{i} = p{1}; P.tag{i} = p{2}; end
+end
+
+function n = spec_name(spec, sweepDir)
+    if isfield(spec, 'name'), n = spec.name; else, [~, n] = fileparts(sweepDir); end
+end
+
+function r = findRun(sd, fitsSubdir, cond, tag)
+    r = [];
+    d = dir(fullfile(sd, fitsSubdir, ['*_' tag]));
+    d = d([d.isdir]);
+    d = d(arrayfun(@(x) isfile(fullfile(x.folder, x.name, 'config_resolved.json')), d));
+    if isempty(d), return, end
+    [~, o] = sort(string({d.name}));  i = o(end);      % names start with the run timestamp: latest
+    dirr = fullfile(d(i).folder, d(i).name);
+    cfg = jsondecode(fileread(fullfile(dirr, 'config_resolved.json')));
+    man = jsondecode(fileread(fullfile(dirr, 'ase_fit_results_manifest.json')));
+    r = struct('condition', cond, 'tag', tag, 'dir', dirr, 'cfgFit', cfg.fit, 'manifest', man, ...
+        'aseFiles', {cellstr(string(man.sorted_ASE_Files))}, 'frameUseFile', char(string(cfg.frameUseFile)), ...
+        'use', [], 'long', [], 'short', [], 'decision', [], 'logS', {{}});
+    dec = fullfile(sd, ['ase_motion_decision_' tag '.json']);
+    if ~isfile(dec), dec = fullfile(sd, 'ase_motion_decision.json'); end
+    if isfile(dec), r.decision = jsondecode(fileread(dec)); end
+end
+
+function ctx = subjectContext(subj, sd, runs, opts)
+    [taus_raw, ~, TEs, info] = readASEHeader(fullfile(sd, 'ase_hdr.json'));
+    nd = numel(taus_raw);  nE = info.nEchos;
+    ctx.subject = subj;  ctx.sessDir = sd;
+    ctx.info = struct('taus_raw', taus_raw(:), 'TEs', TEs(:), 'repInds', info.repInds, ...
+        'zShimInds', info.zShimInds(:), 'nEchos', nE, 'ndTEs', nd);
+    % frame use and regime frames of every run; common sets
+    [cu, cl, cs] = deal(true(nd,1), true(nd,nE), true(nd,nE));
+    for k = 1:numel(runs)
+        r = runs{k};
+        use = true(nd,1);
+        if ~isempty(r.frameUseFile)
+            assert(isfile(r.frameUseFile), '%s: frame use file not found: %s', r.condition, r.frameUseFile);
+            u = readmatrix(r.frameUseFile, 'FileType', 'text', 'CommentStyle', '#');
+            assert(numel(u) == nd, '%s: %s has %d values, the header %d frames.', r.condition, r.frameUseFile, numel(u), nd);
+            use = u(:) ~= 0;
+        end
+        [lo, sh] = regimeFrames(r.manifest, taus_raw, info, use);
+        runs{k}.use = use;  runs{k}.long = lo;  runs{k}.short = sh;
+        cu = cu & use;  cl = cl & lo;  cs = cs & sh;
+    end
+    ctx.commonUse = cu;  ctx.commonLong = cl;  ctx.commonShort = cs;
+    ctx.runs = runs;                                   % with use / long / short filled in
+    % regions
+    hi = niftiinfo(fullfile(sd, opts.brainMaskName));
+    brain = niftiread(hi) > 0;
+    ctx.gridSize = size(brain);
+    ctx.brainIdx = find(brain);
+    R.brain = true(numel(ctx.brainIdx), 1);
+    xv = pickFile(sd, opts.xventName);
+    if ~isempty(xv)
+        tis = brain & double(niftiread(xv)) > 0.5;
+        nonTis = brain & ~tis;
+        border = tis & imdilate(nonTis, ones(3,3,1));
+        R.csfBorder = border(ctx.brainIdx);
+    end
+    up = hi.Transform.T(3,3) >= 0;                     % slice index grows towards superior
+    k = find(squeeze(any(any(brain,1),2)));
+    if ~isempty(k)
+        zz = repmat(reshape(1:ctx.gridSize(3), 1, 1, []), ctx.gridSize(1), ctx.gridSize(2), 1);
+        third = (max(k) - min(k) + 1) / 3;
+        if up, inf3 = zz < min(k) + third; else, inf3 = zz > max(k) - third; end
+        R.inferior = inf3(ctx.brainIdx);
+    end
+    ag = pickFile(sd, opts.asegName);
+    if ~isempty(ag)                                    % on the 1 mm grid: occupancy per ASE voxel
+        occ = asegOccupancy(ag, hi);
+        R.wm = occ.wm(ctx.brainIdx) >= 0.5;
+        R.cortex = occ.cortex(ctx.brainIdx) >= 0.5;
+        R.gm = occ.gm(ctx.brainIdx) >= 0.5;            % cortex + deep GM
+        R.bs = occ.bs(ctx.brainIdx) >= 0.5;            % aseg 16
+    end
+    ctx.regions = R;
+end
+
+function f = pickFile(sd, name)
+    % the fsrecon name, or the afni route's "_al_ase" version
+    f = fullfile(sd, name);
+    if isfile(f), return, end
+    f = fullfile(sd, strrep(name, '_ase.nii', '_al_ase.nii'));
+    if ~isfile(f), f = ''; end
+end
+
+function [lo, sh] = regimeFrames(man, taus_raw, info, use)
+    % raw frames (ndTEs x nEchos) of each regime fit, from the run's manifest
+    nd = numel(taus_raw);  nE = info.nEchos;
+    lo = false(nd, nE);  sh = false(nd, nE);
+    fe = man.frameEcho(:);  fs = man.frameSrc(:);
+    sweep = info.repInds(:);
+    mark = @(M, j) markFrames(M, fe(j), fs(j), man.averageReps, taus_raw, sweep);
+    % the regime lists include frames the fitter then drops (z-shim block, frame use): keep only
+    % the frames it used (usePts_full)
+    ok = logical(man.usePts_full(:));
+    for j = man.longInds_good(:)', if ok(j), lo = mark(lo, j); end, end
+    for j = man.shortInds_good(:)', if ok(j), sh = mark(sh, j); end, end
+    lo = lo & use;  sh = sh & use;
+end
+
+function M = markFrames(M, e, src, averaged, taus_raw, sweep)
+    if averaged                                        % every repetition of this dTE point
+        rr = sweep(taus_raw(sweep) == taus_raw(src));
+        M(rr, e) = true;
+    else
+        M(src, e) = true;
+    end
+end
+
+function run = loadRunData(r, ctx)
+    run = ctx.runs{strcmp(cellfun(@(x) x.condition, ctx.runs, 'UniformOutput', false), r.condition)};
+    run.logS = cell(1, numel(run.aseFiles));               % the echoes the run used (nEchosUsed)
+    for e = 1:numel(run.aseFiles)
+        f = run.aseFiles{e};
+        assert(isfile(f), '%s: image not found: %s', run.condition, f);
+        X = single(niftiread(f));
+        X = reshape(X, [], size(X,4));
+        Y = double(X(ctx.brainIdx, :));
+        Y(Y <= 0) = NaN;
+        run.logS{e} = log(Y);
+    end
+end
+
+%% ===================== summaries =====================
+function S = summarize(M, conds)
+    [g, cond, met, reg] = findgroups(M.condition, M.metric, M.region);
+    q = @(x, p) prctileNaN(x, p);
+    S = table(cond, met, reg, splitapply(@(x) nnz(isfinite(x)), M.value, g), ...
+        splitapply(@(x) q(x,50), M.value, g), splitapply(@(x) q(x,25), M.value, g), splitapply(@(x) q(x,75), M.value, g), ...
+        splitapply(@(x) x(1), M.compare, g), ...
+        splitapply(@(x) q(x,50), M.paired, g), splitapply(@(x) q(x,25), M.paired, g), splitapply(@(x) q(x,75), M.paired, g), ...
+        'VariableNames', {'condition','metric','region','n','median','p25','p75','compare','pairedMedian','pairedP25','pairedP75'});
+    for site = unique(M.site)'
+        v = nan(height(S),1);
+        for i = 1:height(S)
+            x = M.paired(M.condition == S.condition(i) & M.metric == S.metric(i) & M.region == S.region(i) & M.site == site);
+            v(i) = q(x, 50);
+        end
+        S.("pairedMedian_" + site) = v;
+    end
+    [~, co] = ismember(S.condition, conds);
+    S = sortrows(addvars(S, co, 'NewVariableNames', 'o'), {'metric','region','o'});
+    S = removevars(S, 'o');
+end
+
+function v = prctileNaN(x, p)
+    x = x(isfinite(x));
+    if isempty(x), v = NaN; else, v = prctile(x, p); end
+end
+
+%% ===================== figure =====================
+function drawSweep(M, conds, ref, name, file)
+    % One panel per main metric: each subject's change against the reference condition and the
+    % median per condition (black bar). Every subject has its own colour and marker and the same
+    % height within each condition row in every panel; a key maps them to subject IDs.
+    % Plain axes, plot and text only, at fixed positions (cluster figure rules).
+    panels = {'residualLong','brain'; 'residualShort','brain'; 'residualLong','csfBorder'; 'residualLong','inferior'; ...
+              'repMismatch_e1','brain'; 'gzEchoDiff','brain'; 'nExcluded','subject'; 'roiAbsDiff_OEF','roi'};
+    have = cellfun(@(m, r) any(M.metric == m & M.region == r & isfinite(M.paired)), panels(:,1), panels(:,2));
+    panels = panels(have, :);
+    if isempty(panels), return, end
+    I = sweepMetricInfo();
+    subj = unique(M.subject, 'stable');  nS = numel(subj);
+    [col, mk] = subjectStyle(nS);
+    C.ink = [11 11 11]/255;  C.ink2 = [82 81 78]/255;  C.grid = [0.88 0.88 0.87];
+    nC = numel(conds);  nP = size(panels, 1);  nCol = min(4, nP);  nRow = ceil(nP / nCol);
+    labW = 330;  pw = 300;  gapX = 40;  rowH = 70 + max(22, 4 + 1.2*nS)*nC;  W = labW + nCol*pw + (nCol-1)*gapX + 30;
+    % key: one entry per subject (marker + ID), widths estimated from the longest ID with room for a
+    % wider font
+    entW = 26 + 8.5*max(strlength(subj));  perRow = max(1, floor((W - 60) / entW));
+    keyRows = ceil(nS / perRow);  keyH = 22*keyRows + 26;
+    topPx = 50 + keyH + 30;  botPx = 30;
+    H = topPx + nRow*rowH + (nRow-1)*60 + botPx;
+    f = figure('Visible', 'off', 'Color', 'w', 'Units', 'pixels', 'Position', [0 0 W H]);
+    f.Renderer = 'painters';
+    annotation(f, 'textbox', [0 (H-40)/H 1 36/H], 'String', sprintf('Calibration sweep %s: metrics per condition (reference %s)', name, ref), ...
+        'Interpreter', 'none', 'EdgeColor', 'none', 'HorizontalAlignment', 'center', 'FontSize', 13, 'Color', C.ink);
+    kax = axes(f, 'Units', 'pixels', 'Position', [30 H-50-keyH W-60 keyH], 'XLim', [0 W-60], 'YLim', [0 keyH], 'Visible', 'off');
+    hold(kax, 'on');
+    text(kax, 0, keyH - 8, 'Subjects (the same symbol and the same height within each row in every panel); black bar: median per condition', ...
+        'FontSize', 9.5, 'Color', C.ink2, 'VerticalAlignment', 'middle', 'Interpreter', 'none');
+    for k = 1:nS
+        r = floor((k-1) / perRow);  c = mod(k-1, perRow);
+        x = c*entW;  y = keyH - 30 - 22*r;
+        plot(kax, x + 8, y, mk{k}, 'MarkerSize', 6, 'MarkerFaceColor', col(k,:), 'MarkerEdgeColor', col(k,:)*0.6);
+        text(kax, x + 18, y, char(subj(k)), 'FontSize', 9, 'Color', C.ink, 'VerticalAlignment', 'middle', 'Interpreter', 'none');
+    end
+    off = 0.7 * ((1:nS) - (nS+1)/2) / max(nS, 1);       % each subject's height within a row
+    for p = 1:nP
+        cc = mod(p-1, nCol);  row = floor((p-1) / nCol);
+        x0 = labW + cc*(pw + gapX);  y0 = H - topPx - (row+1)*rowH - row*60 + 40;
+        ax = axes(f, 'Units', 'pixels', 'Position', [x0 y0 pw rowH-40]);  hold(ax, 'on');
+        m = panels{p,1};  r = panels{p,2};
+        sel = M.metric == m & M.region == r;
+        base = regexprep(m, '_e\d+$', '');  ii = find(strcmp(I.metric, base), 1);
+        cmp = 'absolute';  unit = '';
+        if ~isempty(ii), cmp = I.compare{ii}; unit = I.unit{ii}; end
+        scale = 1;  if strcmp(cmp, 'relative'), scale = 100; end
+        % drawing order: row banding, grid, zero line -> median bars -> subject markers
+        xa = M.paired(sel) * scale;  xa = [xa(isfinite(xa)); 0];   % padded range, 0 included
+        pad = 0.06 * max(max(xa) - min(xa), eps(1));
+        set(ax, 'XLim', [min(xa) - pad, max(xa) + pad], 'YLim', [0.4 nC+0.6]);
+        for c = 2:2:nC                                    % light banding: rows are easier to follow
+            patch(ax, [-1e9 1e9 1e9 -1e9], c + [-0.5 -0.5 0.5 0.5], [0.965 0.965 0.96], 'EdgeColor', 'none');
+        end
+        for t = ax.XTick                                  % grid drawn as lines, so it stays behind the data
+            plot(ax, [t t], [0.4 nC+0.6], '-', 'Color', C.grid, 'LineWidth', 0.5);
+        end
+        if ~strcmp(cmp, 'absolute'), plot(ax, [0 0], [0.4 nC+0.6], '-', 'Color', C.ink2, 'LineWidth', 0.75); end
+        for c = 1:nC                                      % medians first: the subjects are drawn on top
+            x = M.paired(sel & M.condition == conds(c)) * scale;  xm = median(x(isfinite(x)));
+            if ~isempty(xm) && isfinite(xm), plot(ax, xm*[1 1], c + [-0.45 0.45], '-', 'Color', C.ink, 'LineWidth', 2); end
+        end
+        for c = 1:nC
+            sc = sel & M.condition == conds(c);
+            for k = 1:nS
+                x = M.paired(sc & M.subject == subj(k)) * scale;
+                if isempty(x), continue, end
+                plot(ax, x, c + off(k) + zeros(size(x)), mk{k}, 'MarkerSize', 4.5, 'MarkerFaceColor', col(k,:), ...
+                    'MarkerEdgeColor', col(k,:)*0.6, 'LineWidth', 0.5);
+            end
+        end
+        set(ax, 'YDir', 'reverse', 'XTickMode', 'manual', 'YTick', 1:nC, 'TickDir', 'out', 'Box', 'off', ...
+            'FontSize', 9, 'XColor', C.ink2, 'YColor', C.ink2, 'XGrid', 'off', 'Layer', 'top');
+        ax.YTickLabel = [];
+        if cc == 0                                        % condition names: text at fixed positions in
+            lax = axes(f, 'Units', 'pixels', 'Position', [10 y0 labW-18 rowH-40], ...   % their own axes, not
+                'XLim', [0 1], 'YLim', [0.4 nC+0.6], 'YDir', 'reverse', 'Visible', 'off');  % tick labels
+            for c = 1:nC
+                text(lax, 1, c, char(conds(c)), 'HorizontalAlignment', 'right', 'VerticalAlignment', 'middle', ...
+                    'FontSize', 9, 'Color', C.ink2, 'Interpreter', 'none');
+            end
+        end
+        switch cmp
+            case 'relative',   xl = sprintf('change vs %s (%%)', ref);
+            case 'difference', xl = sprintf('change vs %s (%s)', ref, unit);
+            otherwise,         xl = unit;
+        end
+        xlabel(ax, xl, 'Interpreter', 'none');
+        title(ax, sprintf('%s  (%s)', m, r), 'Interpreter', 'none', 'FontWeight', 'normal', 'FontSize', 10, 'Color', C.ink);
+    end
+    exportgraphics(f, file, 'Resolution', 300);  close(f);
+end
+
+function [col, mk] = subjectStyle(n)
+    % distinct colour x marker per subject: 12 colours, then the next marker shape
+    P = [31 119 180; 255 127 14; 44 160 44; 214 39 40; 148 103 189; 140 86 75; 227 119 194; 127 127 127; ...
+         188 189 34; 23 190 207; 0 0 128; 128 128 0] / 255;
+    shapes = {'o','s','^','d','v'};
+    col = zeros(n, 3);  mk = cell(n, 1);
+    for k = 1:n
+        col(k,:) = P(1 + mod(k-1, size(P,1)), :);
+        mk{k} = shapes{1 + mod(floor((k-1) / size(P,1)), numel(shapes))};
+    end
+end

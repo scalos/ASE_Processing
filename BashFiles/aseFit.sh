@@ -69,6 +69,8 @@ Pipeline options (override the config; defaults in brackets):
   --segLUTs <a,b,...>         LUT file path(s) [$segLUTs]
   --qualityMaskNames <a,...>  Quality masks on the ASE grid (before the suffix); passed to MATLAB as
                               qualityMaskFiles when present (used by fit.quality) [$qualityMaskNames]
+  --frameUseName <file>       Per-frame use (0/1 per frame) in each subject's folder, from
+                              preprocessing or a motion sweep; used if present [$frameUseName]
   --fitsSubdir <name>         [$fitsSubdir]
   --tag <label>               Label for this run: the run folder becomes <fitsSubdir>/<timestamp>_<label>.
                               Letters, digits, ".", "_" and "-" only. Select it later with
@@ -81,6 +83,9 @@ Pipeline options (override the config; defaults in brackets):
 
 Logging / retry:
   --omitFailLog               Do not keep a log file
+  --logPrefix <prefix>        Failure log name before _<timestamp>.txt, relative to allSubjDir; may
+                              include a folder (that must exist), e.g. sweeps/s1/logs/fitASE_failures_c1
+                              [$logPrefix]
   --retryMostRecent           Skip subjects completed in the most recent log
   --retryFromFile <file>      Skip subjects completed in the given log
   --help|-h
@@ -184,6 +189,7 @@ while [[ $# -gt 0 ]]; do
 		--segSuffix)      need_arg "$@"; segSuffix=$2;      shift 2 ;;
 		--segLUTs)        need_arg "$@"; segLUTs=$2;        shift 2 ;;
 		--qualityMaskNames) need_arg "$@"; qualityMaskNames=$2; shift 2 ;;
+		--frameUseName)   need_arg "$@"; frameUseName=$2;   shift 2 ;;
 		--fitsSubdir)     need_arg "$@"; fitsSubdir=$2;     shift 2 ;;
 		--tag)            need_arg "$@"; fitTag=$2;         shift 2 ;;
 		--outPref)        need_arg "$@"; outPref=$2;        shift 2 ;;
@@ -192,6 +198,7 @@ while [[ $# -gt 0 ]]; do
 		--B0)             need_arg "$@"; B0=$2;             shift 2 ;;
 		--retryFromFile)  need_arg "$@"; retryFromFile=$2;  shift 2 ;;
 		--retryMostRecent) retryMostRecent=1; shift ;;
+		--logPrefix)      need_arg "$@"; logPrefix=$2;      shift 2 ;;
 		--omitFailLog)    omitFailLog=1;      shift ;;
 		-h|--help)        usage; exit 0 ;;
 		*)
@@ -319,6 +326,9 @@ if [[ -n $retryFile ]]; then
 fi
 
 failFile="$allSubjDir/${logPrefix}_${runTimestamp}.txt"
+if [[ ! -d $(dirname "$failFile") ]]; then
+	echo "Error: folder for the failure log not found: $(dirname "$failFile") (--logPrefix)" >&2; exit 1
+fi
 echo "Run started: $(date)" > "$failFile"
 echo "Completed subjects:" >> "$failFile"
 

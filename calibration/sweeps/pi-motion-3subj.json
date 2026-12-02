@@ -1,0 +1,18 @@
+{
+  "name": "pi-motion-3subj",
+  "description": "Motion correction on / off for three subjects (2026-12-01 meeting): slow drift (mdh198), jumps (bch044), little motion (bch046). noMC: no correction (lower threshold 3 voxels); MC: every frame corrected, none excluded (jump threshold 10 voxels, high threshold 3: nothing flagged); anlab: corrected, frames between anchors excluded when a parameter changes by more than 2 mm / 0.04 rad. Extra segmentation anat_fs_wmgmbs (Scripts/makeRegionSeg.m, codes in calibration/luts/README.md) gives ROI fits of whole WM, GM and BS.",
+  "subjects": ["mdh198_250412", "bch044_250809", "bch046_250816"],
+  "expectedSecPerSubject": 60,
+  "reference": "noMC",
+  "aseFitArgs": ["--segNames", "anat_fs_aparc_aseg,anat_fs_wmparc,anat_fs_bstem,anat_fs_wmgmbs",
+                 "--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt,%REPO%/calibration/luts/wmgmbs_lut.txt"],
+  "baseline": {
+    "fit": {"quality": {"zshimEstimate": true}},
+    "motion": {"motionThreshHigh": 3, "motionJumpRule": "displacement", "motionJumpThresh": 10, "motionJumpAction": "exclude"}
+  },
+  "conditions": [
+    {"name": "noMC",  "motion": {"motionThreshLow": 3}},
+    {"name": "MC",    "motion": {"motionThreshLow": 0}},
+    {"name": "anlab", "motion": {"motionThreshLow": 0, "motionJumpRule": "parameters", "motionJumpTransMM": 2, "motionJumpRotRad": 0.04}}
+  ]
+}

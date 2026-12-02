@@ -32,6 +32,15 @@ function out = calibrateQuality(rootDir, opts)
 % the calibrated fields of that run tag), plus any in opts.sets: struct array with fields name and
 % quality (a struct of quality-field overrides applied to the run block).
 %
+% Calibration sweeps (docs/calibration-sweep-plan.md, stage 3): with opts.sweep (the sweep's name in
+% <rootDir>/sweeps, or its folder), runTags are the sweep's tags, the subjects its subjects and the
+% output goes to <sweep>/calibration/<timestamp>.
+%
+% An's lab's filter for comparison (set "anlabImErr<max>"): a voxel is excluded unless its unnormalized
+% fitting error imErr (Bessel-model RMS, raw signal units, as their Error map) is below opts.imErrMax
+% (30, their README). Needs runs fitted with normErr = false; otherwise the set is left out with a
+% note. imErr also appears in the distributions.
+%
 % Output folder (default <rootDir>/calibration/<timestamp>): subjects.csv, distributions.csv,
 % thresholds.csv, flagRates.csv, summary.txt. The tables are also returned in out.
     arguments
@@ -45,7 +54,9 @@ function out = calibrateQuality(rootDir, opts)
         opts.calibrateFields string = ["vcbvZ_max", "zshimEcho_maxDiff"]
         opts.sets struct = struct('name', {}, 'quality', {})
         opts.combinedTarget (1,1) double = 0.10
-        opts.segName string = "anat_fs_aparc_aseg_al_ase.nii.gz"
+        opts.segName string = "auto"       % auto: anat_fs_aparc_aseg_ase (fsrecon), else _al_ase (afni)
+        opts.sweep string = ""
+        opts.imErrMax double = 30           % [] or NaN: no An's-lab set
         opts.outDir string = ""
         opts.verbose (1,1) logical = true
     end
@@ -53,6 +64,28 @@ function out = calibrateQuality(rootDir, opts)
     addpath(fullfile(repo, 'CoreMatFiles'), fullfile(repo, 'Aux_Mat_Functions'));
     rootDir = string(rootDir);
     v = opts.verbose;
+
+    %% a calibration sweep: its tags, subjects and folder
+    if opts.sweep ~= ""
+        sd = opts.sweep;
+        if ~isfolder(sd), sd = fullfile(rootDir, "sweeps", opts.sweep); end
+        assert(isfile(fullfile(sd, "plan.tsv")), 'No sweep plan in %s', sd);
+        L = splitlines(strtrim(fileread(fullfile(sd, "plan.tsv"))));  L = L(2:end);
+        tags = strings(numel(L), 1);
+        for k = 1:numel(L), p = split(string(L{k}), sprintf('\t')); tags(k) = p(2); end
+        opts.runTags = tags;
+        if isempty(opts.subjects)
+            f = dir(fullfile(sd, "units", "*.subjects"));
+            for k = 1:numel(f)
+                S0 = strtrim(splitlines(fileread(fullfile(f(k).folder, f(k).name))));
+                opts.subjects = [opts.subjects; string(S0(strlength(S0) > 0))];
+            end
+            opts.subjects = unique(opts.subjects, 'stable');
+        end
+        if opts.outDir == "", opts.outDir = fullfile(sd, "calibration", string(datetime('now', 'Format', 'yyyyMMdd_HHmmss'))); end
+    end
+    useImErr = ~isempty(opts.imErrMax) && isfinite(opts.imErrMax);
+    imErrSet = "anlabImErr" + string(opts.imErrMax);
 
     %% subjects and roles
     if opts.covTable == "", opts.covTable = fullfile(rootDir, "cov_table_ase"); end
@@ -112,7 +145,7 @@ function out = calibrateQuality(rootDir, opts)
     veinRef = NaN(nS, nT);
     for i = 1:nS
         s = subjects(i);
-        segFile = fullfile(rootDir, s, "session_ase", opts.segName);
+        segFile = pickSeg(fullfile(rootDir, s, "session_ase"), opts.segName);
         for t = 1:nT
             [runDir, info] = findFitRun(fullfile(rootDir, s, "session_ase", "fits"), opts.runTags(t));
             if runDir == ""
@@ -140,6 +173,9 @@ function out = calibrateQuality(rootDir, opts)
             [~, ~, ~, qi] = computeVoxelQuality(R.raw, R.qual, R.physBds, R.q);
             veinRef(i, t) = qi.veinRef;
             S = voxelStats(R, qi.veinRef);
+            if useImErr && ~R.imErrRaw
+                subjNote(i) = addNote(subjNote(i), opts.runTags(t) + ": imErr normalized (normErr true): no An's-lab set");
+            end
             statNames = fieldnames(S);
             for k = 1:numel(tissues)
                 m = masks{i}.(tissues(k));
@@ -179,9 +215,10 @@ function out = calibrateQuality(rootDir, opts)
             if ~isempty(crit(c).field) && ~isempty(qByTag{t}), cur = qByTag{t}.(crit(c).field); end
             applied = ~isempty(crit(c).field) && ismember(crit(c).field, opts.calibrateFields) && isfinite(pooled);
             if applied, calibQ{t}.(crit(c).field) = round(pooled, 3, 'significant'); end
+            e = @(x) nanIfEmpty(x);                        % no calibration subjects: NaN, not []
             thrRows(end+1, :) = {opts.runTags(t), string(crit(c).name), string(crit(c).stat), string(crit(c).side), ...
-                p, pooled, numel(use), nVox, min(perSubj), median(perSubj), max(perSubj), ...
-                std(perSubj) / mean(perSubj), min(loso), max(loso), string(crit(c).field), cur, applied}; %#ok<AGROW>
+                p, pooled, numel(use), nVox, e(min(perSubj)), e(median(perSubj)), e(max(perSubj)), ...
+                e(std(perSubj) / mean(perSubj)), e(min(loso)), e(max(loso)), string(crit(c).field), cur, applied}; %#ok<AGROW>
         end
     end
     thrT = cell2table(thrRows, 'VariableNames', {'run', 'criterion', 'stat', 'side', 'pct', 'pooled', ...
@@ -199,6 +236,16 @@ function out = calibrateQuality(rootDir, opts)
         for i = 1:nS
             if runDirs(i, t) == "", continue; end
             R = loadRun(runDirs(i, t));
+            if useImErr && R.imErrRaw && isfield(R, 'imErr')        % An's lab: keep imErr < max only
+                out = ~(R.imErr < opts.imErrMax);                     % NaN (no fit) counts as excluded
+                for m = 1:numel(tissues)
+                    msk = masks{i}.(tissues(m));
+                    for crn = ["imErr", "combined"]
+                        flagRows(end+1, :) = {subjects(i), group(i), role(i), opts.runTags(t), imErrSet, ...
+                            tissues(m), nnz(msk), crn, mean(out(msk))}; %#ok<AGROW>
+                    end
+                end
+            end
             for k = 1:numel(sets)
                 qs = R.q;
                 f = fieldnames(sets(k).quality);
@@ -257,6 +304,9 @@ function R = loadRun(runDir)
         R.physBds.(nm) = toNum(fit.("physBd_" + nm));
     end
     R.rawUsed = true;
+    R.imErrRaw = isfield(fit, 'normErr') && isequal(fit.normErr, false);
+    f = mapFile(runDir, "imErr");
+    if f ~= "", R.imErr = double(niftiread(f)); end
     for nm = ["OEF", "R2P", "vCBV", "R2"]
         f = mapFile(runDir, nm + "_raw");
         if f == "", f = mapFile(runDir, nm); R.rawUsed = false; end
@@ -338,6 +388,15 @@ function S = voxelStats(R, veinRef)
     S.zshimFrac = g('zshimFracLow');
     S.r2pF = g('R2P_Fstat');
     S.r2pRelDiff = abs(g('R2P_e1') - g('R2P_e2')) ./ abs(R.raw.R2P);
+    if isfield(R, 'imErr') && R.imErrRaw, S.imErr = R.imErr; else, S.imErr = nanv; end
+end
+
+function f = pickSeg(sd, name)
+% the segmentation on the ASE grid: the given name, or for "auto" the fsrecon route's
+% anat_fs_aparc_aseg_ase, falling back to the afni route's anat_fs_aparc_aseg_al_ase
+    if name ~= "auto", f = fullfile(sd, name); return, end
+    f = fullfile(sd, "anat_fs_aparc_aseg_ase.nii.gz");
+    if ~isfile(f), f = fullfile(sd, "anat_fs_aparc_aseg_al_ase.nii.gz"); end
 end
 
 function x = getOr(s, f, d)
@@ -351,6 +410,10 @@ function v = pctl(x, p)
     if n == 1, v = repmat(x, size(p)); return; end
     pos = min(max(p / 100 * n + 0.5, 1), n);
     v = interp1(1:n, x, pos);
+end
+
+function x = nanIfEmpty(x)
+    if isempty(x), x = NaN; end
 end
 
 function s = addNote(s, msg)

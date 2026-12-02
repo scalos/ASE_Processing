@@ -1,0 +1,130 @@
+function tests = test_aseSweepPlan
+% Unit tests for aseSweepPlan (sweep spec expansion). Run: results = runtests('Tests')
+    tests = functiontests(localfunctions);
+end
+
+function setupOnce(tc)
+    root = fileparts(fileparts(mfilename('fullpath')));
+    tc.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'CoreMatFiles')));
+    tc.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'Aux_Mat_Functions')));
+    tc.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture);
+    mkdir('subj');
+    fid = fopen(fullfile('subj','datalist_ase'),'w');
+    fprintf(fid, '#subj col2\ns1 a\n\ns2 b\n# s3 excluded\n');  fclose(fid);
+end
+
+function writeSpec(f, s)
+    fid = fopen(f,'w');  fprintf(fid, '%s', jsonencode(s));  fclose(fid);
+end
+
+function P = plan(spec, varargin)
+    writeSpec('spec.json', spec);
+    P = aseSweepPlan('spec.json', 'allSubjDir', fullfile(pwd,'subj'), varargin{:});
+end
+
+function testConditionsMergeOntoBaseline(tc)
+    s = struct('name','t1', 'baseline', struct('fit', struct('quality', struct('enabled',true,'snr_min',10))), ...
+        'conditions', {{struct('name','a','fit',struct('dBCorr',true)), ...
+                        struct('name','b','fit',struct('quality',struct('snr_min',5)))}});
+    P = plan(s);
+    tc.verifyEqual({P.units.name}, {'a','b'});
+    tc.verifyEqual(P.units(1).tag, 'sw-t1-a');
+    tc.verifyEqual(P.units(2).overrides, '{"quality":{"enabled":true,"snr_min":5}}');   % merged key by key
+    tc.verifyEqual(P.subjects, {'s1';'s2'});                                            % from datalist_ase
+    a = strtrim(splitlines(fileread(fullfile('subj','sweeps','t1','units','a.args'))));
+    tc.verifyEqual(a(1:6)', {'--tag','sw-t1-a','--fit','dBCorr=true','--fit','quality={"enabled":true,"snr_min":10}'});
+end
+
+function testGridAndCrossing(tc)
+    s = struct('name','t2', 'subjects', {{'x'}}, 'grid', {{ ...
+        struct('key','dBCorr','values',[false true]), ...
+        struct('key','quality.vcbvZ_max','values',[3 5])}});
+    P = plan(s);
+    tc.verifyEqual({P.units.name}, {'dBCorr-false_vcbvZ_max-3','dBCorr-false_vcbvZ_max-5', ...
+                                     'dBCorr-true_vcbvZ_max-3','dBCorr-true_vcbvZ_max-5'});
+    tc.verifyEqual(P.units(4).overrides, '{"dBCorr":true,"quality":{"vcbvZ_max":5}}');
+    s.name = 't3';  s.grid = s.grid(1);
+    s.conditions = {struct('name','c','fit',struct('Hct',0.4))};
+    P = plan(s);
+    tc.verifyEqual({P.units.name}, {'c_dBCorr-false','c_dBCorr-true'});
+    tc.verifyEqual(P.units(2).overrides, '{"Hct":0.4,"dBCorr":true}');
+    s.name = 't3b';                                           % a standalone condition next to the grid
+    s.conditions{2} = struct('name','alone','crossGrid',false,'fit',struct('Hct',0.5));
+    P = plan(s);
+    tc.verifyEqual({P.units.name}, {'c_dBCorr-false','c_dBCorr-true','alone'});
+    tc.verifyEqual(P.units(3).overrides, '{"Hct":0.5}');
+end
+
+function testArrayValuedGrid(tc)
+    s = struct('name','t4', 'subjects', {{'x'}}, 'grid', {{struct('key','tCrit_buffer','values',[3 12; 5 12])}});
+    P = plan(s);
+    tc.verifyEqual({P.units.name}, {'tCrit_buffer-3-12','tCrit_buffer-5-12'});
+    tc.verifyEqual(P.units(2).overrides, '{"tCrit_buffer":[5,12]}');
+end
+
+function testOnlyAndAllSubjDirToken(tc)
+    s = struct('name','t5', 'subjects', {{'x'}}, 'aseFitArgs', {{'--segLUTs','%ALLSUBJDIR%/lut.txt'}}, ...
+        'conditions', {{struct('name','a','fit',struct()), struct('name','b','fit',struct('dBCorr',true))}});
+    P = plan(s, 'only', "b");
+    tc.verifyEqual({P.units.name}, {'b'});
+    tc.verifyEqual(P.units(1).args(end), {[fullfile(pwd,'subj') '/lut.txt']});
+end
+
+function testChangedConditionRefused(tc)
+    s = struct('name','t6', 'subjects', {{'x'}}, 'conditions', {{struct('name','a','fit',struct('dBCorr',true))}});
+    plan(s);
+    plan(s);                                                     % unchanged: fine
+    s.conditions{1}.fit.dBCorr = false;
+    tc.verifyError(@() plan(s), ?MException);
+    s.conditions{1}.name = 'a2';                                 % renamed: fine, plan keeps both
+    plan(s);
+    L = splitlines(strtrim(fileread(fullfile('subj','sweeps','t6','plan.tsv'))));
+    tc.verifyEqual(numel(L), 3);
+end
+
+function testTagClashAcrossSweeps(tc)
+    plan(struct('name','aa','subjects',{{'x'}},'conditions',{{struct('name','b-c','fit',struct())}}));
+    tc.verifyError(@() plan(struct('name','aa-b','subjects',{{'x'}},'conditions',{{struct('name','c','fit',struct())}})), ...
+        ?MException);                                          % both sw-aa-b-c
+    plan(struct('name','aa-b','subjects',{{'x'}},'conditions',{{struct('name','d','fit',struct())}}));   % fine
+end
+
+function testInvalidSpecs(tc)
+    tc.verifyError(@() plan(struct('name','bad name','subjects',{{'x'}})), ?MException);
+    tc.verifyError(@() plan(struct('name','t7','subjects',{{'x'}}, 'conditions', ...
+        {{struct('name','a','fit',struct()), struct('name','a','fit',struct())}})), ?MException);
+    tc.verifyError(@() plan(struct('name','t8','subjects',{{'x'}}, 'conditions', ...
+        {{struct('name','m','pipeline',struct('motionThreshLow',0))}})), ?MException);
+    tc.verifyError(@() plan(struct('name','t9','subjects',{{'x'}}, 'conditions', ...          % needs a new registration
+        {{struct('name','m','motion',struct('motionAnchorMaxDTE',4))}})), ?MException);
+    tc.verifyError(@() plan(struct('name','t10','subjects',{{'x'}}, 'conditions', ...
+        {{struct('name','m','motion',struct('motionJumpRule','other'))}})), ?MException);
+end
+
+function testMotionConditions(tc)
+    % config with motion defaults (stands in for BashFiles/ase_config.json)
+    p = struct('allSubjDir', fullfile(pwd,'subj'), 'motionThreshLow', 0.3, 'motionJumpRule', 'displacement', ...
+        'motionJumpThresh', 0.5, 'motionJumpTransMM', 2, 'motionJumpRotRad', 0.04, 'motionJumpAction', 'exclude', ...
+        'motionThreshHigh', 1, 'motionHighAction', 'exclude', 'motionRepDropFrac', 0.5, 'motionApplyInterp', 'wsinc5');
+    writeSpec('cfg.json', struct('pipeline', p, 'fit', struct()));
+    s = struct('name','m1', 'subjects', {{'x'}}, 'baseline', struct('motion', struct('motionThreshHigh', 3)), ...
+        'conditions', {{struct('name','none','fit',struct()), ...
+                        struct('name','anlab','motion',struct('motionThreshLow',0,'motionJumpRule','parameters'))}}, ...
+        'grid', {{struct('key','motion.motionJumpThresh','values',[0.5 1])}});
+    P = plan(s, 'config', 'cfg.json');
+    tc.verifyEqual({P.units.name}, {'none_motionJumpThresh-0.5','none_motionJumpThresh-1', ...
+                                     'anlab_motionJumpThresh-0.5','anlab_motionJumpThresh-1'});
+    u = P.units(3);
+    tc.verifyEqual(u.motion.motionThreshLow, 0);  tc.verifyEqual(u.motion.motionJumpRule, 'parameters');
+    tc.verifyEqual(u.motion.motionThreshHigh, 3);  tc.verifyEqual(u.motion.motionJumpAction, 'exclude');   % default
+    tc.verifyEqual(u.overrides, ['{"fit":{},"motion":{"motionJumpRule":"parameters","motionJumpThresh":0.5,' ...
+        '"motionThreshHigh":3,"motionThreshLow":0}}']);
+    tc.verifyTrue(any(strcmp(u.args, '--aseProcName')) && any(strcmp(u.args, ['ase_e%ECHO%_proc_' u.tag '.nii.gz'])));
+    tc.verifyTrue(any(strcmp(u.args, ['ase_frame_use_' u.tag '.1D'])));
+    m = fileread(fullfile('subj','sweeps','m1','units','anlab_motionJumpThresh-0.5.motion'));
+    tc.verifyNotEmpty(strfind(m, 'motionJumpRule=parameters'));  tc.verifyNotEmpty(strfind(m, 'motionApplyInterp=wsinc5'));
+    tc.verifyNotEmpty(strfind(fileread(fullfile('subj','sweeps','m1','sweep.env')), 'motion=1'));
+    P = plan(struct('name','f1','subjects',{{'x'}},'conditions',{{struct('name','a','fit',struct('dBCorr',true))}}), ...
+        'config', 'cfg.json');                                   % no motion block: plain fit sweep
+    tc.verifyFalse(any(strcmp(P.units(1).args, '--aseProcName')));
+end

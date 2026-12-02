@@ -8,9 +8,12 @@
 | [asesync.md](asesync.md) | the local mirror of the cluster data (`asesync`, `asepull`, `asestatus`, `asefree`): setup, commands, settings; design in [asesync-cluster-mirror-plan.md](asesync-cluster-mirror-plan.md) |
 | [decisions.md](decisions.md) | method decisions (what changed, when, and why) and open questions |
 | [anat-route-report.md](anat-route-report.md) | proposal with evidence: take the anatomy from the FreeSurfer recon instead of the BOLD pipeline's `session_afni_nortc` (one-subject comparison, figures, decisions needed) |
-| [calibration-plan.md](calibration-plan.md) | the cohort calibration of the quality thresholds and correction defaults (in progress): method, phases, export, decisions needed |
+| [calibration-sweep-plan.md](calibration-sweep-plan.md) | the cohort calibration (planning): sweeping motion, z-shim and quality settings in three stages, metrics, sweep tooling, cleanup, compute |
+| [calibration-metrics.md](calibration-metrics.md) | definitions of every calibration metric: common frame set, regions (with label codes), residuals, repetition mismatch, Gz agreement, context metrics, paired comparisons, stage 3 statistics and thresholds, the motion comparison report |
+| [roi-vs-voxel-report.md](roi-vs-voxel-report.md) | ROI fit vs voxel median as regional summaries: observations on three subjects, hypotheses for each parameter's bias, what can and cannot be concluded about physiology, how to settle it, interim recommendation |
+| [calibration-plan.md](calibration-plan.md) | the earlier calibration plan, superseded by the sweep plan; kept for its decisions and log |
 | [quality-mask-plan.md](quality-mask-plan.md) | the original work order (action plan) for the November 2026 quality-mask build |
-| [motion-correction-plan.md](motion-correction-plan.md) | echo-1 motion estimates follow the τ-dependent ASE contrast: chosen approach (short-τ anchor frames, threshold decision), the bch046 check, the per-subject report (`Scripts/motionReport.m`), and next steps including the preprocessing order |
+| [motion-correction-plan.md](motion-correction-plan.md) | echo-1 motion estimates follow the τ-dependent ASE contrast: chosen approach (short-τ anchor frames, threshold decision), the bch046 check, the per-subject and cohort reports, the An's-lab jump rule, the first cohort results and the three-subject correction on / off comparison (2026-12-01) |
 | [quality-mask-report.md](quality-mask-report.md) | detailed lab log of the November 2026 quality-mask work and review: all numbers, simulations and checks behind decisions.md |
 | `../AnLab_Comp/results/report.md` | comparison with the AnLab pipeline on the same subject |
 
@@ -26,6 +29,13 @@ bash BashFiles/aseFit.sh --singleSubjID <id> --fit dBCorr=true --fit 'quality={"
 
 # 3. look at a run
 bash BashFiles/aseView.sh <subject>/session_ase/fits/<timestamp>
+
+# calibration sweep: one tagged fit run per condition and subject (docs/calibration-sweep-plan.md)
+bash BashFiles/aseSweep.sh --spec calibration/sweeps/<name>.json --dryRun   # plan, estimate the time
+bash BashFiles/aseSweep.sh --spec calibration/sweeps/<name>.json            # run (rerunnable)
+bash BashFiles/aseSweep.sh --status <name>                                  # progress, from another terminal
+bash BashFiles/aseSweep.sh --status <name> --collect                        # metrics, summaries, figure (<sweep>/metrics)
+bash BashFiles/aseManageSessions.sh --sweep <name>                          # what removing a sweep would free (add --delete)
 
 # 4. group statistics per ROI (subjects from cov_table_ase), painted onto a template
 bash BashFiles/aseFit.sh --tag calib1                          # tag the runs to use

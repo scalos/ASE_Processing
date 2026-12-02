@@ -1,0 +1,59 @@
+function T = metricResidualCommon(run, ctx)
+% metricResidualCommon  RMS residual of each regime's fit on the common frame set
+% (residualLong, residualShort; sweepMetricInfo).
+%
+% Each frame of the common set is predicted from the run's own coefficients, with the fitter's models
+% (ASE_fitting.m, fitASERegimes), and compared with the run's own images (log signal):
+%   long  (2+ echoes): ln S = c - R2*TE - R2'*|tau|      CoeffsLong = [c, R2, R2']
+%   long  (1 echo):    ln S = c - R2'*|tau|              CoeffsLong = [c, R2']
+%   short:             ln S = b0 + b1*tau^2 - R2*TE      CoeffsShort = [b0, b1] (b0 only if every short
+%                                                        tau is 0); no R2*TE term with one echo
+% tau = dTE + TE_e - TE_1 (s), TE in s. Frames are single acquisitions (repetitions not averaged).
+% The common set (ctx.commonLong / commonShort) holds the frames that every condition of the subject
+% uses in that regime, so a condition that excludes frames is scored on the same frames as one that
+% does not. Common frames are in every run's own fit set, so a run fitted to fewer frames would fit
+% them more closely (in-sample residuals shrink by about sqrt(1 - p/n)); each regime's RMS is
+% therefore scaled by sqrt(n / (n - p)), n = frames in the run's own regime fit, p = coefficients, so
+% every condition estimates the same noise level. Runs with dBCorr (z-shim corrected data and
+% weights) give NaN: not modelled here yet.
+    names = fieldnames(ctx.regions);
+    if isfield(run.cfgFit, 'dBCorr') && isequal(run.cfgFit.dBCorr, true)
+        T = [sweepRows(run, ctx, 'residualLong', names, nan(numel(names),1)); ...
+             sweepRows(run, ctx, 'residualShort', names, nan(numel(names),1))];
+        return
+    end
+    BL = readBrainMap(fullfile(run.dir, 'ase_fit_results_CoeffsLong.nii'), ctx);
+    BS = readBrainMap(fullfile(run.dir, 'ase_fit_results_CoeffsShort.nii'), ctx);
+    assert(~isempty(BL) && ~isempty(BS), 'metricResidualCommon: %s has no CoeffsLong / CoeffsShort (writeOpts "coeffs").', run.dir);
+    info = ctx.info;  nE = numel(run.logS);                       % echoes the run used
+    TE = info.TEs(:)' / 1000;
+    if nE > 1, R2 = BL(:,2); else, R2 = zeros(size(BL,1),1); end
+    [rl, rs] = deal(zeros(size(BL,1),1));  [nl, ns] = deal(zeros(size(BL,1),1));
+    for e = 1:nE
+        tau = abs(info.taus_raw(:)' / 1000 + TE(e) - TE(1));      % 1 x ndTEs
+        Y = run.logS{e};                                           % nB x ndTEs
+        fl = find(ctx.commonLong(:,e))';
+        if ~isempty(fl)
+            if nE > 1, P = BL(:,1) - BL(:,2)*TE(e) - BL(:,3)*tau(fl);
+            else,      P = BL(:,1) - BL(:,2)*tau(fl); end
+            [rl, nl] = accum(rl, nl, Y(:,fl) - P);
+        end
+        fs = find(ctx.commonShort(:,e))';
+        if ~isempty(fs)
+            P = repmat(BS(:,1), 1, numel(fs));
+            if size(BS,2) > 1, P = P + BS(:,2)*tau(fs).^2; end
+            P = P - R2*TE(e);
+            [rs, ns] = accum(rs, ns, Y(:,fs) - P);
+        end
+    end
+    nfl = nnz(run.long);  nfs = nnz(run.short);                    % the run's own regime fits
+    cl = sqrt(nfl / max(nfl - size(BL,2), 1));  cs = sqrt(nfs / max(nfs - size(BS,2), 1));
+    vl = cl * sqrt(rl ./ nl);  vs = cs * sqrt(rs ./ ns);           % NaN where no finite frame
+    [~, ml] = regionMedians(vl, ctx);  [~, ms] = regionMedians(vs, ctx);
+    T = [sweepRows(run, ctx, 'residualLong', names, ml); sweepRows(run, ctx, 'residualShort', names, ms)];
+end
+
+function [s, n] = accum(s, n, R)
+    ok = isfinite(R);  R(~ok) = 0;
+    s = s + sum(R.^2, 2);  n = n + sum(ok, 2);
+end

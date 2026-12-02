@@ -1,0 +1,19 @@
+{
+  "name": "s1-motion",
+  "description": "Stage 1 (motion), 2026-12-01: every subject corrected (lower threshold 0), high-motion rule off (3 voxels); only the handling of jumps between anchors varies. Grid: jump threshold with the frames between the two anchors excluded. Reference 'correct': jumps corrected, nothing excluded (as MC in pi-motion-3subj). 'anlab': An's lab rule (a parameter change > 2 mm / 0.04 rad between anchors), excluded. Fit settings as pi-motion-3subj (quality mask off, z-shim estimate for the Gz metric) and the WM / GM / BS segmentation for ROI fits (run Scripts/makeRegionSeg.m on the cohort first).",
+  "expectedSecPerSubject": 60,
+  "reference": "correct",
+  "aseFitArgs": ["--segNames", "anat_fs_aparc_aseg,anat_fs_wmparc,anat_fs_bstem,anat_fs_wmgmbs",
+                 "--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt,%REPO%/calibration/luts/wmgmbs_lut.txt"],
+  "baseline": {
+    "fit": {"quality": {"zshimEstimate": true}},
+    "motion": {"motionThreshLow": 0, "motionThreshHigh": 3, "motionJumpRule": "displacement", "motionJumpAction": "exclude"}
+  },
+  "grid": [
+    {"key": "motion.motionJumpThresh", "values": [0.3, 0.5, 0.75, 1.0]}
+  ],
+  "conditions": [
+    {"name": "correct", "crossGrid": false, "motion": {"motionJumpAction": "correct", "motionJumpThresh": 10}},
+    {"name": "anlab",   "crossGrid": false, "motion": {"motionJumpRule": "parameters", "motionJumpTransMM": 2, "motionJumpRotRad": 0.04}}
+  ]
+}

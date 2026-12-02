@@ -1,0 +1,15 @@
+{
+  "name": "example-motion",
+  "description": "Motion sweep check on testData (bch046): no correction, correct all, An's-lab rule, and forced tight limits that exclude frames. High-motion rule off (3 voxels).",
+  "subjects": ["bch046_250816"],
+  "expectedSecPerSubject": 40,
+  "aseFitArgs": ["--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt"],
+  "baseline": {"motion": {"motionThreshHigh": 3}},
+  "conditions": [
+    {"name": "low03", "motion": {"motionThreshLow": 0.3}},
+    {"name": "low0",  "motion": {"motionThreshLow": 0}},
+    {"name": "anlab", "motion": {"motionThreshLow": 0, "motionJumpRule": "parameters", "motionJumpAction": "exclude"}},
+    {"name": "tight", "motion": {"motionThreshLow": 0, "motionJumpRule": "parameters", "motionJumpTransMM": 0.1,
+                                 "motionJumpRotRad": 0.001, "motionRepDropFrac": 1}}
+  ]
+}

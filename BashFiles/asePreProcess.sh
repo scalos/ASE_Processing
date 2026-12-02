@@ -63,7 +63,11 @@ motionApplyInterp="wsinc5"          # 3dAllineate -final when applying the trans
 #      until calibrated, see docs/motion-correction-plan.md) ----
 motionAnchorMaxDTE=8                # anchor frames: sweep frames with dTE <= this (ms)
 motionThreshLow=0.3                 # largest displacement from frame 0 below this: no correction
+motionJumpRule=displacement         # jump between consecutive anchors: displacement (motionJumpThresh, voxels) |
+                                    # parameters (An's lab: any translation > motionJumpTransMM or rotation > motionJumpRotRad)
 motionJumpThresh=0.5                # displacement between consecutive anchors above this: in motion
+motionJumpTransMM=2                 # parameters rule: largest change of dS, dL, dP (mm)
+motionJumpRotRad=0.04               # parameters rule: largest change of roll, pitch, yaw (rad)
 motionJumpAction=exclude            # in-motion frames (strictly between the two anchors): exclude | correct
 motionThreshHigh=1.0                # displacement from frame 0 above this: high motion
 motionHighAction=exclude            # high-motion frames: exclude | correct
@@ -117,7 +121,7 @@ brainMaskName=ase_brain_mask.nii.gz          # empty = not made
 brainMaskSource=auto                         # auto: the brainmask.mgz entry of fsVolumes (fsrecon) or anat_fs_brain_al_mask.nii.gz (afni)
 brainMaskThresh=0.5                          # brain fraction of an ASE voxel needed to count as brain
 
-pipelineKeys="allSubjDir dataList echo1Col echoSpacing nEchos aseSubjDir rawDataDir dcmIndexFile scannerCode commentScript rawNii pattern_dicomHdr pattern_dteHdr aseProcName motionParamName hdrFileName volregOpts motionMode motionMatName motionApplyInterp baseName baseFrame baseAlName anatSource fsSubjDir fsVolumes xventName xventExcludeLabels registerDof regBaseName allineateOpts tformName tformApplyName transferSrcDir transferNames segNames segSuffix qualityMaskNames tissuePosteriorName tissueFracName posteriorNonTissueVols posteriorNVols brainMaskName brainMaskSource brainMaskThresh motionAnchorMaxDTE motionThreshLow motionJumpThresh motionJumpAction motionThreshHigh motionHighAction motionRepDropFrac motionAnchorMatName motionAnchorParName motionDecisionName frameUseName motionReportName motionCohortReportName motionReportFullReg motionFullMatName motionFullParName matlabBin matdir"
+pipelineKeys="allSubjDir dataList echo1Col echoSpacing nEchos aseSubjDir rawDataDir dcmIndexFile scannerCode commentScript rawNii pattern_dicomHdr pattern_dteHdr aseProcName motionParamName hdrFileName volregOpts motionMode motionMatName motionApplyInterp baseName baseFrame baseAlName anatSource fsSubjDir fsVolumes xventName xventExcludeLabels registerDof regBaseName allineateOpts tformName tformApplyName transferSrcDir transferNames segNames segSuffix qualityMaskNames tissuePosteriorName tissueFracName posteriorNonTissueVols posteriorNVols brainMaskName brainMaskSource brainMaskThresh motionAnchorMaxDTE motionThreshLow motionJumpRule motionJumpThresh motionJumpTransMM motionJumpRotRad motionJumpAction motionThreshHigh motionHighAction motionRepDropFrac motionAnchorMatName motionAnchorParName motionDecisionName frameUseName motionReportName motionCohortReportName motionReportFullReg motionFullMatName motionFullParName matlabBin matdir"
 
 # regeneration / logging / retry
 regenNifti=0; regenComments=0; regenHdr=0; regenMotion=0
@@ -298,19 +302,22 @@ case $motionMode in
 	perEcho) echo "Error: motionMode=perEcho was removed (2026-11-30): echo 2 is never registered across TE; use anchors or echo1" >&2; exit 1 ;;
 	*) echo "Error: motionMode must be anchors or echo1 (got: $motionMode)" >&2; exit 1 ;;
 esac
-for k in motionAnchorMaxDTE motionThreshLow motionJumpThresh motionThreshHigh motionRepDropFrac; do
+for k in motionAnchorMaxDTE motionThreshLow motionJumpThresh motionJumpTransMM motionJumpRotRad motionThreshHigh motionRepDropFrac; do
 	if [[ ! ${!k} =~ ^[0-9]+([.][0-9]+)?$|^[.][0-9]+$ ]]; then echo "Error: $k must be a non-negative number (got: ${!k})" >&2; exit 1; fi
 done
 if [[ $motionReportFullReg != true && $motionReportFullReg != false ]]; then
 	echo "Error: motionReportFullReg must be true or false (got: $motionReportFullReg)" >&2; exit 1
 fi
+if [[ $motionJumpRule != displacement && $motionJumpRule != parameters ]]; then
+	echo "Error: motionJumpRule must be displacement or parameters (got: $motionJumpRule)" >&2; exit 1
+fi
 for k in motionJumpAction motionHighAction; do
 	if [[ ${!k} != correct && ${!k} != exclude ]]; then echo "Error: $k must be correct or exclude (got: ${!k})" >&2; exit 1; fi
 done
 # what the motion decision depends on besides its input files (recorded in motionDecisionName)
-motionSchema=1                      # bump when aseMotionDecide.m's rules change
+motionSchema=2                      # bump when aseMotionDecide.m's rules change (2: jump rules)
 motionSettingsA="anchorMaxDTE=$motionAnchorMaxDTE baseFrame=$baseFrame volregOpts=$volregOpts"
-motionSettingsB="schema=$motionSchema threshLow=$motionThreshLow jumpThresh=$motionJumpThresh jumpAction=$motionJumpAction threshHigh=$motionThreshHigh highAction=$motionHighAction repDropFrac=$motionRepDropFrac applyInterp=$motionApplyInterp"
+motionSettingsB="schema=$motionSchema threshLow=$motionThreshLow jumpRule=$motionJumpRule jumpThresh=$motionJumpThresh jumpTransMM=$motionJumpTransMM jumpRotRad=$motionJumpRotRad jumpAction=$motionJumpAction threshHigh=$motionThreshHigh highAction=$motionHighAction repDropFrac=$motionRepDropFrac applyInterp=$motionApplyInterp"
 case $registerDof in
 	12) regWarp=affine_general ;;
 	9)  regWarp=shift_rotate_scale ;;
@@ -1135,7 +1142,8 @@ stage_motion_anchors() {
 	    'maskFile','$(mq "$mask")', 'maskLabel','$(mq "$maskLabel")', ...
 	    'anchorMatFile','$(mq "$subjBase/$motionAnchorMatName")', 'anchorParFile','$(mq "$subjBase/$motionAnchorParName")', ...
 	    'anchors',[$mfAnchors], 'anchorMaxDTE',$motionAnchorMaxDTE, 'threshLow',$motionThreshLow, ...
-	    'jumpThresh',$motionJumpThresh, 'jumpAction','$motionJumpAction', 'threshHigh',$motionThreshHigh, ...
+	    'jumpRule','$motionJumpRule', 'jumpThresh',$motionJumpThresh, 'jumpTransMM',$motionJumpTransMM, ...
+	    'jumpRotRad',$motionJumpRotRad, 'jumpAction','$motionJumpAction', 'threshHigh',$motionThreshHigh, ...
 	    'highAction','$motionHighAction', 'repDropFrac',$motionRepDropFrac, 'applyInterp','$motionApplyInterp', ...
 	    'volregOpts','$(mq "$volregOpts")', 'sigA','$(mq "$sigA")', 'sigB','$(mq "$sigB")', 'reason','$(mq "$motionWhy")', ...
 	    'schema',$motionSchema, 'outMat','$(mq "$T/mat.1D")', 'outPar','$(mq "$T/par.1D")', ...

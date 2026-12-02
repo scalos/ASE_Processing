@@ -32,6 +32,8 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
         opts.physBd_OEF = [0,1];
         opts.physBdClipVal = [] %if empty: clip to bound, if not: set to value;
         opts.normErr = true;
+        opts.nEchosUsed = [] %fit only the first k echoes of the header (e.g. 1: echo 1 alone, as a
+                             %single-echo reference); [] = every echo. Extra ase files are ignored.
 
         % Voxel-quality options (see qualityDefaults.m; every feature off by default):
         opts.quality = struct()
@@ -93,6 +95,20 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
 
     %parse header file:
     [taus_raw,zShim,TEs,info] = readASEHeader(hdr_file);
+    % optional: only the first k echoes (single-echo reference fits)
+    if ~isempty(opts.nEchosUsed)
+        k = opts.nEchosUsed;
+        assert(isscalar(k) && k >= 1 && k == round(k) && k <= info.nEchos, ...
+            'nEchosUsed must be a whole number from 1 to %d (the header''s echoes).', info.nEchos);
+        assert(numel(ase_files) >= k, 'nEchosUsed = %d but only %d ase file(s) were passed.', k, numel(ase_files));
+        if k < info.nEchos
+            if v; fprintf('Using the first %d of %d echoes (nEchosUsed)\n', k, info.nEchos); end
+            zShim = zShim(:,1:k);  TEs = TEs(1:k);  info.nEchos = k;
+            if isfield(info,'zMoments') && ~isempty(info.zMoments), info.zMoments = info.zMoments(:,1:k); end
+            if isfield(info,'SliceThickness_mm'), info.SliceThickness_mm = info.SliceThickness_mm(1:k); end
+        end
+        ase_files = ase_files(1:k);
+    end
     nReps  = info.nReps;
     nEchos = info.nEchos;
     nSweep = info.nSweep;
@@ -644,8 +660,11 @@ function roiData = addQualityColumns(roiData, M0, nVoxReg, nVoxKept, qual, rawMa
     keepIdx = find(qual.keep(:));
     Mk = M0(:, keepIdx) > 0;                                % kept members of each region
     for f = {'OEF','R2P','vCBV','R2'}
-        x = rawMaps.(f{1})(keepIdx);
         med = NaN(size(Mk,1),1);
+        if ~isfield(rawMaps, f{1}) || isempty(rawMaps.(f{1}))    % one echo: no R2
+            roiData.([f{1} '_med']) = med;  continue
+        end
+        x = rawMaps.(f{1})(keepIdx);
         for r = 1:size(Mk,1)
             med(r) = median(x(Mk(r,:)), 'omitnan');
         end
