@@ -1,0 +1,315 @@
+#!/bin/bash
+# aseSubmit.sh: run the pipeline on the MLSC SLURM cluster, one job per subject (docs/slurm.md).
+#
+#   aseSubmit.sh preprocess [options] [-- asePreProcess.sh options]   submit a preprocessing run
+#   aseSubmit.sh status [<run folder or name>]                        progress of a run (default: latest)
+#
+# Run it on the MLSC login node (mlsc.nmr.mgh.harvard.edu), from the repository checkout. A run:
+#   1. makes a run folder <allSubjDir>/<runRoot>/<timestamp>_prep with the subject list, the options,
+#      a snapshot of the code at the checkout's HEAD (git archive; every job runs this snapshot, so
+#      pulling or editing during the run changes nothing) and the job scripts;
+#   2. submits a job array, one task per subject: asePreProcess.sh --singleSubjID <subject>, its
+#      output in logs/<subject>.log and its result (completed / failed, with the reasons) in
+#      status/<subject>.txt;
+#   3. submits a final job that starts when every task has ended (whatever their outcome): the cohort
+#      motion figure, the run log <allSubjDir>/prepASE_failures_<timestamp>.txt (merged from the
+#      status files, so --retry and asePreProcess.sh --retryFromFile work as before) and summary.txt
+#      (per subject: outcome, time, memory, from sacct). SLURM mails the final job's end (mailType).
+#
+# Options (defaults from the config's "slurm" section, then these):
+#   --config <file>       config (default: BashFiles/ase_config.json of the snapshot); copied into the run
+#   --allSubjDir <path>   subjects folder (default: the config's pipeline allSubjDir)
+#   --subjects <a,b,...>  these subjects (default: every subject of the data list)
+#   --retry <file>        the subjects not listed as completed (+subject) in this run log
+#   --cpus <n> --mem <m> --time <d-hh:mm:ss>   per subject (slurm.prep)
+#   --maxConcurrent <n>   tasks running at once (default: slurm.maxMatlabJobs: every task starts
+#                         MATLAB, and MLSC allows 5 licensed MATLAB jobs per user)
+#   --mail <type>         END, FAIL, ALL or NONE, for the final job (slurm.mailType)
+#   --dryRun              make the run folder and print the sbatch commands; submit nothing
+# Everything after -- goes to asePreProcess.sh (e.g. -- --set motionQC=true --regenMotion).
+# Test hooks: SBATCH, SACCT (commands used instead of sbatch / sacct).
+
+set -u
+scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repoDir="$(cd "$scriptDir/.." && pwd)"
+SBATCH=${SBATCH:-sbatch}
+SACCT=${SACCT:-sacct}
+
+usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
+die() { echo "Error: $*" >&2; exit 1; }
+
+# cfg <file> <dotted.key> [default]: a value of the JSON config (python3: present on MLSC and macOS)
+cfg() {
+	python3 - "$1" "$2" "${3-}" <<-'PY'
+	import json, sys
+	f, key, dflt = sys.argv[1:4]
+	v = json.load(open(f))
+	for k in key.split("."):
+	    v = v.get(k) if isinstance(v, dict) else None
+	print(dflt if v is None else v)
+	PY
+}
+
+# ===================================================================== status
+run_status() {
+	local run=${1:-} root jobs arr fin
+	if [[ -z $run ]]; then
+		root=$(cfg "$repoDir/BashFiles/ase_config.json" pipeline.allSubjDir)/$(cfg "$repoDir/BashFiles/ase_config.json" slurm.runRoot slurm)
+		run=$(ls -1d "$root"/*_prep 2>/dev/null | sort | tail -n 1)
+		[[ -n $run ]] || die "no run folder in $root"
+	elif [[ ! -d $run ]]; then
+		root=$(cfg "$repoDir/BashFiles/ase_config.json" pipeline.allSubjDir)/$(cfg "$repoDir/BashFiles/ase_config.json" slurm.runRoot slurm)
+		[[ -d $root/$run ]] && run=$root/$run || die "no run folder $run"
+	fi
+	jobs=$run/jobs.txt
+	[[ -e $jobs ]] || die "$run was not submitted (no jobs.txt; a dry run?)"
+	arr=$(sed -n 's/^array=//p' "$jobs"); fin=$(sed -n 's/^finish=//p' "$jobs")
+	echo "Run $run"
+	sed -n 's/^/  /p' "$run/COMMIT"
+	echo "Subjects: $(wc -l < "$run/subjects.txt"); array job $arr, final job $fin"
+	"$SACCT" -X -n -P -j "$arr" -o JobID,State 2>/dev/null | awk -F'|' '
+		{ s = $2; sub(/ .*/, "", s); n[s]++ }
+		END { for (k in n) printf "  %-12s %d\n", k, n[k] }'
+	echo "Final job: $("$SACCT" -X -n -P -j "$fin" -o State 2>/dev/null | head -n 1)"
+	if [[ -e $run/summary.txt ]]; then echo; cat "$run/summary.txt"; fi
+}
+
+# ===================================================================== preprocess
+run_preprocess() {
+	local config="" allSubjDir="" subjects="" retry="" cpus="" mem="" time="" maxc="" mail="" dry=0
+	local prepArgs=()
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+			--config)        config=$2; shift 2 ;;
+			--allSubjDir)    allSubjDir=$2; shift 2 ;;
+			--subjects)      subjects=$2; shift 2 ;;
+			--retry)         retry=$2; shift 2 ;;
+			--cpus)          cpus=$2; shift 2 ;;
+			--mem)           mem=$2; shift 2 ;;
+			--time)          time=$2; shift 2 ;;
+			--maxConcurrent) maxc=$2; shift 2 ;;
+			--mail)          mail=$2; shift 2 ;;
+			--dryRun)        dry=1; shift ;;
+			--)              shift; prepArgs=("$@"); break ;;
+			-h|--help)       usage; exit 0 ;;
+			*)               die "unknown option $1 (asePreProcess.sh options go after --)" ;;
+		esac
+	done
+	for a in "${prepArgs[@]+"${prepArgs[@]}"}"; do
+		case $a in
+			--singleSubjID|--failFile|--allSubjDir|--config|--cohortOnly|--retryMostRecent|--retryFromFile)
+				die "$a is set by aseSubmit.sh (use --subjects, --retry, --allSubjDir, --config)" ;;
+		esac
+	done
+
+	# ---- the code snapshot comes from the checkout's HEAD ----
+	git -C "$repoDir" rev-parse --git-dir > /dev/null 2>&1 || die "$repoDir is not a git checkout"
+	local commit branch dirty
+	commit=$(git -C "$repoDir" rev-parse --short HEAD)
+	branch=$(git -C "$repoDir" rev-parse --abbrev-ref HEAD)
+	dirty=$(git -C "$repoDir" status --porcelain --untracked-files=no -- BashFiles CoreMatFiles Aux_Mat_Functions)
+
+	# ---- settings: config "slurm" section < options ----
+	local cfgSrc=${config:-$repoDir/BashFiles/ase_config.json}
+	[[ -e $cfgSrc ]] || die "config not found: $cfgSrc"
+	[[ -n $allSubjDir ]] || allSubjDir=$(cfg "$cfgSrc" pipeline.allSubjDir)
+	[[ -d $allSubjDir ]] || die "allSubjDir not found: $allSubjDir"
+	allSubjDir=$(cd "$allSubjDir" && pwd)
+	local account partition runRoot license dataList
+	account=$(cfg "$cfgSrc" slurm.account);       [[ -n $account ]] || die "no slurm.account in $cfgSrc"
+	partition=$(cfg "$cfgSrc" slurm.partition basic)
+	runRoot=$(cfg "$cfgSrc" slurm.runRoot slurm)
+	license=$(cfg "$cfgSrc" slurm.matlabLicense matlab:1)
+	dataList=$(cfg "$cfgSrc" pipeline.dataList datalist_ase)
+	[[ -n $cpus ]] || cpus=$(cfg "$cfgSrc" slurm.prep.cpus 2)
+	[[ -n $mem ]]  || mem=$(cfg "$cfgSrc" slurm.prep.mem 8G)
+	[[ -n $time ]] || time=$(cfg "$cfgSrc" slurm.prep.time 0-01:00:00)
+	[[ -n $maxc ]] || maxc=$(cfg "$cfgSrc" slurm.maxMatlabJobs 5)
+	[[ -n $mail ]] || mail=$(cfg "$cfgSrc" slurm.mailType END)
+	local fcpus fmem ftime
+	fcpus=$(cfg "$cfgSrc" slurm.finish.cpus 1); fmem=$(cfg "$cfgSrc" slurm.finish.mem 4G); ftime=$(cfg "$cfgSrc" slurm.finish.time 0-00:30:00)
+	[[ $cpus =~ ^[1-9][0-9]*$ && $maxc =~ ^[1-9][0-9]*$ ]] || die "--cpus and --maxConcurrent must be positive integers"
+	case $mail in END|FAIL|ALL|NONE) ;; *) die "--mail must be END, FAIL, ALL or NONE (got $mail)" ;; esac
+
+	# ---- subjects ----
+	local list=()
+	if [[ -n $subjects ]]; then
+		IFS=',' read -ra list <<< "$subjects"
+	else
+		[[ -e $allSubjDir/$dataList ]] || die "data list not found: $allSubjDir/$dataList"
+		while IFS= read -r s; do list+=("$s"); done < <(grep -v '#' "$allSubjDir/$dataList" | awk 'NF {print $1}')
+	fi
+	if [[ -n $retry ]]; then
+		[[ -e $retry ]] || die "run log not found: $retry"
+		local keep=() s
+		for s in "${list[@]}"; do grep -qxF "+$s" "$retry" || keep+=("$s"); done
+		echo "Retry: $((${#list[@]} - ${#keep[@]})) of ${#list[@]} subjects completed in $retry; submitting the other ${#keep[@]}"
+		list=("${keep[@]+"${keep[@]}"}")
+	fi
+	((${#list[@]} > 0)) || die "no subjects to process"
+	local n=${#list[@]}
+
+	# ---- the run folder ----
+	local stamp run
+	stamp=$(date +%Y%m%d_%H%M%S)
+	run=$allSubjDir/$runRoot/${stamp}_prep
+	mkdir -p "$run/code" "$run/logs" "$run/status" || die "cannot create $run"
+	printf '%s\n' "${list[@]}" > "$run/subjects.txt"
+	git -C "$repoDir" archive HEAD BashFiles CoreMatFiles Aux_Mat_Functions | tar -x -C "$run/code" || die "git archive failed"
+	cp "$cfgSrc" "$run/config.json"
+	{
+		echo "commit $commit"
+		echo "branch $branch"
+		echo "checkout $repoDir"
+		if [[ -n $dirty ]]; then echo "uncommitted changes in the checkout (NOT in this snapshot):"; printf '%s\n' "$dirty" | sed 's/^/  /'; fi
+	} > "$run/COMMIT"
+	printf '%q ' "${prepArgs[@]+"${prepArgs[@]}"}" > "$run/options.txt"; echo >> "$run/options.txt"
+
+	local sargs="" a
+	for a in "${prepArgs[@]+"${prepArgs[@]}"}"; do sargs+=" $(printf '%q' "$a")"; done
+	local mailLine=""
+	[[ $mail != NONE ]] && mailLine="#SBATCH --mail-type=$mail"
+
+	cat > "$run/prep_array.sbatch" <<-EOF
+	#!/bin/bash
+	#SBATCH --job-name=ase_prep
+	#SBATCH --account=$account
+	#SBATCH --partition=$partition
+	#SBATCH --nodes=1
+	#SBATCH --ntasks-per-node=1
+	#SBATCH --cpus-per-task=$cpus
+	#SBATCH --mem=$mem
+	#SBATCH --time=$time
+	#SBATCH --license=$license
+	#SBATCH --array=1-$n%$maxc
+	#SBATCH --output=$run/logs/slurm_%a.out
+	# one subject per task (line SLURM_ARRAY_TASK_ID of subjects.txt), with the run's code snapshot
+	subj=\$(sed -n "\${SLURM_ARRAY_TASK_ID}p" "$run/subjects.txt")
+	echo "task \$SLURM_ARRAY_TASK_ID: \$subj on \$(hostname), \$SLURM_CPUS_PER_TASK core(s), \$(date)"
+	bash "$run/code/BashFiles/asePreProcess.sh" --config "$run/config.json" --allSubjDir "$allSubjDir" \\
+	    --singleSubjID "\$subj" --failFile "$run/status/\$subj.txt"$sargs > "$run/logs/\$subj.log" 2>&1
+	rc=\$?
+	echo "exit \$rc, \$(date)"
+	exit \$rc
+	EOF
+
+	cat > "$run/finish.sbatch" <<-EOF
+	#!/bin/bash
+	#SBATCH --job-name=ase_prep_finish
+	#SBATCH --account=$account
+	#SBATCH --partition=$partition
+	#SBATCH --nodes=1
+	#SBATCH --ntasks-per-node=1
+	#SBATCH --cpus-per-task=$fcpus
+	#SBATCH --mem=$fmem
+	#SBATCH --time=$ftime
+	#SBATCH --license=$license
+	#SBATCH --output=$run/logs/finish.out
+	$mailLine
+	# after every task: cohort figure, merged run log, summary
+	bash "$run/code/BashFiles/asePreProcess.sh" --config "$run/config.json" --allSubjDir "$allSubjDir" \\
+	    --cohortOnly$sargs > "$run/logs/cohort.log" 2>&1 || echo "cohort figure failed: logs/cohort.log"
+	bash "$run/code/BashFiles/aseSubmit.sh" finish "$run"
+	EOF
+
+	echo "Run folder: $run"
+	echo "Code: $branch @ $commit (snapshot of $repoDir)"
+	if [[ -n $dirty ]]; then
+		echo "WARNING: the checkout has uncommitted changes in the pipeline code; the jobs run the committed code ($commit), not them:"
+		printf '%s\n' "$dirty" | sed 's/^/  /'
+	fi
+	echo "Subjects: $n; per subject $cpus core(s), $mem, $time; at most $maxc at once; account $account, partition $partition; mail $mail"
+	if ((dry == 1)); then
+		echo "Dry run: nothing submitted. To submit:"
+		echo "  $SBATCH --parsable $run/prep_array.sbatch"
+		echo "  $SBATCH --parsable --dependency=afterany:<array job> $run/finish.sbatch"
+		return 0
+	fi
+	local arr fin
+	arr=$("$SBATCH" --parsable "$run/prep_array.sbatch") || die "sbatch (array) failed"
+	arr=${arr%%;*}
+	printf 'array=%s\nsubmitted=%s\n' "$arr" "$(date)" > "$run/jobs.txt"      # before the final job can start
+	fin=$("$SBATCH" --parsable --dependency=afterany:"$arr" "$run/finish.sbatch") || die "sbatch (final job) failed; array $arr is submitted"
+	fin=${fin%%;*}
+	printf 'finish=%s\n' "$fin" >> "$run/jobs.txt"
+	echo "Submitted: array job $arr ($n tasks), final job $fin"
+	echo "Progress: bash BashFiles/aseSubmit.sh status $(basename "$run")"
+}
+
+# ===================================================================== finish (the final job)
+# acct_get <file> <task index> <column 2-4>: state / elapsed / memory of an array task (or -)
+acct_get() { awk -F'|' -v i="$2" -v c="$3" '$1 == i { print $c; found = 1 } END { if (!found) print "-" }' "$1"; }
+
+run_finish() {
+	local run=$1 allSubjDir stamp arr out sum s f i acct
+	[[ -d $run ]] || die "no run folder $run"
+	allSubjDir=$(dirname "$(dirname "$run")")
+	stamp=$(basename "$run"); stamp=${stamp%_prep}
+	arr=$(sed -n 's/^array=//p' "$run/jobs.txt" 2>/dev/null)
+	out=$allSubjDir/prepASE_failures_${stamp}.txt
+	sum=$run/summary.txt
+	# task index | state | elapsed | memory (memory is reported on the batch step)
+	acct=$run/.acct.txt
+	: > "$acct"
+	if [[ -n $arr ]]; then
+		"$SACCT" -n -P -j "$arr" -o JobID,State,Elapsed,MaxRSS 2>/dev/null | awk -F'|' -v a="$arr" '
+			{ id = $1; split($2, st, " ") }
+			id ~ "^" a "_[0-9]+$"        { i = substr(id, length(a) + 2); S[i] = st[1]; E[i] = $3 }
+			id ~ "^" a "_[0-9]+\\.batch$" { i = substr(id, length(a) + 2); sub(/\..*/, "", i); M[i] = $4 }
+			END { for (i in S) printf "%s|%s|%s|%s\n", i, S[i], E[i], (M[i] == "" ? "-" : M[i]) }' > "$acct"
+	fi
+	local nok=0 nfail=0 outcome note st
+	{
+		echo "Run started: $(sed -n 's/^submitted=//p' "$run/jobs.txt" 2>/dev/null) (SLURM run $(basename "$run"))"
+		echo "Completed subjects:"
+		while IFS= read -r s; do
+			f=$run/status/$s.txt
+			if [[ -e $f ]] && grep -qxF "+$s" "$f"; then echo "+$s"; fi
+		done < "$run/subjects.txt"
+	} > "$out"
+	printf '%-18s %-8s %-10s %-10s %s\n' subject outcome elapsed memory notes > "$sum"
+	i=0
+	while IFS= read -r s; do
+		i=$((i + 1))
+		f=$run/status/$s.txt
+		note=""
+		st=$(acct_get "$acct" "$i" 2)
+		if [[ -e $f ]] && grep -qxF "+$s" "$f"; then
+			outcome=done; nok=$((nok + 1))
+			grep -q '^Warnings for' "$f" && note="warnings (see the run log)"
+		elif [[ -e $f ]] && grep -Eq "^(Failed|Skipping) $s:" "$f"; then
+			outcome=failed; nfail=$((nfail + 1))
+			note=$(grep -E -A1 "^(Failed|Skipping) $s:" "$f" | sed -n '2p' | sed 's/^ *- //' | cut -c1-90)
+		else
+			outcome=ended; nfail=$((nfail + 1))
+			note="no result: the task ended early ($st); see logs/$s.log and logs/slurm_$i.out"
+			printf 'Failed %s:\n  - the SLURM task ended without a result (state %s); see %s\n' "$s" "$st" "$run/logs/$s.log" >> "$out"
+		fi
+		printf '%-18s %-8s %-10s %-10s %s\n' "$s" "$outcome" "$(acct_get "$acct" "$i" 3)" "$(acct_get "$acct" "$i" 4)" "$note" >> "$sum"
+	done < "$run/subjects.txt"
+	# failures and warnings, as asePreProcess.sh writes them
+	for f in "$run"/status/*.txt; do
+		[[ -e $f ]] || continue
+		awk '/^(Run started|Completed subjects:)/ || /^\+/ {next} {print}' "$f" >> "$out"
+	done
+	{
+		echo
+		echo "$nok done, $nfail failed or ended early, of $(wc -l < "$run/subjects.txt" | tr -d ' '). Run log: $out"
+		if grep -q "Cohort motion report:" "$run/logs/cohort.log" 2>/dev/null; then
+			echo "Cohort figure: $(sed -n 's/^Cohort motion report: //p' "$run/logs/cohort.log")"
+		else
+			echo "Cohort figure: not made (see logs/cohort.log)"
+		fi
+	} >> "$sum"
+	cat "$sum"
+}
+
+cmd=${1:-}
+[[ -n $cmd ]] && shift
+case $cmd in
+	preprocess) run_preprocess "$@" ;;
+	status)     run_status "${1:-}" ;;
+	finish)     run_finish "$1" ;;
+	-h|--help|"") usage ;;
+	*) die "unknown command $cmd (preprocess, status)" ;;
+esac
