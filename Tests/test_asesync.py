@@ -477,6 +477,90 @@ class TestShortcuts(Base):
         self.assertDownloaded(f"{d}/ase_fit_results_OEF.nii.gz")
 
 
+class TestPrune(Base):
+    def setUp(self):
+        super().setUp()
+        self.put("S1/keep.nii", b"keep")
+        self.put("S1/gone.nii", b"gone")
+        self.put("S1/gone_edited.nii", b"orig")
+        self.put("S1/sub/gone2.nii", b"g2")
+        self.put("S1/small.json", b"{}")
+        self.run_cmd("pull", "S1")
+        with open(self.L("S1/gone_edited.nii"), "ab") as f:
+            f.write(b" edited")
+        for r in ("S1/gone.nii", "S1/gone_edited.nii", "S1/sub/gone2.nii"):
+            os.remove(os.path.join(self.remote, r))
+        os.rmdir(os.path.join(self.remote, "S1/sub"))
+        with open(self.L("S1/mine.txt"), "w") as f:
+            f.write("my notes")
+
+    def test_plain_sync_keeps_orphans(self):
+        self.run_cmd("sync")
+        self.assertTrue(os.path.exists(self.L("S1/gone.nii")))
+
+    def test_prune_needs_confirmation(self):
+        r = self.run_cmd("sync", "--prune", rc=2)            # stdin is not a terminal
+        self.assertIn("add --yes", r.stderr)
+        self.assertTrue(os.path.exists(self.L("S1/gone.nii")))
+
+    def test_prune_dry_run(self):
+        r = self.run_cmd("sync", "--prune", "--dry-run")
+        self.assertIn("S1/gone.nii", r.stdout)
+        self.assertIn("Dry run: nothing removed", r.stdout)
+        self.assertTrue(os.path.exists(self.L("S1/gone.nii")))
+
+    def test_prune(self):
+        r = self.run_cmd("sync", "--prune", "--yes")
+        self.assertFalse(os.path.lexists(self.L("S1/gone.nii")))
+        self.assertFalse(os.path.lexists(self.L("S1/sub")))          # emptied folder gone too
+        self.assertEqual(self.read("S1/gone_edited.nii"), b"orig edited")   # changed locally: kept
+        self.assertIn("Kept: orphaned but changed locally", r.stdout)
+        self.assertEqual(self.read("S1/mine.txt"), b"my notes")       # local only: kept
+        self.assertDownloaded("S1/keep.nii")
+        self.assertNotIn("S1/gone.nii", self.state())
+        self.run_cmd("sync", "--prune", "--yes", "--force")
+        self.assertFalse(os.path.lexists(self.L("S1/gone_edited.nii")))
+        r = self.run_cmd("status")
+        self.assertRegex(r.stdout, r"orphaned\s+0")
+
+    def test_exact(self):
+        with open(self.L("S1/small.json"), "w") as f:              # changed locally
+            f.write('{"mine": 1}')
+        with open(self.L("S1/keep.nii"), "ab") as f:
+            f.write(b"!")
+        os.makedirs(self.L("S1/myfolder/deeper"))
+        with open(self.L("S1/myfolder/deeper/x.txt"), "w") as f:
+            f.write("x")
+        os.symlink("keep.nii", self.L("S1/mylink"))
+        r = self.run_cmd("sync", "--exact", "--yes")
+        self.assertIn("WARNING", r.stdout)
+        for gone in ("S1/gone.nii", "S1/gone_edited.nii", "S1/mine.txt", "S1/myfolder", "S1/mylink", "S1/sub"):
+            self.assertFalse(os.path.lexists(self.L(gone)), gone)
+        self.assertPlaceholder("S1/keep.nii", 4)                    # changed locally: placeholder again
+        self.assertDownloaded("S1/small.json")                      # ... and auto-pulled back
+        r = self.run_cmd("status")
+        self.assertRegex(r.stdout, r"orphaned\s+0")
+        self.assertNotIn("local only", r.stdout)
+
+    def test_exact_subtree_only(self):
+        self.put("S2/a.nii", b"a")
+        self.run_cmd("sync")
+        with open(self.L("S2/mine.txt"), "w") as f:
+            f.write("s2 notes")
+        self.run_cmd("sync", "S1", "--exact", "--yes")
+        self.assertFalse(os.path.lexists(self.L("S1/mine.txt")))
+        self.assertEqual(self.read("S2/mine.txt"), b"s2 notes")
+
+    def test_incomplete_listing_does_not_prune(self):
+        os.chmod(os.path.join(self.remote, "S1"), 0o000)
+        try:
+            r = self.run_cmd("sync", "--exact", "--yes")
+        finally:
+            os.chmod(os.path.join(self.remote, "S1"), 0o755)
+        self.assertIn("Not pruning", r.stdout)
+        self.assertTrue(os.path.exists(self.L("S1/mine.txt")))
+
+
 class TestIncludedTrees(Base):
     """The cluster layout: subjects in ase/, links into the sibling tree o2co2_ase/."""
     def setUp(self):

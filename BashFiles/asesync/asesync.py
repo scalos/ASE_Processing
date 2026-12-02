@@ -3,6 +3,7 @@
 
 Commands (run through BashFiles/asesync.sh, installed as asesync, asepull, asestatus, asefree):
   sync   [subtree] [--dry-run]          list the cluster, keep placeholders current, auto-pull review files
+         [--prune | --exact] [--yes]    also delete orphans / make the mirror match the cluster exactly
   pull   <path or glob>... | shortcuts   download files or folders
   status [path] [--stale] [--list KIND]  what is placeholder, downloaded, stale, orphaned
   free   <path>... [--dry-run]           turn downloaded files back into placeholders
@@ -803,6 +804,16 @@ def cmd_sync(m: Mirror, a) -> int:
     if "error" in status.values():
         print("Warning: the listing reported errors, so nothing was removed:\n  "
               + m.list_errors.replace("\n", "\n  ")[:2000])
+        if a.prune or a.exact:
+            print("Not pruning: the listing is incomplete")
+    elif a.prune or a.exact:
+        if not prune(m, prefix, a):
+            m.save()
+            return 1
+        if not m.dry:                                   # what prune removed is no longer reported
+            s["orphaned"] = [r for r in s["orphaned"] if r in m.state]
+            if a.exact:
+                s["conflicts"] = []
     stale = [r for r in m.files_under(prefix) if r in m.state and not m.matches(r)]
     auto = []
     for r in m.files_under(prefix):
@@ -842,6 +853,122 @@ def cmd_sync(m: Mirror, a) -> int:
     m.log(f"sync {prefix or '.'}: {len(entries)} listed, " + ", ".join(parts)
           + (f", auto-pulled {len(res['done'])}" if res and res.get("rc") is not None else ""))
     return 130 if res and res["interrupted"] else 0
+
+
+def local_size(path: str) -> int:
+    try:
+        return os.lstat(path).st_size
+    except OSError:
+        return 0
+
+
+def remove_local(path: str) -> None:
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    elif os.path.lexists(path):
+        os.unlink(path)
+
+
+def prune(m: Mirror, prefix: str, a) -> bool:
+    """asesync --prune: delete downloaded files that are gone from the cluster (orphans), keeping
+    those changed locally unless --force. --exact: make the mirror match the cluster listing
+    exactly: also delete every local-only file and folder, and turn files changed locally (and
+    local files at cluster paths) back into placeholders. Asks first unless --yes; returns False
+    if not confirmed."""
+    exact = a.exact
+    orphans = sorted(r for r in m.state if under(r, prefix) and (r not in m.index or m.index[r][0] != "f"))
+    keep = [] if (exact or a.force) else [r for r in orphans if os.path.lexists(m.path(r)) and m.edited(r)]
+    orphans = [r for r in orphans if r not in keep]
+    local, edited, conflicts = [], [], []
+    if exact:
+        for r, e in m.index.items():
+            if not under(r, prefix):
+                continue
+            L = m.path(r)
+            if not os.path.lexists(L):
+                continue
+            if e[0] == "f":
+                if r in m.state:
+                    if m.edited(r):
+                        edited.append(r)
+                elif not is_placeholder(L):
+                    conflicts.append(r)
+            elif e[0] == "l":
+                if not (os.path.islink(L) and os.readlink(L) == m.local_link(r, e[3])):
+                    conflicts.append(r)
+            elif os.path.islink(L) or not os.path.isdir(L):
+                conflicts.append(r)
+        start = m.path(prefix)
+        if os.path.isdir(start) and not os.path.islink(start):
+            for d, dirs, names in os.walk(start):
+                if d == m.root:
+                    dirs[:] = [x for x in dirs if x != ".asesync"]
+                for n in names + [x for x in dirs if os.path.islink(os.path.join(d, x))]:
+                    rel = os.path.relpath(os.path.join(d, n), m.root)
+                    if n != ".DS_Store" and rel not in m.index and rel not in m.state:
+                        local.append(rel)
+        edited.sort(); conflicts.sort(); local.sort()
+    n = len(orphans) + len(local) + len(edited) + len(conflicts)
+    if n == 0:
+        print("Prune: nothing to remove" + (" (kept: " + str(len(keep)) + " orphaned files changed locally; "
+                                            "--force removes them)" if keep else ""))
+        return True
+    size = sum(local_size(m.path(r)) for r in orphans + local + edited + conflicts)
+    print(f"Prune: {n} files, {human(size)}")
+    show_list("Delete: downloaded, but gone from the cluster", orphans)
+    show_list("Delete: local only (not on the cluster)", local)
+    show_list("Replace with placeholders: changed locally since download", edited)
+    show_list("Replace with placeholders: local files at cluster paths", conflicts)
+    show_list("Kept: orphaned but changed locally (--force removes them)", keep)
+    if exact and (local or edited or conflicts):
+        print("WARNING: --exact deletes files you made or changed in the mirror. They cannot be recovered "
+              "from the cluster.")
+    if m.dry:
+        print("Dry run: nothing removed")
+        return True
+    if not a.yes:
+        if not sys.stdin.isatty():
+            raise AseError("prune needs confirmation: run it in a terminal, or add --yes")
+        if input(f"Remove {n} files ({human(size)})? [y/N] ").strip().lower() not in ("y", "yes"):
+            print("Nothing removed")
+            return False
+    parents = set()
+    for r in orphans + local:
+        remove_local(m.path(r))
+        m.state.pop(r, None)
+        parents.add(os.path.dirname(r))
+    for r in edited + conflicts:
+        e = m.index[r]
+        remove_local(m.path(r))
+        m.state.pop(r, None)
+        if e[0] == "f":
+            make_placeholder(m.path(r), e[1], e[2])
+        else:
+            m._apply(r, e, None, new_summary())
+    # folders that are not on the cluster and are now empty (--exact: every such folder)
+    dirs = set()
+    if exact and os.path.isdir(m.path(prefix)):
+        for d, sub, _ in os.walk(m.path(prefix)):
+            if d == m.root:
+                sub[:] = [x for x in sub if x != ".asesync"]
+            dirs.add(os.path.relpath(d, m.root))
+    for p in parents:
+        while p and p != ".":
+            dirs.add(p)
+            p = os.path.dirname(p)
+    removed_dirs = 0
+    for d in sorted(dirs, key=lambda x: -x.count("/")):
+        L = m.path(d)
+        if d in ("", ".") or d in m.index or not os.path.isdir(L) or os.path.islink(L):
+            continue
+        if all(x == ".DS_Store" for x in os.listdir(L)):
+            shutil.rmtree(L)
+            removed_dirs += 1
+    print(f"Removed {len(orphans) + len(local)} files, replaced {len(edited) + len(conflicts)} with placeholders"
+          + (f", removed {removed_dirs} empty folders" if removed_dirs else ""))
+    m.log(f"prune{' --exact' if exact else ''} {prefix or '.'}: deleted {len(orphans)} orphaned, "
+          f"{len(local)} local-only; replaced {len(edited) + len(conflicts)}")
+    return True
 
 
 def resolve_paths(m: Mirror, args: list[str]) -> tuple[list[str], list[str]]:
@@ -1176,6 +1303,13 @@ def main(argv: list[str]) -> int:
                                    "that are missing or stale.")
     s.add_argument("subtree", nargs="?", help="mirror path, cluster path, or path relative to the mirror root")
     s.add_argument("--dry-run", action="store_true", help="show what would change; change nothing")
+    s.add_argument("--prune", action="store_true",
+                   help="also delete downloaded files that are gone from the cluster (asks first)")
+    s.add_argument("--exact", action="store_true",
+                   help="make the mirror match the cluster exactly: --prune, and also delete local-only "
+                        "files and turn locally changed files back into placeholders (asks first)")
+    s.add_argument("--yes", action="store_true", help="with --prune / --exact: do not ask")
+    s.add_argument("--force", action="store_true", help="with --prune: also delete orphans changed locally")
     s = sub.add_parser("pull", prog="asepull", help="download files or folders",
                        description="Download files, folders or globs (quote globs, or use the zsh "
                                    "noglob alias). Shortcuts: <subject> latest [tag] [--maps A,B]; "
