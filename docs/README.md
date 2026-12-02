@@ -5,6 +5,7 @@
 | [pipeline.md](pipeline.md) | how the pipeline works: diagrams of preprocessing and fitting, frame / regime layout, signal model, optional corrections, quality criteria |
 | [settings.md](settings.md) | every config key with its default and meaning, and how to override it |
 | [outputs.md](outputs.md) | every file written by preprocessing, a fit run, painting and group statistics, including the ROI table columns |
+| [slurm.md](slurm.md) | running preprocessing on the MLSC SLURM cluster (`aseSubmit.sh`): one job per subject, run folders, settings, timing |
 | [asesync.md](asesync.md) | the local mirror of the cluster data (`asesync`, `asepull`, `asestatus`, `asefree`): setup, commands, settings; design in [asesync-cluster-mirror-plan.md](asesync-cluster-mirror-plan.md) |
 | [decisions.md](decisions.md) | method decisions (what changed, when, and why) and open questions |
 | [anat-route-report.md](anat-route-report.md) | proposal with evidence: take the anatomy from the FreeSurfer recon instead of the BOLD pipeline's `session_afni_nortc` (one-subject comparison, figures, decisions needed) |

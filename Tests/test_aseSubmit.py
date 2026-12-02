@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Tests for BashFiles/aseSubmit.sh (docs/slurm.md), without a cluster.
+
+A throwaway git repository holds the real aseSubmit.sh and a stub asePreProcess.sh (a subject named
+bad* fails; every call is recorded). A fake sbatch runs the job scripts at once (array tasks in
+order; FAKE_SKIP_TASKS lists tasks to treat as killed by SLURM) and keeps what a fake sacct reports.
+Runs with the macOS bash (3.2), as aseSubmit.sh avoids bash-4 features.
+Run: python3 Tests/test_aseSubmit.py
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SUBMIT = os.path.join(REPO, "BashFiles", "aseSubmit.sh")
+
+
+BASH = shutil.which("bash") or "/bin/bash"     # bash 3.2 (macOS) or later; MLSC has 4.4
+
+STUB = r"""#!/bin/bash
+# stub asePreProcess.sh: records its arguments; subjects named bad* fail
+subj=""; fail=""; cohort=0; root=""
+args=("$@")
+while [[ $# -gt 0 ]]; do
+	case $1 in
+		--singleSubjID) subj=$2; shift 2 ;;
+		--failFile) fail=$2; shift 2 ;;
+		--allSubjDir) root=$2; shift 2 ;;
+		--cohortOnly) cohort=1; shift ;;
+		*) shift ;;
+	esac
+done
+echo "${args[*]}" >> "$root/calls.txt"
+if ((cohort == 1)); then echo "Cohort motion report: $root/motion_cohort.png (and .csv)"; exit 0; fi
+printf 'Run started: now\nCompleted subjects:\n' > "$fail"
+if [[ $subj == bad* ]]; then printf 'Failed %s:\n  - stub failure for %s\n' "$subj" "$subj" >> "$fail"; exit 1; fi
+[[ $subj == warn* ]] && printf 'Warnings for %s:\n  - note: a stub warning\n' "$subj" >> "$fail"
+echo "+$subj" >> "$fail"
+echo "STUB VERSION 1"
+"""
+
+FAKE_SBATCH = r"""#!/bin/bash
+# fake sbatch: runs the script now; array tasks in order (FAKE_SKIP_TASKS: comma list treated as killed);
+# a job depending (afterok) on a failed job is cancelled, as with --kill-on-invalid-dep=yes
+db=$FAKE_DB; script=${@: -1}
+id=$(( $(cat "$db.id" 2>/dev/null || echo 1000) + 1 )); echo $id > "$db.id"
+echo "$*" >> "$db.calls"
+cpus=$(sed -n 's/^#SBATCH --cpus-per-task=//p' "$script")
+arr=$(sed -n 's/^#SBATCH --array=1-\([0-9]*\).*/\1/p' "$script")
+dep=$(printf '%s\n' "$@" | sed -n 's/^--dependency=afterok://p')
+if [[ -n $dep ]] && grep -q "^$dep|FAILED" "$db"; then
+	for ((i = 1; i <= ${arr:-1}; i++)); do echo "${id}_$i|CANCELLED|00:00:00|" >> "$db"; done
+	echo "$id"; exit 0
+fi
+if [[ -n $arr ]]; then
+	for ((i = 1; i <= arr; i++)); do
+		if [[ ",${FAKE_SKIP_TASKS:-}," == *",$i,"* ]]; then
+			echo "${id}_$i|TIMEOUT|01:00:00|" >> "$db"; echo "${id}_$i.batch|CANCELLED||7.9G" >> "$db"; continue
+		fi
+		SLURM_ARRAY_TASK_ID=$i SLURM_CPUS_PER_TASK=$cpus bash "$script" > /dev/null 2>&1
+		rc=$?; st=COMPLETED; ((rc != 0)) && st=FAILED
+		echo "${id}_$i|$st|00:02:0$i|" >> "$db"; echo "${id}_$i.batch|$st||1.${i}G" >> "$db"
+	done
+else
+	SLURM_CPUS_PER_TASK=$cpus bash "$script" > /dev/null 2>&1
+	rc=$?; st=COMPLETED; ((rc != 0)) && st=FAILED
+	echo "$id|$st|00:00:05|" >> "$db"
+fi
+echo "$id"
+"""
+
+STUB_COMPILE = r"""#!/bin/bash
+# stub aseCompile.sh: makes <outDir>/run_aseMatlab.sh unless FAKE_COMPILE_FAIL is set
+[[ -n ${FAKE_COMPILE_FAIL:-} ]] && { echo "stub mcc failed"; exit 1; }
+mkdir -p "$1" && printf '#!/bin/bash\necho compiled\n' > "$1/run_aseMatlab.sh" && chmod +x "$1/run_aseMatlab.sh"
+echo "$1" >> "$(dirname "$1")/builds.txt"
+"""
+
+FAKE_SACCT = r"""#!/bin/bash
+# fake sacct: -j <id> [-X] -o fields (JobID, State, Elapsed, MaxRSS) from the fake sbatch's records
+db=$FAKE_DB; job=""; fields=""; x=0
+while [[ $# -gt 0 ]]; do
+	case $1 in -j) job=$2; shift 2 ;; -o) fields=$2; shift 2 ;; -X) x=1; shift ;; *) shift ;; esac
+done
+grep -E "^${job}(_[0-9]+)?(\.batch)?\|" "$db" | while IFS='|' read -r id st el mr; do
+	[[ $x == 1 && $id == *.batch ]] && continue
+	out=""
+	IFS=',' read -ra F <<< "$fields"
+	for f in "${F[@]}"; do
+		case $f in JobID) v=$id ;; State) v=$st ;; Elapsed) v=$el ;; MaxRSS) v=$mr ;; esac
+		out+="${out:+|}$v"
+	done
+	echo "$out"
+done
+"""
+
+
+class TestSubmit(unittest.TestCase):
+    def setUp(self):
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="asesubmit_test_"))
+        self.repo = os.path.join(self.tmp, "repo")
+        self.data = os.path.join(self.tmp, "ase")
+        os.makedirs(self.data)
+        for d in ("BashFiles", "CoreMatFiles", "Aux_Mat_Functions"):
+            os.makedirs(os.path.join(self.repo, d))
+        shutil.copy(SUBMIT, os.path.join(self.repo, "BashFiles", "aseSubmit.sh"))
+        self.write("repo/BashFiles/asePreProcess.sh", STUB)
+        self.write("repo/BashFiles/aseCompile.sh", STUB_COMPILE)
+        self.mroot = os.path.join(self.tmp, "matlab", "26.1")
+        os.makedirs(self.mroot)
+        self.write("repo/CoreMatFiles/a.m", "% stub\n")
+        self.write("repo/Aux_Mat_Functions/b.m", "% stub\n")
+        self.write("repo/BashFiles/ase_config.json",
+                   '{"pipeline": {"allSubjDir": "%s", "dataList": "datalist_ase"},\n'
+                   ' "slurm": {"account": "yen", "partition": "basic", "runRoot": "slurm", "mailType": "END",\n'
+                   '           "compiled": "auto", "matlabRoot": "%s", "binRoot": "slurm/bin", "maxConcurrent": 0,\n'
+                   '           "maxMatlabJobs": 5, "matlabLicense": "matlab:1",\n'
+                   '           "prep": {"cpus": 2, "mem": "8G", "time": "0-01:00:00"},\n'
+                   '           "finish": {"cpus": 1, "mem": "4G", "time": "0-00:30:00"},\n'
+                   '           "compile": {"cpus": 2, "mem": "8G", "time": "0-00:30:00"}}}\n' % (self.data, self.mroot))
+        self.write("ase/datalist_ase", "#subj cols\nsubjA x\nbad1 x\nwarnC x\n")
+        g = ["git", "-C", self.repo]
+        subprocess.run(g + ["init", "-q"], check=True)
+        subprocess.run(g + ["add", "-A"], check=True)
+        subprocess.run(g + ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"], check=True)
+        for name, body in (("sbatch", FAKE_SBATCH), ("sacct", FAKE_SACCT)):
+            self.write(name, body)
+            os.chmod(os.path.join(self.tmp, name), 0o755)
+        self.env = dict(os.environ, SBATCH=os.path.join(self.tmp, "sbatch"), SACCT=os.path.join(self.tmp, "sacct"),
+                        FAKE_DB=os.path.join(self.tmp, "slurm.db"),
+                        )
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write(self, rel, text):
+        with open(os.path.join(self.tmp, rel), "w") as f:
+            f.write(text)
+
+    def read(self, path):
+        with open(path) as f:
+            return f.read()
+
+    def submit(self, *args, rc=0, **env):
+        e = dict(self.env, **env)
+        r = subprocess.run([BASH, os.path.join(self.repo, "BashFiles", "aseSubmit.sh"), *args],
+                           capture_output=True, text=True, env=e, cwd=self.repo)
+        if rc is not None:
+            self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
+        return r
+
+    def run_dir(self, r):
+        return re.search(r"Run folder: (\S+)", r.stdout).group(1)
+
+    def test_run(self):
+        r = self.submit("preprocess", "--", "--set", "motionQC=true")
+        run = self.run_dir(r)
+        self.assertTrue(run.startswith(os.path.join(self.data, "slurm") + os.sep))
+        self.assertEqual(self.read(os.path.join(run, "subjects.txt")).split(), ["subjA", "bad1", "warnC"])
+        self.assertIn("STUB VERSION 1", self.read(os.path.join(run, "code/BashFiles/asePreProcess.sh")))
+        commit = subprocess.run(["git", "-C", self.repo, "rev-parse", "--short", "HEAD"],
+                                capture_output=True, text=True).stdout.strip()
+        self.assertIn(f"commit {commit}", self.read(os.path.join(run, "COMMIT")))
+        arr = self.read(os.path.join(run, "prep_array.sbatch"))
+        for line in ("--account=yen", "--partition=basic", "--cpus-per-task=2", "--mem=8G", "--array=1-3\n"):
+            self.assertIn(line, arr)
+        self.assertNotIn("--license", arr)                            # compiled MATLAB: no license, no limit
+        self.assertIn("--mail-type=END", self.read(os.path.join(run, "finish.sbatch")))
+        self.assertNotIn("--mail-type", arr)                          # one mail per run, from the final job
+        calls = self.read(os.path.join(self.data, "calls.txt"))
+        self.assertIn("--singleSubjID subjA", calls)
+        self.assertIn("--set motionQC=true", calls)
+        self.assertIn(f"--config {run}/config.json", calls)
+        self.assertIn("--cohortOnly", calls)
+        bins = self.read(os.path.join(self.data, "slurm", "bin", "builds.txt")).split()
+        self.assertEqual(len(bins), 1)                                 # compiled once, by the compile job
+        self.assertIn(f"--set matlabCompiled={bins[0]} --set matlabRuntime={self.mroot}", calls)
+        self.assertIn(f"--dependency=afterany:", self.read(self.env["FAKE_DB"] + ".calls"))
+        # the merged run log and the summary
+        log = os.path.join(self.data, "prepASE_failures_" + os.path.basename(run)[:-5] + ".txt")
+        txt = self.read(log)
+        self.assertIn("+subjA", txt)
+        self.assertIn("+warnC", txt)
+        self.assertNotIn("+bad1", txt)
+        self.assertIn("Failed bad1:\n  - stub failure for bad1", txt)
+        self.assertIn("Warnings for warnC:", txt)
+        summ = self.read(os.path.join(run, "summary.txt"))
+        self.assertRegex(summ, r"subjA\s+done\s+00:02:01\s+1\.1G")
+        self.assertRegex(summ, r"bad1\s+failed\s+\S+\s+\S+\s+stub failure for bad1")
+        self.assertRegex(summ, r"warnC\s+done\s+.*warnings")
+        self.assertIn("2 done, 1 failed or ended early, of 3", summ)
+        self.assertIn("Cohort figure:", summ)
+        # status
+        r = self.submit("status", os.path.basename(run))
+        self.assertRegex(r.stdout, r"COMPLETED\s+2")
+        self.assertRegex(r.stdout, r"FAILED\s+1")
+
+    def test_build_reused_and_matlab_fallback(self):
+        r = self.submit("preprocess", "--subjects", "subjA")
+        self.assertIn("a compile job builds", r.stdout)
+        r = self.submit("preprocess", "--subjects", "subjA")
+        self.assertIn("MATLAB: compiled build", r.stdout)               # same MATLAB code: no new build
+        self.assertEqual(len(self.read(os.path.join(self.data, "slurm", "bin", "builds.txt")).split()), 1)
+        self.assertNotIn("compile=", self.read(os.path.join(self.run_dir(r), "jobs.txt")))
+        r = self.submit("preprocess", "--subjects", "subjA", "--compiled", "no")
+        arr = self.read(os.path.join(self.run_dir(r), "prep_array.sbatch"))
+        self.assertIn("--license=matlab:1", arr)
+        self.assertIn("--array=1-1%5", arr)
+        self.assertNotIn("matlabCompiled", self.read(os.path.join(self.data, "calls.txt")).splitlines()[-2])
+        r = self.submit("preprocess", "--compiled", "no", "--maxConcurrent", "0", rc=1)
+        self.assertIn("needs a --maxConcurrent limit", r.stderr)
+
+    def test_compile_failure_cancels_tasks(self):
+        r = self.submit("preprocess", FAKE_COMPILE_FAIL="1")
+        run = self.run_dir(r)
+        summ = self.read(os.path.join(run, "summary.txt"))
+        self.assertRegex(summ, r"Compile job \d+: FAILED \(the tasks did not run")
+        self.assertRegex(summ, r"subjA\s+ended\s+.*CANCELLED")
+        self.assertIn("0 done, 3 failed or ended early", summ)
+
+    def test_killed_task_and_retry(self):
+        r = self.submit("preprocess", FAKE_SKIP_TASKS="1")
+        run = self.run_dir(r)
+        summ = self.read(os.path.join(run, "summary.txt"))
+        self.assertRegex(summ, r"subjA\s+ended\s+01:00:00\s+7\.9G\s+no result: the task ended early \(TIMEOUT\)")
+        log = os.path.join(self.data, "prepASE_failures_" + os.path.basename(run)[:-5] + ".txt")
+        self.assertIn("Failed subjA:\n  - the SLURM task ended without a result (state TIMEOUT)", self.read(log))
+        r = self.submit("preprocess", "--retry", log)
+        self.assertIn("Retry: 1 of 3 subjects completed", r.stdout)
+        self.assertEqual(self.read(os.path.join(self.run_dir(r), "subjects.txt")).split(), ["subjA", "bad1"])
+
+    def test_snapshot_is_committed_code(self):
+        p = os.path.join(self.repo, "BashFiles", "asePreProcess.sh")
+        self.write("repo/BashFiles/asePreProcess.sh", self.read(p).replace("VERSION 1", "VERSION 2"))
+        r = self.submit("preprocess", "--subjects", "subjA", "--dryRun")
+        self.assertIn("WARNING: the checkout has uncommitted changes", r.stdout)
+        run = self.run_dir(r)
+        self.assertIn("STUB VERSION 1", self.read(os.path.join(run, "code/BashFiles/asePreProcess.sh")))
+        self.assertIn("NOT in this snapshot", self.read(os.path.join(run, "COMMIT")))
+
+    def test_dry_run_submits_nothing(self):
+        r = self.submit("preprocess", "--subjects", "subjA,warnC", "--cpus", "4", "--mail", "NONE", "--dryRun")
+        run = self.run_dir(r)
+        self.assertIn("Dry run: nothing submitted", r.stdout)
+        self.assertFalse(os.path.exists(self.env["FAKE_DB"] + ".calls"))
+        self.assertFalse(os.path.exists(os.path.join(run, "jobs.txt")))
+        self.assertIn("--cpus-per-task=4", self.read(os.path.join(run, "prep_array.sbatch")))
+        self.assertNotIn("--mail-type", self.read(os.path.join(run, "finish.sbatch")))
+        r = self.submit("status", os.path.basename(run), rc=1)
+        self.assertIn("not submitted", r.stderr)
+
+    def test_options_set_by_submit_refused(self):
+        r = self.submit("preprocess", "--", "--singleSubjID", "x", rc=1)
+        self.assertIn("is set by aseSubmit.sh", r.stderr)
+        r = self.submit("preprocess", "--mail", "SOMETIMES", rc=1)
+        self.assertIn("--mail must be", r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

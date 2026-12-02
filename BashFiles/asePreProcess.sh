@@ -38,6 +38,7 @@
 # Stages 4-6, 8 and 9 are skipped when segNames is empty.
 
 scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+startDir=$PWD                       # relative --failFile paths are taken from here
 
 # ---------------- defaults (all can be set in the config "pipeline" section) ----------------
 allSubjDir="/autofs/space/guasha_004/users/crbc/yen/ase"
@@ -91,6 +92,8 @@ motionQC=false                       # true: images for checking the correction 
 motionQCDir=motion_qc
 matlabBin=matlab                     # motionMode=anchors runs the decision and report in MATLAB
 matdir=""                            # MATLAB code location (empty = this repository)
+matlabCompiled=""                    # folder of a compiled build (BashFiles/aseCompile.sh): no MATLAB license used
+matlabRuntime=""                     # MATLAB (or Runtime) root of the build's version, for matlabCompiled
 baseName=ase_base.nii.gz
 baseSpinEcho=middle                  # the spin echo that becomes baseName: of repetition 1, 2, ... or middle (the
                                      #     spin echo nearest the middle of the series; frame 45 of 98 with 2 repetitions)
@@ -131,12 +134,13 @@ brainMaskName=ase_brain_mask.nii.gz          # empty = not made
 brainMaskSource=auto                         # auto: the brainmask.mgz entry of fsVolumes (fsrecon) or anat_fs_brain_al_mask.nii.gz (afni)
 brainMaskThresh=0.5                          # brain fraction of an ASE voxel needed to count as brain
 
-pipelineKeys="allSubjDir dataList echo1Col echoSpacing nEchos aseSubjDir rawDataDir dcmIndexFile scannerCode commentScript rawNii pattern_dicomHdr pattern_dteHdr aseProcName motionParamName hdrFileName volregOpts motionMode motionMatName motionApplyInterp baseName baseFrame baseSpinEcho baseAlName anatSource fsSubjDir fsVolumes xventName xventExcludeLabels registerDof regBaseName allineateOpts tformName tformApplyName transferSrcDir transferNames segNames segSuffix qualityMaskNames tissuePosteriorName tissueFracName posteriorNonTissueVols posteriorNVols brainMaskName brainMaskSource brainMaskThresh motionAnchorMaxDTE motionThreshLow motionJumpRule motionJumpThresh motionJumpTransMM motionJumpRotRad motionJumpAction motionThreshHigh motionHighAction motionRepDropFrac motionAnchorMatName motionAnchorParName motionDecisionName frameUseName motionReportName motionCohortReportName motionReportFullReg motionFullMatName motionFullParName motionAfterMatName motionAfterParName motionAfterFullMatName motionAfterFullParName motionQC motionQCDir matlabBin matdir"
+pipelineKeys="allSubjDir dataList echo1Col echoSpacing nEchos aseSubjDir rawDataDir dcmIndexFile scannerCode commentScript rawNii pattern_dicomHdr pattern_dteHdr aseProcName motionParamName hdrFileName volregOpts motionMode motionMatName motionApplyInterp baseName baseFrame baseSpinEcho baseAlName anatSource fsSubjDir fsVolumes xventName xventExcludeLabels registerDof regBaseName allineateOpts tformName tformApplyName transferSrcDir transferNames segNames segSuffix qualityMaskNames tissuePosteriorName tissueFracName posteriorNonTissueVols posteriorNVols brainMaskName brainMaskSource brainMaskThresh motionAnchorMaxDTE motionThreshLow motionJumpRule motionJumpThresh motionJumpTransMM motionJumpRotRad motionJumpAction motionThreshHigh motionHighAction motionRepDropFrac motionAnchorMatName motionAnchorParName motionDecisionName frameUseName motionReportName motionCohortReportName motionReportFullReg motionFullMatName motionFullParName motionAfterMatName motionAfterParName motionAfterFullMatName motionAfterFullParName motionQC motionQCDir matlabBin matdir matlabCompiled matlabRuntime"
 
 # regeneration / logging / retry
 regenNifti=0; regenComments=0; regenHdr=0; regenMotion=0
 regenTransfer=0; regenRegister=0; regenTransform=0
 omitFailLog=0; retryMostRecent=0; retryFromFile=""
+failFileArg=""; cohortOnly=0
 logPrefix="prepASE_failures"
 configFile=""
 
@@ -171,6 +175,12 @@ Regeneration (overwrites; downstream stages are forced too):
 
 Logging / retry:
   --omitFailLog | --retryMostRecent | --retryFromFile <file> | --help
+  --failFile <file>      write the run log (completed subjects, failures) here instead of
+                         <allSubjDir>/prepASE_failures_<timestamp>.txt (aseSubmit.sh: one per subject)
+  --cohortOnly           process no subject: only the cohort motion figure (aseSubmit.sh's final job)
+
+On a SLURM node, AFNI uses the job's cores (OMP_NUM_THREADS = SLURM_CPUS_PER_TASK unless set), and
+MATLAB runs single-threaded when the job has one core. Cluster runs: BashFiles/aseSubmit.sh.
 EOF
 }
 
@@ -255,6 +265,8 @@ while [[ $# -gt 0 ]]; do
 		--regenTransform)  regenTransform=1;  shift ;;
 		--omitFailLog)     omitFailLog=1;     shift ;;
 		--retryMostRecent) retryMostRecent=1; shift ;;
+		--failFile)        need_arg "$@"; failFileArg=$2; shift 2 ;;
+		--cohortOnly)      cohortOnly=1;      shift ;;
 		-h|--help)         usage; exit 0 ;;
 		*)
 			echo "Unknown option: $1" >&2
@@ -262,6 +274,11 @@ while [[ $# -gt 0 ]]; do
 			exit 1 ;;
 	esac
 done
+
+# ---- cores of a SLURM job: AFNI's OpenMP threads; MATLAB single-threaded on one core ----
+if [[ -n ${SLURM_CPUS_PER_TASK:-} ]]; then export OMP_NUM_THREADS=${OMP_NUM_THREADS:-$SLURM_CPUS_PER_TASK}; fi
+matlabOpts=""
+[[ ${SLURM_CPUS_PER_TASK:-} == 1 ]] && matlabOpts="-singleCompThread"
 
 # ---- resolve paths to absolute (script cd's into subject dirs later) ----
 if [[ ! -d $allSubjDir ]]; then echo "Error: allSubjDir not found: $allSubjDir" >&2; exit 1; fi
@@ -364,6 +381,20 @@ file_md5() {
 }
 # json_str <file> <key>: value of a top-level "key": "string" line (as written by this script)
 mq() { local sq="'"; printf '%s' "${1//$sq/$sq$sq}"; }   # MATLAB single-quoted string content
+# json_s <text>: a JSON string; json_n <number>: a JSON number (".5" -> "0.5")
+json_s() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; s=${s//$'\n'/\\n}; printf '"%s"' "$s"; }
+json_n() { local v=$1; [[ $v == .* ]] && v="0$v"; printf '%s' "$v"; }
+matlab_label() { if [[ -n $matlabCompiled ]]; then printf 'compiled build %s' "$matlabCompiled"; else printf '%s' "$matlabBin"; fi; }
+# run_matlab <entry> <args.json> <log>: one MATLAB step (CoreMatFiles/aseMatlab.m), output to the log;
+# the compiled build when matlabCompiled is set (its cache in the job's temporary folder), else MATLAB
+run_matlab() {
+	if [[ -n $matlabCompiled ]]; then
+		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="${TMPDIR:-/tmp}/mcr_cache_$$" \
+			"$matlabCompiled/run_aseMatlab.sh" "$matlabRuntime" "$1" "$2" > "$3" 2>&1
+	else
+		"$matlabBin" $matlabOpts -batch "addpath(genpath('$(mq "$matdir/CoreMatFiles")'), genpath('$(mq "$matdir/Aux_Mat_Functions")')); aseMatlab('$1', '$(mq "$2")')" > "$3" 2>&1
+	fi
+}
 json_str() { sed -n "s/^[[:space:]]*\"$2\"[[:space:]]*:[[:space:]]*\"\(.*\)\"[[:space:]]*,\{0,1\}[[:space:]]*$/\1/p" "$1" | head -n 1; }
 
 # motion_frames <header>: frame layout of echo 1 from the combined header (first echo entry):
@@ -545,7 +576,11 @@ if [[ $motionMode == anchors ]]; then
 	if [[ ! -e $matdir/CoreMatFiles/aseMotionDecide.m ]]; then
 		echo "Error: matdir has no CoreMatFiles/aseMotionDecide.m: $matdir" >&2; exit 1
 	fi
-	if ! command -v "$matlabBin" > /dev/null 2>&1; then
+	if [[ -n $matlabCompiled ]]; then
+		[[ -x $matlabCompiled/run_aseMatlab.sh ]] || { echo "Error: matlabCompiled has no run_aseMatlab.sh: $matlabCompiled" >&2; exit 1; }
+		[[ -d $matlabRuntime ]] || { echo "Error: matlabRuntime (the build's MATLAB or Runtime root) not found: '$matlabRuntime'" >&2; exit 1; }
+		echo "MATLAB steps: compiled build $matlabCompiled (runtime $matlabRuntime)"
+	elif ! command -v "$matlabBin" > /dev/null 2>&1; then
 		found=""
 		[[ $matlabBin == matlab ]] && found=$(ls -1d /Applications/MATLAB_R*.app/bin/matlab 2>/dev/null | sort | tail -n 1)
 		if [[ -n $found && -x $found ]]; then
@@ -1242,27 +1277,21 @@ stage_motion_anchors() {
 	local T=$subjBase/$tmp full=false bfUsed=0
 	[[ $motionReportFullReg == true ]] && full=true
 	[[ -e $baseStampName ]] && bfUsed=$(sed -n 's/^frame=\([0-9]*\).*/\1/p' "$baseStampName")
-	cat > "$T/motion.m" <<-MAT
-	addpath(genpath('$(mq "$matdir/CoreMatFiles")'), genpath('$(mq "$matdir/Aux_Mat_Functions")'));
-	R = aseMotionDecide('hdrFile','$(mq "$subjBase/$hdrFileName")', 'baseFile','$(mq "$subjBase/$baseName")', ...
-	    'maskFile','$(mq "$mask")', 'maskLabel','$(mq "$maskLabel")', ...
-	    'anchorMatFile','$(mq "$subjBase/$motionAnchorMatName")', 'anchorParFile','$(mq "$subjBase/$motionAnchorParName")', ...
-	    'anchors',[$mfAnchors], 'baseFrame',${bfUsed:-0}, 'anchorMaxDTE',$motionAnchorMaxDTE, 'threshLow',$motionThreshLow, ...
-	    'jumpRule','$motionJumpRule', 'jumpThresh',$motionJumpThresh, 'jumpTransMM',$motionJumpTransMM, ...
-	    'jumpRotRad',$motionJumpRotRad, 'jumpAction','$motionJumpAction', 'threshHigh',$motionThreshHigh, ...
-	    'highAction','$motionHighAction', 'repDropFrac',$motionRepDropFrac, 'applyInterp','$motionApplyInterp', ...
-	    'volregOpts','$(mq "$volregOpts")', 'sigA','$(mq "$sigA")', 'sigB','$(mq "$sigB")', 'reason','$(mq "$motionWhy")', ...
-	    'schema',$motionSchema, 'outMat','$(mq "$T/mat.1D")', 'outPar','$(mq "$T/par.1D")', ...
-	    'outUse','$(mq "$T/use.1D")', 'outDecision','$(mq "$T/decision.json")');
-	save('$(mq "$T/R.mat")', 'R');
-	L = @(v) strjoin(string(v(:)'), ',');
-	fid = fopen('$(mq "$T/result.txt")', 'w');
-	fprintf(fid, 'decision=%s\nmetric=%.4f\nworstFrame=%d\nnExcluded=%d\nexcluded=%s\njumpFrames=%s\nhighFrames=%s\nrepDropped=%s\n', ...
-	    R.decision, R.metric, R.worstFrame, numel(R.excluded), L(R.excluded), L(find(R.flagJump)-1), L(find(R.flagHigh)-1), L(R.repDropped));
-	fclose(fid);
-	MAT
-	if ! "$matlabBin" -batch "run('$(mq "$T/motion.m")')" > "$T/matlab.log" 2>&1 || [[ ! -s $T/result.txt ]]; then
-		procErr+="  - motion decision in MATLAB failed ($matlabBin; log below). To preprocess without MATLAB, set motionMode=echo1.${nl}$(tail -n 15 "$T/matlab.log" | sed 's/^/      /')${nl}"
+	cat > "$T/decide.json" <<-JSON
+	{"hdrFile": $(json_s "$subjBase/$hdrFileName"), "baseFile": $(json_s "$subjBase/$baseName"),
+	 "maskFile": $(json_s "$mask"), "maskLabel": $(json_s "$maskLabel"),
+	 "anchorMatFile": $(json_s "$subjBase/$motionAnchorMatName"), "anchorParFile": $(json_s "$subjBase/$motionAnchorParName"),
+	 "anchors": [$mfAnchors], "baseFrame": ${bfUsed:-0}, "anchorMaxDTE": $(json_n "$motionAnchorMaxDTE"),
+	 "threshLow": $(json_n "$motionThreshLow"), "jumpRule": $(json_s "$motionJumpRule"), "jumpThresh": $(json_n "$motionJumpThresh"),
+	 "jumpTransMM": $(json_n "$motionJumpTransMM"), "jumpRotRad": $(json_n "$motionJumpRotRad"), "jumpAction": $(json_s "$motionJumpAction"),
+	 "threshHigh": $(json_n "$motionThreshHigh"), "highAction": $(json_s "$motionHighAction"), "repDropFrac": $(json_n "$motionRepDropFrac"),
+	 "applyInterp": $(json_s "$motionApplyInterp"), "volregOpts": $(json_s "$volregOpts"), "sigA": $(json_s "$sigA"),
+	 "sigB": $(json_s "$sigB"), "reason": $(json_s "$motionWhy"), "schema": $motionSchema,
+	 "outMat": $(json_s "$T/mat.1D"), "outPar": $(json_s "$T/par.1D"), "outUse": $(json_s "$T/use.1D"),
+	 "outDecision": $(json_s "$T/decision.json"), "outR": $(json_s "$T/R.mat"), "outResult": $(json_s "$T/result.txt")}
+	JSON
+	if ! run_matlab motionDecide "$T/decide.json" "$T/matlab.log" || [[ ! -s $T/result.txt ]]; then
+		procErr+="  - motion decision in MATLAB failed ($(matlab_label); log below). To preprocess without MATLAB, set motionMode=echo1.${nl}$(grep -v '^ *$' "$T/matlab.log" | tail -n 15 | sed 's/^/      /')${nl}"
 		rm -rf "$tmp"; return 1
 	fi
 	res=$(cat "$T/result.txt")
@@ -1298,17 +1327,16 @@ stage_motion_anchors() {
 
 	# ---- the report, drawn once the corrected images exist (it registers them again) ----
 	if [[ -n $motionReportName ]]; then
-		cat > "$T/report.m" <<-MAT
-		addpath(genpath('$(mq "$matdir/CoreMatFiles")'), genpath('$(mq "$matdir/Aux_Mat_Functions")'));
-		load('$(mq "$T/R.mat")', 'R');
-		motionReport('$(mq "$subjBase")', 'decision', R, 'showFullReg', $full, 'outFile', '$(mq "$subjBase/$motionReportName")', ...
-		    'volregOpts','$(mq "$volregOpts")', 'procName','$(mq "$(subst_echo "$aseProcName" 1)")', ...
-		    'fullMatName','$(mq "$motionFullMatName")', 'fullParName','$(mq "$motionFullParName")', ...
-		    'afterMatName','$(mq "$motionAfterMatName")', 'afterParName','$(mq "$motionAfterParName")', ...
-		    'afterFullMatName','$(mq "$motionAfterFullMatName")', 'afterFullParName','$(mq "$motionAfterFullParName")');
-		MAT
-		if ! "$matlabBin" -batch "run('$(mq "$T/report.m")')" > "$T/report.log" 2>&1; then
-			procErr+="  - motion report in MATLAB failed ($matlabBin; log below)${nl}$(tail -n 15 "$T/report.log" | sed 's/^/      /')${nl}"
+		cat > "$T/report.json" <<-JSON
+		{"sessDir": $(json_s "$subjBase"), "decisionMat": $(json_s "$T/R.mat"), "showFullReg": $full,
+		 "outFile": $(json_s "$subjBase/$motionReportName"), "volregOpts": $(json_s "$volregOpts"),
+		 "procName": $(json_s "$(subst_echo "$aseProcName" 1)"),
+		 "fullMatName": $(json_s "$motionFullMatName"), "fullParName": $(json_s "$motionFullParName"),
+		 "afterMatName": $(json_s "$motionAfterMatName"), "afterParName": $(json_s "$motionAfterParName"),
+		 "afterFullMatName": $(json_s "$motionAfterFullMatName"), "afterFullParName": $(json_s "$motionAfterFullParName")}
+		JSON
+		if ! run_matlab motionReport "$T/report.json" "$T/report.log"; then
+			procErr+="  - motion report in MATLAB failed ($(matlab_label); log below)${nl}$(grep -v '^ *$' "$T/report.log" | tail -n 15 | sed 's/^/      /')${nl}"
 			rm -rf "$tmp"; return 1
 		fi
 	fi
@@ -1534,6 +1562,7 @@ else
 	subjlist=("$singleSubjID")
 fi
 nsubj=${#subjlist[@]}
+if ((cohortOnly == 1)); then subjlist=(); nsubj=0; omitFailLog=1; fi
 
 retryFile=""
 if ((retryMostRecent == 1)); then
@@ -1558,8 +1587,10 @@ if [[ -n $retryFile ]]; then
 	for subj in "${completedSubjs[@]}"; do printf '  - %s\n' "$subj"; done
 fi
 
-failFile="$allSubjDir/${logPrefix}_${runTimestamp}.txt"
+failFile=${failFileArg:-"$allSubjDir/${logPrefix}_${runTimestamp}.txt"}
+[[ $failFile == /* ]] || failFile="$startDir/$failFile"
 if ((omitFailLog == 0)); then
+	mkdir -p "$(dirname "$failFile")" || { echo "Error: cannot create the folder of $failFile" >&2; exit 1; }
 	echo "Run started: $(date)" > "$failFile"
 	echo "Completed subjects:" >> "$failFile"
 fi
@@ -1611,19 +1642,17 @@ echo "=================================================="
 echo "Done: $nok succeeded, $nfail failed/skipped."
 # cohort motion figure (every subject in the data list that has a decision file); a failure here
 # is only reported: the subjects themselves are done
-if [[ $motionMode == anchors && -n $motionCohortReportName ]] && ((nsubj > 1)); then
-	cohortD=$(mktemp -d "${TMPDIR:-/tmp}/aseMotionCohort.XXXXXX")     # MATLAB script names cannot contain dots
-	cohortM=$cohortD/motion_cohort_job
-	cat > "$cohortM.m" <<-MAT
-	addpath(genpath('$(mq "$matdir/CoreMatFiles")'), genpath('$(mq "$matdir/Aux_Mat_Functions")'));
-	motionCohortReport('$(mq "$allSubjDir")', 'dataList', '$(mq "$dataList")', 'aseSubjDir', '$(mq "$aseSubjDir")', ...
-	    'decisionName', '$(mq "$motionDecisionName")', 'outFile', '$(mq "$allSubjDir/$motionCohortReportName")');
-	MAT
-	if "$matlabBin" -batch "run('$(mq "$cohortM.m")')" > "$cohortM.log" 2>&1; then
+if [[ $motionMode == anchors && -n $motionCohortReportName ]] && ((nsubj > 1 || cohortOnly == 1)); then
+	cohortD=$(mktemp -d "${TMPDIR:-/tmp}/aseMotionCohort.XXXXXX")
+	cat > "$cohortD/cohort.json" <<-JSON
+	{"allSubjDir": $(json_s "$allSubjDir"), "dataList": $(json_s "$dataList"), "aseSubjDir": $(json_s "$aseSubjDir"),
+	 "decisionName": $(json_s "$motionDecisionName"), "outFile": $(json_s "$allSubjDir/$motionCohortReportName")}
+	JSON
+	if run_matlab motionCohort "$cohortD/cohort.json" "$cohortD/cohort.log"; then
 		echo "Cohort motion report: $allSubjDir/$motionCohortReportName (and .csv)"
 		rm -rf "$cohortD"
 	else
-		echo "Warning: cohort motion report failed (log: $cohortM.log)" >&2
+		echo "Warning: cohort motion report failed (log: $cohortD/cohort.log)" >&2
 	fi
 fi
 if ((nfail > 0)); then printf '\nFailure summary:\n%s' "$failLog"; fi

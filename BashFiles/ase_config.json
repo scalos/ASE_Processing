@@ -21,14 +21,14 @@
     "motionMatName": "ase_e1_mc_mat.aff12.1D",
     "motionApplyInterp": "wsinc5",
     "motionAnchorMaxDTE": 8,
-    "motionThreshLow": 0.3,
+    "motionThreshLow": 0,
     "motionJumpRule": "displacement",
     "motionJumpThresh": 0.5,
     "motionJumpTransMM": 2,
     "motionJumpRotRad": 0.04,
-    "motionJumpAction": "exclude",
-    "motionThreshHigh": 1.0,
-    "motionHighAction": "exclude",
+    "motionJumpAction": "correct",
+    "motionThreshHigh": 3,
+    "motionHighAction": "correct",
     "motionRepDropFrac": 0.5,
     "motionAnchorMatName": "ase_e1_mc_anchor_mat.aff12.1D",
     "motionAnchorParName": "ase_e1_mc_anchor.1D",
@@ -136,5 +136,20 @@
       "useR2PEcho": false,
       "r2pEcho_pMax": 0.01
     }
+  },
+  "slurm": {
+    "account": "yen",
+    "partition": "basic",
+    "runRoot": "slurm",
+    "mailType": "END",
+    "compiled": "auto",
+    "matlabRoot": "/usr/pubsw/common/matlab/26.1",
+    "binRoot": "slurm/bin",
+    "maxConcurrent": 0,
+    "maxMatlabJobs": 5,
+    "matlabLicense": "matlab:1",
+    "prep": {"cpus": 4, "mem": "8G", "time": "0-01:00:00"},
+    "finish": {"cpus": 1, "mem": "4G", "time": "0-00:30:00"},
+    "compile": {"cpus": 2, "mem": "8G", "time": "0-00:30:00"}
   }
 }

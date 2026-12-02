@@ -92,6 +92,20 @@ function testBaseFrameRecorded(tc)
     J = jsondecode(fileread('d5.json'));  tc.verifyEqual(J.baseFrame, 5);
 end
 
+function testEntryPointWithJsonArguments(tc)
+    % asePreProcess.sh calls the decision through aseMatlab with a JSON file: same result as a direct call
+    A = struct('hdrFile','ase_hdr.json','baseFile','base.nii','maskFile','mask.nii', ...
+        'anchorMatFile','amat.1D','anchorParFile','apar.1D','anchorMaxDTE',1,'anchors',[0 4 5 9], ...
+        'threshLow',0.05,'reason','','outR','R.mat','outResult','result.txt');
+    fid = fopen('args.json','w');  fprintf(fid, '%s', jsonencode(A));  fclose(fid);
+    aseMatlab('motionDecide', 'args.json');
+    S = load('R.mat');  r = decide('threshLow', 0.05);
+    tc.verifyEqual(S.R.D, r.D);  tc.verifyEqual(S.R.decision, r.decision);
+    txt = fileread('result.txt');
+    tc.verifyNotEmpty(regexp(txt, ['decision=' r.decision], 'once'));
+    tc.verifyError(@() aseMatlab('nope', 'args.json'), ?MException);
+end
+
 % ---------- jump rule 'parameters' (An's lab: per-parameter change between anchors) ----------
 
 function r = decideWith(tc, mats, pars, varargin)
