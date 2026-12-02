@@ -70,6 +70,50 @@ Status: **implemented and merged (2026-11-30)**; `motionMode=anchors` is the def
      - Forced limits (0.1 mm / 0.001 rad): 9 anchor intervals flagged (6 by rotation, 3 by translation), 36 frames excluded; the report labels each bar by the limit hit. Back to the defaults: the raw frames are copied again (identical voxel data).
      - The cohort report reads decision files with and without the new fields (older ones: NaN in the new CSV columns).
 
+## Feedback from the motion presentation (2026-12-01), built 2026-12-02
+
+Three requests from the meeting, built on branch `motion-feedback` and checked on a copy of bch046 (`testData`).
+
+### 1. Displacement after correction, in the report
+
+The top panel of `motion_report.png` now also shows what is left after correction (decision `correct` only; otherwise the key says no correction was applied):
+
+- **Green squares:** the corrected anchor frames (`ase_e1_proc`) registered to the base again with the same `3dvolreg` (`ase_e1_mc_after*.1D`, seconds). By construction this is close to zero: the correction applies exactly the transforms estimated at the anchors, so the curve checks that the correction was applied and shows the resampling and registration floor. It cannot judge the interpolated frames between anchors.
+- **Green dots** (`motionReportFullReg=true`): every corrected frame registered (about 2 min), next to the grey every-frame registration of the raw data. Both read some ASE contrast as motion, so the gap between grey and green is what the correction changed at each frame.
+
+bch046 (base at frame 45, correction forced with `motionThreshLow=0`): at the anchors, up to 0.22 voxels before and at most 0.017 after (median 0.006). Every sweep frame: median 0.197 voxels before, 0.141 after (repetition 1: 0.238 → 0.143; repetition 2: 0.172 → 0.136). What stays after correction is mostly ASE contrast that registration reads as motion, so 0.14 voxels is roughly this method's floor here, not motion that was missed.
+
+### 2. Comparing raw and corrected volumes in fsleyes
+
+With `motionQC=true`, stage 7 writes `session_ase/motion_qc/` (outputs.md): echo 1 raw (`_raw`) and corrected (`_mc`) as the anchor frames (4D), their standard deviation, and, with two repetitions, each sweep frame of repetition 2 minus the same frame of repetition 1 (same dTE, so only motion and noise are left) and its RMS. Motion shows as bright rims at the brain edge and the ventricles, which should fade after correction. The non-anchor frames are not useful to compare by eye: their contrast changes far more than the motion.
+
+From `session_ase`:
+
+```bash
+# one map per condition: flick between the two top overlays (or use the opacity slider)
+fsleyes ase_base.nii.gz \
+  motion_qc/repdiff_rms_raw.nii.gz -cm hot -dr 0 60 \
+  motion_qc/repdiff_rms_mc.nii.gz  -cm hot -dr 0 60 \
+  ase_brain_mask.nii.gz -ot mask -o -mc 0 1 1
+
+# the anchor frames as movies against the brain-mask outline: raw jitters, corrected stays put
+fsleyes motion_qc/anchors_raw.nii.gz motion_qc/anchors_mc.nii.gz ase_brain_mask.nii.gz -ot mask -o -mc 1 0 0
+```
+
+`anchors_std_*` reads the same way as `repdiff_rms_*`. Display ranges are a starting point: the brain mean of `repdiff_rms` is about 20 on bch046. Whether fsleyes steps two 4D overlays together when they are linked in the overlay list has not been checked; otherwise set the volume of each.
+
+bch046 (base at frame 45, corrected), brain means: repetition-difference RMS 22.9 raw → 20.1 corrected (−12%), anchor standard deviation 22.9 → 21.7 (−5%).
+
+### 3. Choice of the spin echo used as `ase_base`
+
+New setting `baseSpinEcho`: the spin echo of repetition 1, 2, … or `middle` (the spin echo nearest the middle of the series). It sits next to `baseFrame`, which still takes any frame; setting both is an error. With 2 repetitions the spin echoes are frames 0 and 45 of 98, so `middle` is frame 45, and slow drift is split around the base instead of growing from frame 0.
+
+- `ase_base_settings.txt` records the frame the base was made from. A change rebuilds `ase_base` and forces everything that depends on it: registration to the anatomy, brain mask, motion (anchors, decision, report, QC images), segmentations and quality masks. Asking for the same frame another way (`middle` → `2`) redoes nothing. Bases made before this was recorded are taken as frame 0. Reconverting echo 1 now also rebuilds the base (before, the old base was kept).
+- The decision file records `baseFrame`, and the report marks it and labels the axis "displacement from the base". Displacements, `motionThreshLow` and `motionThreshHigh` are all relative to the base, so a new base means a new calibration: stage 1 of the calibration sweep is rerun with it.
+- bch046 with the base at frame 45: the largest anchor displacement is 0.22 voxels at frame 5 (0.24 at frame 55 with the base at frame 0).
+
+**Checks:** a run with the defaults recorded the existing base as frame 0 and redid nothing else; `baseSpinEcho=middle` rebuilt the base from frame 45 and redid stages 5–9; a rerun, and `baseSpinEcho=2`, skip; `baseSpinEcho=3` (2 repetitions), `baseSpinEcho=first` and `baseFrame=5` with `baseSpinEcho=2` stop with a clear message. A first version reused the every-frame registration made against the old base; it is now removed whenever the anchors are registered again. MATLAB tests: 66 pass (one new: the base frame is recorded and does not change the displacements).
+
 ## Evaluation on bch046 (2026-11-30)
 
 The test session was brought up to date first (`fsrecon` anatomy and registration, brain mask from `brainmask.mgz`, `motionMode=anchors`; the previous motion and registration files are kept in `testData/scratch/pre_motion_bch046/`). Its decision: **no correction** (0.238 voxels). Three versions of the same session, identical registration, fitted with the same settings (config defaults, stacked repetitions, quality mask and all diagnostics, ROI statistics):

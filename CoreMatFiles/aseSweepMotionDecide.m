@@ -60,7 +60,8 @@ function T = aseSweepMotionDecide(allSubjDir, subjects, tag, motionFile, opts)
                 'no brain mask file recorded in the session decision (%s)', mask);
             R = aseMotionDecide('hdrFile', F(opts.hdrFileName), 'baseFile', F(opts.baseName), 'maskFile', F(mask), ...
                 'maskLabel', mask, 'anchorMatFile', F(opts.motionAnchorMatName), 'anchorParFile', F(opts.motionAnchorParName), ...
-                'anchors', J.anchorFrames(:)', 'anchorMaxDTE', J.settings.anchorMaxDTE_ms, dset{:}, ...
+                'anchors', J.anchorFrames(:)', 'baseFrame', getfieldOr(J, 'baseFrame', 0), ...
+                'anchorMaxDTE', J.settings.anchorMaxDTE_ms, dset{:}, ...
                 'volregOpts', char(string(J.settings.volregOpts)), 'schema', 2, 'reason', ['sweep condition ' tag], ...
                 'outUse', F(['ase_frame_use_' tag '.1D']), 'outDecision', F(['ase_motion_decision_' tag '.json']));
             h = jsondecode(fileread(F(opts.hdrFileName)));
@@ -105,4 +106,9 @@ function M = readKV(f)
         'motionJumpAction','motionThreshHigh','motionHighAction','motionRepDropFrac','motionApplyInterp'};
     miss = need(~isfield(M, need));
     assert(isempty(miss), '%s lacks: %s', f, strjoin(miss, ', '));
+end
+
+function v = getfieldOr(S, f, d)
+    % S.f if present (decision files from before a field was recorded lack it), else d
+    if isfield(S, f), v = S.(f); else, v = d; end
 end

@@ -16,8 +16,14 @@ function R = motionReport(sessDir, opts)
 % showFullReg: also register every echo-1 frame (about 2 min) and draw it in grey, to show how much
 % of the per-frame estimate is ASE contrast. The result is saved in the session
 % (ase_e1_mc_full_mat.aff12.1D, ase_e1_mc_full.1D) and reused.
+% After correction (decision 'correct'): the corrected anchor frames (ase_e1_proc) are registered to
+% the base again and drawn in green: what motion is left at the anchors (close to zero by
+% construction: it checks that the correction was applied, plus the resampling floor). With
+% showFullReg, every corrected frame is registered too and drawn next to the grey points: both
+% read some contrast as motion, so the gap between them is what the correction changed at every
+% frame. Saved in the session (ase_e1_mc_after*.1D) and reused while newer than ase_e1_proc.
 %
-% Panels: displacement from frame 0 (thresholds; high frames marked), jumps between consecutive
+% Panels: displacement from the base frame (thresholds; high frames marked), jumps between consecutive
 % anchors (jump threshold; in-motion intervals shaded), frame use (one cell per frame), the six
 % motion parameters, the displacement map at the largest-motion frame, and the decision.
 % Needs AFNI only when it has to register (no session outputs, or showFullReg without saved files).
@@ -46,6 +52,11 @@ function R = motionReport(sessDir, opts)
         opts.maskName (1,:) char = 'ase_brain_mask.nii.gz'
         opts.fullMatName (1,:) char = 'ase_e1_mc_full_mat.aff12.1D'
         opts.fullParName (1,:) char = 'ase_e1_mc_full.1D'
+        opts.procName (1,:) char = 'ase_e1_proc.nii.gz'
+        opts.afterMatName (1,:) char = 'ase_e1_mc_after_mat.aff12.1D'
+        opts.afterParName (1,:) char = 'ase_e1_mc_after.1D'
+        opts.afterFullMatName (1,:) char = 'ase_e1_mc_after_full_mat.aff12.1D'
+        opts.afterFullParName (1,:) char = 'ase_e1_mc_after_full.1D'
     end
     F = @(f) fullfile(sessDir, f);
     h = jsondecode(fileread(F('ase_hdr.json')));
@@ -80,13 +91,26 @@ function R = motionReport(sessDir, opts)
         full.P = Pf(:, 2:7);
     end
 
+    % ---------- after correction: corrected frames registered to the base again ----------
+    after = struct('Da', [], 'Df', []);
+    proc = F(opts.procName);
+    if strcmp(R.decision, 'correct') && isfile(proc)
+        after.Da = afterReg(F(opts.afterMatName), F(opts.afterParName), proc, R.anchors, opts.volregOpts, ...
+            F('ase_base.nii.gz'), R.maskFile, subj, 'anchor');
+        if opts.showFullReg
+            after.Df = afterReg(F(opts.afterFullMatName), F(opts.afterFullParName), proc, [], opts.volregOpts, ...
+                F('ase_base.nii.gz'), R.maskFile, subj, 'every');
+            assert(numel(after.Df) == R.nFrames, '%s: %d rows, expected %d.', opts.afterFullMatName, numel(after.Df), R.nFrames);
+        end
+    end
+
     % ---------- displacement map at the worst frame ----------
     base = double(niftiread(F('ase_base.nii.gz')));  ii = niftiinfo(F('ase_base.nii.gz'));  A = niftiAffine(ii.raw);
     mask = niftiread(R.maskFile) > 0;
     [~, dv] = dispPerFrame(R.matInterp(R.worstFrame+1,:), R.maskFile, F('ase_base.nii.gz'));
     dMap = nan(size(mask));  dMap(mask) = dv;
 
-    drawFigure(R, full, dMap, base, mask, A, TR, subj, opts.outFile);
+    drawFigure(R, full, after, dMap, base, mask, A, TR, subj, opts.outFile);
 end
 
 %% ===================== the decision when none was passed in =====================
@@ -105,6 +129,7 @@ function R = decideHere(sessDir, opts)
         end
         am = F(opts.anchorMatName);  ap = F(opts.anchorParName);
         [mask, label] = pickMask(sessDir, opts, J.brainMask);
+        bf = baseFrameOf(sessDir);  if isfield(J, 'baseFrame'), bf = J.baseFrame; end
     else
         cfg = {'anchorMaxDTE', opts.anchorMaxDTE, 'threshLow', opts.threshLow, 'jumpThresh', opts.jumpThresh, ...
                'jumpAction', opts.jumpAction, 'threshHigh', opts.threshHigh, 'highAction', opts.highAction, ...
@@ -118,9 +143,35 @@ function R = decideHere(sessDir, opts)
         afni('3dvolreg %s -base %s -dfile %s -1Dmatrix_save %s -prefix NULL "%s[%s]"', opts.volregOpts, ...
             q(F('ase_base.nii.gz')), q(ap), q(am), F(sprintf('ase_%s.nii', e.series)), strjoin(string(an), ','));
         [mask, label] = pickMask(sessDir, opts, '');
+        bf = baseFrameOf(sessDir);
     end
     R = aseMotionDecide('hdrFile', F('ase_hdr.json'), 'baseFile', F('ase_base.nii.gz'), 'maskFile', mask, ...
-        'maskLabel', label, 'anchorMatFile', am, 'anchorParFile', ap, cfg{:});
+        'maskLabel', label, 'anchorMatFile', am, 'anchorParFile', ap, 'baseFrame', bf, cfg{:});
+end
+
+function b = baseFrameOf(sessDir)
+    % the frame ase_base was made from, as asePreProcess.sh recorded it (before that: always frame 0)
+    b = 0;  f = fullfile(sessDir, 'ase_base_settings.txt');
+    if isfile(f)
+        t = regexp(fileread(f), 'frame=(\d+)', 'tokens', 'once');
+        if ~isempty(t), b = str2double(t{1}); end
+    end
+end
+
+function D = afterReg(matF, parF, proc, frames, volregOpts, baseF, maskFile, subj, what)
+    % displacement left after correction: the corrected frames (all, or the 0-based list) registered
+    % to the base again; reused while newer than the corrected images
+    p = dir(proc);  m = dir(matF);
+    if isempty(m) || m.datenum < p.datenum || ~isfile(parF)
+        fprintf('[%s] registering %s corrected frame to the base for the report (%s)\n', subj, what, matF);
+        src = q(proc);
+        if ~isempty(frames), src = sprintf('"%s[%s]"', proc, strjoin(string(frames(:)'), ',')); end
+        afni('3dvolreg %s -base %s -dfile %s -1Dmatrix_save %s -prefix NULL %s', volregOpts, ...
+            q(baseF), q(parF), q(matF), src);
+    end
+    M = readRows(matF, 12);
+    if ~isempty(frames), assert(size(M,1) == numel(frames), '%s: %d rows, expected %d anchors.', matF, size(M,1), numel(frames)); end
+    D = dispPerFrame(M, maskFile, baseF);
 end
 
 function [mask, label] = pickMask(sessDir, opts, recorded)
@@ -136,11 +187,13 @@ function [mask, label] = pickMask(sessDir, opts, recorded)
 end
 
 %% ===================== figure =====================
-function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
+function drawFigure(R, full, after, dMap, base, mask, A, TR, subj, file)
     C.int = [42 120 214]/255;  C.full = [150 149 145]/255;  C.ink = [11 11 11]/255;  C.ink2 = [82 81 78]/255;
     C.shade = [0.95 0.95 0.94];  C.jump = [230 159 0]/255;  C.high = [214 69 65]/255;  C.rep = [0.45 0.45 0.45];
+    C.after = [0 158 115]/255;  C.afterFull = [128 205 175]/255;
     nF = R.nFrames;  fr = (0:nF-1)';  an = R.anchors(:);  zs = R.zShimInds(:);  s = R.settings;
-    hasFull = ~isempty(full.D);
+    hasFull = ~isempty(full.D);  hasAfter = ~isempty(after.Da);  hasAfterFull = ~isempty(after.Df);
+    bf = 0;  if isfield(R, 'baseFrame'), bf = R.baseFrame; end
     f = figure('Visible','off','Color','w','Units','pixels','Position',[0 0 1700 1650]);
     f.Renderer = 'painters';        % same output with or without a display (software OpenGL clips markers/labels)
     rowPos = {[0.01 0.555 0.98 0.415], [0.01 0.30 0.98 0.24], [0.01 0.01 0.98 0.275]};
@@ -150,13 +203,13 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
     % Fixed positions (figure units) and plain-text threshold labels in a right margin: on the
     % cluster (Linux, no display) yyaxis labels and automatic layout rendered clipped.
     L = 0.065;  W = 0.80;                              % plot area; threshold labels to its right
-    pos = struct('D', [L 0.812 W 0.116], 'Dkey', [L 0.930 W 0.036], 'J', [L 0.714 W 0.076], 'flag', [L 0.672 W 0.030], ...
+    pos = struct('D', [L 0.812 W 0.104], 'Dkey', [L 0.918 W 0.050], 'J', [L 0.714 W 0.076], 'flag', [L 0.672 W 0.030], ...
                  'act', [L 0.630 W 0.030], 'leg', [L 0.552 W 0.034]);
     inMotion = intervals(R.flagJump);                 % [first last] frame runs (0-based)
 
-    % --- displacement from frame 0 ---
+    % --- displacement from the base frame ---
     ax = axes(f, 'Position', pos.D);  hold(ax, 'on');
-    yTop = max([R.D; s.threshHigh*1.15; full.D]);  yl = [0 1.08*yTop];
+    yTop = max([R.D; s.threshHigh*1.15; full.D; after.Da; after.Df]);  yl = [0 1.08*yTop];
     zband(ax, zs, yl, C);  runBands(ax, inMotion, yl, C.jump);
     for t = [s.threshLow s.threshHigh]
         plot(ax, [-1 nF], [t t], '--', 'Color', C.ink2, 'LineWidth', 0.75, 'HandleVisibility', 'off');
@@ -165,19 +218,29 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
         plot(ax, fr, full.D, 'o', 'Color', C.full, 'MarkerSize', 4, 'LineWidth', 1, ...
             'DisplayName', 'every frame registered (contrast partly read as motion)');
     end
+    if hasAfterFull
+        plot(ax, fr, after.Df, '.', 'Color', C.afterFull, 'MarkerSize', 11, 'HandleVisibility', 'off');
+    end
     plot(ax, fr, R.D, '-', 'Color', C.int, 'LineWidth', 2, ...
         'DisplayName', sprintf('anchors (dTE \\leq %g ms) + interpolation', s.anchorMaxDTE));
     plot(ax, fr(an+1), R.D(an+1), 'o', 'MarkerFaceColor', C.int, 'MarkerEdgeColor', 'w', ...
         'MarkerSize', 8, 'LineWidth', 1.5, 'DisplayName', 'anchor frames');
     if any(R.flagHigh)
         plot(ax, fr(R.flagHigh), R.D(R.flagHigh), 'o', 'MarkerEdgeColor', C.high, 'MarkerSize', 9, ...
-            'LineWidth', 1.5, 'DisplayName', sprintf('high motion (> %.2g voxels from frame 0)', s.threshHigh));
+            'LineWidth', 1.5, 'DisplayName', sprintf('high motion (> %.2g voxels from the base)', s.threshHigh));
     end
-    xlim(ax, [-1 nF]);  ylim(ax, yl);  ylabel(ax, {'displacement from', 'frame 0 (voxels)'});  styleAx(ax, C);
+    if hasAfter
+        plot(ax, fr(an+1), after.Da, '-s', 'Color', C.after, 'MarkerFaceColor', C.after, 'MarkerEdgeColor', 'w', ...
+            'MarkerSize', 7, 'LineWidth', 1.5, 'HandleVisibility', 'off');
+    end
+    plot(ax, [bf bf], yl, ':', 'Color', C.ink2, 'LineWidth', 1, 'HandleVisibility', 'off');
+    text(ax, bf + 0.6, yl(2), 'base', 'Color', C.ink2, 'FontSize', 9, 'HorizontalAlignment', 'left', ...
+        'VerticalAlignment', 'top');
+    xlim(ax, [-1 nF]);  ylim(ax, yl);  ylabel(ax, {'displacement from the', sprintf('base, frame %d (voxels)', bf)});  styleAx(ax, C);
     xticks(ax, xt);  ax.XTickLabel = [];
     % title and key above the plot, drawn by hand (MATLAB legends did not render on the cluster)
     kax = axes(f, 'Position', pos.Dkey);
-    keys = {};
+    keys = {};                                         % row 1: the estimate; row 2: after correction
     if hasFull
         keys{end+1} = {'line', {'o', 'Color', C.full, 'MarkerSize', 4, 'LineWidth', 1}, false, ...
             'every frame registered (contrast partly read as motion)'};
@@ -188,10 +251,26 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
         false, 'anchor frames'};
     if any(R.flagHigh)
         keys{end+1} = {'line', {'o', 'Color', C.high, 'MarkerSize', 9, 'LineWidth', 1.5}, false, ...
-            sprintf('high motion (> %.2g voxels from frame 0)', s.threshHigh)};
+            sprintf('high motion (> %.2g voxels from the base)', s.threshHigh)};
     end
-    keyGrid(kax, 0.25, keys, 10, C);
-    text(kax, 0.5, 0.85, 'Largest displacement of any brain voxel (shaded grey: z-shim block; amber: in motion)', ...
+    if hasAfter
+        k2 = {};
+        k2{end+1} = {'line', {'-s', 'Color', C.after, 'MarkerFaceColor', C.after, 'MarkerEdgeColor', 'w', ...
+            'MarkerSize', 7, 'LineWidth', 1.5}, true, 'after correction: corrected anchors registered to the base again'};
+        if hasAfterFull
+            k2{end+1} = {'line', {'.', 'Color', C.afterFull, 'MarkerSize', 13}, false, ...
+                'after correction: every corrected frame registered'};
+        end
+        keyGrid(kax, 0.5, keys, 10, C);
+        keyGrid(kax, 0.14, k2, 10, C);
+    else
+        keyGrid(kax, 0.5, keys, 10, C);
+        if strcmp(R.decision, 'none'), why = 'no correction applied (decision: none), so nothing to compare after it';
+        else, why = 'after correction: not shown (no corrected images found)'; end
+        text(kax, 0.5, 0.14, why, 'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle', ...
+            'FontSize', 10, 'Color', C.ink2);
+    end
+    text(kax, 0.5, 0.88, 'Largest displacement of any brain voxel (shaded grey: z-shim block; amber: in motion)', ...
         'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle', 'FontSize', 11, 'Color', C.ink);
     threshLabels(ax, nF, [s.threshLow s.threshHigh], ...
         {sprintf('no correction below %.2g', s.threshLow), sprintf('high above %.2g (%s)', s.threshHigh, s.highAction)}, C);
@@ -231,7 +310,7 @@ function drawFigure(R, full, dMap, base, mask, A, TR, subj, file)
     threshLabels(ax, nF, jt, {tl}, C);
 
     % --- flag (possible issue with the frame) and action (what was done with it) ---
-    % flags: in motion (jump between its anchors) and/or high (displacement from frame 0)
+    % flags: in motion (jump between its anchors) and/or high (displacement from the base)
     flagCat = 1 + R.flagJump + 2*R.flagHigh;                      % 1 none, 2 in motion, 3 high, 4 both
     flagCols = {[0.95 0.95 0.94], C.jump, C.high, [140 40 36]/255};
     flagNames = {'flag: none', 'flag: in motion', 'flag: high motion', 'flag: in motion and high'};

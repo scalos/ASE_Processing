@@ -7,7 +7,8 @@ function R = aseMotionDecide(opts)
 %
 % Inputs (files from the session):
 %   hdrFile       ase_hdr.json (frame layout, dTE per frame)
-%   baseFile      ase_base.nii.gz (frame 0: the reference; its grid gives voxel sizes)
+%   baseFile      ase_base.nii.gz (the reference; its grid gives voxel sizes)
+%   baseFrame     the echo-1 frame ase_base was made from (0-based; recorded, and labels the reference)
 %   maskFile      brain mask on the ASE grid (ase_brain_mask.nii.gz, or a 3dAutomask of the base)
 %   anchorMatFile 3dvolreg -1Dmatrix_save of the anchor frames (DICOM xyz, base -> frame)
 %   anchorParFile 3dvolreg -dfile of the anchor frames (n roll pitch yaw dS dL dP rmsold rmsnew)
@@ -40,6 +41,7 @@ function R = aseMotionDecide(opts)
         opts.anchorMatFile (1,:) char
         opts.anchorParFile (1,:) char
         opts.anchors double = []
+        opts.baseFrame (1,1) double {mustBeInteger, mustBeNonnegative} = 0
         opts.anchorMaxDTE (1,1) double {mustBeNonnegative} = 8
         opts.threshLow (1,1) double {mustBeNonnegative} = 0.3
         opts.jumpThresh (1,1) double {mustBeNonnegative} = 0.5
@@ -92,7 +94,7 @@ function R = aseMotionDecide(opts)
     % ---------- interpolation ----------
     Mi = interpRows(Ma, an, nF);  Pi = interpRows(Pa, an, nF);
 
-    % ---------- displacement from frame 0 (every frame) and jumps between anchors ----------
+    % ---------- displacement from the base frame (every frame) and jumps between anchors ----------
     D = zeros(nF,1);  Dmm = zeros(nF,1);
     for f = 1:nF
         T = reshape(Mi(f,:), 4, 3)';  d = T*X - X(1:3,:);
@@ -151,7 +153,7 @@ function R = aseMotionDecide(opts)
         'repDropped', repDropped, 'excluded', find(~use)-1, 'nFrames', nF, 'dTE', dTE, ...
         'zShimInds', info.zShimInds(:), 'nSweep', info.nSweep, 'nReps', info.nReps, ...
         'matInterp', Mi, 'parInterp', Pi, 'voxel_mm', vox, 'nMaskVoxels', nnz(mask), ...
-        'maskFile', opts.maskFile, 'maskLabel', opts.maskLabel, 'settings', s);
+        'maskFile', opts.maskFile, 'maskLabel', opts.maskLabel, 'baseFrame', opts.baseFrame, 'settings', s);
 
     % ---------- outputs ----------
     if ~isempty(opts.outMat)
@@ -174,7 +176,7 @@ function R = aseMotionDecide(opts)
             'frameDisplacement_vox', round(D',4), 'zShimFrames', info.zShimInds(:)'-1, ...
             'jumpFrames', find(flagJump)'-1, 'highFrames', find(flagHigh)'-1, ...
             'repetitionsDropped', repDropped, 'excludedFrames', find(~use)'-1, 'nExcluded', nnz(~use), ...
-            'nFrames', nF, 'brainMask', opts.maskLabel, 'nMaskVoxels', nnz(mask), 'voxel_mm', round(vox,6), ...
+            'nFrames', nF, 'baseFrame', opts.baseFrame, 'brainMask', opts.maskLabel, 'nMaskVoxels', nnz(mask), 'voxel_mm', round(vox,6), ...
             'settings', struct('anchorMaxDTE_ms', opts.anchorMaxDTE, 'threshLow', opts.threshLow, ...
                 'jumpRule', opts.jumpRule, 'jumpThresh', opts.jumpThresh, 'jumpTransMM', opts.jumpTransMM, ...
                 'jumpRotRad', opts.jumpRotRad, 'jumpAction', opts.jumpAction, 'threshHigh', opts.threshHigh, ...

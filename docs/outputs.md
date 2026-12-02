@@ -10,7 +10,7 @@
 | `anat_fs_T1`, `anat_fs_aseg`, `anat_fs_aparc_aseg`, `anat_fs_wmparc`, `anat_fs_bstem`, `anat_fs_brainmask` (`.nii.gz`) | 4 | FreeSurfer volumes converted with `mri_convert` (FreeSurfer's 256³ 1 mm grid, not resampled); list in `fsVolumes` |
 | `anat_fs_brain.nii.gz` | 4 | registration target: T1 × step(aseg), 3dUnifize |
 | `anat_fs_xvent_mask.nii.gz` | 4 | tissue mask: aparc+aseg > 0 minus the ventricles (`xventExcludeLabels`) |
-| `ase_base.nii.gz` | 5 | raw echo-1 frame 0 (spin echo): registration and motion reference (made before motion correction) |
+| `ase_base.nii.gz`, `ase_base_settings.txt` | 5 | raw echo-1 frame `baseFrame` (default 0, the first spin echo) or the spin echo of repetition `baseSpinEcho`: registration and motion reference (made before motion correction); and the frame it was made from (a change rebuilds it) |
 | `ase_base_al.nii.gz`, `ase_base_al_mat.aff12.1D`, `ase_base_al_inv_mat.aff12.1D` | 5 | ASE → anatomy registration (`ase_base_al` = the ASE base on the anatomy grid) |
 | `ase_base_al_mat_settings.txt` | 5 | the settings the matrix was made with (`anatSource`, target, `registerDof`, `allineateOpts`); a mismatch on a later run re-registers |
 | `ase_brain_mask.nii.gz`, `ase_brain_mask_settings.txt` | 6 | whole-brain mask on the ASE grid (byte, 1 = brain): `brainmask.mgz` (`fsrecon`) or `anat_fs_brain_al_mask` (`afni`), brain fraction > `brainMaskThresh`, enclosed holes filled; and the settings it was made with |
@@ -18,8 +18,11 @@
 | `ase_e1_mc_mat.aff12.1D` | 7 | per-frame echo-1 transforms (`anchors`: interpolated, written whether applied or not) |
 | `ase_e1_mc_anchor_mat.aff12.1D`, `ase_e1_mc_anchor.1D` | 7 | `anchors`: 3dvolreg matrices and parameters of the anchor frames |
 | `ase_frame_use.1D` | 7 | `anchors`: one 0/1 per frame (1 = use); in-motion, high-motion and dropped-repetition frames are 0 |
-| `motion_report.png` | 7 | `anchors`: motion figure (displacement and jumps against the thresholds; per frame, its flag (in motion / high) and action (not corrected / corrected / excluded); parameters, displacement map, decision) |
+| `motion_report.png` | 7 | `anchors`: motion figure (displacement from the base and jumps against the thresholds, with the displacement left after correction in green; per frame, its flag (in motion / high) and action (not corrected / corrected / excluded); parameters, displacement map, decision) |
 | `ase_e1_mc_full_mat.aff12.1D`, `ase_e1_mc_full.1D` | 7 | `motionReportFullReg=true` only: every echo-1 frame registered, for the report's comparison |
+| `ase_e1_mc_after_mat.aff12.1D`, `ase_e1_mc_after.1D` | 7 | `correct` decisions, for the report: the corrected anchor frames registered to the base again |
+| `ase_e1_mc_after_full_mat.aff12.1D`, `ase_e1_mc_after_full.1D` | 7 | `correct` and `motionReportFullReg=true`: every corrected echo-1 frame registered to the base |
+| `motion_qc/` | 7 | `motionQC=true`: echo 1 raw (`_raw`) and corrected (`_mc`; identical to raw when not corrected): `anchors_*` (the anchor frames, 4D), `anchors_std_*` (their standard deviation), and with two or more repetitions `repdiff_*` (each sweep frame of repetition r minus the same frame of repetition 1: same dTE, so only motion and noise remain) and `repdiff_rms_*`. Motion shows as bright rims at tissue edges. Viewing: docs/motion-correction-plan.md |
 | `ase_motion_decision.json` | 7 | `anchors`: the decision (`none` / `correct`), the metric and worst frame, the displacement and jump at each anchor (voxels; also the largest translation (mm) and rotation (rad) change since the previous anchor, and the anchors with a jump under the chosen `jumpRule`), the flagged and excluded frames, the brain mask used, the settings, and the recorded inputs (`sigA`, `sigB`) that decide reruns |
 | `anat_fs_aparc_aseg_ase.nii.gz`, `anat_fs_wmparc_ase.nii.gz`, `anat_fs_bstem_ase.nii.gz` | 8 | segmentations in ASE space (on the 1 mm anatomical grid; ROI membership is sub-sampled from these) |
 | `anat_fs_xvent_mask_ase.nii.gz` | 9 | tissue fraction on the ASE grid, used for the CSF criterion |
