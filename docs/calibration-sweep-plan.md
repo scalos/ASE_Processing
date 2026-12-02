@@ -33,19 +33,17 @@ This plan replaces Phases 1–4 of [calibration-plan.md](calibration-plan.md); t
 
 ### Stage 1: motion
 
-**Baseline:** current config with `motionThreshHigh = 3` voxels, so the high-motion rule flags nothing. This keeps repetition 2 and the z-shim block for the drift subjects ([motion-correction-plan.md](motion-correction-plan.md), cohort results).
+**Design (2026-12-01, `calibration/sweeps/s1-motion.json`):** every subject is corrected (`motionThreshLow = 0`) and the high-motion rule is off (`motionThreshHigh = 3` voxels), which keeps repetition 2 and the z-shim block for the drift subjects ([motion-correction-plan.md](motion-correction-plan.md), cohort results). Only the handling of jumps between anchors varies:
 
-**Draft grid** (to settle before the first batch):
-
-| setting | values |
+| condition | jump handling |
 |---|---|
-| `motionThreshLow` | 0, 0.15, 0.3 |
-| `motionJumpThresh` | 0.3, 0.5, 0.75, 1.0 |
-| `motionJumpAction` | exclude, correct |
-| `motionThreshHigh` | 3 (fixed) |
-| `motionRepDropFrac` | 0.5 (fixed; barely matters with the high rule off) |
+| `correct` (reference) | jumps corrected, nothing excluded |
+| grid `motionJumpThresh` 0.3, 0.5, 0.75, 1.0 | displacement between consecutive anchors above the threshold: the frames between the two anchors excluded |
+| `anlab` | An's lab rule: a parameter change > 2 mm or > 0.04 rad between anchors, frames excluded |
 
-Every combination of these, plus one **An's-lab condition** for comparison: `motionThreshLow = 0` (every subject corrected, as their `mcflirt` step does), `motionJumpRule = parameters` with 2 mm / 0.04 rad, `motionJumpAction = exclude`, `motionThreshHigh = 3`. This needs the parameter jump rule first ([motion-correction-plan.md](motion-correction-plan.md), implementation step 6). For subjects whose jumps stay under 2 mm / 0.04 rad, the condition reduces to "correct every frame, exclude none"; the cohort CSV's new `maxJumpTrans_mm` / `maxJumpRot_rad` columns will show how many subjects it affects.
+Whether to correct at all (`motionThreshLow`) and the high-motion rule are left out of this stage: with the anchor method every correction applies the same contrast-free transforms, so the open question is what to do with frames during a jump. For subjects whose jumps stay under 2 mm / 0.04 rad, `anlab` reduces to `correct`; the cohort CSV's `maxJumpTrans_mm` / `maxJumpRot_rad` columns show how many subjects it affects.
+
+**Base frame (2026-12-02).** The first stage 1 round was measured from frame 0. Following the motion presentation, the base is now the middle spin echo (`baseSpinEcho = middle`, frame 45 of 98; [motion-correction-plan.md](motion-correction-plan.md)), so stage 1 is rerun after the cohort is preprocessed again from registration onward. The new round needs a new sweep name: with the old name the runner would count every subject as done, and the old image sets were built from frame-0 anchors (remove them with `aseManageSessions.sh --sweep s1-motion`).
 
 **Cheap by design.** The decision only chooses between two image sets per subject:
 - the raw frames;
@@ -189,7 +187,7 @@ Several units can run at the same time if cores and MATLAB licences allow, becau
    - **`anLin2003DesignFit.m`:** finds the fsrecon (or afni) aseg and xvent files itself, and samples the aseg (1 mm grid) onto the ASE grid by occupancy; on bch046 it gives WM vCBV 5.3%, OEF 0.34 (raw), in line with decisions.md.
    - **Bug found on the way, in `aseSweepCollect.m`:** its WM and cortex regions read `anat_fs_aparc_aseg_ase` as if it were on the ASE grid; it is on the 1 mm grid (outputs.md), so those two regions were wrong (brain, CSF border and inferior third were not affected). Both now use `Aux_Mat_Functions/asegOccupancy.m` (occupancy ≥ 0.5, via `segToAseMembership`, as `calibrateQuality.m` does).
    - Draft cohort spec: `calibration/sweeps/s2-zshim.json` (dBCorr off / on, echo 1 alone). It needs the residual metrics for dBCorr runs first.
-7. Docs: settings, outputs, README.
+7. Docs: settings, outputs, README. *Done 2026-12-02:* the sweep's flags and fit options in settings.md, its outputs in outputs.md, the commands in README.md.
 
 ## 7. Open decisions
 
@@ -207,3 +205,5 @@ Several units can run at the same time if cores and MATLAB licences allow, becau
 | 2026-12-01 | additions | single echo vs both echoes (stage 2); `imErr < 30` comparison set (stage 3); An's-lab motion condition with a new parameter jump rule (stage 1); `aseManageFits.sh` → `aseManageSessions.sh` |
 | 2026-12-01 | steps 0–6 built | motion jump rule; sweep runner, motion sweeps, metrics and collection, session cleanup, stage 3 via calibrateQuality, single-echo and An & Lin references; see section 6. Paused with the open items above |
 | 2026-12-01 | resource check | bch046 full diagnostic fit: 26 s, 6.2 GB peak, ≤ 4 cores, no GPU (laptop) |
+| 2026-12-01 | stage 1 design | always correct, high rule off; sweep only the jump handling (`s1-motion.json`) |
+| 2026-12-02 | stage 1, first round | run on the cohort (base: frame 0); collected. Base changed to the middle spin echo after the motion presentation: stage 1 is rerun with it |
