@@ -9,16 +9,16 @@ function T = metricResidualCommon(run, ctx)
 %   short:             ln S = b0 + b1*tau^2 - R2*TE      CoeffsShort = [b0, b1] (b0 only if every short
 %                                                        tau is 0); no R2*TE term with one echo
 % tau = dTE + TE_e - TE_1 (s), TE in s. Frames are single acquisitions (repetitions not averaged).
-% The common set (ctx.commonLong / commonShort) holds the frames that every condition of the subject
-% uses in that regime, so a condition that excludes frames is scored on the same frames as one that
-% does not. Common frames are in every run's own fit set, so a run fitted to fewer frames would fit
+% The comparison set (ctx.commonLong / commonShort, made by aseSweepCollect) holds the frames that
+% the runs being compared all use in that regime (pairwise: this condition and the reference), so a
+% condition that excludes frames is scored on the same frames as the one it is compared with. Common frames are in every run's own fit set, so a run fitted to fewer frames would fit
 % them more closely (in-sample residuals shrink by about sqrt(1 - p/n)); each regime's RMS is
 % therefore scaled by sqrt(n / (n - p)), n = frames in the run's own regime fit, p = coefficients, so
 % every condition estimates the same noise level.
 % Runs with dBCorr fitted S / F (F: z-shim attenuation, zshimLogF). They are scored on the raw images
 % like every other run, with F put back into the prediction (ln S = model + ln F), so z-shim off and
 % on are compared on the same data. Voxel-frames that any dBCorr condition of the subject left out
-% (F below its cutoff: ctx.zshimDrop) are left out for every condition, so the sets match; the
+% (F below its cutoff: ctx.zshimDrop) are left out for every run of the set, so the sets match; the
 % residual is unweighted (in raw log space the noise does not depend on F).
     names = fieldnames(ctx.regions);
     lnF = {};

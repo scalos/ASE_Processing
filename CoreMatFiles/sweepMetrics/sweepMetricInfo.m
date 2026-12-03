@@ -9,8 +9,8 @@ function I = sweepMetricInfo()
 % Metric functions (same folder) return rows with these names; "<name>_e<k>" is the per-echo form.
     m = {
     % name                unit          role        compare       description
-    'residualLong',       'log units',  'decision', 'relative',   'RMS residual of the long-regime fit on the common frame set (frames every condition uses in that regime), corrected for the run''s own fit size (sqrt(n/(n-p))), voxel median; dBCorr runs: on the raw images with the z-shim attenuation put back, and voxel-frames any dBCorr condition dropped are left out for every condition'
-    'residualShort',      'log units',  'decision', 'relative',   'RMS residual of the short-regime fit on the common frame set, corrected for the run''s own fit size, voxel median'
+    'residualLong',       'log units',  'decision', 'relative',   'RMS residual of the long-regime fit on the comparison set (pairwise, the default: frames the condition and the reference both use in that regime; all: frames every condition uses), corrected for the run''s own fit size (sqrt(n/(n-p))), voxel median; dBCorr runs: on the raw images with the z-shim attenuation put back, and voxel-frames a dBCorr run of the set dropped are left out for both / all'
+    'residualShort',      'log units',  'decision', 'relative',   'RMS residual of the short-regime fit on the comparison set, corrected for the run''s own fit size, voxel median'
     'repMismatch',        'log units',  'decision', 'relative',   'RMS difference of ln S between the two repetitions at the same dTE, on pairs every condition keeps, divided by sqrt(2), voxel median'
     'gzEchoDiff',         'uT/m',       'decision', 'difference', '|Gz echo 1 - Gz echo 2|, voxel median (needs quality.zshimEstimate)'
     'gzAvailable',        'fraction',   'context',  'absolute',   'fraction of the region with a finite Gz for every echo'
@@ -19,8 +19,8 @@ function I = sweepMetricInfo()
     'corrected',          '0/1',        'context',  'absolute',   '1 if the run used motion-corrected images'
     'nLong',              'frames',     'context',  'absolute',   'frames (all echoes) in the long-regime fit'
     'nShort',             'frames',     'context',  'absolute',   'frames in the short-regime fit'
-    'nCommonLong',        'frames',     'context',  'absolute',   'frames in the common long set (the same for every condition of a subject)'
-    'nCommonShort',       'frames',     'context',  'absolute',   'frames in the common short set'
+    'nCommonLong',        'frames',     'context',  'absolute',   'frames scored in the long regime (the comparison set: with pairwise sets, the condition''s and the reference''s common frames)'
+    'nCommonShort',       'frames',     'context',  'absolute',   'frames scored in the short regime'
     'OEF',                '',           'context',  'difference', 'voxel median of the OEF map'
     'R2P',                '1/s',        'context',  'difference', 'voxel median of the R2'' map'
     'vCBV',               '',           'context',  'difference', 'voxel median of the vCBV map'

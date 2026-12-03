@@ -4,7 +4,7 @@ This page defines every metric the calibration sweeps report: what each one meas
 
 | where | what |
 |---|---|
-| `CoreMatFiles/aseSweepCollect.m` | collects the metrics of a sweep (`aseSweep.sh --collect`); builds the common frame set, the regions and the paired comparisons |
+| `CoreMatFiles/aseSweepCollect.m` | collects the metrics of a sweep (`aseSweep.sh --collect`); builds the comparison sets, the regions and the paired comparisons |
 | `CoreMatFiles/sweepMetrics/` | one function per metric group (`metricResidualCommon`, `metricRepMismatch`, `metricZshim`, `metricFrameUse`, `metricValues`, `metricRoiChange`); `sweepMetricInfo.m` lists every metric with its unit, role and comparison |
 | `Scripts/calibrateQuality.m` | stage 3: quality-threshold statistics, thresholds and flag rates (section 6) |
 | `Scripts/motionComparisonReport.m` | per-subject motion comparison for a meeting (section 7) |
@@ -20,10 +20,17 @@ The metrics read the **run's own images** (`sorted_ASE_Files` in the run manifes
 ### Regimes and τ
 A frame of echo e with dTE has τ = dTE + TE_e − TE_1 (ms). The fit splits frames into a short regime (τ ≤ t_crit − 3 ms by default) and a long regime (τ > t_crit + 12 ms); the transition band and the z-shim block are not fitted. The **regime frames of a run** are the frames it actually used in each regime: the manifest's `longInds_good` / `shortInds_good`, kept only where `usePts_full` is true (this drops the z-shim block and frames excluded by the frame use).
 
-### The common frame set
-For each subject, separately for the long and the short regime: **the frames that every condition of the sweep uses in that regime** (intersection over conditions). Also `commonUse`: frames every condition keeps at all. Metrics computed on the common set compare conditions on the same frames, so a condition that excludes difficult frames is not rewarded for leaving them out. Frames that every condition excludes are never scored.
+### Comparison sets (since 2026-12-03: pairwise by default)
+A sweep asks one question per condition: **does it do better than the reference** (the current default)? So each condition and the reference must be scored on the same frames. Frames a condition excludes are not a random sample (in a motion sweep they are the in-motion frames, which fit worst), so scoring each condition on its own frames would reward it for leaving them out. Counting frames cannot correct that, because the bias depends on how bad the dropped frames were.
 
-When conditions use different echoes (e.g. echo 1 alone vs both echoes), the common set contains only frames of the echoes they share.
+- **`pairwise`** (the default): for each subject and condition, the frames **that condition and the reference both use**, separately for the long and the short regime (also `commonUse`: frames both keep at all, for the repetition mismatch; and with `dBCorr`, the z-shim voxel-frames neither dropped). The condition and the reference are both scored on that set, and the paired change comes from those two values. The reference row is scored on its own frames. A condition's set depends only on itself and the reference, so no other condition narrows it, and there is no need to know in advance which condition is strictest. With a reference that excludes nothing (the current default), each condition's set is its own frames, and a no-exclusion condition such as `noMC` is scored on every frame. Values of different conditions are on different frame sets: compare their paired changes, not their values.
+- **`all`**: one set per subject, the frames that **every** condition of the sweep uses (the method before 2026-12-03). Values are comparable across conditions, but the strictest condition sets everyone's frames.
+
+Chosen with the spec's `"common"` or `aseSweepCollect(..., 'common', ...)`; written to `metrics/common.txt`. A subject without a reference run is scored on each run's own frames, with no paired change. Frames that both runs of a pair exclude are never scored.
+
+When conditions use different echoes (e.g. echo 1 alone vs both echoes), the set contains only frames of the echoes they share.
+
+**Remaining bias of exclusion.** Even on the same frames, a run fitted to fewer frames fits them more closely; the fit-size correction below removes most of it, not all. On bch046 (little motion), a condition that excluded 36 frames without real motion (`tight`) still scored −1.5% on the long-regime residual against `correct`. An exclusion gain of that order is no evidence that excluding helps.
 
 ### Regions
 Defined per subject on the ASE grid (`aseSweepCollect.m`, `Aux_Mat_Functions/asegOccupancy.m`; label codes also in `calibration/luts/README.md`):
@@ -56,8 +63,8 @@ Subjects differ far more than conditions do, so every value is also compared wit
 
 ## 2. Decision metrics (used to choose settings)
 
-### `residualLong`, `residualShort`: fit residual on the common frame set
-**What:** how well the run's fit describes the frames that every condition uses: the root-mean-square difference between the measured and the predicted ln S.
+### `residualLong`, `residualShort`: fit residual on the comparison set
+**What:** how well the run's fit describes the frames of its comparison set (pairwise: the frames it and the reference both use): the root-mean-square difference between the measured and the predicted ln S.
 
 **How** (`metricResidualCommon.m`): the prediction uses the run's own coefficient maps and the fitter's models (`ASE_fitting.m`, `fitASERegimes`), with τ and TE in seconds:
 
@@ -69,7 +76,7 @@ Subjects differ far more than conditions do, so every value is also compared wit
 
 Per voxel, over the common frames of that regime (all echoes the run used): r = ln S − prediction, RMS = √(mean r²). Then a **fit-size correction**: RMS × √(n / (n − p)), with n the number of frames in the run's own regime fit and p the number of coefficients (3 or 2 for the long regime, 2 or 1 for the short regime). The region value is the median over voxels.
 
-**Why the correction:** the common frames are part of every run's own fit, and least squares fits the frames it was given more closely than unseen ones: in-sample residuals shrink by about √(1 − p/n). A run fitted to fewer frames (one that excludes frames) would otherwise look better for that reason alone. With the correction, every condition estimates the same noise level.
+**Why the correction:** the frames scored are part of every run's own fit, and least squares fits the frames it was given more closely than unseen ones: in-sample residuals shrink by about √(1 − p/n). A run fitted to fewer frames (one that excludes frames) would otherwise look better for that reason alone. With the correction, every condition estimates the same noise level.
 
 **Units:** natural-log units: 0.03 is about a 3% signal mismatch.
 
@@ -89,7 +96,7 @@ Per voxel, over the common frames of that regime (all echoes the run used): r = 
 
 **Units:** log units. **Read:** lower is better.
 
-**Properties:** independent of the fit; uses the same pairs for every condition, so it has no in-sample bias. It depends only on the images: conditions with the same image set (e.g. two corrected conditions that differ only in which frames they exclude) get the same value. It therefore measures what **correction** does, not what **exclusion** does.
+**Properties:** independent of the fit; uses the same pairs for the condition and the reference, so it has no in-sample bias. It depends only on the images: conditions with the same image set (e.g. two corrected conditions that differ only in which frames they exclude) get the same value. It therefore measures what **correction** does, not what **exclusion** does.
 
 ### `gzEchoDiff`: agreement of the two echoes' z-shim gradient
 **What:** the through-slice field gradient Gz is estimated separately from each echo's z-shim block. Both echoes come from the same excitation and see the same gradient, so the estimates should agree.
@@ -107,7 +114,7 @@ Per voxel, over the common frames of that regime (all echoes the run used): r = 
 | `repsDropped` | repetitions dropped whole by the motion decision |
 | `corrected` | 1 if the run used motion-corrected images, 0 if raw (NaN if no decision file) |
 | `nLong`, `nShort` | frames (all echoes) in the run's long / short regime fit |
-| `nCommonLong`, `nCommonShort` | frames in the common sets (the same for every condition of a subject) |
+| `nCommonLong`, `nCommonShort` | frames scored in each regime (the comparison set: pairwise, the condition's and the reference's shared frames) |
 
 ### `gzAvailable`
 Fraction of the region with a finite Gz for every echo the run used (`metricZshim.m`). Falls when too few z-shim moments survive the frame use (fewer than `zshim_minMoments`, 4).

@@ -128,6 +128,7 @@ Each condition's fit runs are ordinary fit runs tagged `sw-<name>-<condition>` i
 | `metrics/metrics.csv` | `aseSweepCollect.m` (`aseSweep.sh --collect`): one row per subject, condition, metric and region: `value`, `paired` (change against the reference condition of the same subject: relative, difference or none, column `compare`), `site` |
 | `metrics/summary.csv` | per condition, metric and region: n, median and quartiles of the values and of the paired change, and the paired median per site |
 | `metrics/missing.csv`, `metrics/sweep_metrics.png` | subject / condition pairs without a completed run; the figure (one panel per main metric: each subject's change against the reference, median per condition; every subject has its own colour and marker and the same height within each row, with a key of subject IDs; `aseSweepCollect(..., 'redraw', true)` redraws it from `metrics.csv`) |
+| `metrics/reference.txt`, `metrics/common.txt` | the reference condition and the comparison sets used (`pairwise`: each condition with the reference on the frames both keep, so `value`s of different conditions are on different frames and only `paired` compares them; `all`: one set per subject; docs/calibration-metrics.md) |
 | `logs/collect.log` | MATLAB output of the collection |
 
 Metric names, units and definitions: `CoreMatFiles/sweepMetrics/sweepMetricInfo.m`.

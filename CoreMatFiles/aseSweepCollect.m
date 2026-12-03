@@ -12,8 +12,9 @@ function [M, S] = aseSweepCollect(sweep, opts)
 %        used, or []), logS (cell per echo the run used, e.g. one with nEchosUsed = 1: ln S of the
 %        run's own images at the brain voxels, nBrain x ndTEs)
 %   ctx: subject, sessDir, info (taus_raw, TEs, repInds, zShimInds, nEchos), gridSize, brainIdx,
-%        regions (logical vectors over the brain voxels), commonUse / commonLong / commonShort (frames
-%        every condition of the subject uses, overall and per regime), ref (the reference run or [])
+%        regions (logical vectors over the brain voxels), commonUse / commonLong / commonShort (the
+%        frames scored, overall and per regime: see Comparison sets), zshimDrop, ref (the reference
+%        run or [])
 % Metrics: CoreMatFiles/sweepMetrics (names, units and how they compare: sweepMetricInfo).
 %
 % Regions: brain (ase_brain_mask); csfBorder (brain tissue, xvent = 1, next to non-tissue brain voxels
@@ -24,6 +25,19 @@ function [M, S] = aseSweepCollect(sweep, opts)
 % value / reference - 1; difference: value - reference), since subjects differ far more than
 % conditions do.
 %
+% Comparison sets (opts.common; else the spec's "common"; default pairwise). Frames a condition
+% excludes are not a random sample (they are the in-motion frames, which fit worst), so a condition and
+% the reference must be scored on the same frames:
+%   pairwise  each condition and the reference are scored on the frames both of them use (and the
+%             z-shim voxel-frames neither of them dropped), and the paired change comes from that
+%             pair; the reference row is scored on its own frames. A condition's set depends only on
+%             itself and the reference, so no condition narrows another's comparison. Values of
+%             different conditions are then on different frame sets: compare the paired changes.
+%             The reference should exclude nothing (the current default), so each set is that
+%             condition's own frames. A subject without a reference run: each run on its own frames.
+%   all       every condition on the frames all conditions of the subject use (one set per subject):
+%             values comparable across conditions, but the strictest condition sets everyone's frames.
+%
 % Writes, in <sweepDir>/metrics/ (opts.outDir): metrics.csv (subject, site, condition, metric, region,
 % value, paired), summary.csv (per condition, metric and region: n, median and quartiles of the values
 % and of the paired change, and the paired median per site), missing.csv (subject / condition pairs
@@ -31,7 +45,8 @@ function [M, S] = aseSweepCollect(sweep, opts)
 %
 % opts: allSubjDir (with a sweep name), reference (condition; default the spec's "reference", else the
 % first condition), subjects, metrics (cell of function handles), outDir, aseSubjDir, fitsSubdir,
-% brainMaskName, xventName, asegName, figure (true), verbose (true), redraw (true: only redraw the
+% brainMaskName, xventName, asegName, common ('pairwise' or 'all'; see above), figure (true),
+% verbose (true), redraw (true: only redraw the
 % figure from an earlier metrics.csv in outDir, with the reference recorded next to it).
     arguments
         sweep (1,:) char
@@ -46,6 +61,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
         opts.brainMaskName (1,:) char = 'ase_brain_mask.nii.gz'
         opts.xventName (1,:) char = 'anat_fs_xvent_mask_ase.nii.gz'
         opts.asegName (1,:) char = 'anat_fs_aparc_aseg_ase.nii.gz'
+        opts.common (1,:) char = ''
         opts.figure (1,1) logical = true
         opts.redraw (1,1) logical = false
         opts.verbose (1,1) logical = true
@@ -68,6 +84,10 @@ function [M, S] = aseSweepCollect(sweep, opts)
     if isempty(ref) && isfield(spec, 'reference'), ref = spec.reference; end
     if isempty(ref), ref = P.cond{1}; end
     assert(any(strcmp(P.cond, ref)), 'Reference condition %s is not in the plan.', ref);
+    common = opts.common;
+    if isempty(common) && isfield(spec, 'common'), common = char(spec.common); end
+    if isempty(common), common = 'pairwise'; end
+    assert(any(strcmp(common, {'pairwise','all'})), 'common must be pairwise or all (got %s).', common);
     subjects = opts.subjects;
     if isempty(subjects)
         for k = 1:numel(P.cond)
@@ -86,7 +106,8 @@ function [M, S] = aseSweepCollect(sweep, opts)
         say('Wrote %s\n', fullfile(opts.outDir, 'sweep_metrics.png'));
         return
     end
-    say('Sweep %s: %d condition(s), %d subject(s); reference %s\n', spec_name(spec, sweepDir), numel(P.cond), numel(subjects), ref);
+    say('Sweep %s: %d condition(s), %d subject(s); reference %s; comparison sets: %s\n', ...
+        spec_name(spec, sweepDir), numel(P.cond), numel(subjects), ref, common);
 
     % ---------- per subject ----------
     M = table();  miss = table('Size', [0 2], 'VariableTypes', {'string','string'}, 'VariableNames', {'subject','condition'});
@@ -106,14 +127,27 @@ function [M, S] = aseSweepCollect(sweep, opts)
         end
         isRef = cellfun(@(r) strcmp(r.condition, ref), runs);
         ctx.ref = [];  if any(isRef), ctx.ref = runs{find(isRef, 1)}; end
-        for k = 1:numel(runs)
-            run = loadRunData(runs{k}, ctx);
-            for m = 1:numel(opts.metrics)
-                try
-                    M = [M; opts.metrics{m}(run, ctx)]; %#ok<AGROW>
-                catch ME
-                    say('  %s %s: %s failed: %s\n', subj, run.condition, func2str(opts.metrics{m}), ME.message);
+        if strcmp(common, 'pairwise') && any(isRef)
+            iRef = find(isRef, 1);
+            refRun = loadRunData(runs{iRef}, ctx);
+            for k = 1:numel(runs)
+                if k == iRef                                % the reference on its own frames
+                    c = withCommon(ctx, iRef);
+                    T = runMetrics(refRun, c, opts, say);
+                    T = pairWith(T, T);
+                else                                        % the condition and the reference on the frames both use
+                    c = withCommon(ctx, [k iRef]);
+                    T = runMetrics(loadRunData(runs{k}, ctx), c, opts, say);
+                    R = runMetrics(refRun, c, opts, say);
+                    T = pairWith(T, R);
                 end
+                M = [M; T]; %#ok<AGROW>
+            end
+        else                                                % all: one set; pairwise without a reference run: own frames
+            for k = 1:numel(runs)
+                if strcmp(common, 'all'), c = withCommon(ctx, 1:numel(runs)); else, c = withCommon(ctx, k); end
+                T = pairWith(runMetrics(loadRunData(runs{k}, ctx), c, opts, say), table());
+                M = [M; T]; %#ok<AGROW>
             end
         end
         say('  %s: %d condition(s) in %.0f s\n', subj, numel(runs), toc(t0));
@@ -123,9 +157,12 @@ function [M, S] = aseSweepCollect(sweep, opts)
     % ---------- paired change against the reference, summaries ----------
     M.site = string(regexp(M.subject, '^[A-Za-z]+', 'match', 'once'));
     M = movevars(M, 'site', 'After', 'subject');
-    R = M(M.condition == ref, {'subject','metric','region','value'});
-    R.Properties.VariableNames{'value'} = 'refValue';
-    M = outerjoin(M, R, 'Keys', {'subject','metric','region'}, 'MergeKeys', true, 'Type', 'left');
+    if strcmp(common, 'all')                               % the reference's value on the same set
+        M = removevars(M, 'refValue');
+        R = M(M.condition == ref, {'subject','metric','region','value'});
+        R.Properties.VariableNames{'value'} = 'refValue';
+        M = outerjoin(M, R, 'Keys', {'subject','metric','region'}, 'MergeKeys', true, 'Type', 'left');
+    end
     I = sweepMetricInfo();                                 % after the join: it reorders the rows
     base = regexprep(M.metric, '_e\d+$', '');
     [tf, li] = ismember(base, string(I.metric));
@@ -142,6 +179,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
     writetable(M, fullfile(opts.outDir, 'metrics.csv'));
     writetable(miss, fullfile(opts.outDir, 'missing.csv'));
     fid = fopen(fullfile(opts.outDir, 'reference.txt'), 'w');  fprintf(fid, '%s\n', ref);  fclose(fid);
+    fid = fopen(fullfile(opts.outDir, 'common.txt'), 'w');  fprintf(fid, '%s\n', common);  fclose(fid);
     S = summarize(M, string(P.cond));
     writetable(S, fullfile(opts.outDir, 'summary.csv'));
     say('Wrote %s (%d rows), summary.csv, missing.csv (%d)\n', fullfile(opts.outDir, 'metrics.csv'), height(M), height(miss));
@@ -187,8 +225,7 @@ function ctx = subjectContext(subj, sd, runs, opts)
     ctx.info = struct('taus_raw', taus_raw(:), 'TEs', TEs(:), 'repInds', info.repInds, ...
         'zShimInds', info.zShimInds(:), 'nEchos', nE, 'ndTEs', nd, ...
         'sliceThk_m', info.SliceThickness_mm(:) / 1000);
-    % frame use and regime frames of every run; common sets
-    [cu, cl, cs] = deal(true(nd,1), true(nd,nE), true(nd,nE));
+    % frame use and regime frames of every run (the sets scored are made by withCommon)
     for k = 1:numel(runs)
         r = runs{k};
         use = true(nd,1);
@@ -200,9 +237,7 @@ function ctx = subjectContext(subj, sd, runs, opts)
         end
         [lo, sh] = regimeFrames(r.manifest, taus_raw, info, use);
         runs{k}.use = use;  runs{k}.long = lo;  runs{k}.short = sh;
-        cu = cu & use;  cl = cl & lo;  cs = cs & sh;
     end
-    ctx.commonUse = cu;  ctx.commonLong = cl;  ctx.commonShort = cs;
     ctx.runs = runs;                                   % with use / long / short filled in
     % regions
     hi = niftiinfo(fullfile(sd, opts.brainMaskName));
@@ -234,18 +269,54 @@ function ctx = subjectContext(subj, sd, runs, opts)
         R.bs = occ.bs(ctx.brainIdx) >= 0.5;            % aseg 16
     end
     ctx.regions = R;
-    % voxel-frames any dBCorr condition left out of its fit (F below its cutoff): the residual
-    % metrics leave them out for every condition, so z-shim off and on are scored on the same set
-    drop = {};
+    % per run: the voxel-frames a dBCorr condition left out of its fit (F below its cutoff); the
+    % residual metrics leave them out for every condition of a comparison set, so z-shim off and on
+    % are scored on the same voxel-frames
+    ctx.runDrop = cell(1, numel(runs));
     for k = 1:numel(runs)
         r = runs{k};
         if ~(isfield(r.cfgFit, 'dBCorr') && isequal(r.cfgFit.dBCorr, true)), continue, end
         [~, d] = zshimLogF(r, ctx);
+        ctx.runDrop{k} = d;
+    end
+end
+
+function c = withCommon(ctx, idx)
+    % ctx with the frames (and z-shim voxel-frames) scored set to those every run in idx uses
+    nd = ctx.info.ndTEs;  nE = ctx.info.nEchos;
+    [cu, cl, cs] = deal(true(nd,1), true(nd,nE), true(nd,nE));
+    drop = {};
+    for k = idx(:)'
+        r = ctx.runs{k};
+        cu = cu & r.use;  cl = cl & r.long;  cs = cs & r.short;
+        d = ctx.runDrop{k};
         if isempty(d), continue, end
         if isempty(drop), drop = repmat({false(numel(ctx.brainIdx), nd)}, 1, nE); end
         for e = 1:numel(d), drop{e} = drop{e} | d{e}; end
     end
-    ctx.zshimDrop = drop;
+    c = ctx;  c.commonUse = cu;  c.commonLong = cl;  c.commonShort = cs;  c.zshimDrop = drop;
+end
+
+function T = runMetrics(run, ctx, opts, say)
+    % every metric of one run on ctx's comparison set
+    T = table();
+    for m = 1:numel(opts.metrics)
+        try
+            T = [T; opts.metrics{m}(run, ctx)]; %#ok<AGROW>
+        catch ME
+            say('  %s %s: %s failed: %s\n', ctx.subject, run.condition, func2str(opts.metrics{m}), ME.message);
+        end
+    end
+end
+
+function T = pairWith(T, R)
+    % T's rows with the reference's value of the same metric and region (R, same comparison set)
+    % (an empty T stays empty, so it adds no rows; an empty R gives NaN)
+    if isempty(T), return, end
+    T.refValue = nan(height(T), 1);
+    if isempty(R), return, end
+    [tf, i] = ismember(T.metric + "|" + T.region, R.metric + "|" + R.region);
+    T.refValue(tf) = R.value(i(tf));
 end
 
 function f = pickFile(sd, name)

@@ -105,7 +105,7 @@ A unit is one condition of the sweep, fitted for every subject of the spec ([cal
 
 **Again.** A sweep submitted again (same spec) fits only the subjects without a completed run of each unit, so it serves as the retry; units with nothing left end in seconds. `--subjects` and `--retry` are not used for sweeps. Options after `--` go to `aseSweep.sh` (e.g. `--aseSubjDir`); `--spec`, `--only`, `--dryRun` belong before it.
 
-**Expected time:** stage 1 (`s1-motion.json`, 16 units, 23 subjects at about 1 min each) about 25 min plus the queue wait and the collection, instead of about 6 h one unit after another.
+**Expected time:** stage 1 (6 units, 23 subjects at about 1 min each) about 25–30 min plus the queue wait and the collection (about 15 min: pairwise comparison sets score the reference once per condition), instead of about 2.5 h one unit after another.
 
 Stage 3's `calibrateQuality` runs after the sweep, as before.
 

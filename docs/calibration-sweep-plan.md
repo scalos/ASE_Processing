@@ -20,11 +20,11 @@ This plan replaces Phases 1–4 of [calibration-plan.md](calibration-plan.md); t
    3. **Quality thresholds:** the voxel quality mask.
 
    The baseline for each stage is the current config, revisited at the start of every stage.
-2. **Compare on the common frame set.** Conditions that exclude frames would otherwise look better simply because the hardest frames are gone (lower residuals, different repetition-noise points). For each subject, the decision metrics of stages 1 and 2 are computed on the frames that *every* condition in the batch keeps:
-   - each condition's fit (coefficient maps) is scored by predicting those frames;
-   - the repetition mismatch uses the same-dTE pairs kept in both repetitions by every condition.
+2. **Each condition against the reference, on the frames both keep.** The reference is the current default, taken as optimal until a condition does better. Conditions that exclude frames would otherwise look better simply because the hardest frames are gone (lower residuals, different repetition-noise points). For each subject and condition, the decision metrics are computed on the frames that condition and the reference both keep (pairwise comparison sets, since 2026-12-03; [calibration-metrics.md](calibration-metrics.md#comparison-sets-since-2026-12-03-pairwise-by-default)):
+   - the condition's and the reference's fits (coefficient maps) are scored by predicting those frames;
+   - the repetition mismatch uses the same-dTE pairs both keep in both repetitions.
 
-   Frames that every condition excludes are never scored. That is a known limitation.
+   Until 2026-12-03 the set was the frames *every* condition keeps, so the strictest condition narrowed every comparison (still available: `"common": "all"`). Frames both runs of a pair exclude are never scored.
 3. **No between-subject spread as a target.** The cohort may differ in OEF by age and sex, so the between-subject CV is reported as context only. It is never used to choose a setting.
 4. **No ground truth.** Every metric is a proxy, so each decision rests on several metrics that agree, plus a look at the maps.
 5. **Built for the current cluster, portable to a job service.** Each unit of work (one condition for a list of subjects) is one command line, safe to rerun, writes its own status file, and shares no output files with other units. `aseSweep.sh` runs the units one after another today; submitting each one as a job later changes only that loop. Metric collection is a separate step that runs after all units finish.
@@ -243,4 +243,5 @@ Results come to the Mac with `asepull sweeps/<name>/metrics` (or `asesync sweeps
 | 2026-12-01 | stage 1 design | always correct, high rule off; sweep only the jump handling (`s1-motion.json`) |
 | 2026-12-02 | stage 1, first round | run on the cohort (base: frame 0); collected. Base changed to the middle spin echo after the motion presentation: stage 1 is rerun with it |
 | 2026-12-02 | ready to run | `dBCorr` residuals (step 8); `baseSpinEcho = middle` the default; runbook. Which sweeps to run: to be discussed |
+| 2026-12-03 | pairwise comparison sets | each condition scored with the reference on the frames both keep, instead of the frames every condition keeps (the strictest condition no longer narrows the others). bch046: `noMC` now scored on all 118 long frames (was 67 with `tight` in the sweep); `tight` (36 frames excluded, no real motion) still −1.5% vs `correct`: the remaining bias of exclusion |
 | 2026-12-03 | sweeps on SLURM | `aseSubmit.sh sweep`: planned on the login node, one task per unit, final job collects. `aseSweep.sh --sweepDir` runs planned units; units at the same time share each subject's image set under a lock. Not yet run on the cluster |
