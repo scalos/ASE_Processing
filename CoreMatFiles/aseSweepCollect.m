@@ -515,23 +515,46 @@ function drawCoupling(M, ref, name, file)
     [xs, o] = sort(xw);  conds = conds(o);
     subj = unique(W.subject);
     y0top = H - top;
+    % values of every panel first: comparable panels share their y-limits (each still has its own ticks):
+    % the slope row across the parameters, the share row across them, and in the change row the
+    % translations together and the rotations together (the combined panel on its own)
+    Yall = cell(3, nC);  grp = zeros(3, nC);
     for r = 1:3
         for c = 1:nC
-            if c == nC && r < 3, continue, end                     % combined: the spread only
+            if c == nC && r < 3, continue, end
             if c < nC, m = string(rows{r,1}) + "_" + par{c}; else, m = "couplingSpread_vox"; end
-            ax = axes(f, 'Units', 'pixels', 'Position', [x0 + (c-1)*(pw + gapX), y0top - r*ph - (r-1)*gapY, pw, ph]);  hold(ax, 'on');
             Y = nan(numel(subj), numel(conds));
             for i = 1:numel(subj), for j = 1:numel(conds)
                 v = M.value(M.metric == m & M.subject == subj(i) & M.condition == conds(j));
                 if ~isempty(v), Y(i, j) = v(1); end
             end, end
             if r == 2, Y = 100 * Y; end
+            Yall{r, c} = Y;
+            if r < 3, grp(r, c) = r;                                   % 1: slopes, 2: shares
+            elseif c == nC, grp(r, c) = 5;                             % combined
+            elseif strcmp(unit{c}, 'mm'), grp(r, c) = 3;               % translations
+            else, grp(r, c) = 4; end                                   % rotations
+        end
+    end
+    lim = nan(5, 2);
+    for g = 1:5
+        yy = [];  md = [];
+        for r = 1:3, for c = 1:nC
+            if grp(r, c) ~= g, continue, end
+            Y = Yall{r, c};  yy = [yy; Y(isfinite(Y))]; %#ok<AGROW>
+            m_ = median(Y, 1, 'omitnan');  md = [md; m_(isfinite(m_))']; %#ok<AGROW>
+        end, end
+        if isempty(yy), yy = 0; end
+        % the bulk (5th-95th percentile of the points), the medians and 0; points beyond: triangles at the edge
+        yl = [min([prctile(yy, 5); md; 0]), max([prctile(yy, 95); md; 0])];
+        pad = 0.08 * max(diff(yl), eps);  lim(g, :) = [yl(1) - pad, yl(2) + pad];
+    end
+    for r = 1:3
+        for c = 1:nC
+            if c == nC && r < 3, continue, end                     % combined: the spread only
+            Y = Yall{r, c};  lo = lim(grp(r, c), 1);  hi = lim(grp(r, c), 2);
+            ax = axes(f, 'Units', 'pixels', 'Position', [x0 + (c-1)*(pw + gapX), y0top - r*ph - (r-1)*gapY, pw, ph]);  hold(ax, 'on');
             md = median(Y, 1, 'omitnan');
-            % scale to the bulk (5th-95th percentile of the points, the medians and 0); points beyond are
-            % drawn as triangles at the edge, so a few unstable estimates (few anchors) do not flatten the rest
-            yy = Y(isfinite(Y));  if isempty(yy), yy = 0; end
-            yl = [min([prctile(yy, 5); md(isfinite(md))'; 0]), max([prctile(yy, 95); md(isfinite(md))'; 0])];
-            pad = 0.08 * max(diff(yl), eps);  lo = yl(1) - pad;  hi = yl(2) + pad;
             Yc = min(max(Y, lo), hi);  Yc(isnan(Y)) = NaN;          % (max / min ignore NaN: keep it missing)
             for i = 1:numel(subj), plot(ax, xs, Yc(i, :), '-', 'Color', C.subj, 'LineWidth', 0.5); end
             inR = Y >= lo & Y <= hi;
@@ -539,8 +562,7 @@ function drawCoupling(M, ref, name, file)
             [~, jj] = find(Y > hi);  if ~isempty(jj), plot(ax, xs(jj), hi*ones(size(jj)), '^', 'Color', C.ink2, 'MarkerSize', 4, 'MarkerFaceColor', C.subj); end
             [~, jj] = find(Y < lo);  if ~isempty(jj), plot(ax, xs(jj), lo*ones(size(jj)), 'v', 'Color', C.ink2, 'MarkerSize', 4, 'MarkerFaceColor', C.subj); end
             plot(ax, xs, md, '-o', 'Color', C.ink, 'LineWidth', 2, 'MarkerSize', 4, 'MarkerFaceColor', C.ink);
-            yl = [lo + pad, hi - pad];
-            set(ax, 'XLim', [min(xs) max(xs)] + [-1 1]*0.04*max(max(xs) - min(xs), 1), 'YLim', yl + [-pad pad], ...
+            set(ax, 'XLim', [min(xs) max(xs)] + [-1 1]*0.04*max(max(xs) - min(xs), 1), 'YLim', [lo hi], ...
                 'XTick', xs, 'TickDir', 'out', 'Box', 'off', 'FontSize', 8.5, 'XColor', C.ink2, 'YColor', C.ink2);
             plot(ax, ax.XLim, [0 0], '-', 'Color', C.ink2, 'LineWidth', 0.5);
             if ~isempty(refW), plot(ax, refW*[1 1], ax.YLim, '--', 'Color', C.ink2, 'LineWidth', 0.8); end
