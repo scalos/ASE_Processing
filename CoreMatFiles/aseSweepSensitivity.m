@@ -126,6 +126,9 @@ function S = aseSweepSensitivity(sweep, opts)
     S = struct('values', Tv, 'summary', Ts, 'slopes', Tsl);
     if ~opts.figure, return, end
     main = 1:3;  lobes = 4:nR;
+    % figures: OEF and vCBV in % (their changes in percentage points), R2' and R2 in 1/s
+    sc = ones(1, 1, 1, nP);  sc(ismember(params, {'OEF','vCBV'})) = 100;
+    V = V .* sc;  D = D .* sc;
     if nA == 1
         drawLines(V, D, X(:,1), axNames{1}, iRef, R, params, main, subj, env.name, ref, fullfile(opts.outDir, 'sensitivity_main.png'));
         drawLines(V, D, X(:,1), axNames{1}, iRef, R, params, lobes, subj, env.name, ref, fullfile(opts.outDir, 'sensitivity_lobes.png'));
@@ -236,10 +239,10 @@ function drawLines(V, Dl, x, axName, iRef, R, params, regs, subj, name, ref, fil
     % setting: ROI fit (blue) and voxel median (orange); median line, IQR band, each subject faint
     C = colors();
     [xs, o] = sort(x);  nR = numel(regs);  nP = numel(params);
-    pw = 300;  ph = 190;  gapX = 70;  gapY = 60;  x0 = 140;  top = 120;
+    pw = 300;  ph = 190;  gapX = 70;  gapY = 70;  x0 = 140;  top = 145;
     W = x0 + nP*pw + (nP-1)*gapX + 40;  H = top + nR*ph + (nR-1)*gapY + 70;
-    f = newFigure(W, H, sprintf('Sensitivity sweep %s: change against %s vs %s (parameter units); %d subject(s)', name, ref, axName, numel(subj)));
-    kax = axes(f, 'Units', 'pixels', 'Position', [x0 H-90 W-x0-40 30], 'XLim', [0 1], 'YLim', [0 1], 'Visible', 'off');  hold(kax, 'on');
+    f = newFigure(W, H, sprintf('Sensitivity sweep %s: change against %s vs %s (OEF, vCBV: percentage points; R2'', R2: 1/s); %d subject(s)', name, ref, axName, numel(subj)));
+    kax = axes(f, 'Units', 'pixels', 'Position', [x0 H-88 W-x0-40 30], 'XLim', [0 1], 'YLim', [0 1], 'Visible', 'off');  hold(kax, 'on');
     keyItem(kax, 0.00, C.roi, 'ROI fit: median, IQR (dotted), subjects');
     keyItem(kax, 0.36, C.vox, 'voxel median: median, IQR (dotted), subjects');
     plot(kax, [0.70 0.73], [0.75 0.75], '--', 'Color', C.ink2);
@@ -268,25 +271,26 @@ function drawLines(V, Dl, x, axName, iRef, R, params, regs, subj, name, ref, fil
             refNote(ax, V(:, iRef, regs(r), p, :));
         end
     end
-    labelsRowsCols(f, R(regs, 1), withUnits(params), x0, y0top, pw, ph, gapX, gapY, W);
-    print(f, file, '-dpng', '-r110');  close(f);
+    labelsRowsCols(f, R(regs, 1), withUnits(params), x0, y0top, pw, ph, gapX, gapY, W, 34);
+    print(f, file, '-dpng', '-r200');  close(f);
 end
 
 function c = withUnits(params)
-    u = struct('OEF', 'OEF (fraction)', 'R2P', 'R2'' (1/s)', 'vCBV', 'vCBV (fraction)', 'R2', 'R2 (1/s)');
+    u = struct('OEF', 'OEF (%)', 'R2P', 'R2'' (1/s)', 'vCBV', 'vCBV (%)', 'R2', 'R2 (1/s)');
     c = cellfun(@(p) u.(p), params, 'UniformOutput', false);
 end
 
 function t = valueStr(v)
-    if ~isfinite(v), t = '-'; elseif abs(v) >= 1, t = sprintf('%.2f', v); else, t = sprintf('%.3f', v); end
+    if ~isfinite(v), t = '-'; elseif abs(v) >= 1, t = sprintf('%.1f', v); else, t = sprintf('%.3f', v); end
 end
 
 function refNote(ax, Vr)
-    % the reference value (median over subjects) of each summary, in the panel's top-left corner
+    % the reference value (median over subjects) of each summary, just above the panel (outside it)
     C = colors();
     Vr = reshape(Vr, size(Vr, 1), []);
     t = sprintf('reference: ROI fit %s, voxel median %s', valueStr(median(Vr(:,1), 'omitnan')), valueStr(median(Vr(:,end), 'omitnan')));
-    text(ax, ax.XLim(1), ax.YLim(2), [' ' t], 'FontSize', 7.5, 'Color', C.ink2, 'VerticalAlignment', 'top', 'Interpreter', 'none');
+    text(ax, 0, 1.015, t, 'Units', 'normalized', 'FontSize', 8, 'Color', C.ink2, 'VerticalAlignment', 'bottom', ...
+        'HorizontalAlignment', 'left', 'Interpreter', 'none', 'Clipping', 'off');
 end
 
 function markNoValue(ax, xs, Y)
@@ -330,7 +334,7 @@ function drawHeat(Dl, Vm, X, axNames, iRef, R, params, regs, summary, name, ref,
     pw = cell_*numel(xv);  ph = cell_*numel(yv);  gapX = 90;  gapY = 60;  x0 = 150;  top = 190;
     W = x0 + nP*pw + (nP-1)*gapX + 60;  H = top + nR*ph + (nR-1)*gapY + 80;
     lab = 'ROI fit';  if strcmp(summary, 'vox'), lab = 'voxel median'; end
-    f = newFigure(W, H, sprintf('Sensitivity sweep %s (%s): median change against %s (parameter units)', name, lab, ref));
+    f = newFigure(W, H, sprintf('Sensitivity sweep %s (%s): median change against %s (OEF, vCBV: percentage points; R2'', R2: 1/s)', name, lab, ref));
     cmap = divergingMap(129);
     y0top = H - top;
     for p = 1:nP
@@ -376,7 +380,7 @@ function drawHeat(Dl, Vm, X, axNames, iRef, R, params, regs, summary, name, ref,
         set(cax, 'XLim', [-L L], 'YLim', [0 1], 'YTick', [], 'TickDir', 'out', 'FontSize', 8, 'XColor', C.ink2, 'Box', 'off');
     end
     labelsRowsCols(f, R(regs, 1), withUnits(params), x0, y0top, pw, ph, gapX, gapY, W, 86);
-    print(f, file, '-dpng', '-r110');  close(f);
+    print(f, file, '-dpng', '-r200');  close(f);
 end
 
 function drawSlices(V, Dl, X, axNames, iRef, R, params, regs, subj, name, ref, file)
@@ -386,10 +390,10 @@ function drawSlices(V, Dl, X, axNames, iRef, R, params, regs, subj, name, ref, f
     nP = numel(params);  rowsA = {};  rowsR = [];
     for a = 1:2, for r = regs, rowsA{end+1} = a; rowsR(end+1) = r; end, end %#ok<AGROW>
     nRow = numel(rowsR);
-    pw = 300;  ph = 170;  gapX = 70;  gapY = 60;  x0 = 170;  top = 120;
+    pw = 300;  ph = 170;  gapX = 70;  gapY = 70;  x0 = 170;  top = 145;
     W = x0 + nP*pw + (nP-1)*gapX + 40;  H = top + nRow*ph + (nRow-1)*gapY + 70;
-    f = newFigure(W, H, sprintf('Sensitivity sweep %s: slices through %s, change (parameter units); %d subject(s)', name, ref, numel(subj)));
-    kax = axes(f, 'Units', 'pixels', 'Position', [x0 H-90 W-x0-40 30], 'XLim', [0 1], 'YLim', [0 1], 'Visible', 'off');  hold(kax, 'on');
+    f = newFigure(W, H, sprintf('Sensitivity sweep %s: slices through %s, change (OEF, vCBV: percentage points; R2'', R2: 1/s); %d subject(s)', name, ref, numel(subj)));
+    kax = axes(f, 'Units', 'pixels', 'Position', [x0 H-88 W-x0-40 30], 'XLim', [0 1], 'YLim', [0 1], 'Visible', 'off');  hold(kax, 'on');
     keyItem(kax, 0.00, C.roi, 'ROI fit: median, IQR (dotted), subjects');
     keyItem(kax, 0.36, C.vox, 'voxel median: median, IQR (dotted), subjects');
     y0top = H - top;
@@ -419,8 +423,8 @@ function drawSlices(V, Dl, X, axNames, iRef, R, params, regs, subj, name, ref, f
             refNote(ax, V(:, iRef, r, p, :));
         end
     end
-    labelsRowsCols(f, names, withUnits(params), x0, y0top, pw, ph, gapX, gapY, W);
-    print(f, file, '-dpng', '-r110');  close(f);
+    labelsRowsCols(f, names, withUnits(params), x0, y0top, pw, ph, gapX, gapY, W, 34);
+    print(f, file, '-dpng', '-r200');  close(f);
 end
 
 function m = divergingMap(n)
