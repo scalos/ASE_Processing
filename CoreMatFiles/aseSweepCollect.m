@@ -41,7 +41,8 @@ function [M, S] = aseSweepCollect(sweep, opts)
 % Writes, in <sweepDir>/metrics/ (opts.outDir): metrics.csv (subject, site, condition, metric, region,
 % value, paired), summary.csv (per condition, metric and region: n, median and quartiles of the values
 % and of the paired change, and the paired median per site), missing.csv (subject / condition pairs
-% without a completed run) and sweep_metrics.png.
+% without a completed run), sweep_metrics.png, and anchor_coupling.png when the conditions differ in
+% anchor window (motion estimates against dTE per window: metricAnchorCoupling).
 %
 % opts: allSubjDir (with a sweep name), reference (condition; default the spec's "reference", else the
 % first condition), subjects, metrics (cell of function handles), outDir, aseSubjDir, fitsSubdir,
@@ -54,7 +55,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
         opts.reference (1,:) char = ''
         opts.subjects string = strings(0,1)
         opts.metrics cell = {@metricFrameUse, @metricResidualCommon, @metricRepMismatch, @metricZshim, ...
-                             @metricZshimInfo, @metricValues, @metricRoiChange}
+                             @metricZshimInfo, @metricAnchorCoupling, @metricValues, @metricRoiChange}
         opts.outDir (1,:) char = ''
         opts.aseSubjDir (1,:) char = 'session_ase'
         opts.fitsSubdir (1,:) char = 'fits'
@@ -103,6 +104,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
         M = readtable(fullfile(opts.outDir, 'metrics.csv'), 'TextType', 'string');  S = table();
         rf = fullfile(opts.outDir, 'reference.txt');  if isfile(rf), ref = strtrim(fileread(rf)); end
         drawSweep(M, string(P.cond), ref, spec_name(spec, sweepDir), fullfile(opts.outDir, 'sweep_metrics.png'));
+        drawCoupling(M, ref, spec_name(spec, sweepDir), fullfile(opts.outDir, 'anchor_coupling.png'));
         say('Wrote %s\n', fullfile(opts.outDir, 'sweep_metrics.png'));
         return
     end
@@ -185,6 +187,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
     say('Wrote %s (%d rows), summary.csv, missing.csv (%d)\n', fullfile(opts.outDir, 'metrics.csv'), height(M), height(miss));
     if opts.figure
         drawSweep(M, string(P.cond), ref, spec_name(spec, sweepDir), fullfile(opts.outDir, 'sweep_metrics.png'));
+        drawCoupling(M, ref, spec_name(spec, sweepDir), fullfile(opts.outDir, 'anchor_coupling.png'));
         say('Wrote %s\n', fullfile(opts.outDir, 'sweep_metrics.png'));
     end
 end
@@ -212,10 +215,10 @@ function r = findRun(sd, fitsSubdir, cond, tag)
     man = jsondecode(fileread(fullfile(dirr, 'ase_fit_results_manifest.json')));
     r = struct('condition', cond, 'tag', tag, 'dir', dirr, 'cfgFit', cfg.fit, 'manifest', man, ...
         'aseFiles', {cellstr(string(man.sorted_ASE_Files))}, 'frameUseFile', char(string(cfg.frameUseFile)), ...
-        'use', [], 'long', [], 'short', [], 'decision', [], 'logS', {{}});
+        'use', [], 'long', [], 'short', [], 'decision', [], 'decisionFile', '', 'logS', {{}});
     dec = sweepSessionFile(sd, ['ase_motion_decision_' tag '.json']);
     if isempty(dec), dec = fullfile(sd, 'ase_motion_decision.json'); end
-    if isfile(dec), r.decision = jsondecode(fileread(dec)); end
+    if isfile(dec), r.decision = jsondecode(fileread(dec));  r.decisionFile = dec; end
 end
 
 function ctx = subjectContext(subj, sd, runs, opts)
@@ -400,7 +403,9 @@ function drawSweep(M, conds, ref, name, file)
     % Plain axes, plot and text only, at fixed positions (cluster figure rules).
     panels = {'residualLong','brain'; 'residualShort','brain'; 'residualLong','csfBorder'; 'residualLong','inferior'; ...
               'repMismatch_e1','brain'; 'gzEchoDiff','brain'; 'nExcluded','subject'; 'roiAbsDiff_OEF','roi'};
-    have = cellfun(@(m, r) any(M.metric == m & M.region == r & isfinite(M.paired)), panels(:,1), panels(:,2));
+    % panels with a value that differs somewhere (e.g. no nExcluded panel when nothing is excluded)
+    have = cellfun(@(m, r) any(M.metric == m & M.region == r & isfinite(M.paired)) && ...
+        range(M.paired(M.metric == m & M.region == r & isfinite(M.paired))) > 0, panels(:,1), panels(:,2));
     panels = panels(have, :);
     if isempty(panels), return, end
     I = sweepMetricInfo();
@@ -484,6 +489,85 @@ function drawSweep(M, conds, ref, name, file)
         title(ax, sprintf('%s  (%s)', m, r), 'Interpreter', 'none', 'FontWeight', 'normal', 'FontSize', 10, 'Color', C.ink);
     end
     exportgraphics(f, file, 'Resolution', 300);  close(f);
+end
+
+function drawCoupling(M, ref, name, file)
+    % Contrast read as motion, against the anchor window: per parameter, the anchors' motion estimate per
+    % ms of dTE (slope), dTE's share of their drift-free variation, and the systematic change across the
+    % window (|slope| x window; combined in voxels). Each subject (grey), the median (black line); the
+    % reference condition's window dashed. Only when the conditions differ in anchor window.
+    % Plain axes, plot and text at fixed positions (cluster figure rules).
+    W = M(M.metric == "anchorWindow", {'subject','condition','value'});
+    if isempty(W) || numel(unique(W.value)) < 2, return, end
+    C.ink = [11 11 11]/255;  C.ink2 = [82 81 78]/255;  C.subj = [0.70 0.70 0.70];
+    par = {'dS','dP','dL','pitch','roll','yaw'};  unit = {'mm','mm','mm','deg','deg','deg'};
+    rows = {'couplingSlope', 'slope per ms of dTE';  'couplingShare', 'dTE share of the variation (%)';  'couplingSpread', 'change across the window'};
+    nC = numel(par) + 1;  pw = 230;  ph = 170;  gapX = 60;  gapY = 75;  x0 = 160;  top = 120;
+    Wd = x0 + nC*pw + (nC-1)*gapX + 30;  H = top + 3*ph + 2*gapY + 70;
+    f = figure('Visible', 'off', 'Color', 'w', 'Units', 'pixels', 'Position', [0 0 Wd H]);
+    f.Renderer = 'painters';
+    annotation(f, 'textbox', [0 (H-38)/H 1 34/H], 'String', sprintf(['Sweep %s: anchor motion estimates against dTE ' ...
+        '(contrast read as motion), by anchor window; grey: subjects (triangles: beyond the scale), black: median, dashed: %s'], name, ref), ...
+        'Interpreter', 'none', 'EdgeColor', 'none', 'HorizontalAlignment', 'center', 'FontSize', 13, 'Color', C.ink);
+    refW = W.value(W.condition == ref);  refW = refW(1:min(1, end));
+    conds = unique(W.condition);
+    xw = arrayfun(@(c) median(W.value(W.condition == c)), conds);
+    [xs, o] = sort(xw);  conds = conds(o);
+    subj = unique(W.subject);
+    y0top = H - top;
+    for r = 1:3
+        for c = 1:nC
+            if c == nC && r < 3, continue, end                     % combined: the spread only
+            if c < nC, m = string(rows{r,1}) + "_" + par{c}; else, m = "couplingSpread_vox"; end
+            ax = axes(f, 'Units', 'pixels', 'Position', [x0 + (c-1)*(pw + gapX), y0top - r*ph - (r-1)*gapY, pw, ph]);  hold(ax, 'on');
+            Y = nan(numel(subj), numel(conds));
+            for i = 1:numel(subj), for j = 1:numel(conds)
+                v = M.value(M.metric == m & M.subject == subj(i) & M.condition == conds(j));
+                if ~isempty(v), Y(i, j) = v(1); end
+            end, end
+            if r == 2, Y = 100 * Y; end
+            md = median(Y, 1, 'omitnan');
+            % scale to the bulk (5th-95th percentile of the points, the medians and 0); points beyond are
+            % drawn as triangles at the edge, so a few unstable estimates (few anchors) do not flatten the rest
+            yy = Y(isfinite(Y));  if isempty(yy), yy = 0; end
+            yl = [min([prctile(yy, 5); md(isfinite(md))'; 0]), max([prctile(yy, 95); md(isfinite(md))'; 0])];
+            pad = 0.08 * max(diff(yl), eps);  lo = yl(1) - pad;  hi = yl(2) + pad;
+            Yc = min(max(Y, lo), hi);  Yc(isnan(Y)) = NaN;          % (max / min ignore NaN: keep it missing)
+            for i = 1:numel(subj), plot(ax, xs, Yc(i, :), '-', 'Color', C.subj, 'LineWidth', 0.5); end
+            inR = Y >= lo & Y <= hi;
+            [ii, jj] = find(inR);  plot(ax, xs(jj), Y(sub2ind(size(Y), ii, jj)), 'o', 'Color', C.subj, 'MarkerSize', 2.5, 'MarkerFaceColor', C.subj);
+            [~, jj] = find(Y > hi);  if ~isempty(jj), plot(ax, xs(jj), hi*ones(size(jj)), '^', 'Color', C.ink2, 'MarkerSize', 4, 'MarkerFaceColor', C.subj); end
+            [~, jj] = find(Y < lo);  if ~isempty(jj), plot(ax, xs(jj), lo*ones(size(jj)), 'v', 'Color', C.ink2, 'MarkerSize', 4, 'MarkerFaceColor', C.subj); end
+            plot(ax, xs, md, '-o', 'Color', C.ink, 'LineWidth', 2, 'MarkerSize', 4, 'MarkerFaceColor', C.ink);
+            yl = [lo + pad, hi - pad];
+            set(ax, 'XLim', [min(xs) max(xs)] + [-1 1]*0.04*max(max(xs) - min(xs), 1), 'YLim', yl + [-pad pad], ...
+                'XTick', xs, 'TickDir', 'out', 'Box', 'off', 'FontSize', 8.5, 'XColor', C.ink2, 'YColor', C.ink2);
+            plot(ax, ax.XLim, [0 0], '-', 'Color', C.ink2, 'LineWidth', 0.5);
+            if ~isempty(refW), plot(ax, refW*[1 1], ax.YLim, '--', 'Color', C.ink2, 'LineWidth', 0.8); end
+            if r == 3, xlabel(ax, 'anchor window (ms)'); end
+            if c < nC
+                lab = par{c};  u = unit{c};
+                switch r
+                    case 1, yl_ = sprintf('%s/ms', u);
+                    case 2, yl_ = '%';
+                    otherwise, yl_ = u;
+                end
+            else
+                lab = 'combined (approx.)';  yl_ = 'voxels';
+            end
+            ylabel(ax, yl_);
+            if r == 1 || c == nC
+                text(ax, 0.5, 1.04, lab, 'Units', 'normalized', 'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom', ...
+                    'FontSize', 11, 'Color', C.ink, 'Interpreter', 'none', 'Clipping', 'off');
+            end
+        end
+    end
+    lax = axes(f, 'Units', 'pixels', 'Position', [0 0 x0 y0top], 'XLim', [0 x0], 'YLim', [0 y0top], 'Visible', 'off');
+    for r = 1:3
+        text(lax, 30, y0top - (r-1)*(ph + gapY) - ph/2, rows{r,2}, 'Rotation', 90, 'HorizontalAlignment', 'center', ...
+            'FontSize', 10, 'Color', C.ink, 'Interpreter', 'none');
+    end
+    print(f, file, '-dpng', '-r200');  close(f);
 end
 
 function [col, mk] = subjectStyle(n)

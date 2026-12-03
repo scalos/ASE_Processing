@@ -122,6 +122,30 @@ function testZshimInfo(tc)
     tc.verifyEqual(v(T, "zshimInfoLong"), numel(k)^2 / sum(1 ./ k.^2) / nnz(run.long(:,2)), 'AbsTol', 1e-6);
 end
 
+function testAnchorCoupling(tc)
+    % 2 repetitions of dTE 0..9 ms (interleaved order), anchors with dTE <= 6: dS = drift + 0.02 mm/ms x dTE,
+    % dP = drift only; the metric recovers the slope, a dTE share near 1 for dS and 0 for dP, and the spread
+    d = fullfile(pwd, 'coupling');  mkdir(d);
+    dte = [0 9 7 5 3 1 8 6 4 2, 0 9 7 5 3 1 8 6 4 2];
+    fr = find(dte <= 6) - 1;                                     % 0-based anchor frames
+    t = fr / 20;  dS = 0.3*t + 0.02*dte(fr+1) + 1e-6*sin(1:numel(fr));  dP = 0.1 - 0.2*t.^2;
+    P = [(0:numel(fr)-1)', zeros(numel(fr), 3), dS(:), zeros(numel(fr),1), dP(:)];
+    writematrix(P, fullfile(d, 'ase_e1_mc_anchor_w6.1D'), 'FileType', 'text', 'Delimiter', ' ');
+    dec = struct('anchorFrames', fr(:), 'settings', struct('anchorMaxDTE_ms', 6), 'voxel_mm', [1.72 1.72 4.8]);
+    run = struct('condition', 'w6', 'decision', dec, 'decisionFile', fullfile(d, 'dec.json'));
+    ctx = struct('subject', 's', 'sessDir', d, 'info', struct('taus_raw', dte(:), 'repInds', [1:10; 11:20]));
+    T = metricAnchorCoupling(run, ctx);
+    v = @(m) T.value(T.metric == m);
+    tc.verifyEqual(v("anchorWindow"), 6);
+    tc.verifyEqual(v("couplingSlope_dS"), 0.02, 'AbsTol', 1e-4);
+    tc.verifyGreaterThan(v("couplingShare_dS"), 0.99);
+    tc.verifyEqual(v("couplingSpread_dS"), 0.12, 'AbsTol', 1e-3);
+    tc.verifyEqual(v("couplingSlope_dP"), 0, 'AbsTol', 1e-9);
+    tc.verifyEqual(v("couplingSpread_vox"), 0.12 / 4.8, 'AbsTol', 1e-3);    % dS is through-slice
+    run.decision = [];                                           % no decision: no rows
+    tc.verifyEmpty(metricAnchorCoupling(run, ctx));
+end
+
 function testDBCorrWithoutGzFails(tc)
     run = tc.TestData.run;  run.cfgFit.dBCorr = true;
     tc.verifyError(@() metricResidualCommon(run, tc.TestData.ctx), ?MException);
