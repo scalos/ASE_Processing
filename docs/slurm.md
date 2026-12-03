@@ -36,6 +36,7 @@ bash BashFiles/aseSubmit.sh preprocess --dryRun                          # make 
 bash BashFiles/aseSubmit.sh preprocess -- --set motionQC=true            # every subject of datalist_ase
 bash BashFiles/aseSubmit.sh preprocess --subjects bch046_250816,mdh198_250412
 bash BashFiles/aseSubmit.sh status                                       # the latest run (or: status <run>)
+bash BashFiles/aseSubmit.sh status --follow                              # shown again every 30 s until the run has ended (--interval <s>)
 bash BashFiles/aseSubmit.sh preprocess --retry <allSubjDir>/prepASE_failures_<run>.txt   # what did not complete
 ```
 
@@ -84,7 +85,7 @@ Each subject's fit lands in its own `fits/<timestamp>[_<tag>]/` as usual; the ti
 bash BashFiles/aseSubmit.sh sweep --spec calibration/sweeps/<name>.json --dryRun    # plan it, show the units and jobs
 bash BashFiles/aseSubmit.sh sweep --spec calibration/sweeps/<name>.json            # submit
 bash BashFiles/aseSubmit.sh sweep --spec calibration/sweeps/<name>.json --only correct,anlab --noCollect
-bash BashFiles/aseSubmit.sh status                                                 # the latest run
+bash BashFiles/aseSubmit.sh status --follow                                        # the latest run, refreshed until it has ended
 bash BashFiles/aseSweep.sh --status <name>                                         # the sweep's own progress table
 ```
 
@@ -99,6 +100,8 @@ A unit is one condition of the sweep, fitted for every subject of the spec ([cal
 **Units at the same time.** In motion sweeps, every unit of a subject uses the same image set (corrected or raw), built once. A unit that needs a set another unit is building waits for it (a lock in the session's `sweeps/<name>/`; a lock older than 30 min is treated as left behind), and each unit starts at a different subject, so the cohort's sets are built in parallel. Checked on two copies of bch046: two units at once each built one subject's set and used the other's; with one subject, one unit waited for the other's build.
 
 **One runner per unit.** Each unit has a lock (`sweeps/<name>/units/<unit>.lock`) that records the runner's node, process and SLURM job. A unit whose lock is held is skipped, unless the holder has ended: its SLURM job is no longer running (`squeue`, which works from any node), or, without a job, its process on the same node has ended. A task killed outright (out of memory, node failure) therefore doesn't block the unit when the sweep is submitted again. When the holder can't be checked (no job recorded and another node, or SLURM not answering), the unit is skipped and the log names the lock to remove by hand. `aseSweep.sh --status` shows such units as `stopped`.
+
+**Watching a sweep.** Until the final job has written `summary.txt`, `aseSubmit.sh status` also shows the sweep's own progress table (units done / running / pending, subjects fitted, the estimated end) and the last lines of `sweep.log`. With `--follow` it refreshes every 30 s (`--interval <s>`) and stops when the final job has ended; Ctrl-C stops watching without touching the jobs.
 
 **Again.** A sweep submitted again (same spec) fits only the subjects without a completed run of each unit, so it serves as the retry; units with nothing left end in seconds. `--subjects` and `--retry` are not used for sweeps. Options after `--` go to `aseSweep.sh` (e.g. `--aseSubjDir`); `--spec`, `--only`, `--dryRun` belong before it.
 

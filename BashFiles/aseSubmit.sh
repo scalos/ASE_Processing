@@ -4,7 +4,8 @@
 #   aseSubmit.sh preprocess [options] [-- asePreProcess.sh options]   submit a preprocessing run
 #   aseSubmit.sh fit [options] [-- aseFit.sh options]                 submit a fitting run (e.g. -- --tag init)
 #   aseSubmit.sh sweep --spec <file> [options] [-- aseSweep.sh options]  submit a calibration sweep
-#   aseSubmit.sh status [<run folder or name>]                        progress of a run (default: latest)
+#   aseSubmit.sh status [<run folder or name>] [--follow [--interval <s>]]   progress of a run (default:
+#                         latest); --follow shows it again every <s> seconds (30) until the run has ended
 #
 # Run it on the MLSC login node (mlsc.nmr.mgh.harvard.edu), from the repository checkout. A run:
 #   1. makes a run folder <allSubjDir>/<runRoot>/<timestamp>_prep (or _fit) with the subject list, the options,
@@ -51,7 +52,7 @@ repoDir="$(cd "$scriptDir/.." && pwd)"
 SBATCH=${SBATCH:-sbatch}
 SACCT=${SACCT:-sacct}
 
-usage() { sed -n '2,49p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { awk 'NR > 1 && !/^#/ {exit} NR > 1 {sub(/^# ?/, ""); print}' "$0"; }   # the header comment
 # the run's list of tasks: units.txt (a sweep) or subjects.txt
 list_file() { if [[ -e $1/units.txt ]]; then echo "$1/units.txt"; else echo "$1/subjects.txt"; fi; }
 die() { echo "Error: $*" >&2; exit 1; }
@@ -69,8 +70,55 @@ cfg() {
 }
 
 # ===================================================================== status
+# job_state <job id>: its SLURM state, first word (empty until sacct knows it)
+job_state() { local st; st=$("$SACCT" -X -n -P -j "$1" -o State 2>/dev/null | head -n 1); echo "${st%% *}"; }
+# ended <state>: a state a job does not leave
+ended() { case $1 in COMPLETED|FAILED|CANCELLED|TIMEOUT|OUT_OF_MEMORY|NODE_FAIL|PREEMPTED|BOOT_FAIL|DEADLINE) return 0 ;; *) return 1 ;; esac; }
+
+# show_status <run folder>: the run's jobs; a sweep's progress table until its summary exists
+show_status() {
+	local run=$1 jobs=$1/jobs.txt arr fin cmp
+	arr=$(sed -n 's/^array=//p' "$jobs"); fin=$(sed -n 's/^finish=//p' "$jobs"); cmp=$(sed -n 's/^compile=//p' "$jobs")
+	echo "Run $run"
+	sed -n 's/^/  /p' "$run/COMMIT"
+	if [[ -z $arr ]]; then                          # a sweep's compile-only submission
+		echo "Compile job $cmp: $(job_state "$cmp") (only the build: submit the sweep again once it completed)"
+		return 0
+	fi
+	local lf; lf=$(list_file "$run")
+	echo "$( [[ $lf == */units.txt ]] && echo Units || echo Subjects ): $(wc -l < "$lf" | tr -d ' '); array job $arr, final job $fin"
+	[[ -e $run/sweep.txt ]] && echo "Sweep folder: $(sed -n 's/^sweepDir=//p' "$run/sweep.txt")"
+	[[ -n $cmp ]] && echo "Compile job $cmp: $(job_state "$cmp")"
+	"$SACCT" -X -n -P -j "$arr" -o JobID,State 2>/dev/null | awk -F'|' '
+		{ s = $2; sub(/ .*/, "", s); n[s]++ }
+		END { for (k in n) printf "  %-12s %d\n", k, n[k] }'
+	echo "Final job: $(job_state "$fin")"
+	if [[ -e $run/summary.txt ]]; then echo; cat "$run/summary.txt"; return 0; fi
+	if [[ -e $run/sweep.txt ]]; then                # the sweep's own table: units' progress and end estimate
+		local sd; sd=$(sed -n 's/^sweepDir=//p' "$run/sweep.txt")
+		echo
+		bash "$run/code/BashFiles/aseSweep.sh" --status "$sd" 2>&1 | sed 1d
+		if [[ -e $sd/sweep.log ]]; then echo; echo "sweep.log:"; tail -n 6 "$sd/sweep.log" | sed 's/^/  /'; fi
+	fi
+}
+
+# run_finished <run folder>: its last job has ended (the final job; a compile-only run: the compile job)
+run_finished() {
+	local jobs=$1/jobs.txt j
+	j=$(sed -n 's/^finish=//p' "$jobs"); [[ -n $j ]] || j=$(sed -n 's/^compile=//p' "$jobs")
+	ended "$(job_state "$j")"
+}
+
 run_status() {
-	local run=${1:-} root jobs arr fin
+	local run="" root follow=0 interval=30
+	while [[ $# -gt 0 ]]; do
+		case $1 in
+			--follow|-f) follow=1; shift ;;
+			--interval)  [[ $# -ge 2 ]] || die "--interval needs a number of seconds"; interval=$2; shift 2 ;;
+			*)           run=$1; shift ;;
+		esac
+	done
+	[[ $interval =~ ^[1-9][0-9]*$ ]] || die "--interval must be a whole number of seconds"
 	if [[ -z $run ]]; then
 		root=$(cfg "$repoDir/BashFiles/ase_config.json" pipeline.allSubjDir)/$(cfg "$repoDir/BashFiles/ase_config.json" slurm.runRoot slurm)
 		run=$(ls -1d "$root"/*_prep "$root"/*_fit "$root"/*_sweep 2>/dev/null | sort | tail -n 1)
@@ -79,25 +127,19 @@ run_status() {
 		root=$(cfg "$repoDir/BashFiles/ase_config.json" pipeline.allSubjDir)/$(cfg "$repoDir/BashFiles/ase_config.json" slurm.runRoot slurm)
 		[[ -d $root/$run ]] && run=$root/$run || die "no run folder $run"
 	fi
-	jobs=$run/jobs.txt
-	[[ -e $jobs ]] || die "$run was not submitted (no jobs.txt; a dry run?)"
-	arr=$(sed -n 's/^array=//p' "$jobs"); fin=$(sed -n 's/^finish=//p' "$jobs")
-	echo "Run $run"
-	sed -n 's/^/  /p' "$run/COMMIT"
-	local cmp; cmp=$(sed -n 's/^compile=//p' "$jobs")
-	if [[ -z $arr ]]; then                          # a sweep's compile-only submission
-		echo "Compile job $cmp: $("$SACCT" -X -n -P -j "$cmp" -o State 2>/dev/null | head -n 1) (only the build: submit the sweep again once it completed)"
-		return 0
-	fi
-	local lf; lf=$(list_file "$run")
-	echo "$( [[ $lf == */units.txt ]] && echo Units || echo Subjects ): $(wc -l < "$lf" | tr -d ' '); array job $arr, final job $fin"
-	[[ -e $run/sweep.txt ]] && echo "Sweep folder: $(sed -n 's/^sweepDir=//p' "$run/sweep.txt")"
-	[[ -n $cmp ]] && echo "Compile job $cmp: $("$SACCT" -X -n -P -j "$cmp" -o State 2>/dev/null | head -n 1)"
-	"$SACCT" -X -n -P -j "$arr" -o JobID,State 2>/dev/null | awk -F'|' '
-		{ s = $2; sub(/ .*/, "", s); n[s]++ }
-		END { for (k in n) printf "  %-12s %d\n", k, n[k] }'
-	echo "Final job: $("$SACCT" -X -n -P -j "$fin" -o State 2>/dev/null | head -n 1)"
-	if [[ -e $run/summary.txt ]]; then echo; cat "$run/summary.txt"; fi
+	[[ -e $run/jobs.txt ]] || die "$run was not submitted (no jobs.txt; a dry run?)"
+	if ((follow == 0)); then show_status "$run"; return 0; fi
+	local out
+	out=$(mktemp "${TMPDIR:-/tmp}/aseSubmit_status.XXXXXX") || die "cannot make a temporary file"
+	trap 'rm -f "$out"' EXIT
+	while true; do
+		show_status "$run" > "$out" 2>&1            # whole, then shown at once (no flicker)
+		if [[ -t 1 ]]; then printf '\033[H\033[2J'; else echo "----- $(date '+%Y-%m-%d %H:%M:%S')"; fi
+		cat "$out"
+		if run_finished "$run"; then echo; echo "The run has ended."; return 0; fi
+		echo; echo "Updated $(date '+%H:%M:%S'); again every ${interval}s until the run has ended (Ctrl-C stops watching; the jobs go on)"
+		sleep "$interval"
+	done
 }
 
 # ===================================================================== preprocess
@@ -551,7 +593,7 @@ case $cmd in
 	preprocess) run_submit prep "$@" ;;
 	fit)        run_submit fit "$@" ;;
 	sweep)      run_submit sweep "$@" ;;
-	status)     run_status "${1:-}" ;;
+	status)     run_status "$@" ;;
 	finish)     run_finish "$1" ;;
 	-h|--help|"") usage ;;
 	*) die "unknown command $cmd (preprocess, fit, sweep, status)" ;;
