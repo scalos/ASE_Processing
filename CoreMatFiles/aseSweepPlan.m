@@ -49,7 +49,8 @@ function P = aseSweepPlan(specFile, opts)
 % opts: allSubjDir (default: spec.allSubjDir, then pipeline.allSubjDir of the config), config
 % (default BashFiles/ase_config.json), sweepRoot ('sweeps'), only (condition names to keep),
 % infoFile (write sweepDir, allSubjDir, name and sweepRel as key=value lines, for aseSweep.sh),
-% write (false: plan without writing).
+% write (false: plan without writing), repo (the repository that %REPO% and the default config refer
+% to; default: the one holding this file, which a compiled build does not know).
     arguments
         specFile (1,:) char
         opts.allSubjDir (1,:) char = ''
@@ -58,8 +59,10 @@ function P = aseSweepPlan(specFile, opts)
         opts.only string = strings(0,1)
         opts.infoFile (1,:) char = ''
         opts.write (1,1) logical = true
+        opts.repo (1,:) char = ''
     end
-    repo = fileparts(fileparts(mfilename('fullpath')));
+    repo = opts.repo;
+    if isempty(repo), repo = fileparts(fileparts(mfilename('fullpath'))); end
     spec = jsondecode(fileread(specFile));
     txtSpec = fileread(specFile);
 

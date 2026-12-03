@@ -50,8 +50,10 @@ function [M, S] = aseSweepCollect(sweep, opts)
         opts.redraw (1,1) logical = false
         opts.verbose (1,1) logical = true
     end
-    here = fileparts(mfilename('fullpath'));
-    addpath(here, fullfile(here, 'sweepMetrics'), fullfile(fileparts(here), 'Aux_Mat_Functions'));
+    if ~isdeployed                                     % a compiled build has every function already
+        here = fileparts(mfilename('fullpath'));
+        addpath(here, fullfile(here, 'sweepMetrics'), fullfile(fileparts(here), 'Aux_Mat_Functions'));
+    end
 
     % ---------- the sweep ----------
     if isfolder(sweep), sweepDir = sweep;

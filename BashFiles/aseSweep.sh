@@ -10,6 +10,12 @@
 #   - Progress: <sweepDir>/sweep.log (and the terminal) gets a line per unit and per fitted subject,
 #     with the estimated end of the unit and of the sweep; aseFit output goes to logs/<cond>.log.
 #   - --status prints the progress table from another terminal, without starting anything.
+#   - --sweepDir runs units of a sweep planned before (no planning: the plan is not rewritten), e.g.
+#     one unit per SLURM task (aseSubmit.sh sweep), with --only <condition>. Units can then run at the
+#     same time: each subject's motion image set is built by one of them (a lock in the session's
+#     sweep folder; the others wait for it), and each unit starts its builds at a different subject.
+#   - MATLAB steps (planning, motion decisions, collecting) run aseMatlab.m entries, with MATLAB or,
+#     with --matlabCompiled, a compiled build (BashFiles/aseCompile.sh; also passed to aseFit.sh).
 #   - Motion sweeps (a "motion" block in the spec): before fitting, each subject of a unit is decided
 #     again from the session's anchor registration, in each session's sweeps/<sweep>/ folder
 #     (since 2026-12-02; before, in the session folder itself) (aseSweepMotionDecide.m: ase_frame_use_<tag>.1D,
@@ -29,6 +35,9 @@ dryRun=0
 collect=0
 configFile=""
 matlabBin=matlab
+matlabCompiled=""        # folder of a compiled build (aseCompile.sh): no MATLAB license used
+matlabRuntime=""         # MATLAB (or Runtime) root of that build's version
+plannedDir=""            # --sweepDir: run units of this planned sweep, without planning
 aseSubjDir=session_ase
 fitsSubdir=fits
 sweepRoot=sweeps
@@ -41,14 +50,18 @@ Usage:
 
 Options:
   --spec <file>          Sweep spec (see CoreMatFiles/aseSweepPlan.m; examples in calibration/sweeps/)
+  --sweepDir <dir>       Instead of --spec: run units of the sweep already planned in <dir> (its
+                         plan is not rewritten; --only selects units). Used by aseSubmit.sh sweep
   --allSubjDir <path>    Subjects folder (default: the spec's allSubjDir, then the config's)
-  --only <c1,c2,...>     Run only these conditions
+  --only <c1,c2,...>     Run only these conditions (with --spec, also plan only these)
   --dryRun               Plan and print the progress table and time estimate; fit nothing
   --collect              After the units: metrics, summaries and figure (aseSweepCollect.m) in
                          <sweepDir>/metrics. Alone with --status <name>: collect only, no fitting
   --status <name|dir>    Print the progress table of a sweep (name in <allSubjDir>/$sweepRoot, or its folder)
   --config <file>        Config passed to aseSweepPlan.m and aseFit.sh (default: BashFiles/ase_config.json)
   --matlabBin <path>     [$matlabBin]
+  --matlabCompiled <dir> Run the MATLAB steps and fits with a compiled build (BashFiles/aseCompile.sh)
+  --matlabRuntime <dir>  MATLAB (or Runtime) root of that build's version
   --aseSubjDir <dir>     [$aseSubjDir]   (where finished runs are looked for)
   --fitsSubdir <dir>     [$fitsSubdir]
   -h | --help
@@ -60,6 +73,9 @@ need_arg() { if [[ $# -lt 2 ]]; then echo "Error: $1 requires an argument" >&2; 
 while [[ $# -gt 0 ]]; do
 	case $1 in
 		--spec)        need_arg "$@"; specFile=$2;   shift 2 ;;
+		--sweepDir)    need_arg "$@"; plannedDir=$2; shift 2 ;;
+		--matlabCompiled) need_arg "$@"; matlabCompiled=$2; shift 2 ;;
+		--matlabRuntime)  need_arg "$@"; matlabRuntime=$2;  shift 2 ;;
 		--allSubjDir)  need_arg "$@"; allSubjDir=$2; shift 2 ;;
 		--only)        need_arg "$@"; only=$2;       shift 2 ;;
 		--dryRun)      dryRun=1; shift ;;
@@ -73,7 +89,8 @@ while [[ $# -gt 0 ]]; do
 		*) echo "Unknown option: $1 (use --help)" >&2; exit 1 ;;
 	esac
 done
-if [[ -z $specFile && -z $statusOf ]]; then usage; exit 1; fi
+if [[ -z $specFile && -z $statusOf && -z $plannedDir ]]; then usage; exit 1; fi
+[[ -n $specFile && -n $plannedDir ]] && { echo "Error: give --spec or --sweepDir, not both" >&2; exit 1; }
 
 # ---------- helpers ----------
 now() { date +%s; }
@@ -90,6 +107,51 @@ log() {
 	[[ -n $sweepLog ]] && echo "$line" >> "$sweepLog"
 }
 mq() { local sq="'"; printf '%s' "${1//$sq/$sq$sq}"; }
+json_s() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; s=${s//$'\n'/\\n}; printf '"%s"' "$s"; }
+# json_obj key value [key value ...]: a JSON object of strings; a value "[a,b]" given as @list:a,b is an array
+json_obj() {
+	local out="" k v i items
+	while [[ $# -gt 1 ]]; do
+		k=$1; v=$2; shift 2
+		if [[ $v == @list:* ]]; then
+			items=""; IFS=',' read -r -a L <<< "${v#@list:}"
+			for i in "${L[@]}"; do items+="${items:+, }$(json_s "$i")"; done
+			out+="${out:+, }$(json_s "$k"): [$items]"
+		else
+			out+="${out:+, }$(json_s "$k"): $(json_s "$v")"
+		fi
+	done
+	printf '{%s}\n' "$out"
+}
+# find MATLAB (not needed with a compiled build): shell aliases (e.g. zsh) are not visible to bash,
+# so fall back to a standard install
+find_matlab() {
+	if [[ -n $matlabCompiled ]]; then
+		[[ -x $matlabCompiled/run_aseMatlab.sh ]] || { echo "Error: matlabCompiled has no run_aseMatlab.sh: $matlabCompiled" >&2; return 1; }
+		[[ -d $matlabRuntime ]] || { echo "Error: matlabRuntime (the build's MATLAB or Runtime root) not found: '$matlabRuntime'" >&2; return 1; }
+		return 0
+	fi
+	command -v "$matlabBin" > /dev/null 2>&1 && return 0
+	local found=""
+	[[ $matlabBin == matlab ]] && found=$(ls -1d /Applications/MATLAB_R*.app/bin/matlab 2>/dev/null | sort | tail -n 1)
+	if [[ -n $found && -x $found ]]; then matlabBin=$found; return 0; fi
+	echo "Error: MATLAB executable not found: $matlabBin (set --matlabBin)" >&2; return 1
+}
+# matlab_entry <entry> <args JSON text>: aseMatlab('<entry>', <args file>) with MATLAB or the compiled build
+matlab_entry() {
+	local entry=$1 af rc
+	af=$(mktemp "${TMPDIR:-/tmp}/aseSweep_args.XXXXXX") || return 1
+	printf '%s' "$2" > "$af"
+	if [[ -n $matlabCompiled ]]; then
+		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="${TMPDIR:-/tmp}/mcr_cache_$$" \
+			"$matlabCompiled/run_aseMatlab.sh" "$matlabRuntime" "$entry" "$af"
+	else
+		"$matlabBin" -batch "addpath(genpath('$(mq "$repoDir/CoreMatFiles")'), genpath('$(mq "$repoDir/Aux_Mat_Functions")')); aseMatlab('$entry', '$(mq "$af")');"
+	fi
+	rc=$?
+	rm -f "$af"
+	return $rc
+}
 
 # a completed run of this subject with this tag (config_resolved.json is written after the fit)
 subject_done() {
@@ -160,20 +222,36 @@ ensure_set() {
 	local sub="sweeps/$name"                         # the sweep's own folder in the session
 	[[ $nE =~ ^[1-9][0-9]*$ ]] || { echo "ensure_set: bad echo count '$nE' for $1" >> "$unitLog"; return 1; }
 	mkdir -p "$sb/$sub" || return 1
+	for ((e = 1; e <= nE; e++)); do                  # all there: nothing to build, no lock
+		[[ -e $sb/$sub/ase_e${e}_proc_sw-${name}-${kind}.nii.gz ]] || break
+	done
+	((e > nE)) && return 0
+	# one builder per subject and set (units can run at the same time, on other hosts): the others wait;
+	# a lock older than 30 min is taken as left by a builder that ended
+	setLock="$sb/$sub/.build_${kind}.lock"
+	local waited=0
+	while ! mkdir "$setLock" 2>/dev/null; do
+		if [[ -n $(find "$setLock" -maxdepth 0 -mmin +30 2>/dev/null) ]]; then
+			rm -rf "$setLock"; echo "ensure_set: $1: stale $kind lock removed" >> "$unitLog"; continue
+		fi
+		((waited == 0)) && echo "ensure_set: $1: waiting for another unit building the $kind set" >> "$unitLog"
+		waited=1; sleep 5
+	done
 	for ((e = 1; e <= nE; e++)); do
 		tgt="$sub/ase_e${e}_proc_sw-${name}-${kind}.nii.gz"
 		[[ -e $sb/$tgt ]] && continue
 		rawf=$(cut -d, -f"$e" <<< "$raws")
-		tmp="$sub/ase_e${e}_proc_sw-${name}-${kind}.tmp$$.nii.gz"
+		tmp="$sub/ase_e${e}_proc_sw-${name}-${kind}.tmp_$(hostname -s)_$$.nii.gz"
 		if [[ $kind == corr ]]; then
 			( cd "$sb" && 3dAllineate -1Dmatrix_apply "$mat" -source "$rawf" -master "$base" \
 				-final "$interp" -prefix "$tmp" -overwrite ) >> "$unitLog" 2>&1
 		else
 			( cd "$sb" && 3dTcat -prefix "$tmp" -overwrite "$rawf" ) >> "$unitLog" 2>&1
 		fi
-		if [[ $? -ne 0 || ! -e $sb/$tmp ]]; then rm -f "$sb/$tmp"; return 1; fi
-		mv -f "$sb/$tmp" "$sb/$tgt" || return 1
+		if [[ $? -ne 0 || ! -e $sb/$tmp ]]; then rm -f "$sb/$tmp"; rm -rf "$setLock"; setLock=""; return 1; fi
+		mv -f "$sb/$tmp" "$sb/$tgt" || { rm -rf "$setLock"; setLock=""; return 1; }
 	done
+	rm -rf "$setLock"; setLock=""
 	return 0
 }
 # prep_motion <cond> <tag>: decisions for the subjects in units/<cond>.todo, then image links
@@ -187,10 +265,19 @@ prep_motion() {
 	done < "$sweepDir/units/$cond.todo"
 	rm -f "$res"
 	log "  $cond: motion decisions (MATLAB)"
-	"$matlabBin" -batch "addpath(genpath('$(mq "$repoDir/CoreMatFiles")'), genpath('$(mq "$repoDir/Aux_Mat_Functions")')); aseSweepMotionDecide('$(mq "$allSubjDir")', '$(mq "$sweepDir/units/$cond.todo")', '$tag', '$(mq "$sweepDir/units/$cond.motion")', 'resultFile', '$(mq "$res")', 'aseSubjDir', '$(mq "$aseSubjDir")', 'outDir', 'sweeps/$(mq "$name")');" >> "$unitLog" 2>&1
+	matlab_entry sweepMotionDecide "$(json_obj allSubjDir "$allSubjDir" subjects "$sweepDir/units/$cond.todo" tag "$tag" \
+		motionFile "$sweepDir/units/$cond.motion" resultFile "$res" aseSubjDir "$aseSubjDir" outDir "sweeps/$name")" >> "$unitLog" 2>&1
 	if [[ ! -s $res ]]; then log "  $cond: the motion decisions failed (see logs/$cond.log); no subject can be fitted"; return 1; fi
-	while IFS=$'\t' read -r subj ok decision applied nEx rep nE raws mat base msg; do
-		[[ $subj == subject || -z $subj ]] && continue
+	# rows in an order that starts at a different subject for each unit (its line in plan.tsv), so units
+	# running at the same time build different subjects' image sets
+	local rows=() nR i0 j uIdx
+	while IFS= read -r j; do [[ -n $j && $j != subject$'\t'* ]] && rows+=("$j"); done < "$res"
+	nR=${#rows[@]}
+	uIdx=$(awk -F'\t' -v c="$cond" 'NR > 1 && $1 == c {print NR - 2; exit}' "$sweepDir/plan.tsv")
+	i0=0; ((nR > 0)) && i0=$(( ${uIdx:-0} % nR ))
+	for ((j = 0; j < nR; j++)); do
+		IFS=$'\t' read -r subj ok decision applied nEx rep nE raws mat base msg <<< "${rows[$(( (i0 + j) % nR ))]}"
+		[[ -z $subj ]] && continue
 		[[ $rep == - ]] && rep=""
 		if [[ $ok != 1 ]]; then log "  $cond: $subj: no motion decision: $msg"; continue; fi
 		kind=raw; [[ $decision == correct ]] && kind=corr
@@ -204,20 +291,38 @@ prep_motion() {
 			[[ -e $sb/sweeps/$name/ase_e${e}_proc_$tag.nii.gz ]] || { log "  $cond: $subj: image link for echo $e is broken"; continue 2; }
 		done
 		t1=$(( $(now) - t1 ))
-		log "  $cond: $subj: $decision, $nEx frame(s) excluded${rep:+, repetition $rep dropped}; $kind images$( ((t1 > 1)) && printf ' (built in %s)' "$(dur "$t1")")"
-	done < "$res"
+		log "  $cond: $subj: $decision, $nEx frame(s) excluded${rep:+, repetition $rep dropped}; $kind images$( ((t1 > 1)) && printf ' (ready in %s)' "$(dur "$t1")")"
+	done
 	return 0
 }
 
 # run_collect: metrics of every completed run (MATLAB)
 run_collect() {
 	log "Collecting metrics (aseSweepCollect.m) into $sweepDir/metrics"
-	if "$matlabBin" -batch "addpath('$(mq "$repoDir/CoreMatFiles")'); aseSweepCollect('$(mq "$sweepDir")', 'aseSubjDir', '$(mq "$aseSubjDir")', 'fitsSubdir', '$(mq "$fitsSubdir")');" \
+	if matlab_entry sweepCollect "$(json_obj sweep "$sweepDir" aseSubjDir "$aseSubjDir" fitsSubdir "$fitsSubdir")" \
 		>> "$sweepDir/logs/collect.log" 2>&1; then
 		log "Metrics written: $sweepDir/metrics (metrics.csv, summary.csv, sweep_metrics.png)"
 	else
 		log "Collecting the metrics failed: see $sweepDir/logs/collect.log"; return 1
 	fi
+}
+
+# write_manifest: manifest.tsv from the plan and the unit status files (written whole, then moved into
+# place: units running at the same time each write it at their end)
+write_manifest() {
+	local cond tag nS ov sf left st s e tmp="$sweepDir/manifest.tsv.tmp_$(hostname -s)_$$"
+	{
+		printf 'condition\ttag\tstate\tnSubjects\tnDone\tstart\tend\tseconds\tfitted\tfailed\tsecPerSubject\tfitOverrides\n'
+		while IFS=$'\t' read -r cond tag nS ov; do
+			[[ $cond == condition || -z $cond ]] && continue
+			sf="$sweepDir/units/$cond.status"; left=$(count_todo "$cond" "$tag")
+			st=$(kv "$sf" state); [[ -z $st ]] && st=pending
+			s=$(kv "$sf" start); e=$(kv "$sf" end)
+			printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$cond" "$tag" "$st" "$nS" $((nS - left)) \
+				"$([[ -n $s ]] && clock "$s")" "$([[ -n $e ]] && clock "$e")" "$(kv "$sf" seconds)" "$(kv "$sf" fitted)" \
+				"$(kv "$sf" failed)" "$(kv "$sf" secPerSubject)" "$ov"
+		done < "$sweepDir/plan.tsv"
+	} > "$tmp" && mv -f "$tmp" "$sweepDir/manifest.tsv"
 }
 
 # ---------- status only ----------
@@ -236,38 +341,50 @@ if [[ -n $statusOf ]]; then
 	print_status
 	if ((collect == 1)); then
 		sweepLog="$sweepDir/sweep.log"
-		if ! command -v "$matlabBin" > /dev/null 2>&1; then
-			found=$(ls -1d /Applications/MATLAB_R*.app/bin/matlab 2>/dev/null | sort | tail -n 1)
-			[[ -n $found ]] && matlabBin=$found
-		fi
+		write_manifest
+		find_matlab || exit 1
 		run_collect || exit 1
 	fi
 	exit 0
 fi
 
-# ---------- plan (MATLAB) ----------
-# locate matlab: shell aliases (e.g. zsh) are not visible to bash, so fall back to a standard install
-if ! command -v "$matlabBin" > /dev/null 2>&1; then
-	found=""
-	[[ $matlabBin == matlab ]] && found=$(ls -1d /Applications/MATLAB_R*.app/bin/matlab 2>/dev/null | sort | tail -n 1)
-	if [[ -n $found && -x $found ]]; then matlabBin=$found
-	else echo "Error: MATLAB executable not found: $matlabBin (set --matlabBin)" >&2; exit 1; fi
+find_matlab || exit 1
+if [[ -n $plannedDir ]]; then
+	# ---------- a sweep planned before: its plan as it is ----------
+	[[ -d $plannedDir && -e $plannedDir/plan.tsv && -e $plannedDir/sweep.env ]] \
+		|| { echo "Error: no sweep plan in $plannedDir (plan it with --spec first)" >&2; exit 1; }
+	sweepDir=$(cd "$plannedDir" && pwd)
+	allSubjDir=$(cd "$sweepDir/../.." && pwd)
+	name=$(kv "$sweepDir/sweep.env" name)
+	sweepRel="$(basename "$(dirname "$sweepDir")")/$(basename "$sweepDir")"
+	specFile="$sweepDir/spec.json"
+	units=$(kv "$sweepDir/sweep.env" units)
+	if [[ -n $only ]]; then                                # these units, in the plan's order
+		sel=""
+		for c in ${units//,/ }; do [[ ",$only," == *",$c,"* ]] && sel+="${sel:+,}$c"; done
+		for c in ${only//,/ }; do
+			[[ ",$units," == *",$c,"* ]] || { echo "Error: no unit $c in the plan of $sweepDir" >&2; exit 1; }
+		done
+		units=$sel
+	fi
+else
+	# ---------- plan (MATLAB) ----------
+	[[ -e $specFile ]] || { echo "Error: spec not found: $specFile" >&2; exit 1; }
+	specFile=$(cd "$(dirname "$specFile")" && pwd)/$(basename "$specFile")
+	info=$(mktemp)
+	planArgs=(specFile "$specFile" allSubjDir "$allSubjDir" infoFile "$info" repo "$repoDir")
+	[[ -n $configFile ]] && planArgs+=(config "$configFile")
+	[[ -n $only ]] && planArgs+=(only "@list:$only")
+	echo "Planning the sweep (MATLAB)..."
+	matlab_entry sweepPlan "$(json_obj "${planArgs[@]}")" \
+		|| { echo "Error: planning failed (see above)" >&2; rm -f "$info"; exit 1; }
+	sweepDir=$(kv "$info" sweepDir); allSubjDir=$(kv "$info" allSubjDir); name=$(kv "$info" name); sweepRel=$(kv "$info" sweepRel)
+	rm -f "$info"
+	[[ -n $sweepDir && -e $sweepDir/plan.tsv ]] || { echo "Error: the planner wrote no plan" >&2; exit 1; }
+	units=$(kv "$sweepDir/sweep.env" units)
 fi
-[[ -e $specFile ]] || { echo "Error: spec not found: $specFile" >&2; exit 1; }
-specFile=$(cd "$(dirname "$specFile")" && pwd)/$(basename "$specFile")
-info=$(mktemp)
-onlyArg=""
-if [[ -n $only ]]; then onlyArg=", 'only', [\"${only//,/\",\"}\"]"; fi
-cfgArg=""; [[ -n $configFile ]] && cfgArg=", 'config', '$(mq "$configFile")'"
-echo "Planning the sweep (MATLAB)..."
-"$matlabBin" -batch "addpath(genpath('$(mq "$repoDir/CoreMatFiles")'), genpath('$(mq "$repoDir/Aux_Mat_Functions")')); aseSweepPlan('$(mq "$specFile")', 'allSubjDir', '$(mq "$allSubjDir")', 'infoFile', '$(mq "$info")'${cfgArg}${onlyArg});" \
-	|| { echo "Error: planning failed (see above)" >&2; rm -f "$info"; exit 1; }
-sweepDir=$(kv "$info" sweepDir); allSubjDir=$(kv "$info" allSubjDir); name=$(kv "$info" name); sweepRel=$(kv "$info" sweepRel)
-rm -f "$info"
-[[ -n $sweepDir && -e $sweepDir/plan.tsv ]] || { echo "Error: the planner wrote no plan" >&2; exit 1; }
 sweepLog="$sweepDir/sweep.log"
 expectedSec=$(kv "$sweepDir/sweep.env" expectedSecPerSubject); expectedSec=${expectedSec%.*}
-units=$(kv "$sweepDir/sweep.env" units)
 isMotion=$(kv "$sweepDir/sweep.env" motion)
 if [[ $isMotion == 1 ]]; then
 	for t in 3dAllineate 3dTcat; do
@@ -282,8 +399,8 @@ if ((dryRun == 1)); then
 fi
 
 # ---------- run ----------
-heldLock=""
-cleanup() { [[ -n $heldLock ]] && rm -rf "$heldLock"; }
+heldLock=""; setLock=""
+cleanup() { [[ -n $heldLock ]] && rm -rf "$heldLock"; [[ -n $setLock ]] && rm -rf "$setLock"; }
 trap cleanup EXIT
 trap 'log "Interrupted"; exit 130' INT TERM
 
@@ -342,6 +459,8 @@ for cond in "${unitList[@]}"; do
 	args=()
 	while IFS= read -r a; do [[ -n $a ]] && args+=("$a"); done < "$ud/$cond.args"
 	cfg=(); [[ -n $configFile ]] && cfg=(--config "$configFile")
+	[[ -n $matlabCompiled ]] && cfg+=(--matlabCompiled "$matlabCompiled" --matlabRuntime "$matlabRuntime")
+	[[ -z $matlabCompiled && $matlabBin != matlab ]] && cfg+=(--matlabBin "$matlabBin")
 	bash "$scriptDir/aseFit.sh" --allSubjDir "$allSubjDir" --dataList "$sweepRel/units/$cond.todo" \
 		--logPrefix "$sweepRel/logs/fitASE_failures_$cond" "${cfg[@]}" "${args[@]}" 2>&1 \
 		| tee -a "$unitLog" \
@@ -381,18 +500,7 @@ for cond in "${unitList[@]}"; do
 done
 
 # ---------- manifest ----------
-{
-	printf 'condition\ttag\tstate\tnSubjects\tnDone\tstart\tend\tseconds\tfitted\tfailed\tsecPerSubject\tfitOverrides\n'
-	while IFS=$'\t' read -r cond tag nS ov; do
-		[[ $cond == condition || -z $cond ]] && continue
-		sf="$sweepDir/units/$cond.status"; left=$(count_todo "$cond" "$tag")
-		st=$(kv "$sf" state); [[ -z $st ]] && st=pending
-		s=$(kv "$sf" start); e=$(kv "$sf" end)
-		printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$cond" "$tag" "$st" "$nS" $((nS - left)) \
-			"$([[ -n $s ]] && clock "$s")" "$([[ -n $e ]] && clock "$e")" "$(kv "$sf" seconds)" "$(kv "$sf" fitted)" \
-			"$(kv "$sf" failed)" "$(kv "$sf" secPerSubject)" "$ov"
-	done < "$sweepDir/plan.tsv"
-} > "$sweepDir/manifest.tsv"
+write_manifest
 log "Sweep $name finished: $nU unit(s), $nPartial with subjects left; manifest $sweepDir/manifest.tsv"
 ((collect == 1)) && run_collect
 ((nPartial > 0)) && exit 2
