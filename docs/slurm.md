@@ -120,9 +120,16 @@ bash BashFiles/aseSubmit.sh sweep --spec <spec> --partition basic,pubcpu,rtx8000
 
 From the MLSC guide (2026-12-03): `pubcpu` is the donated public node "leo" (48 cores, about 16 GB per core, no GPU). The GPU partitions (`rtx6000`, `rtx8000`, `dgx-a100`) also run CPU-only jobs, but the etiquette page asks to "generally, submit CPU-only jobs to the basic partition. If you have good reason to deviate from this guideline, adjust your usage to cluster load": GPU jobs need the cores next to each GPU (about 3 per GPU on rtx8000, 4 on rtx6000, 16 on dgx-a100), and CPU jobs holding them leave GPUs idle. The default is therefore `basic,pubcpu` (since 2026-12-03); adding a GPU partition is a choice per run (`--partition basic,pubcpu,rtx8000`), and `--partition basic` keeps a run off `pubcpu`. The `yen` account may use `pubcpu` (checked 2026-12-03 with `sbatch --test-only -p pubcpu -A yen --mem=1G --time=00:05:00 --wrap true`: it would start on leo; MLSC refuses any job without memory and time, and `--test-only` submits nothing).
 
-To move tasks of a submitted run that are still pending: `scontrol update JobId=<array job> Partition=basic,pubcpu`.
+**Moving pending tasks** of a submitted run (`aseSubmit.sh move`): the run folder knows the array job and which task is which unit or subject, so tasks are named, not numbered. Only pending tasks move (`scontrol update`); running and finished ones are reported and left alone. Each move is added to the run's `moves.txt`, and `summary.txt` shows where each task actually ran (`partition` column, from `sacct`).
 
-**Why tasks wait.** `aseSubmit.sh status` counts the pending tasks by SLURM's reason: `Resources` (no node with room: more partitions help), `Priority` (other jobs are ahead, e.g. by fairshare, which MLSC counts per group account: more partitions help only where those jobs are not queued), `Dependency` (waiting for the compile job or the array).
+```bash
+bash BashFiles/aseSubmit.sh move --partition basic,pubcpu --dryRun              # every pending task of the latest run: what would move
+bash BashFiles/aseSubmit.sh move <run> --only anlab --partition basic,pubcpu    # one unit (or subjects: --only mdh198_250412,...)
+```
+
+Tasks are not moved automatically: which partitions to use, the GPU ones in particular, stays a decision per run.
+
+**What `status` shows.** Per task: where it runs (partition, node, time so far) and, for pending tasks, why they wait, with the `move` command when moving could help. Below, the load of every partition (`sinfo`: CPUs in use / total, idle CPUs, nodes; `squeue`: pending jobs of all users, a job listed for several partitions counted in each), this run's partitions marked `*`. Pending reasons: `Resources` (no node with room: more partitions help), `Priority` (other jobs are ahead, e.g. by fairshare, which MLSC counts per group account: more partitions help only where those jobs are not queued), `Dependency` (waiting for the compile job or the array).
 
 ## Resources and timing
 

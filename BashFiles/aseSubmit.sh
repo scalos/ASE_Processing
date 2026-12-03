@@ -5,7 +5,11 @@
 #   aseSubmit.sh fit [options] [-- aseFit.sh options]                 submit a fitting run (e.g. -- --tag init)
 #   aseSubmit.sh sweep --spec <file> [options] [-- aseSweep.sh options]  submit a calibration sweep
 #   aseSubmit.sh status [<run folder or name>] [--follow [--interval <s>]]   progress of a run (default:
-#                         latest); --follow shows it again every <s> seconds (30) until the run has ended
+#                         latest): its tasks (running: where; pending: why) and the partitions' load;
+#                         --follow shows it again every <s> seconds (30) until the run has ended
+#   aseSubmit.sh move [<run>] --partition <p[,p2]> [--only <names>] [--dryRun]   move a run's pending tasks
+#                         (all, or these units / subjects) to other partitions (scontrol update); running
+#                         and finished tasks are left alone; each move is added to the run's moves.txt
 #
 # Run it on the MLSC login node (mlsc.nmr.mgh.harvard.edu), from the repository checkout. A run:
 #   1. makes a run folder <allSubjDir>/<runRoot>/<timestamp>_prep (or _fit) with the subject list, the options,
@@ -51,7 +55,7 @@
 #   --dryRun              make the run folder and print the sbatch commands; submit nothing
 # Everything after -- goes to asePreProcess.sh (e.g. -- --set motionQC=true --regenMotion) or aseFit.sh
 # (e.g. -- --tag init --fit writeRawMaps=true).
-# Test hooks: SBATCH, SACCT, SQUEUE (commands used instead of sbatch / sacct / squeue).
+# Test hooks: SBATCH, SACCT, SQUEUE, SINFO, SCONTROL (commands used instead of the SLURM ones).
 
 set -u
 scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -59,6 +63,8 @@ repoDir="$(cd "$scriptDir/.." && pwd)"
 SBATCH=${SBATCH:-sbatch}
 SACCT=${SACCT:-sacct}
 SQUEUE=${SQUEUE:-squeue}
+SINFO=${SINFO:-sinfo}
+SCONTROL=${SCONTROL:-scontrol}
 
 usage() { awk 'NR > 1 && !/^#/ {exit} NR > 1 {sub(/^# ?/, ""); print}' "$0"; }   # the header comment
 # the run's list of tasks: units.txt (a sweep) or subjects.txt
@@ -100,12 +106,21 @@ show_status() {
 	"$SACCT" -X -n -P -j "$arr" -o JobID,State 2>/dev/null | awk -F'|' '
 		{ s = $2; sub(/ .*/, "", s); n[s]++ }
 		END { for (k in n) printf "  %-12s %d\n", k, n[k] }'
-	# why tasks are waiting (squeue: e.g. Resources = no free node, Priority = others first)
+	# where tasks run, and why the others wait (Resources = no node with room, Priority = others first)
 	if command -v "$SQUEUE" > /dev/null 2>&1; then
-		"$SQUEUE" -h -j "$arr" -t PENDING -r -o '%r|%P' 2>/dev/null | awk -F'|' '
-			{ n[$1 " (partition " $2 ")"]++ } END { for (k in n) printf "  pending: %d waiting for %s\n", n[k], k }'
+		local q; q=$("$SQUEUE" -h -j "$arr" -r -o '%K|%T|%P|%N|%M|%r' 2>/dev/null)
+		if [[ -n $q ]]; then
+			awk -F'|' -v lf="$lf" '
+				BEGIN { while ((getline l < lf) > 0) name[++n] = l }
+				$2 == "RUNNING" { printf "  running: %-30s on %s (%s), %s\n", name[$1], $3, $4, $5 }
+				$2 == "PENDING" { k = $6 " (" $3 ")"; p[k] = p[k] (p[k] == "" ? "" : ", ") name[$1]; np++
+				                  if ($6 == "Priority" || $6 == "Resources") movable = 1 }
+				END { for (k in p) printf "  pending, waiting for %s: %s\n", k, p[k]
+				      if (movable) printf "  (to move pending tasks: aseSubmit.sh move <run> --partition <p[,p2]> [--only <names>])\n" }' <<< "$q"
+		fi
 	fi
 	echo "Final job: $(job_state "$fin")"
+	show_partitions "$run"
 	if [[ -e $run/summary.txt ]]; then echo; cat "$run/summary.txt"; return 0; fi
 	if [[ -e $run/sweep.txt ]]; then                # the sweep's own table: units' progress and end estimate
 		local sd; sd=$(sed -n 's/^sweepDir=//p' "$run/sweep.txt")
@@ -115,11 +130,43 @@ show_status() {
 	fi
 }
 
+# show_partitions <run folder>: load of every partition (sinfo: CPUs allocated / total, idle; squeue:
+# pending jobs of all users, a job listed for several partitions counted in each); * = this run's
+show_partitions() {
+	command -v "$SINFO" > /dev/null 2>&1 || return 0
+	local mine pend
+	mine=$(sed -n 's/^#SBATCH --partition=//p' "$1/prep_array.sbatch" 2>/dev/null | head -n 1)
+	pend=$("$SQUEUE" -h -t PENDING -o '%P' 2>/dev/null | awk '                # "basic=12 pubcpu=3 ..."
+		{ m = split($0, P, ","); for (j = 1; j <= m; j++) if (P[j] != "") q[P[j]]++ }
+		END { for (k in q) printf "%s=%d ", k, q[k] }')
+	echo
+	echo "Partitions (* this run's):"
+	"$SINFO" -h -o '%R|%a|%C|%D' 2>/dev/null | awk -F'|' -v mine=",$mine," -v pend="$pend" '
+		BEGIN { n = split(pend, L, " "); for (i = 1; i <= n; i++) { split(L[i], kv, "="); q[kv[1]] = kv[2] }
+		        printf "  %-12s %-6s %15s %7s %6s %9s\n", "partition", "state", "CPUs used/total", "idle", "nodes", "pending" }
+		!seen[$1]++ { split($3, c, "/")
+		              printf "  %-12s %-6s %15s %7s %6s %9d\n", $1 (index(mine, "," $1 ",") ? "*" : ""), $2, c[1] "/" c[4], c[2], $4, q[$1] }'
+}
+
 # run_finished <run folder>: its last job has ended (the final job; a compile-only run: the compile job)
 run_finished() {
 	local jobs=$1/jobs.txt j
 	j=$(sed -n 's/^finish=//p' "$jobs"); [[ -n $j ]] || j=$(sed -n 's/^compile=//p' "$jobs")
 	ended "$(job_state "$j")"
+}
+
+# resolve_run [<run folder or name>]: the run folder (default: the latest), echoed
+resolve_run() {
+	local run=${1:-} root
+	root=$(cfg "$repoDir/BashFiles/ase_config.json" pipeline.allSubjDir)/$(cfg "$repoDir/BashFiles/ase_config.json" slurm.runRoot slurm)
+	if [[ -z $run ]]; then
+		run=$(ls -1d "$root"/*_prep "$root"/*_fit "$root"/*_sweep 2>/dev/null | sort | tail -n 1)
+		[[ -n $run ]] || die "no run folder in $root"
+	elif [[ ! -d $run ]]; then
+		[[ -d $root/$run ]] && run=$root/$run || die "no run folder $run"
+	fi
+	[[ -e $run/jobs.txt ]] || die "$run was not submitted (no jobs.txt; a dry run?)"
+	echo "$run"
 }
 
 run_status() {
@@ -132,15 +179,7 @@ run_status() {
 		esac
 	done
 	[[ $interval =~ ^[1-9][0-9]*$ ]] || die "--interval must be a whole number of seconds"
-	if [[ -z $run ]]; then
-		root=$(cfg "$repoDir/BashFiles/ase_config.json" pipeline.allSubjDir)/$(cfg "$repoDir/BashFiles/ase_config.json" slurm.runRoot slurm)
-		run=$(ls -1d "$root"/*_prep "$root"/*_fit "$root"/*_sweep 2>/dev/null | sort | tail -n 1)
-		[[ -n $run ]] || die "no run folder in $root"
-	elif [[ ! -d $run ]]; then
-		root=$(cfg "$repoDir/BashFiles/ase_config.json" pipeline.allSubjDir)/$(cfg "$repoDir/BashFiles/ase_config.json" slurm.runRoot slurm)
-		[[ -d $root/$run ]] && run=$root/$run || die "no run folder $run"
-	fi
-	[[ -e $run/jobs.txt ]] || die "$run was not submitted (no jobs.txt; a dry run?)"
+	run=$(resolve_run "$run") || exit 1
 	if ((follow == 0)); then show_status "$run"; return 0; fi
 	# global, not local: the EXIT trap runs after this function has returned (set -u)
 	statusTmp=$(mktemp "${TMPDIR:-/tmp}/aseSubmit_status.XXXXXX") || die "cannot make a temporary file"
@@ -484,18 +523,18 @@ bash \"$run/code/BashFiles/$script\" --config \"$run/config.json\" --allSubjDir 
 }
 
 # ===================================================================== finish (the final job)
-# acct_get <file> <task index> <column 2-4>: state / elapsed / memory of an array task (or -)
+# acct_get <file> <task index> <column 2-5>: state / elapsed / memory / partition of an array task (or -)
 acct_get() { awk -F'|' -v i="$2" -v c="$3" '$1 == i { print $c; found = 1 } END { if (!found) print "-" }' "$1"; }
 
-# acct_tasks <array job> <out file>: index|state|elapsed|memory per task (memory from the batch step)
+# acct_tasks <array job> <out file>: index|state|elapsed|memory|partition per task (memory from the batch step)
 acct_tasks() {
 	: > "$2"
 	[[ -n $1 ]] || return 0
-	"$SACCT" -n -P -j "$1" -o JobID,State,Elapsed,MaxRSS 2>/dev/null | awk -F'|' -v a="$1" '
+	"$SACCT" -n -P -j "$1" -o JobID,State,Elapsed,MaxRSS,Partition 2>/dev/null | awk -F'|' -v a="$1" '
 		{ id = $1; split($2, st, " ") }
-		id ~ "^" a "_[0-9]+$"        { i = substr(id, length(a) + 2); S[i] = st[1]; E[i] = $3 }
+		id ~ "^" a "_[0-9]+$"        { i = substr(id, length(a) + 2); S[i] = st[1]; E[i] = $3; P[i] = $5 }
 		id ~ "^" a "_[0-9]+\\.batch$" { i = substr(id, length(a) + 2); sub(/\..*/, "", i); M[i] = $4 }
-		END { for (i in S) printf "%s|%s|%s|%s\n", i, S[i], E[i], (M[i] == "" ? "-" : M[i]) }' > "$2"
+		END { for (i in S) printf "%s|%s|%s|%s|%s\n", i, S[i], E[i], (M[i] == "" ? "-" : M[i]), (P[i] == "" ? "-" : P[i]) }' > "$2"
 }
 # kvf <file> <key>: a key=value line's value
 kvf() { [[ -e $1 ]] && sed -n "s/^$2=//p" "$1" | head -n 1; }
@@ -507,7 +546,7 @@ finish_sweep() {
 	sum=$run/summary.txt; acct=$run/.acct.txt
 	arr=$(sed -n 's/^array=//p' "$run/jobs.txt" 2>/dev/null)
 	acct_tasks "$arr" "$acct"
-	printf '%-36s %-8s %-7s %-6s %-10s %-10s %s\n' unit outcome fitted left elapsed memory notes > "$sum"
+	printf '%-36s %-8s %-7s %-6s %-10s %-10s %-10s %s\n' unit outcome fitted left elapsed memory partition notes > "$sum"
 	i=0
 	while IFS= read -r u; do
 		i=$((i + 1))
@@ -524,8 +563,8 @@ finish_sweep() {
 		if [[ $state != ended && $st != COMPLETED && $st != FAILED && $st != - ]]; then
 			state=ended; note="the task ended early ($st); see logs/$u.log"; nok=$((nok - 1)); nbad=$((nbad + 1))
 		fi
-		printf '%-36s %-8s %-7s %-6s %-10s %-10s %s\n' "$u" "$state" "${fitted:--}" "${left:--}" \
-			"$(acct_get "$acct" "$i" 3)" "$(acct_get "$acct" "$i" 4)" "$note" >> "$sum"
+		printf '%-36s %-8s %-7s %-6s %-10s %-10s %-10s %s\n' "$u" "$state" "${fitted:--}" "${left:--}" \
+			"$(acct_get "$acct" "$i" 3)" "$(acct_get "$acct" "$i" 4)" "$(acct_get "$acct" "$i" 5)" "$note" >> "$sum"
 	done < "$run/units.txt"
 	local cmp cst
 	cmp=$(sed -n 's/^compile=//p' "$run/jobs.txt" 2>/dev/null)
@@ -572,7 +611,7 @@ run_finish() {
 			if [[ -e $f ]] && grep -qxF "+$s" "$f"; then echo "+$s"; fi
 		done < "$run/subjects.txt"
 	} > "$out"
-	printf '%-18s %-8s %-10s %-10s %s\n' subject outcome elapsed memory notes > "$sum"
+	printf '%-18s %-8s %-10s %-10s %-10s %s\n' subject outcome elapsed memory partition notes > "$sum"
 	i=0
 	while IFS= read -r s; do
 		i=$((i + 1))
@@ -590,7 +629,7 @@ run_finish() {
 			note="no result: the task ended early ($st); see logs/$s.log and logs/slurm_$i.out"
 			printf 'Failed %s:\n  - the SLURM task ended without a result (state %s); see %s\n' "$s" "$st" "$run/logs/$s.log" >> "$out"
 		fi
-		printf '%-18s %-8s %-10s %-10s %s\n' "$s" "$outcome" "$(acct_get "$acct" "$i" 3)" "$(acct_get "$acct" "$i" 4)" "$note" >> "$sum"
+		printf '%-18s %-8s %-10s %-10s %-10s %s\n' "$s" "$outcome" "$(acct_get "$acct" "$i" 3)" "$(acct_get "$acct" "$i" 4)" "$(acct_get "$acct" "$i" 5)" "$note" >> "$sum"
 	done < "$run/subjects.txt"
 	# failures and warnings, as asePreProcess.sh writes them
 	for f in "$run"/status/*.txt; do
@@ -617,6 +656,66 @@ run_finish() {
 	cat "$sum"
 }
 
+# ===================================================================== move
+# run_move [<run>] --partition <p[,p2]> [--only <names>] [--dryRun]: pending tasks to other partitions
+run_move() {
+	local run="" part="" only="" dry=0
+	while [[ $# -gt 0 ]]; do
+		case $1 in
+			--partition) [[ $# -ge 2 ]] || die "--partition needs a value"; part=$2; shift 2 ;;
+			--only)      [[ $# -ge 2 ]] || die "--only needs a value"; only=$2; shift 2 ;;
+			--dryRun)    dry=1; shift ;;
+			-*)          die "unknown option $1 (move: --partition, --only, --dryRun)" ;;
+			*)           run=$1; shift ;;
+		esac
+	done
+	[[ -n $part ]] || die "move needs --partition <p[,p2]>"
+	[[ $part =~ ^[A-Za-z0-9_.-]+(,[A-Za-z0-9_.-]+)*$ ]] || die "--partition: one or more partition names, comma-separated (got '$part')"
+	run=$(resolve_run "$run") || exit 1
+	local arr lf; arr=$(sed -n 's/^array=//p' "$run/jobs.txt")
+	[[ -n $arr ]] || die "$run has no array job (a compile-only submission?)"
+	lf=$(list_file "$run")
+	local names=() l
+	while IFS= read -r l; do names+=("$l"); done < "$lf"
+	local idx=() i n
+	if [[ -n $only ]]; then                          # names -> task numbers (line of the run's list)
+		for n in ${only//,/ }; do
+			i=$(grep -nxF -- "$n" "$lf" | head -n 1 | cut -d: -f1)
+			[[ -n $i ]] || die "$n is not in this run ($lf)"
+			idx+=("$i")
+		done
+	else
+		for ((i = 1; i <= ${#names[@]}; i++)); do idx+=("$i"); done
+	fi
+	command -v "$SQUEUE" > /dev/null 2>&1 || die "$SQUEUE not found: run this on the MLSC login node"
+	local q; q=$("$SQUEUE" -h -j "$arr" -r -o '%K|%T|%P|%r' 2>/dev/null)
+	local nm=0 st cur why line
+	for i in "${idx[@]}"; do
+		n=${names[$((i - 1))]}
+		line=$(awk -F'|' -v i="$i" '$1 == i' <<< "$q" | head -n 1)
+		st=$(cut -d'|' -f2 <<< "$line"); cur=$(cut -d'|' -f3 <<< "$line"); why=$(cut -d'|' -f4 <<< "$line")
+		if [[ $st != PENDING ]]; then
+			[[ -z $st ]] && st=$(job_state "${arr}_$i") && st="${st:-not in the queue} (no longer queued)"
+			printf '  %-30s task %-3s %s: left alone\n' "$n" "$i" "${st}${cur:+ on $cur}"
+			continue
+		fi
+		if ((dry == 1)); then
+			printf '  %-30s task %-3s pending (%s, %s): would move to %s\n' "$n" "$i" "$why" "$cur" "$part"
+			continue
+		fi
+		if "$SCONTROL" update JobId="${arr}_$i" Partition="$part"; then
+			printf '  %-30s task %-3s moved: %s -> %s (was waiting for %s)\n' "$n" "$i" "$cur" "$part" "$why"
+			printf '%s\ttask %s\t%s\t%s -> %s\twaiting for %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$i" "$n" "$cur" "$part" "$why" >> "$run/moves.txt"
+			nm=$((nm + 1))
+		else
+			printf '  %-30s task %-3s: scontrol update failed (see above)\n' "$n" "$i"
+		fi
+	done
+	if ((dry == 1)); then echo "Dry run: nothing moved."
+	elif ((nm > 0)); then echo "$nm task(s) moved; recorded in $run/moves.txt"
+	else echo "No task moved."; fi
+}
+
 cmd=${1:-}
 [[ -n $cmd ]] && shift
 case $cmd in
@@ -624,7 +723,8 @@ case $cmd in
 	fit)        run_submit fit "$@" ;;
 	sweep)      run_submit sweep "$@" ;;
 	status)     run_status "$@" ;;
+	move)       run_move "$@" ;;
 	finish)     run_finish "$1" ;;
 	-h|--help|"") usage ;;
-	*) die "unknown command $cmd (preprocess, fit, sweep, status)" ;;
+	*) die "unknown command $cmd (preprocess, fit, sweep, status, move)" ;;
 esac

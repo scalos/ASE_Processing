@@ -131,11 +131,40 @@ grep -E "^${job}(_[0-9]+)?(\.batch)?\|" "$db" | while IFS='|' read -r id st el m
 	out=""
 	IFS=',' read -ra F <<< "$fields"
 	for f in "${F[@]}"; do
-		case $f in JobID) v=$id ;; State) v=$st ;; Elapsed) v=$el ;; MaxRSS) v=$mr ;; esac
+		case $f in JobID) v=$id ;; State) v=$st ;; Elapsed) v=$el ;; MaxRSS) v=$mr ;; Partition) v=${FAKE_PART:-basic} ;; esac
 		out+="${out:+|}$v"
 	done
 	echo "$out"
 done
+"""
+
+
+FAKE_SQUEUE = r"""#!/bin/bash
+# fake squeue: -j <array> [-t PENDING] -r -o <fields>: rows of $FAKE_SQ ("K|T|P|N|M|r" per task), fields picked
+# from %K %T %P %N %M %r; without -j (all users) -t PENDING -o %P: the lines of $FAKE_SQ_ALL
+job=""; fmt=""; state=""
+while [[ $# -gt 0 ]]; do
+	case $1 in -j) job=$2; shift 2 ;; -o) fmt=$2; shift 2 ;; -t) state=$2; shift 2 ;; *) shift ;; esac
+done
+if [[ -z $job ]]; then cat "${FAKE_SQ_ALL:-/dev/null}"; exit 0; fi
+[[ -e ${FAKE_SQ:-} ]] || exit 0
+while IFS='|' read -r K T P N M r; do
+	[[ -n $state && $T != "$state" ]] && continue
+	out=$fmt
+	out=${out//%K/$K}; out=${out//%T/$T}; out=${out//%P/$P}; out=${out//%N/$N}; out=${out//%M/$M}; out=${out//%r/$r}
+	echo "$out"
+done < "$FAKE_SQ"
+"""
+
+FAKE_SINFO = r"""#!/bin/bash
+# fake sinfo -h -o '%R|%a|%C|%D'
+printf 'basic|up|716/4/0/720|30\npubcpu|up|10/38/0/48|1\nrtx8000|up|60/100/0/160|5\n'
+"""
+
+FAKE_SCONTROL = r"""#!/bin/bash
+# fake scontrol: records its arguments; FAKE_SCONTROL_FAIL makes it fail
+echo "$*" >> "$FAKE_DB.scontrol"
+[[ -z ${FAKE_SCONTROL_FAIL:-} ]]
 """
 
 
@@ -172,10 +201,14 @@ class TestSubmit(unittest.TestCase):
         subprocess.run(g + ["init", "-q"], check=True)
         subprocess.run(g + ["add", "-A"], check=True)
         subprocess.run(g + ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"], check=True)
-        for name, body in (("sbatch", FAKE_SBATCH), ("sacct", FAKE_SACCT)):
+        for name, body in (("sbatch", FAKE_SBATCH), ("sacct", FAKE_SACCT), ("squeue", FAKE_SQUEUE),
+                           ("sinfo", FAKE_SINFO), ("scontrol", FAKE_SCONTROL)):
             self.write(name, body)
             os.chmod(os.path.join(self.tmp, name), 0o755)
         self.env = dict(os.environ, SBATCH=os.path.join(self.tmp, "sbatch"), SACCT=os.path.join(self.tmp, "sacct"),
+                        SQUEUE=os.path.join(self.tmp, "squeue"), SINFO=os.path.join(self.tmp, "sinfo"),
+                        SCONTROL=os.path.join(self.tmp, "scontrol"), FAKE_SQ=os.path.join(self.tmp, "sq.txt"),
+                        FAKE_SQ_ALL=os.path.join(self.tmp, "sq_all.txt"),
                         FAKE_DB=os.path.join(self.tmp, "slurm.db"),
                         )
 
@@ -235,7 +268,7 @@ class TestSubmit(unittest.TestCase):
         self.assertIn("Warnings for warnC:", txt)
         summ = self.read(os.path.join(run, "summary.txt"))
         self.assertRegex(summ, r"subjA\s+done\s+00:02:01\s+1\.1G")
-        self.assertRegex(summ, r"bad1\s+failed\s+\S+\s+\S+\s+stub failure for bad1")
+        self.assertRegex(summ, r"bad1\s+failed\s+\S+\s+\S+\s+basic\s+stub failure for bad1")
         self.assertRegex(summ, r"warnC\s+done\s+.*warnings")
         self.assertIn("2 done, 1 failed or ended early, of 3", summ)
         self.assertIn("Cohort figure:", summ)
@@ -375,11 +408,45 @@ class TestSubmit(unittest.TestCase):
         for f in ("prep_array.sbatch", "finish.sbatch", "compile.sbatch"):
             self.assertIn("#SBATCH --partition=basic,pubcpu,rtx8000\n", self.read(os.path.join(run, f)))
         self.assertIn("partition basic,pubcpu,rtx8000", r.stdout)
-        self.write("squeue", "#!/bin/bash\nprintf 'Resources|basic,pubcpu,rtx8000\\nResources|basic,pubcpu,rtx8000\\nPriority|basic,pubcpu,rtx8000\\n'\n")
-        os.chmod(os.path.join(self.tmp, "squeue"), 0o755)
-        r = self.submit("status", os.path.basename(run), SQUEUE=os.path.join(self.tmp, "squeue"))
-        self.assertIn("pending: 2 waiting for Resources (partition basic,pubcpu,rtx8000)", r.stdout)
-        self.assertIn("pending: 1 waiting for Priority", r.stdout)
+        # as if the run were still going: subjA running on leo, warnC waiting
+        self.write("sq.txt", "1|RUNNING|pubcpu|leo|5:01|None\n2|PENDING|basic,pubcpu,rtx8000|(null)|0:00|Priority\n")
+        self.write("sq_all.txt", "basic\nbasic,pubcpu\nrtx8000\n")
+        r = self.submit("status", os.path.basename(run))
+        self.assertRegex(r.stdout, r"running: subjA\s+on pubcpu \(leo\), 5:01")
+        self.assertIn("pending, waiting for Priority (basic,pubcpu,rtx8000): warnC", r.stdout)
+        self.assertIn("aseSubmit.sh move", r.stdout)
+        self.assertRegex(r.stdout, r"basic\*\s+up\s+716/720\s+4\s+30\s+2")      # this run's, 2 pending (all users)
+        self.assertRegex(r.stdout, r"pubcpu\*\s+up\s+10/48\s+38\s+1\s+1")
+        self.assertRegex(r.stdout, r"rtx8000\*\s+up\s+60/160\s+100\s+5\s+1")
+        self.assertRegex(self.read(os.path.join(run, "summary.txt")), r"subjA\s+done\s+\S+\s+\S+\s+basic\s")
+
+    def test_move(self):
+        spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
+        run = self.run_dir(self.submit("sweep", "--spec", spec))
+        arr = re.search(r"array=(\d+)", self.read(os.path.join(run, "jobs.txt"))).group(1)
+        # condA running, condB and bad1 waiting
+        self.write("sq.txt", "1|RUNNING|basic|node3|1:00|None\n2|PENDING|basic|(null)|0:00|Priority\n"
+                             "3|PENDING|basic|(null)|0:00|Resources\n")
+        sc = self.env["FAKE_DB"] + ".scontrol"
+        r = self.submit("move", "--partition", "basic,pubcpu", "--dryRun")              # the latest run
+        self.assertRegex(r.stdout, r"condB\s+task 2\s+pending \(Priority, basic\): would move to basic,pubcpu")
+        self.assertIn("Dry run: nothing moved.", r.stdout)
+        self.assertFalse(os.path.exists(sc))
+        r = self.submit("move", os.path.basename(run), "--only", "bad1", "--partition", "basic,pubcpu")
+        self.assertEqual(self.read(sc).split(), [f"update", f"JobId={arr}_3", "Partition=basic,pubcpu"])
+        self.assertRegex(r.stdout, r"bad1\s+task 3\s+moved: basic -> basic,pubcpu \(was waiting for Resources\)")
+        self.assertRegex(self.read(os.path.join(run, "moves.txt")), r"task 3\tbad1\tbasic -> basic,pubcpu\twaiting for Resources")
+        r = self.submit("move", "--partition", "pubcpu")                               # all: only the pending ones
+        self.assertEqual(len(self.read(sc).splitlines()), 3)
+        self.assertRegex(r.stdout, r"condA\s+task 1\s+RUNNING on basic: left alone")
+        self.assertIn("2 task(s) moved", r.stdout)
+        r = self.submit("move", "--only", "nope", "--partition", "pubcpu", rc=1)
+        self.assertIn("nope is not in this run", r.stderr)
+        r = self.submit("move", "--only", "condB", rc=1)
+        self.assertIn("move needs --partition", r.stderr)
+        r = self.submit("move", "--only", "condB", "--partition", "pubcpu", FAKE_SCONTROL_FAIL="1")
+        self.assertIn("scontrol update failed", r.stdout)
+        self.assertIn("No task moved.", r.stdout)
 
     def test_status_follow(self):
         run = self.run_dir(self.submit("fit", "--subjects", "subjA"))
@@ -447,7 +514,7 @@ class TestSubmit(unittest.TestCase):
         r = self.submit("preprocess", FAKE_SKIP_TASKS="1")
         run = self.run_dir(r)
         summ = self.read(os.path.join(run, "summary.txt"))
-        self.assertRegex(summ, r"subjA\s+ended\s+01:00:00\s+7\.9G\s+no result: the task ended early \(TIMEOUT\)")
+        self.assertRegex(summ, r"subjA\s+ended\s+01:00:00\s+7\.9G\s+basic\s+no result: the task ended early \(TIMEOUT\)")
         log = os.path.join(self.data, "prepASE_failures_" + os.path.basename(run)[:-5] + ".txt")
         self.assertIn("Failed subjA:\n  - the SLURM task ended without a result (state TIMEOUT)", self.read(log))
         r = self.submit("preprocess", "--retry", log)
