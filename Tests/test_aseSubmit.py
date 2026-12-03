@@ -351,18 +351,21 @@ class TestSubmit(unittest.TestCase):
         r = self.submit("status", os.path.basename(run), "--follow", "--interval", "1")
         self.assertEqual(r.stdout.count("----- "), 1)
         self.assertIn("The run has ended.", r.stdout)
+        self.assertEqual(r.stderr, "")                                    # e.g. no unbound variable at exit
         # the final job pending: shown again until it has ended
         fin = re.search(r"finish=(\d+)", self.read(os.path.join(run, "jobs.txt"))).group(1)
         db = self.env["FAKE_DB"]
         done = self.read(db)
         self.write(db, done.replace(f"{fin}|COMPLETED|", f"{fin}|PENDING|"))
         p = subprocess.Popen([BASH, os.path.join(self.repo, "BashFiles", "aseSubmit.sh"), "status", run,
-                              "--follow", "--interval", "1"], stdout=subprocess.PIPE, text=True, env=self.env)
+                              "--follow", "--interval", "1"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True, env=self.env)
         import time
         time.sleep(2.5)
         self.assertIsNone(p.poll())                                        # still watching
         self.write(db, done)
-        out, _ = p.communicate(timeout=20)
+        out, err = p.communicate(timeout=20)
+        self.assertEqual(err, "")
         self.assertGreaterEqual(out.count("----- "), 3)
         self.assertIn("Final job: PENDING", out)
         self.assertIn("again every 1s until the run has ended", out)

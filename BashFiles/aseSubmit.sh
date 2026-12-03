@@ -129,9 +129,10 @@ run_status() {
 	fi
 	[[ -e $run/jobs.txt ]] || die "$run was not submitted (no jobs.txt; a dry run?)"
 	if ((follow == 0)); then show_status "$run"; return 0; fi
-	local out
-	out=$(mktemp "${TMPDIR:-/tmp}/aseSubmit_status.XXXXXX") || die "cannot make a temporary file"
-	trap 'rm -f "$out"' EXIT
+	# global, not local: the EXIT trap runs after this function has returned (set -u)
+	statusTmp=$(mktemp "${TMPDIR:-/tmp}/aseSubmit_status.XXXXXX") || die "cannot make a temporary file"
+	trap 'rm -f "${statusTmp:-}"' EXIT
+	local out=$statusTmp
 	while true; do
 		show_status "$run" > "$out" 2>&1            # whole, then shown at once (no flicker)
 		if [[ -t 1 ]]; then printf '\033[H\033[2J'; else echo "----- $(date '+%Y-%m-%d %H:%M:%S')"; fi
