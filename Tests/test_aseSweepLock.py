@@ -163,5 +163,79 @@ class TestUnitLock(unittest.TestCase):
         self.assertRegex(status("RUNNING"), r"c1\s+running")
 
 
+class TestEstimates(unittest.TestCase):
+    """aseSweep.sh --status: per-unit measured times, pooled rate, units at the same time, first guess."""
+    def setUp(self):
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="asesweep_est_"))
+        self.root = os.path.join(self.tmp, "ase")
+        os.makedirs(os.path.join(self.root, "sweeps"))
+        self.write("squeue", "#!/bin/bash\necho RUNNING\n", 0o755)
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("SLURM_")}
+        self.env["SQUEUE"] = os.path.join(self.tmp, "squeue")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write(self, rel, text, mode=None):
+        p = os.path.join(self.tmp, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as f:
+            f.write(text)
+        if mode:
+            os.chmod(p, mode)
+
+    def sweep(self, name, units, expected=60):
+        """units: (cond, status text or None, number of its 10 subjects with a completed run)"""
+        subj = [f"s{i}" for i in range(10)]
+        plan = "condition\ttag\tnSubjects\tfitOverrides\n"
+        for cond, status, nDone in units:
+            tag = f"sw-{name}-{cond}"
+            plan += f"{cond}\t{tag}\t10\t{{}}\n"
+            self.write(f"ase/sweeps/{name}/units/{cond}.subjects", "\n".join(subj) + "\n")
+            if status:
+                self.write(f"ase/sweeps/{name}/units/{cond}.status", status)
+            for s in subj[:nDone]:
+                self.write(f"ase/{s}/session_ase/fits/20261203_000000_{tag}/config_resolved.json", "{}")
+        self.write(f"ase/sweeps/{name}/plan.tsv", plan)
+        self.write(f"ase/sweeps/{name}/sweep.env", f"name={name}\nexpectedSecPerSubject={expected}\nunits=x\nmotion=0\n")
+        return os.path.join(self.root, "sweeps", name)
+
+    def status(self, d):
+        r = subprocess.run([BASH, SWEEP, "--status", d], capture_output=True, text=True, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout
+
+    def test_running_units_measured_and_parallel(self):
+        import time
+        t = int(time.time())
+        d = self.sweep("est", [
+            ("u1", f"state=running\nstart={t - 600}\nhost=nodeX\npid=1\njob=77_1\ntodo=10\n", 4),   # 4 fitted in 10 min
+            ("u2", f"state=done\nstart={t - 2000}\nend={t - 1000}\nseconds=1000\ntodo=10\nfitted=10\nfailed=0\nsecPerSubject=100\n", 10),
+            ("u3", None, 0)])
+        out = self.status(d)
+        self.assertRegex(out, r"u1\s+running\s+4/10\s+.*\s2m30s\n")              # its own rate: 600 s / 4
+        self.assertRegex(out, r"u2\s+done\s+10/10\s+.*\s1m40s\n")
+        self.assertIn("Running units: the last ends about", out)
+        # pooled (600 + 1000) / (4 + 10) = 114 s
+        self.assertIn("Not started: 1 unit(s), 10 subject fit(s); about 19m00s each once running (1m54s per subject, measured)", out)
+
+    def test_first_guess_from_earlier_sweeps(self):
+        d = self.sweep("new", [("u1", None, 0)], expected=60)
+        self.assertIn("at 1m00s per subject (spec's guess)", self.status(d))
+        self.write("ase/sweeps/old/manifest.tsv",
+                   "condition\ttag\tstate\tnSubjects\tnDone\tstart\tend\tseconds\tfitted\tfailed\tsecPerSubject\tfitOverrides\n"
+                   "a\tt\tdone\t10\t10\t\t\t700\t10\t0\t70\t{}\nb\tt\tdone\t10\t10\t\t\t770\t10\t0\t77\t{}\n"
+                   "c\tt\tdone\t10\t10\t\t\t900\t10\t0\t90\t{}\n")
+        self.assertIn("at 1m17s per subject (median of earlier sweeps)", self.status(d))
+
+    def test_one_runner_adds_up(self):
+        import time
+        t = int(time.time())
+        d = self.sweep("seq", [("u1", f"state=running\nstart={t - 300}\nhost=elsewhere\npid=1\njob=\ntodo=10\n", 5),
+                               ("u2", None, 0)])
+        out = self.status(d)                                                  # one runner, no SLURM job
+        self.assertIn("Subject fits left: 15; at 1m00s per subject (measured): about 15m00s", out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

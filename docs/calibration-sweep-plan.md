@@ -110,9 +110,9 @@ So it is a like-for-like rule, not identical numbers. On bch046, their own `Erro
 The log should show at a glance how far a sweep has got and when it will finish:
 - **Per subject** (from `aseFit.sh`'s output): subject k of n, elapsed time.
 - **Per unit:** start, end, duration, subjects fitted / failed; then the running mean time per subject, the estimated end of the unit and of the whole sweep (remaining units × subjects × mean time).
-- **Before any measurement:** the spec carries an expected time per subject (`expectedSecPerSubject`, e.g. 60 s for a full diagnostic fit), replaced by the measured mean as soon as the first subject finishes. Stage 1 prep has its own estimate (the corrected image set, once per subject).
-- **`aseSweep.sh --status <sweep>`:** prints the manifest as a progress table (done / running / failed / pending, durations, estimated finish) without starting anything; usable from another terminal while a sweep runs.
-- **Manifest:** stores each unit's measured durations, so later sweeps can take their expected times from earlier ones.
+- **Time per subject (since 2026-12-03):** measured as wall time (the unit's prep included) from every unit that has fitted a subject, running units too (their start, and the subjects fitted since), pooled over the sweep. Before any measurement: the median of earlier sweeps' manifests in the same folder, else the spec's `expectedSecPerSubject`. Each estimate says which it used. (Before: only finished units counted, so with every unit running at once on SLURM the spec's guess stayed in use almost to the end.)
+- **`aseSweep.sh --status <sweep>`:** a progress table without starting anything, usable from another terminal while a sweep runs: per unit its state, subjects done, duration, start, (expected) end and measured time per subject (`~` before its first subject: the pooled rate). **Units at the same time** (a SLURM job recorded in the status, or more than one running): the sweep ends with the last running unit, and units not started yet are listed apart with their expected duration once running. **One runner:** units one after another, the remaining subject fits × the rate. A unit run as its own SLURM task does not estimate the whole sweep in its log lines.
+- **Manifest:** stores each unit's measured durations; later sweeps take their first guess from them.
 
 ### Naming and cleanup
 

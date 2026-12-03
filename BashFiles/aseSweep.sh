@@ -209,47 +209,103 @@ count_todo() {
 	echo $n
 }
 tag_of() { awk -F'\t' -v c="$1" 'NR > 1 && $1 == c {print $2; exit}' "$sweepDir/plan.tsv"; }
-# measured seconds per fitted subject over the sweep's finished units (empty if none yet)
-measured_rate() {
-	local f s t=0 n=0
-	for f in "$sweepDir"/units/*.status; do
-		[[ -e $f ]] || continue
-		s=$(kv "$f" seconds); [[ -n $s ]] || continue
-		n2=$(kv "$f" fitted); [[ -n $n2 && $n2 -gt 0 ]] || continue
-		t=$((t + s)); n=$((n + n2))
-	done
-	((n > 0)) && echo $((t / n))
+# unit_meas <cond> <tag>: "<seconds> <subjects fitted>" of the unit's latest run, so far (empty if none
+# fitted yet): a finished run from its status file; a running one from its start, the subjects it had
+# to fit then (todo) and those still without a run now. Includes the unit's prep (motion decisions,
+# image sets), so it is wall time per subject.
+unit_meas() {
+	local sf="$sweepDir/units/$1.status" st s n t0 td
+	st=$(kv "$sf" state)
+	case $st in
+		running)
+			t0=$(kv "$sf" start); td=$(kv "$sf" todo)
+			[[ -n $t0 && -n $td ]] || return 0
+			n=$((td - $(count_todo "$1" "$2")))
+			((n > 0)) && echo "$(( $(now) - t0 )) $n" ;;
+		done|partial)
+			s=$(kv "$sf" seconds); n=$(kv "$sf" fitted)
+			[[ -n $s && -n $n ]] && ((n > 0)) && echo "$s $n" ;;
+	esac
+	return 0
 }
-rate_now() { local r; r=$(measured_rate); if [[ -n $r ]]; then echo "$r"; else echo "$expectedSec"; fi; }
-rate_src() { if [[ -n $(measured_rate) ]]; then echo measured; else echo expected; fi; }
+# measured seconds per fitted subject, pooled over the sweep's units, running ones included (empty if
+# none has fitted a subject yet)
+measured_rate() {
+	local cond tag m t=0 n=0
+	while IFS=$'\t' read -r cond tag _; do
+		[[ $cond == condition || -z $cond ]] && continue
+		m=$(unit_meas "$cond" "$tag"); [[ -n $m ]] || continue
+		t=$((t + ${m% *})); n=$((n + ${m#* }))
+	done < "$sweepDir/plan.tsv"
+	((n > 0)) && echo $((t / n))
+	return 0
+}
+# median seconds per subject of earlier sweeps in the same folder (their manifests), as the first guess
+prior_rate() {
+	local m
+	for m in "$(dirname "$sweepDir")"/*/manifest.tsv; do
+		[[ -e $m && $m != "$sweepDir/manifest.tsv" ]] || continue
+		awk -F'\t' 'NR > 1 && $11 ~ /^[0-9]+$/ && $11 > 0 {print $11}' "$m"
+	done | sort -n | awk '{v[NR] = $1} END {if (NR) print v[int((NR + 1) / 2)]}'
+}
+# rate_now: measured, else earlier sweeps, else the spec's expectedSecPerSubject; rateSrc says which
+# (call it directly, not in $( ), to keep rateSrc)
+rate_now() {
+	rateNow=$(measured_rate); rateSrc=measured
+	[[ -n $rateNow ]] || { rateNow=$(prior_rate); rateSrc="median of earlier sweeps"; }
+	[[ -n $rateNow ]] || { rateNow=$expectedSec; rateSrc="spec's guess"; }
+}
+hm() { date -d "@$1" '+%H:%M' 2>/dev/null || date -r "$1" '+%H:%M'; }
 config_allSubjDir() {
 	local c=${configFile:-$scriptDir/ase_config.json}
 	[[ -e $c ]] && sed -n 's/^[[:space:]]*"allSubjDir"[[:space:]]*:[[:space:]]*"\(.*\)".*/\1/p' "$c" | head -n 1
 }
 
-# progress table: one row per planned unit, live counts of finished runs
+# progress table: one row per planned unit, live counts of finished runs. A running unit's end comes
+# from its own measured time per subject (or the pooled one, marked ~, before its first subject).
+# Units running at the same time (SLURM, or several runners): the sweep ends with the last of them,
+# and units not started yet are listed apart; one runner: units one after another, times added up.
 print_status() {
-	local cond tag nS todo st start end secs fitted rem=0 row
-	printf '%-44s %-9s %9s %10s %16s %16s\n' condition state done duration started ended
+	local cond tag nS todo st start end secs row m per mark eta rem=0 r src nRun=0 par=0 runEnd=0 pendU=0 pendS=0
+	rate_now; r=$rateNow; src=$rateSrc
+	printf '%-36s %-9s %9s %9s %8s %8s %10s\n' condition state done duration started ends "per subj."
 	while IFS=$'\t' read -r cond tag nS _; do
 		[[ $cond == condition || -z $cond ]] && continue
 		todo=$(count_todo "$cond" "$tag")
 		local sf="$sweepDir/units/$cond.status"
 		st=$(kv "$sf" state); [[ -z $st ]] && st=pending
 		start=$(kv "$sf" start); end=$(kv "$sf" end); secs=$(kv "$sf" seconds)
+		per=""; mark=""; eta=""
 		if [[ $st == running ]]; then
 			[[ $(owner_state "$sf") == dead ]] && st=stopped
 			secs=$(( $(now) - start ))
 		fi
 		((todo == 0)) && [[ $st == pending ]] && st=done
-		row=$(printf '%-44s %-9s %4d/%-4d %10s %16s %16s' "$cond" "$st" $((nS - todo)) "$nS" \
-			"$([[ -n $secs ]] && dur "$secs")" "$([[ -n $start ]] && clock "$start")" \
-			"$([[ -n $end && $st != running ]] && clock "$end")")
+		m=$(unit_meas "$cond" "$tag")
+		[[ -n $m ]] && per=$(( ${m% *} / ${m#* } ))
+		if [[ $st == running ]]; then
+			nRun=$((nRun + 1)); [[ -n $(kv "$sf" job) ]] && par=1
+			[[ -n $per ]] || { per=$r; mark="~"; }
+			eta=$(( $(now) + todo * per ))
+			((eta > runEnd)) && runEnd=$eta
+		elif [[ $st == pending || $st == stopped ]] && ((todo > 0)); then
+			pendU=$((pendU + 1)); pendS=$((pendS + todo))
+		fi
+		[[ -n $end && $st != running ]] && eta=$end
+		row=$(printf '%-36s %-9s %4d/%-4d %9s %8s %8s %10s' "$cond" "$st" $((nS - todo)) "$nS" \
+			"$([[ -n $secs ]] && dur "$secs")" "$([[ -n $start ]] && hm "$start")" \
+			"$([[ -n $eta ]] && hm "$eta")" "$([[ -n $per ]] && echo "$mark$(dur "$per")")")
 		echo "$row"
 		rem=$((rem + todo))
 	done < "$sweepDir/plan.tsv"
-	local r; r=$(rate_now)
-	echo "Subject fits left: $rem; at $(dur "$r") per subject ($(rate_src)): about $(dur $((rem * r))), ending about $(clock $(( $(now) + rem * r )))"
+	((nRun > 1)) && par=1
+	if ((par == 1)); then                              # units at the same time
+		echo "Subject fits left: $rem. Running units: the last ends about $(clock "$runEnd") (each at its own measured time per subject)."
+		((pendU > 0)) && echo "Not started: $pendU unit(s), $pendS subject fit(s); about $(dur $(( pendS / pendU * r ))) each once running ($(dur "$r") per subject, $src)."
+	else                                               # one after another
+		echo "Subject fits left: $rem; at $(dur "$r") per subject ($src): about $(dur $((rem * r))), ending about $(clock $(( $(now) + rem * r )))"
+	fi
+	echo "  (per subj.: wall time, the unit's prep included; ~: none of that unit fitted yet, the pooled rate)"
 }
 
 # ---------- motion sweeps: decisions and image sets ----------
@@ -446,8 +502,8 @@ IFS=',' read -r -a unitList <<< "$units"
 nU=${#unitList[@]}
 totalTodo=0
 for cond in "${unitList[@]}"; do totalTodo=$((totalTodo + $(count_todo "$cond" "$(tag_of "$cond")"))); done
-r=$(rate_now)
-log "Sweep $name: $nU unit(s), $totalTodo subject fit(s) to do; about $(dur $((totalTodo * r))) at $(dur "$r") per subject ($(rate_src)), ending about $(clock $(( $(now) + totalTodo * r )))"
+rate_now; r=$rateNow
+log "Sweep $name: $nU unit(s), $totalTodo subject fit(s) to do; about $(dur $((totalTodo * r))) at $(dur "$r") per subject ($rateSrc), ending about $(clock $(( $(now) + totalTodo * r )))"
 log "  folder $sweepDir; spec $specFile"
 
 k=0; nPartial=0
@@ -489,10 +545,11 @@ for cond in "${unitList[@]}"; do
 		rm -rf "$lock"; heldLock=""; continue
 	fi
 
-	r=$(rate_now)
+	rate_now; r=$rateNow
 	later=$((totalTodo - nTodo))
 	t0=$(now)
-	log "Unit $k/$nU $cond: $nTodo of $nS subjects to fit (tag $tag); unit about $(dur $((nTodo * r))) (ends about $(clock $((t0 + nTodo * r)))); sweep ends about $(clock $((t0 + totalTodo * r)))"
+	sweepEnd=""; ((nU > 1)) && sweepEnd="; sweep ends about $(clock $((t0 + totalTodo * r)))"
+	log "Unit $k/$nU $cond: $nTodo of $nS subjects to fit (tag $tag); unit about $(dur $((nTodo * r))) at $(dur "$r") per subject ($rateSrc), ends about $(clock $((t0 + nTodo * r)))$sweepEnd"
 	printf 'state=running\nstart=%s\nhost=%s\npid=%s\njob=%s\ntodo=%s\n' "$t0" "$(hostname)" "$$" "$slurmJob" "$nTodo" > "$sf"
 
 	unitLog="$sweepDir/logs/$cond.log"
@@ -513,7 +570,8 @@ for cond in "${unitList[@]}"; do
 					# subjects that failed print nothing, so count finished ones here
 					sid=${line#Current Subject: }; sid=${sid% (*}
 					c=$((c + 1)); el=$(( $(now) - t0 )); per=$((el / c))
-					log "  $cond: $c of $nTodo fitted ($sid); $(dur "$per") per subject; unit ends about $(clock $((t0 + per * nTodo))); sweep ends about $(clock $(( $(now) + per * (nTodo - c + later) )))"
+					sweepEnd=""; ((nU > 1)) && sweepEnd="; sweep ends about $(clock $(( $(now) + per * (nTodo - c + later) )))"
+					log "  $cond: $c of $nTodo fitted ($sid); $(dur "$per") per subject (measured); unit ends about $(clock $((t0 + per * nTodo)))$sweepEnd"
 					;;
 				"ERROR for "*|"Error"*) log "  $cond: $line" ;;
 				"Skipping "*)                              # aseFit repeats skips in its summary: log once
@@ -535,8 +593,8 @@ for cond in "${unitList[@]}"; do
 	((left > 0)) && msg+=" (see logs/$cond.log and logs/fitASE_failures_${cond}_*.txt)"
 	log "$msg"
 	if ((k < nU)); then
-		r=$(rate_now)
-		log "  sweep: $totalTodo subject fit(s) left; at $(dur "$r") per subject: ends about $(clock $(( $(now) + totalTodo * r )))"
+		rate_now; r=$rateNow
+		log "  sweep: $totalTodo subject fit(s) left; at $(dur "$r") per subject ($rateSrc): ends about $(clock $(( $(now) + totalTodo * r )))"
 	fi
 	rm -rf "$lock"; heldLock=""
 done
