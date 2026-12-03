@@ -398,11 +398,17 @@ fi
 
 matlab_label() { if [[ -n $matlabCompiled ]]; then printf 'compiled build %s' "$matlabCompiled"; else printf '%s' "$matlabBin"; fi; }
 # run_matlab <entry> <args.json> <log>: one MATLAB step (CoreMatFiles/aseMatlab.m), output to the log;
-# the compiled build when matlabCompiled is set (its cache in the job's temporary folder), else MATLAB
+# the compiled build when matlabCompiled is set (its cache in a temporary folder under TMPDIR, which a
+# SLURM job sets to /scratch/<job>; removed after the call, so none is left in /tmp outside a job), else MATLAB
 run_matlab() {
 	if [[ -n $matlabCompiled ]]; then
-		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="${TMPDIR:-/tmp}/mcr_cache_$$" \
+		local mcr rc
+		mcr=$(mktemp -d "${TMPDIR:-/tmp}/mcr_cache.XXXXXX") || return 1
+		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="$mcr" \
 			"$matlabCompiled/run_aseMatlab.sh" "$matlabRuntime" "$1" "$2" > "$3" 2>&1
+		rc=$?
+		rm -rf "$mcr"
+		return $rc
 	else
 		"$matlabBin" $matlabOpts -batch "addpath(genpath('$(mq "$matdir/CoreMatFiles")'), genpath('$(mq "$matdir/Aux_Mat_Functions")')); aseMatlab('$1', '$(mq "$2")')" > "$3" 2>&1
 	fi

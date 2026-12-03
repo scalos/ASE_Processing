@@ -149,8 +149,15 @@ matlab_entry() {
 	af=$(mktemp "${TMPDIR:-/tmp}/aseSweep_args.XXXXXX") || return 1
 	printf '%s' "$2" > "$af"
 	if [[ -n $matlabCompiled ]]; then
-		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="${TMPDIR:-/tmp}/mcr_cache_$$" \
+		# the build's cache in its own temporary folder, removed below: TMPDIR is /scratch/<job> in a
+		# SLURM job; on the login node (planning) it would otherwise stay in /tmp
+		local mcr
+		mcr=$(mktemp -d "${TMPDIR:-/tmp}/mcr_cache.XXXXXX") || { rm -f "$af"; return 1; }
+		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="$mcr" \
 			"$matlabCompiled/run_aseMatlab.sh" "$matlabRuntime" "$entry" "$af"
+		rc=$?
+		rm -rf "$mcr" "$af"
+		return $rc
 	else
 		"$matlabBin" -batch "addpath(genpath('$(mq "$repoDir/CoreMatFiles")'), genpath('$(mq "$repoDir/Aux_Mat_Functions")')); aseMatlab('$entry', '$(mq "$af")');"
 	fi
