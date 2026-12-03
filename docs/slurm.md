@@ -21,8 +21,8 @@
 | `maxMatlabJobs` | 5 | not compiled: tasks running at once (MLSC allows 5 licensed MATLAB jobs per user) |
 | `matlabLicense` | `matlab:1` | not compiled: `--license` of every job that runs MATLAB |
 | `prep.cpus`, `prep.mem`, `prep.time` | see below | per subject; `--cpus`, `--mem`, `--time` for one run |
-| `fit.cpus`, `fit.mem`, `fit.time` | 2, `12G`, 1 h | per subject, fitting (a full diagnostic fit peaked at 6.2 GB) |
-| `sweep.cpus`, `sweep.mem`, `sweep.time` | 2, `12G`, 3 h | per sweep unit (one condition, all its subjects one after another) |
+| `fit.cpus`, `fit.mem`, `fit.time` | 1, `8G`, 1 h | per subject, fitting (a full diagnostic fit peaked at 6.2 GB; one core: see [Cores per task](#cores-per-task)) |
+| `sweep.cpus`, `sweep.mem`, `sweep.time` | 1, `8G`, 3 h | per sweep unit (one condition, all its subjects one after another) |
 | `sweepSets.cpus`, `sweepSets.mem`, `sweepSets.time` | 2, `8G`, 1 h | per subject, a motion sweep's image-sets stage (a corrected set: about 2.5 min) |
 | `sweepFinish.cpus`, `sweepFinish.mem`, `sweepFinish.time` | 2, `16G`, 2 h | a sweep's final job, which collects the metrics (6 conditions of the cohort: 8 min) |
 | `finish.cpus`, `finish.mem`, `finish.time` | 1, `4G`, 30 min | the final job |
@@ -132,6 +132,18 @@ bash BashFiles/aseSubmit.sh move <run> --only anlab --partition basic,pubcpu    
 Tasks are not moved automatically: which partitions to use, the GPU ones in particular, stays a decision per run.
 
 **What `status` shows.** Per task: where it runs (partition, node, time so far) and, for pending tasks, why they wait, with the `move` command when moving could help. Below, the load of every partition (`sinfo`: CPUs in use / total, idle CPUs, nodes; `squeue`: pending jobs of all users, a job listed for several partitions counted in each), this run's partitions marked `*`. Pending reasons: `Resources` (no node with room: more partitions help), `Priority` (other jobs are ahead, e.g. by fairshare, which MLSC counts per group account: more partitions help only where those jobs are not queued), `Dependency` (waiting for the compile job or the array).
+
+## Cores per task
+
+What other users feel is the cores a run holds, not the number of its tasks, so a task should ask for the cores it uses. The fit is mostly single-threaded: on a laptop (2026-12-03), two subjects took 37 s with one MATLAB thread, 30 s with two (1.23 times faster) and 27 s with four (1.37). Thirty cores as one-core tasks therefore finish a fit run or a sweep about 1.6 times sooner than as two-core tasks, at the same load. Fits and sweep units use one core since then. Preprocessing keeps four: its registration and resampling (AFNI) use them (1195 s → 828 s), and a subject's wait matters there; the image-sets stage keeps two for the same reason.
+
+## Sharing the partitions: an adaptive cap
+
+```bash
+bash BashFiles/aseSubmit.sh status --follow --keepIdle 25%      # [--minTasks 4] [--maxTasks <n>]
+```
+
+While it watches, `status --follow` sets the run's cap on tasks running at once (SLURM's `ArrayTaskThrottle`, changed with `scontrol update`) at every update so that about 25% of its partitions' CPUs stay idle: running tasks + (idle CPUs − 25% of the partitions' CPUs) / cores per task, between `--minTasks` (4, so the run always moves) and `--maxTasks` (all its tasks). It is never raised while other users have jobs pending in those partitions: they would take the room first. A lower cap stops no running task; it only holds new ones back. It acts on the image-sets array while that runs, then on the units' (or subjects') array; every change goes to the run's `cap.txt`. It only works while the watcher runs (keep the terminal open, or use `tmux`); when it stops, the last cap stays. Our pending tasks hold nothing; SLURM itself shares the cluster by group fairshare, so the cap is a courtesy on top of that.
 
 ## Resources and timing
 

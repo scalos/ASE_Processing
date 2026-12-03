@@ -4,9 +4,13 @@
 #   aseSubmit.sh preprocess [options] [-- asePreProcess.sh options]   submit a preprocessing run
 #   aseSubmit.sh fit [options] [-- aseFit.sh options]                 submit a fitting run (e.g. -- --tag init)
 #   aseSubmit.sh sweep --spec <file> [options] [-- aseSweep.sh options]  submit a calibration sweep
-#   aseSubmit.sh status [<run folder or name>] [--follow [--interval <s>]]   progress of a run (default:
-#                         latest): its tasks (running: where; pending: why) and the partitions' load;
-#                         --follow shows it again every <s> seconds (30) until the run has ended
+#   aseSubmit.sh status [<run folder or name>] [--follow [--interval <s>] [--keepIdle <pct>%]]   progress
+#                         of a run (default: latest): its tasks (running: where; pending: why) and the
+#                         partitions' load; --follow shows it again every <s> seconds (30) until the run
+#                         has ended. --keepIdle: an adaptive cap on the run's tasks running at once, set
+#                         at every update so that about <pct>% of its partitions' CPUs stay idle (never
+#                         grown while other users have jobs pending there; between --minTasks, 4, and
+#                         --maxTasks, all); recorded in the run's cap.txt
 #   aseSubmit.sh move [<run>] --partition <p[,p2]> [--only <names>] [--dryRun]   move a run's pending tasks
 #                         (all, or these units / subjects) to other partitions (scontrol update); running
 #                         and finished tasks are left alone; each move is added to the run's moves.txt
@@ -176,16 +180,66 @@ resolve_run() {
 	echo "$run"
 }
 
+# adjust_cap <run> <keep %> <min tasks> <max tasks>: the run's active array (image sets while they run,
+# else the units / subjects) gets a cap on tasks running at once (ArrayTaskThrottle) such that about
+# <keep %> of its partitions' CPUs stay idle: running + (idle CPUs - keep% of the CPUs) / cores per task,
+# between min and max; never raised while other users have jobs pending in those partitions (they would
+# take the room first). Prints one line; appends changes to <run>/cap.txt.
+adjust_cap() {
+	local run=$1 keep=$2 minT=$3 maxT=$4 jobs=$1/jobs.txt a sb lf parts cpt idle tot run_ pend others reserve target cur nT
+	a=$(sed -n 's/^sets=//p' "$jobs"); sb=$run/sets.sbatch; lf=$run/set_subjects.txt
+	local setsActive=0                                # the image-sets array while it has not ended
+	if [[ -n $a ]] && ! ended "$(job_state "$a")"; then setsActive=1; fi
+	if ((setsActive == 0)); then
+		a=$(sed -n 's/^array=//p' "$jobs"); sb=$run/prep_array.sbatch; lf=$(list_file "$run")
+	fi
+	[[ -n $a ]] || return 0
+	command -v "$SINFO" > /dev/null 2>&1 && command -v "$SQUEUE" > /dev/null 2>&1 || { echo "Cap: no sinfo / squeue here"; return 0; }
+	parts=$(sed -n 's/^#SBATCH --partition=//p' "$sb" | head -n 1)
+	cpt=$(sed -n 's/^#SBATCH --cpus-per-task=//p' "$sb" | head -n 1);  [[ $cpt =~ ^[0-9]+$ ]] || cpt=1
+	nT=$(wc -l < "$lf" | tr -d ' ');  [[ -n $maxT ]] || maxT=$nT
+	read -r idle tot < <("$SINFO" -h -o '%R|%C' 2>/dev/null | awk -F'|' -v p=",$parts," '
+		index(p, "," $1 ",") && !seen[$1]++ { split($2, c, "/"); i += c[2]; t += c[4] } END { print i + 0, t + 0 }')
+	run_=$("$SQUEUE" -h -j "$a" -t RUNNING -r -o '%K' 2>/dev/null | grep -c .)
+	pend=$("$SQUEUE" -h -j "$a" -t PENDING -r -o '%K' 2>/dev/null | grep -c .)
+	others=$("$SQUEUE" -h -t PENDING -p "$parts" -o '%u' 2>/dev/null | grep -vxc -- "${USER:-$(id -un)}")
+	reserve=$(( (tot * keep + 99) / 100 ))
+	target=$(( run_ + (idle - reserve) / cpt ))
+	cur=$(sed -n 's/.*ArrayTaskThrottle=\([0-9]*\).*/\1/p' <<< "$("$SCONTROL" show job "$a" 2>/dev/null | head -n 20)" | head -n 1)
+	[[ -n $cur ]] || cur=$maxT
+	if ((others > 0 && target > cur)); then target=$cur; fi       # others are waiting: do not grow
+	((target < minT)) && target=$minT
+	((target > maxT)) && target=$maxT
+	local line="Cap: $target task(s) at once (keep ${keep}% of ${tot} CPUs idle: ${idle} idle; ${run_} running, ${pend} pending; other users' pending jobs ${others})"
+	if [[ $target != "$cur" ]]; then
+		if "$SCONTROL" update JobId="$a" ArrayTaskThrottle="$target" > /dev/null 2>&1; then
+			printf '%s\tarray %s\tcap %s -> %s\tidle %s of %s\trunning %s\tpending %s\tothers pending %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" \
+				"$a" "$cur" "$target" "$idle" "$tot" "$run_" "$pend" "$others" >> "$run/cap.txt"
+			line+=" (was $cur)"
+		else
+			line="Cap: could not set ArrayTaskThrottle=$target on array $a (scontrol update failed)"
+		fi
+	fi
+	echo "$line"
+}
+
 run_status() {
-	local run="" root follow=0 interval=30
+	local run="" root follow=0 interval=30 keep="" minT=4 maxT=""
 	while [[ $# -gt 0 ]]; do
 		case $1 in
 			--follow|-f) follow=1; shift ;;
 			--interval)  [[ $# -ge 2 ]] || die "--interval needs a number of seconds"; interval=$2; shift 2 ;;
+			--keepIdle)  [[ $# -ge 2 ]] || die "--keepIdle needs a percentage"; keep=${2%\%}; shift 2 ;;
+			--minTasks)  [[ $# -ge 2 ]] || die "--minTasks needs a number"; minT=$2; shift 2 ;;
+			--maxTasks)  [[ $# -ge 2 ]] || die "--maxTasks needs a number"; maxT=$2; shift 2 ;;
 			*)           run=$1; shift ;;
 		esac
 	done
 	[[ $interval =~ ^[1-9][0-9]*$ ]] || die "--interval must be a whole number of seconds"
+	[[ -z $keep || ( $keep =~ ^[0-9]+$ && $keep -le 90 ) ]] || die "--keepIdle must be a percentage from 0 to 90 (e.g. 25%)"
+	[[ -z $keep || $follow == 1 ]] || die "--keepIdle needs --follow (the cap is adjusted at every update)"
+	[[ $minT =~ ^[1-9][0-9]*$ ]] || die "--minTasks must be a positive whole number"
+	[[ -z $maxT || $maxT =~ ^[1-9][0-9]*$ ]] || die "--maxTasks must be a positive whole number"
 	run=$(resolve_run "$run") || exit 1
 	if ((follow == 0)); then show_status "$run"; return 0; fi
 	# global, not local: the EXIT trap runs after this function has returned (set -u)
@@ -194,6 +248,7 @@ run_status() {
 	local out=$statusTmp
 	while true; do
 		show_status "$run" > "$out" 2>&1            # whole, then shown at once (no flicker)
+		if [[ -n $keep ]] && ! run_finished "$run"; then echo >> "$out"; adjust_cap "$run" "$keep" "$minT" "$maxT" >> "$out" 2>&1; fi
 		if [[ -t 1 ]]; then printf '\033[H\033[2J'; else echo "----- $(date '+%Y-%m-%d %H:%M:%S')"; fi
 		cat "$out"
 		if run_finished "$run"; then echo; echo "The run has ended."; return 0; fi

@@ -150,10 +150,13 @@ job=""; fmt=""; state=""
 while [[ $# -gt 0 ]]; do
 	case $1 in -j) job=$2; shift 2 ;; -o) fmt=$2; shift 2 ;; -t) state=$2; shift 2 ;; *) shift ;; esac
 done
-if [[ -z $job ]]; then cat "${FAKE_SQ_ALL:-/dev/null}"; exit 0; fi
+if [[ -z $job ]]; then
+	if [[ $fmt == *%u* ]]; then cat "${FAKE_SQ_USERS:-/dev/null}"; else cat "${FAKE_SQ_ALL:-/dev/null}"; fi
+	exit 0
+fi
 [[ -e ${FAKE_SQ:-} ]] || exit 0
 while IFS='|' read -r K T P N M r; do
-	[[ -n $state && $T != "$state" ]] && continue
+	[[ -n $state && ",$state," != *",$T,"* ]] && continue
 	out=$fmt
 	out=${out//%K/$K}; out=${out//%T/$T}; out=${out//%P/$P}; out=${out//%N/$N}; out=${out//%M/$M}; out=${out//%r/$r}
 	echo "$out"
@@ -161,14 +164,23 @@ done < "$FAKE_SQ"
 """
 
 FAKE_SINFO = r"""#!/bin/bash
-# fake sinfo -h -o '%R|%a|%C|%D'
-printf 'basic|up|716/4/0/720|30\npubcpu|up|10/38/0/48|1\nrtx8000|up|60/100/0/160|5\n'
+# fake sinfo -h -o '%R|%a|%C|%D' (or '%R|%C'): from $FAKE_SINFO_FILE ("partition|state|A/I/O/T|nodes"), else fixed
+f=${FAKE_SINFO_FILE:-}
+if [[ -n $f && -e $f ]]; then src=$(cat "$f")
+else src=$(printf 'basic|up|716/4/0/720|30\npubcpu|up|10/38/0/48|1\nrtx8000|up|60/100/0/160|5')
+fi
+fmt=""; while [[ $# -gt 0 ]]; do [[ $1 == -o ]] && fmt=$2; shift; done
+if [[ $fmt == '%R|%C' ]]; then awk -F'|' '{print $1 "|" $3}' <<< "$src"; else echo "$src"; fi
 """
 
 FAKE_SCONTROL = r"""#!/bin/bash
-# fake scontrol: records its arguments; FAKE_SCONTROL_FAIL makes it fail
+# fake scontrol: records its arguments; FAKE_SCONTROL_FAIL makes it fail; "show job" prints the throttle
+# last set by "update ... ArrayTaskThrottle=N" (0 before)
+if [[ $1 == show ]]; then echo "JobId=$3 ArrayTaskThrottle=$(cat "$FAKE_DB.throttle" 2>/dev/null || echo 0)"; exit 0; fi
 echo "$*" >> "$FAKE_DB.scontrol"
-[[ -z ${FAKE_SCONTROL_FAIL:-} ]]
+[[ -z ${FAKE_SCONTROL_FAIL:-} ]] || exit 1
+for a in "$@"; do [[ $a == ArrayTaskThrottle=* ]] && echo "${a#ArrayTaskThrottle=}" > "$FAKE_DB.throttle"; done
+exit 0
 """
 
 
@@ -450,6 +462,47 @@ class TestSubmit(unittest.TestCase):
         self.assertRegex(r.stdout, r"pubcpu\*\s+up\s+10/48\s+38\s+1\s+1")
         self.assertRegex(r.stdout, r"rtx8000\*\s+up\s+60/160\s+100\s+5\s+1")
         self.assertRegex(self.read(os.path.join(run, "summary.txt")), r"subjA\s+done\s+\S+\s+\S+\s+basic\s")
+
+    def test_adaptive_cap(self):
+        run = self.run_dir(self.submit("fit", "--subjects", "subjA,warnC,bad1", "--partition", "basic,pubcpu"))
+        arr = re.search(r"array=(\d+)", self.read(os.path.join(run, "jobs.txt"))).group(1)
+        fin = re.search(r"finish=(\d+)", self.read(os.path.join(run, "jobs.txt"))).group(1)
+        db = self.env["FAKE_DB"];  done = self.read(db)
+        self.write(db, done.replace(f"{fin}|COMPLETED|", f"{fin}|PENDING|"))      # the run still going
+        self.write("sq.txt", "1|RUNNING|basic|n1|1:00|None\n2|PENDING|basic|(null)|0:00|Priority\n3|PENDING|basic|(null)|0:00|Priority\n")
+        sc = db + ".scontrol"
+        def follow(**env):
+            p = subprocess.Popen([BASH, os.path.join(self.repo, "BashFiles", "aseSubmit.sh"), "status", run, "--follow",
+                                  "--interval", "1", "--keepIdle", "25%", "--minTasks", "1"], stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True, env=dict(self.env, **env))
+            import time; time.sleep(2.2)
+            self.write(db, done)                                                # the run ends: the loop stops
+            out, err = p.communicate(timeout=20)
+            self.write(db, done.replace(f"{fin}|COMPLETED|", f"{fin}|PENDING|"))
+            self.assertEqual(err, "")
+            return out
+        # busy: 42 idle of 768, keep 192 -> 1 running + negative room: the minimum (1)
+        out = follow()
+        self.assertIn(f"update JobId={arr} ArrayTaskThrottle=1", self.read(sc))
+        self.assertIn("Cap: 1 task(s) at once (keep 25% of 768 CPUs idle: 42 idle", out)
+        # idle: 600 + 38 idle of 768 -> room for all 3 (the maximum, the run's tasks)
+        self.write("sinfo.txt", "basic|up|120/600/0/720|30\npubcpu|up|10/38/0/48|1\n")
+        out = follow(FAKE_SINFO_FILE=os.path.join(self.tmp, "sinfo.txt"))
+        self.assertIn(f"update JobId={arr} ArrayTaskThrottle=3", self.read(sc))
+        self.assertIn("(was 1)", out)
+        # others pending in these partitions: not raised
+        self.write(db + ".throttle", "1\n")
+        self.write("users.txt", "someoneelse\n")
+        out = follow(FAKE_SINFO_FILE=os.path.join(self.tmp, "sinfo.txt"), FAKE_SQ_USERS=os.path.join(self.tmp, "users.txt"))
+        self.assertIn("Cap: 1 task(s)", out)
+        self.assertIn("other users' pending jobs 1", out)
+        cap = self.read(os.path.join(run, "cap.txt"))
+        self.assertIn("cap 0 -> 1", cap)
+        self.assertIn("cap 1 -> 3", cap)
+        r = self.submit("status", run, "--keepIdle", "25%", rc=1)
+        self.assertIn("needs --follow", r.stderr)
+        r = self.submit("status", run, "--follow", "--keepIdle", "95%", rc=1)
+        self.assertIn("from 0 to 90", r.stderr)
 
     def test_move(self):
         spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
