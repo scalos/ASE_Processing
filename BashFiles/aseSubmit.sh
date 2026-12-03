@@ -213,17 +213,35 @@ adjust_cap() {
 	if ((yield == 1 && others > 0 && target > cur)); then target=$cur; fi   # others waiting: do not grow
 	((target < minT)) && target=$minT
 	((target > maxT)) && target=$maxT
-	local line="Cap: $target task(s) at once (keep ${keep}% of ${tot} CPUs idle: ${idle} idle, room for $(( (idle - reserve) / cpt )) more; ${run_} running, ${pend} pending; other users' jobs waiting for resources ${others}$( ((yield == 1)) && echo ', yielding'))"
+	# the details, one per line under the cap
+	local which="units"; [[ $sb == */sets.sbatch ]] && which="image sets"
+	[[ -e $run/subjects.txt && ! -e $run/units.txt ]] && which="subjects"
+	local room=$(( idle - reserve )) roomT=$(( (idle - reserve) / cpt )) yl="not yielding (--yield to hold the cap for them)"
+	((yield == 1)) && yl="yielding: the cap is not raised while any wait"
+	local details
+	details=$(printf '  partitions:  %s: %s CPUs, %s idle\n' "$parts" "$tot" "$idle"
+		printf '  reserve:     %s CPUs kept idle (%s%%)\n' "$reserve" "$keep"
+		printf '  room:        %s CPUs above the reserve = %s task(s) of %s core(s)\n' "$room" "$roomT" "$cpt"
+		printf '  array:       %s (%s): %s running, %s pending\n' "$a" "$which" "$run_" "$pend"
+		printf "  others:      %s job(s) of other users waiting for resources; %s" "$others" "$yl")
+	# a cap only acts on pending tasks; with none left SLURM keeps no pending record of the array and
+	# refuses the update ("no longer pending"), so it is not tried
+	if ((pend == 0)); then
+		printf 'Cap: not needed now (no pending task left in this array)\n%s\n' "$details"
+		return 0
+	fi
+	local head="Cap: $target task(s) at once"
 	if [[ $target != "$cur" ]]; then
-		if "$SCONTROL" update JobId="$a" ArrayTaskThrottle="$target" > /dev/null 2>&1; then
-			printf '%s\tarray %s\tcap %s -> %s\tidle %s of %s\trunning %s\tpending %s\tothers pending %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" \
-				"$a" "$cur" "$target" "$idle" "$tot" "$run_" "$pend" "$others" >> "$run/cap.txt"
-			line+=" (was $cur)"
+		local err
+		if err=$("$SCONTROL" update JobId="$a" ArrayTaskThrottle="$target" 2>&1); then
+			printf '%s\tarray %s\tcap %s -> %s\tidle %s of %s\treserve %s\trunning %s\tpending %s\tothers waiting %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" \
+				"$a" "$cur" "$target" "$idle" "$tot" "$reserve" "$run_" "$pend" "$others" >> "$run/cap.txt"
+			head+=" (was $cur)"
 		else
-			line="Cap: could not set ArrayTaskThrottle=$target on array $a (scontrol update failed)"
+			head="Cap: could not set ArrayTaskThrottle=$target (scontrol: $(tr '\n' ' ' <<< "$err" | sed 's/ *$//'))"
 		fi
 	fi
-	echo "$line"
+	printf '%s\n%s\n' "$head" "$details"
 }
 
 run_status() {

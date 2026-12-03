@@ -178,7 +178,7 @@ FAKE_SCONTROL = r"""#!/bin/bash
 # last set by "update ... ArrayTaskThrottle=N" (0 before)
 if [[ $1 == show ]]; then echo "JobId=$3 ArrayTaskThrottle=$(cat "$FAKE_DB.throttle" 2>/dev/null || echo 0)"; exit 0; fi
 echo "$*" >> "$FAKE_DB.scontrol"
-[[ -z ${FAKE_SCONTROL_FAIL:-} ]] || exit 1
+[[ -z ${FAKE_SCONTROL_FAIL:-} ]] || { echo "slurm_update error: Job is no longer pending execution" >&2; exit 1; }
 for a in "$@"; do [[ $a == ArrayTaskThrottle=* ]] && echo "${a#ArrayTaskThrottle=}" > "$FAKE_DB.throttle"; done
 exit 0
 """
@@ -484,7 +484,10 @@ class TestSubmit(unittest.TestCase):
         # busy: 42 idle of 768, keep 192 -> 1 running + negative room: the minimum (1)
         out = follow()
         self.assertIn(f"update JobId={arr} ArrayTaskThrottle=1", self.read(sc))
-        self.assertIn("Cap: 1 task(s) at once (keep 25% of 768 CPUs idle: 42 idle", out)
+        self.assertIn("Cap: 1 task(s) at once", out)
+        self.assertIn("partitions:  basic,pubcpu: 768 CPUs, 42 idle", out)
+        self.assertIn("reserve:     192 CPUs kept idle (25%)", out)
+        self.assertIn("room:        -150 CPUs above the reserve = -50 task(s) of 3 core(s)", out)
         # idle: 600 + 38 idle of 768 -> room for all 3 (the maximum, the run's tasks)
         self.write("sinfo.txt", "basic|up|120/600/0/720|30\npubcpu|up|10/38/0/48|1\n")
         out = follow(FAKE_SINFO_FILE=os.path.join(self.tmp, "sinfo.txt"))
@@ -496,11 +499,11 @@ class TestSubmit(unittest.TestCase):
         users = dict(FAKE_SINFO_FILE=os.path.join(self.tmp, "sinfo.txt"), FAKE_SQ_USERS=os.path.join(self.tmp, "users.txt"))
         out = follow(**users)
         self.assertIn("Cap: 3 task(s)", out)
-        self.assertIn("waiting for resources 1", out)                       # the Dependency one does not count
+        self.assertIn("others:      1 job(s) of other users waiting for resources; not yielding", out)   # not the Dependency one
         self.write(db + ".throttle", "1\n")
         out = follow("--yield", **users)
         self.assertIn("Cap: 1 task(s)", out)
-        self.assertIn("yielding", out)
+        self.assertIn("yielding: the cap is not raised while any wait", out)
         # SLURM's 0 is no cap: read as all tasks, so a busy partition lowers it from there
         self.write(db + ".throttle", "0\n")
         out = follow()
@@ -508,6 +511,18 @@ class TestSubmit(unittest.TestCase):
         cap = self.read(os.path.join(run, "cap.txt"))
         self.assertIn("cap 3 -> 1", cap)                                   # no cap (0) = all 3 tasks
         self.assertIn("cap 1 -> 3", cap)
+        # every task started: nothing to cap, and no update tried (SLURM would refuse it)
+        n = len(self.read(sc).splitlines())
+        self.write("sq.txt", "1|RUNNING|basic|n1|1:00|None\n2|RUNNING|basic|n2|1:00|None\n3|RUNNING|basic|n3|1:00|None\n")
+        out = follow()
+        self.assertIn("Cap: not needed now", out)
+        self.assertEqual(len(self.read(sc).splitlines()), n)
+        # a refused update shows SLURM's message
+        self.write("sq.txt", "1|RUNNING|basic|n1|1:00|None\n2|PENDING|basic|(null)|0:00|Priority\n")
+        self.write(db + ".throttle", "3\n")
+        out = follow(FAKE_SCONTROL_FAIL="1")
+        self.assertIn("Cap: could not set ArrayTaskThrottle=1", out)
+        self.assertIn("scontrol: slurm_update error: Job is no longer pending execution", out)
         r = self.submit("status", run, "--keepIdle", "25%", rc=1)
         self.assertIn("needs --follow", r.stderr)
         r = self.submit("status", run, "--follow", "--keepIdle", "95%", rc=1)
