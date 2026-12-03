@@ -180,6 +180,32 @@ resolve_run() {
 	echo "$run"
 }
 
+# array_active <array>: a task of the array is still pending or running (squeue: sacct's first row is one
+# task only, which may have ended while others wait)
+array_active() { [[ -n $("$SQUEUE" -h -j "$1" -t PENDING,RUNNING -r -o '%K' 2>/dev/null | head -n 1) ]]; }
+
+# array_caps <run>: every array of the run and its cap as SLURM holds it now (ArrayTaskThrottle; 0: none),
+# one "<what> <id>: <cap>" per array, joined by "; "; what stays when the watcher stops
+array_caps() {
+	local run=$1 jobs=$1/jobs.txt out="" a what n c
+	for what in sets array; do
+		a=$(sed -n "s/^$what=//p" "$jobs");  [[ -n $a ]] || continue
+		if [[ $what == sets ]]; then n=$(wc -l < "$run/set_subjects.txt" | tr -d ' '); what="image sets"
+		else n=$(wc -l < "$(list_file "$run")" | tr -d ' '); what=$([[ -e $run/units.txt ]] && echo units || echo subjects); fi
+		if ! array_active "$a"; then c="done (no task left)"
+		else
+			c=$("$SCONTROL" show job "$a" 2>/dev/null | sed -n 's/.*ArrayTaskThrottle=\([0-9]*\).*/\1/p' | head -n 1)
+			case $c in
+				"") c="unknown" ;;
+				0)  c="no cap (all $n at once)" ;;
+				*)  c="$c at once (of $n)" ;;
+			esac
+		fi
+		out+="${out:+; }$what $a: $c"
+	done
+	echo "$out"
+}
+
 # adjust_cap <run> <keep %> <min tasks> <max tasks> <yield 0/1>: the run's active array (image sets while
 # they run, else the units / subjects) gets a cap on tasks running at once (ArrayTaskThrottle) such that
 # about <keep %> of its partitions' CPUs stay idle: running + (idle CPUs - keep% of the CPUs) / cores per
@@ -191,7 +217,7 @@ adjust_cap() {
 	local run=$1 keep=$2 minT=$3 maxT=$4 yield=${5:-0} jobs=$1/jobs.txt a sb lf parts cpt idle tot run_ pend others reserve target cur nT
 	a=$(sed -n 's/^sets=//p' "$jobs"); sb=$run/sets.sbatch; lf=$run/set_subjects.txt
 	local setsActive=0                                # the image-sets array while it has not ended
-	if [[ -n $a ]] && ! ended "$(job_state "$a")"; then setsActive=1; fi
+	if [[ -n $a ]] && array_active "$a"; then setsActive=1; fi
 	if ((setsActive == 0)); then
 		a=$(sed -n 's/^array=//p' "$jobs"); sb=$run/prep_array.sbatch; lf=$(list_file "$run")
 	fi
@@ -224,10 +250,11 @@ adjust_cap() {
 		printf '  room:        %s CPUs above the reserve = %s task(s) of %s core(s)\n' "$room" "$roomT" "$cpt"
 		printf '  array:       %s (%s): %s running, %s pending\n' "$a" "$which" "$run_" "$pend"
 		printf "  others:      %s job(s) of other users waiting for resources; %s" "$others" "$yl")
+	local capsLine='  if the watcher stops, the caps stay: '
 	# a cap only acts on pending tasks; with none left SLURM keeps no pending record of the array and
 	# refuses the update ("no longer pending"), so it is not tried
 	if ((pend == 0)); then
-		printf 'Cap: not needed now (no pending task left in this array)\n%s\n' "$details"
+		printf 'Cap: not needed now (no pending task left in this array)\n%s\n%s%s\n' "$details" "$capsLine" "$(array_caps "$run")"
 		return 0
 	fi
 	local head="Cap: $target task(s) at once"
@@ -241,7 +268,7 @@ adjust_cap() {
 			head="Cap: could not set ArrayTaskThrottle=$target (scontrol: $(tr '\n' ' ' <<< "$err" | sed 's/ *$//'))"
 		fi
 	fi
-	printf '%s\n%s\n' "$head" "$details"
+	printf '%s\n%s\n%s%s\n' "$head" "$details" "$capsLine" "$(array_caps "$run")"
 }
 
 run_status() {

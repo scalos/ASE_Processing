@@ -485,6 +485,7 @@ class TestSubmit(unittest.TestCase):
         out = follow()
         self.assertIn(f"update JobId={arr} ArrayTaskThrottle=1", self.read(sc))
         self.assertIn("Cap: 1 task(s) at once", out)
+        self.assertRegex(out, r"if the watcher stops, the caps stay: subjects \d+: 1 at once \(of 3\)")
         self.assertIn("partitions:  basic,pubcpu: 768 CPUs, 42 idle", out)
         self.assertIn("reserve:     192 CPUs kept idle (25%)", out)
         self.assertIn("room:        -150 CPUs above the reserve = -50 task(s) of 3 core(s)", out)
@@ -516,6 +517,7 @@ class TestSubmit(unittest.TestCase):
         self.write("sq.txt", "1|RUNNING|basic|n1|1:00|None\n2|RUNNING|basic|n2|1:00|None\n3|RUNNING|basic|n3|1:00|None\n")
         out = follow()
         self.assertIn("Cap: not needed now", out)
+        self.assertRegex(out, r"if the watcher stops, the caps stay: subjects \d+: 1 at once \(of 3\)")
         self.assertEqual(len(self.read(sc).splitlines()), n)
         # a refused update shows SLURM's message
         self.write("sq.txt", "1|RUNNING|basic|n1|1:00|None\n2|PENDING|basic|(null)|0:00|Priority\n")
