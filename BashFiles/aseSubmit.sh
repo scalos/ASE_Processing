@@ -3,6 +3,7 @@
 #
 #   aseSubmit.sh preprocess [options] [-- asePreProcess.sh options]   submit a preprocessing run
 #   aseSubmit.sh fit [options] [-- aseFit.sh options]                 submit a fitting run (e.g. -- --tag init)
+#   aseSubmit.sh sweep --spec <file> [options] [-- aseSweep.sh options]  submit a calibration sweep
 #   aseSubmit.sh status [<run folder or name>]                        progress of a run (default: latest)
 #
 # Run it on the MLSC login node (mlsc.nmr.mgh.harvard.edu), from the repository checkout. A run:
@@ -17,13 +18,22 @@
 #      (fitting: fitASE_failures_<timestamp>.txt; merged from the status files, so --retry and the
 #      scripts' --retryFromFile work as before) and summary.txt
 #      (per subject: outcome, time, memory, from sacct). SLURM mails the final job's end (mailType).
+# A sweep (docs/calibration-sweep-plan.md) is planned here first (aseSweep.sh --dryRun, with the compiled
+# build: seconds, no license), then runs one task per unit (condition) of the plan: aseSweep.sh --sweepDir
+# <sweep> --only <condition>, all the unit's subjects in one compiled fit process. Its final job writes the
+# sweep's manifest, collects the metrics (aseSweep.sh --status --collect) and writes summary.txt (per unit:
+# outcome, subjects fitted / left, time, memory). Submitting again fits only what is left. When the code
+# version has no compiled build yet, the first call submits only the compile job: run it again after.
 #
 # Options (defaults from the config's "slurm" section, then these):
 #   --config <file>       config (default: BashFiles/ase_config.json of the snapshot); copied into the run
 #   --allSubjDir <path>   subjects folder (default: the config's pipeline allSubjDir)
-#   --subjects <a,b,...>  these subjects (default: every subject of the data list)
-#   --retry <file>        the subjects not listed as completed (+subject) in this run log
-#   --cpus <n> --mem <m> --time <d-hh:mm:ss>   per subject (slurm.prep, slurm.fit)
+#   --subjects <a,b,...>  these subjects (default: every subject of the data list; not for sweeps)
+#   --retry <file>        the subjects not listed as completed (+subject) in this run log (not for sweeps)
+#   --spec <file>         sweep: the sweep spec (calibration/sweeps/<name>.json)
+#   --only <c1,c2,...>    sweep: only these conditions
+#   --noCollect           sweep: the final job does not collect the metrics
+#   --cpus <n> --mem <m> --time <d-hh:mm:ss>   per subject (slurm.prep, slurm.fit) or unit (slurm.sweep)
 #   --compiled auto|no    auto (slurm.compiled): the MATLAB steps run as a compiled build (no license,
 #                         no limit on tasks at once); built by a compile job first if this version of
 #                         the MATLAB code has no build in <allSubjDir>/<binRoot>. no: MATLAB itself.
@@ -41,7 +51,9 @@ repoDir="$(cd "$scriptDir/.." && pwd)"
 SBATCH=${SBATCH:-sbatch}
 SACCT=${SACCT:-sacct}
 
-usage() { sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,49p' "$0" | sed 's/^# \{0,1\}//'; }
+# the run's list of tasks: units.txt (a sweep) or subjects.txt
+list_file() { if [[ -e $1/units.txt ]]; then echo "$1/units.txt"; else echo "$1/subjects.txt"; fi; }
 die() { echo "Error: $*" >&2; exit 1; }
 
 # cfg <file> <dotted.key> [default]: a value of the JSON config (python3: present on MLSC and macOS)
@@ -61,7 +73,7 @@ run_status() {
 	local run=${1:-} root jobs arr fin
 	if [[ -z $run ]]; then
 		root=$(cfg "$repoDir/BashFiles/ase_config.json" pipeline.allSubjDir)/$(cfg "$repoDir/BashFiles/ase_config.json" slurm.runRoot slurm)
-		run=$(ls -1d "$root"/*_prep "$root"/*_fit 2>/dev/null | sort | tail -n 1)
+		run=$(ls -1d "$root"/*_prep "$root"/*_fit "$root"/*_sweep 2>/dev/null | sort | tail -n 1)
 		[[ -n $run ]] || die "no run folder in $root"
 	elif [[ ! -d $run ]]; then
 		root=$(cfg "$repoDir/BashFiles/ase_config.json" pipeline.allSubjDir)/$(cfg "$repoDir/BashFiles/ase_config.json" slurm.runRoot slurm)
@@ -73,7 +85,13 @@ run_status() {
 	echo "Run $run"
 	sed -n 's/^/  /p' "$run/COMMIT"
 	local cmp; cmp=$(sed -n 's/^compile=//p' "$jobs")
-	echo "Subjects: $(wc -l < "$run/subjects.txt" | tr -d ' '); array job $arr, final job $fin"
+	if [[ -z $arr ]]; then                          # a sweep's compile-only submission
+		echo "Compile job $cmp: $("$SACCT" -X -n -P -j "$cmp" -o State 2>/dev/null | head -n 1) (only the build: submit the sweep again once it completed)"
+		return 0
+	fi
+	local lf; lf=$(list_file "$run")
+	echo "$( [[ $lf == */units.txt ]] && echo Units || echo Subjects ): $(wc -l < "$lf" | tr -d ' '); array job $arr, final job $fin"
+	[[ -e $run/sweep.txt ]] && echo "Sweep folder: $(sed -n 's/^sweepDir=//p' "$run/sweep.txt")"
 	[[ -n $cmp ]] && echo "Compile job $cmp: $("$SACCT" -X -n -P -j "$cmp" -o State 2>/dev/null | head -n 1)"
 	"$SACCT" -X -n -P -j "$arr" -o JobID,State 2>/dev/null | awk -F'|' '
 		{ s = $2; sub(/ .*/, "", s); n[s]++ }
@@ -88,7 +106,9 @@ run_submit() {
 	local kind=$1; shift
 	local script=asePreProcess.sh logName=prepASE_failures
 	[[ $kind == fit ]] && script=aseFit.sh && logName=fitASE_failures
+	[[ $kind == sweep ]] && script=aseSweep.sh
 	local config="" allSubjDir="" subjects="" retry="" cpus="" mem="" time="" maxc="" mail="" dry=0 compiled=""
+	local spec="" only="" collect=1
 	local prepArgs=()
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
@@ -102,6 +122,9 @@ run_submit() {
 			--maxConcurrent) maxc=$2; shift 2 ;;
 			--mail)          mail=$2; shift 2 ;;
 			--compiled)      compiled=$2; shift 2 ;;
+			--spec)          spec=$2; shift 2 ;;
+			--only)          only=$2; shift 2 ;;
+			--noCollect)     collect=0; shift ;;
 			--dryRun)        dry=1; shift ;;
 			--)              shift; prepArgs=("$@"); break ;;
 			-h|--help)       usage; exit 0 ;;
@@ -112,8 +135,18 @@ run_submit() {
 		case $a in
 			--singleSubjID|--failFile|--allSubjDir|--config|--cohortOnly|--retryMostRecent|--retryFromFile|matlabCompiled=*|matlabRuntime=*|--matlabCompiled|--matlabRuntime|--logPrefix|--omitFailLog)
 				die "$a is set by aseSubmit.sh (use --subjects, --retry, --allSubjDir, --config)" ;;
+			--spec|--sweepDir|--only|--status|--collect|--dryRun)
+				[[ $kind == sweep ]] && die "$a is set by aseSubmit.sh (use --spec, --only, --noCollect, --dryRun before --)" ;;
 		esac
 	done
+	if [[ $kind == sweep ]]; then
+		[[ -n $spec ]] || die "sweep needs --spec <file>"
+		[[ -e $spec ]] || die "spec not found: $spec"
+		spec=$(cd "$(dirname "$spec")" && pwd)/$(basename "$spec")
+		[[ -z $subjects && -z $retry ]] || die "--subjects and --retry are not for sweeps: the spec lists the subjects, and a sweep submitted again fits only what is left"
+	else
+		[[ -z $spec && -z $only && $collect == 1 ]] || die "--spec, --only and --noCollect are for sweeps"
+	fi
 
 	# ---- submitting needs SLURM: only the MLSC login node has it (a dry run works anywhere) ----
 	if ((dry == 0)) && ! command -v "$SBATCH" > /dev/null 2>&1; then
@@ -142,9 +175,11 @@ run_submit() {
 	runRoot=$(cfg "$cfgSrc" slurm.runRoot slurm)
 	license=$(cfg "$cfgSrc" slurm.matlabLicense matlab:1)
 	dataList=$(cfg "$cfgSrc" pipeline.dataList datalist_ase)
+	local dTime=0-01:00:00 dMem=8G
+	[[ $kind == sweep ]] && dTime=0-03:00:00 && dMem=12G
 	[[ -n $cpus ]] || cpus=$(cfg "$cfgSrc" slurm.$kind.cpus 2)
-	[[ -n $mem ]]  || mem=$(cfg "$cfgSrc" slurm.$kind.mem 8G)
-	[[ -n $time ]] || time=$(cfg "$cfgSrc" slurm.$kind.time 0-01:00:00)
+	[[ -n $mem ]]  || mem=$(cfg "$cfgSrc" slurm.$kind.mem $dMem)
+	[[ -n $time ]] || time=$(cfg "$cfgSrc" slurm.$kind.time $dTime)
 	[[ -n $compiled ]] || compiled=$(cfg "$cfgSrc" slurm.compiled auto)
 	case $compiled in auto|no) ;; *) die "--compiled must be auto or no (got $compiled)" ;; esac
 	if [[ -z $maxc ]]; then
@@ -157,6 +192,10 @@ run_submit() {
 	[[ -n $mail ]] || mail=$(cfg "$cfgSrc" slurm.mailType END)
 	local fcpus fmem ftime
 	fcpus=$(cfg "$cfgSrc" slurm.finish.cpus 1); fmem=$(cfg "$cfgSrc" slurm.finish.mem 4G); ftime=$(cfg "$cfgSrc" slurm.finish.time 0-00:30:00)
+	if [[ $kind == sweep ]]; then                   # its final job collects the metrics (6 conditions x 23 subjects: 8 min)
+		fcpus=$(cfg "$cfgSrc" slurm.sweepFinish.cpus 2); fmem=$(cfg "$cfgSrc" slurm.sweepFinish.mem 16G)
+		ftime=$(cfg "$cfgSrc" slurm.sweepFinish.time 0-02:00:00)
+	fi
 	[[ $cpus =~ ^[1-9][0-9]*$ ]] || die "--cpus must be a positive integer"
 	[[ $maxc =~ ^[0-9]+$ ]] || die "--maxConcurrent must be a whole number (0: no limit)"
 	[[ $compiled == no && $maxc == 0 ]] && die "--compiled no needs a --maxConcurrent limit (MLSC: at most 5 MATLAB jobs)"
@@ -164,7 +203,9 @@ run_submit() {
 
 	# ---- subjects ----
 	local list=()
-	if [[ -n $subjects ]]; then
+	if [[ $kind == sweep ]]; then
+		:                                           # the units come from the plan, below
+	elif [[ -n $subjects ]]; then
 		IFS=',' read -ra list <<< "$subjects"
 	else
 		[[ -e $allSubjDir/$dataList ]] || die "data list not found: $allSubjDir/$dataList"
@@ -177,7 +218,7 @@ run_submit() {
 		echo "Retry: $((${#list[@]} - ${#keep[@]})) of ${#list[@]} subjects completed in $retry; submitting the other ${#keep[@]}"
 		list=("${keep[@]+"${keep[@]}"}")
 	fi
-	((${#list[@]} > 0)) || die "no subjects to process"
+	[[ $kind == sweep ]] || ((${#list[@]} > 0)) || die "no subjects to process"
 	local n=${#list[@]}
 
 	# ---- the run folder ----
@@ -185,8 +226,10 @@ run_submit() {
 	stamp=$(date +%Y%m%d_%H%M%S)
 	run=$allSubjDir/$runRoot/${stamp}_$kind
 	mkdir -p "$run/code" "$run/logs" "$run/status" || die "cannot create $run"
-	printf '%s\n' "${list[@]}" > "$run/subjects.txt"
-	git -C "$repoDir" archive HEAD BashFiles CoreMatFiles Aux_Mat_Functions | tar -x -C "$run/code" || die "git archive failed"
+	[[ $kind == sweep ]] || printf '%s\n' "${list[@]}" > "$run/subjects.txt"
+	local parts=(BashFiles CoreMatFiles Aux_Mat_Functions)
+	[[ -n $(git -C "$repoDir" ls-tree HEAD calibration) ]] && parts+=(calibration)   # sweeps: %REPO%/calibration/luts
+	git -C "$repoDir" archive HEAD "${parts[@]}" | tar -x -C "$run/code" || die "git archive failed"
 	echo "$mtree" > "$run/code/MATLAB_TREE"
 	echo "commit $commit" > "$run/code/COMMIT"                # the code version provenance records name
 	cp "$cfgSrc" "$run/config.json"
@@ -222,6 +265,47 @@ run_submit() {
 		bash "$run/code/BashFiles/aseCompile.sh" "$bin" --mcc "$matlabRoot/bin/mcc"
 		EOF
 	fi
+
+	# ---- a sweep: plan it now (the compiled build, or MATLAB on this node), one task per unit ----
+	local sweepDir=""
+	if [[ $kind == sweep ]]; then
+		if ((needBuild == 1)); then
+			echo "Run folder: $run"
+			echo "MATLAB: compiled; no build of this version yet ($bin). Planning the sweep needs it."
+			if ((dry == 1)); then
+				echo "Dry run: nothing submitted. Submitting without --dryRun submits the compile job; then submit the sweep again."
+				return 0
+			fi
+			local cmp0
+			cmp0=$("$SBATCH" --parsable "$run/compile.sbatch") || die "sbatch (compile job) failed"
+			cmp0=${cmp0%%;*}
+			printf 'compile=%s\nsubmitted=%s\n' "$cmp0" "$(date)" > "$run/jobs.txt"
+			echo "Submitted compile job $cmp0 (a few minutes). Once it has completed (bash BashFiles/aseSubmit.sh status $(basename "$run")),"
+			echo "submit the sweep again with the same command."
+			return 0
+		fi
+		cp "$spec" "$run/spec.json"
+		local planCmd=(bash "$run/code/BashFiles/aseSweep.sh" --spec "$spec" --allSubjDir "$allSubjDir" --config "$run/config.json" --dryRun)
+		[[ -n $only ]] && planCmd+=(--only "$only")
+		echo "Planning the sweep..."
+		if ! "${planCmd[@]}" "${prepArgs[@]+"${prepArgs[@]}"}" > "$run/logs/plan.log" 2>&1; then
+			cat "$run/logs/plan.log" >&2; die "planning the sweep failed (log: $run/logs/plan.log)"
+		fi
+		sed -n '/^condition /,$p' "$run/logs/plan.log"
+		sweepDir=$(sed -n 's/^Dry run: sweep [^ ]* in //p' "$run/logs/plan.log" | tail -n 1)
+		[[ -n $sweepDir && -e $sweepDir/sweep.env ]] || die "no sweep folder in the planner's output ($run/logs/plan.log)"
+		local units u
+		units=$(sed -n 's/^units=//p' "$sweepDir/sweep.env" | head -n 1)
+		list=()
+		for u in ${units//,/ }; do
+			if [[ -z $only || ",$only," == *",$u,"* ]]; then list+=("$u"); fi
+		done
+		((${#list[@]} > 0)) || die "the plan has no units${only:+ among $only}"
+		printf '%s\n' "${list[@]}" > "$run/units.txt"
+		printf 'sweepDir=%s\nspec=%s\n' "$sweepDir" "$spec" > "$run/sweep.txt"
+		n=${#list[@]}
+		arrayLine="#SBATCH --array=1-$n"
+	fi
 	((maxc > 0)) && arrayLine+="%$maxc"
 
 	local sargs="" a
@@ -229,8 +313,26 @@ run_submit() {
 	local mailLine=""
 	[[ $mail != NONE ]] && mailLine="#SBATCH --mail-type=$mail"
 	local cohortLine="# (fitting: no cohort figure)"
+	if [[ $kind == sweep ]]; then
+		cohortLine="# (sweep: the units write the manifest; no metrics: --noCollect)"
+		((collect == 1)) && cohortLine="bash \"$run/code/BashFiles/aseSweep.sh\" --config \"$run/config.json\" --status \"$sweepDir\" --collect$sargs > \"$run/logs/collect.log\" 2>&1 || echo \"collecting the metrics failed: logs/collect.log\""
+	fi
 	[[ $kind == prep ]] && cohortLine="bash \"$run/code/BashFiles/asePreProcess.sh\" --config \"$run/config.json\" --allSubjDir \"$allSubjDir\" --cohortOnly$sargs > \"$run/logs/cohort.log\" 2>&1 || echo \"cohort figure failed: logs/cohort.log\""
 
+	local taskLines
+	if [[ $kind == sweep ]]; then
+		taskLines="# one unit (condition) of the sweep per task (line SLURM_ARRAY_TASK_ID of units.txt), with the run's code snapshot
+unit=\$(sed -n \"\${SLURM_ARRAY_TASK_ID}p\" \"$run/units.txt\")
+echo \"task \$SLURM_ARRAY_TASK_ID: unit \$unit on \$(hostname), \$SLURM_CPUS_PER_TASK core(s), \$(date)\"
+bash \"$run/code/BashFiles/aseSweep.sh\" --config \"$run/config.json\" --sweepDir \"$sweepDir\" \\
+	    --only \"\$unit\"$sargs > \"$run/logs/\$unit.log\" 2>&1"
+	else
+		taskLines="# one subject per task (line SLURM_ARRAY_TASK_ID of subjects.txt), with the run's code snapshot
+subj=\$(sed -n \"\${SLURM_ARRAY_TASK_ID}p\" \"$run/subjects.txt\")
+echo \"task \$SLURM_ARRAY_TASK_ID: \$subj on \$(hostname), \$SLURM_CPUS_PER_TASK core(s), \$(date)\"
+bash \"$run/code/BashFiles/$script\" --config \"$run/config.json\" --allSubjDir \"$allSubjDir\" \\
+	    --singleSubjID \"\$subj\" --failFile \"$run/status/\$subj.txt\"$sargs > \"$run/logs/\$subj.log\" 2>&1"
+	fi
 	cat > "$run/prep_array.sbatch" <<-EOF
 	#!/bin/bash
 	#SBATCH --job-name=ase_$kind
@@ -244,11 +346,7 @@ run_submit() {
 	$licLine
 	$arrayLine
 	#SBATCH --output=$run/logs/slurm_%a.out
-	# one subject per task (line SLURM_ARRAY_TASK_ID of subjects.txt), with the run's code snapshot
-	subj=\$(sed -n "\${SLURM_ARRAY_TASK_ID}p" "$run/subjects.txt")
-	echo "task \$SLURM_ARRAY_TASK_ID: \$subj on \$(hostname), \$SLURM_CPUS_PER_TASK core(s), \$(date)"
-	bash "$run/code/BashFiles/$script" --config "$run/config.json" --allSubjDir "$allSubjDir" \\
-	    --singleSubjID "\$subj" --failFile "$run/status/\$subj.txt"$sargs > "$run/logs/\$subj.log" 2>&1
+	$taskLines
 	rc=\$?
 	echo "exit \$rc, \$(date)"
 	exit \$rc
@@ -267,7 +365,7 @@ run_submit() {
 	$licLine
 	#SBATCH --output=$run/logs/finish.out
 	$mailLine
-	# after every task: (preprocessing) cohort figure; merged run log, summary
+	# after every task: the cohort figure (preprocessing) or the metrics (sweep); run log, summary
 	$cohortLine
 	bash "$run/code/BashFiles/aseSubmit.sh" finish "$run"
 	EOF
@@ -279,7 +377,8 @@ run_submit() {
 		printf '%s\n' "$dirty" | sed 's/^/  /'
 	fi
 	local limit="at most $maxc at once"; ((maxc == 0)) && limit="no limit on tasks at once"
-	echo "Subjects: $n; per subject $cpus core(s), $mem, $time; $limit; account $account, partition $partition; mail $mail"
+	local what="Subjects: $n; per subject"; [[ $kind == sweep ]] && what="Units: $n ($sweepDir); per unit"
+	echo "$what $cpus core(s), $mem, $time; $limit; account $account, partition $partition; mail $mail"
 	if [[ $compiled == auto ]]; then
 		if ((needBuild == 1)); then echo "MATLAB: compiled; no build of this version yet: a compile job builds $bin first"
 		else echo "MATLAB: compiled build $bin"; fi
@@ -316,9 +415,73 @@ run_submit() {
 # acct_get <file> <task index> <column 2-4>: state / elapsed / memory of an array task (or -)
 acct_get() { awk -F'|' -v i="$2" -v c="$3" '$1 == i { print $c; found = 1 } END { if (!found) print "-" }' "$1"; }
 
+# acct_tasks <array job> <out file>: index|state|elapsed|memory per task (memory from the batch step)
+acct_tasks() {
+	: > "$2"
+	[[ -n $1 ]] || return 0
+	"$SACCT" -n -P -j "$1" -o JobID,State,Elapsed,MaxRSS 2>/dev/null | awk -F'|' -v a="$1" '
+		{ id = $1; split($2, st, " ") }
+		id ~ "^" a "_[0-9]+$"        { i = substr(id, length(a) + 2); S[i] = st[1]; E[i] = $3 }
+		id ~ "^" a "_[0-9]+\\.batch$" { i = substr(id, length(a) + 2); sub(/\..*/, "", i); M[i] = $4 }
+		END { for (i in S) printf "%s|%s|%s|%s\n", i, S[i], E[i], (M[i] == "" ? "-" : M[i]) }' > "$2"
+}
+# kvf <file> <key>: a key=value line's value
+kvf() { [[ -e $1 ]] && sed -n "s/^$2=//p" "$1" | head -n 1; }
+
+# finish_sweep <run>: summary.txt per unit, from the sweep's unit status files and sacct
+finish_sweep() {
+	local run=$1 sweepDir sum acct arr u i st sf state fitted left secs note nok=0 nbad=0
+	sweepDir=$(kvf "$run/sweep.txt" sweepDir)
+	sum=$run/summary.txt; acct=$run/.acct.txt
+	arr=$(sed -n 's/^array=//p' "$run/jobs.txt" 2>/dev/null)
+	acct_tasks "$arr" "$acct"
+	printf '%-36s %-8s %-7s %-6s %-10s %-10s %s\n' unit outcome fitted left elapsed memory notes > "$sum"
+	i=0
+	while IFS= read -r u; do
+		i=$((i + 1))
+		sf=$sweepDir/units/$u.status
+		st=$(acct_get "$acct" "$i" 2)
+		state=$(kvf "$sf" state); fitted=$(kvf "$sf" fitted); left=$(kvf "$sf" failed); note=""
+		case $state in
+			done)    nok=$((nok + 1)); [[ ${fitted:-0} == 0 ]] && note="up to date: nothing left to fit" ;;
+			partial) nbad=$((nbad + 1)); note="subjects without a run: see logs/$u.log and the sweep's logs/$u.log" ;;
+			*)       nbad=$((nbad + 1)); state=ended
+			         note="no result: the task ended early ($st); see logs/$u.log and logs/slurm_$i.out" ;;
+		esac
+		# a unit whose status is from an earlier run (this task never reached it): ended
+		if [[ $state != ended && $st != COMPLETED && $st != FAILED && $st != - ]]; then
+			state=ended; note="the task ended early ($st); see logs/$u.log"; nok=$((nok - 1)); nbad=$((nbad + 1))
+		fi
+		printf '%-36s %-8s %-7s %-6s %-10s %-10s %s\n' "$u" "$state" "${fitted:--}" "${left:--}" \
+			"$(acct_get "$acct" "$i" 3)" "$(acct_get "$acct" "$i" 4)" "$note" >> "$sum"
+	done < "$run/units.txt"
+	local cmp cst
+	cmp=$(sed -n 's/^compile=//p' "$run/jobs.txt" 2>/dev/null)
+	{
+		echo
+		if [[ -n $cmp ]]; then
+			cst=$("$SACCT" -X -n -P -j "$cmp" -o State 2>/dev/null | head -n 1); cst=${cst%% *}
+			echo "Compile job $cmp: ${cst:-unknown}$([[ ${cst:-} != COMPLETED ]] && echo " (the tasks did not run: see logs/compile.out)")"
+		fi
+		echo "$nok unit(s) done, $nbad with subjects left or ended early, of $(wc -l < "$run/units.txt" | tr -d ' '). Sweep: $sweepDir"
+		if ((nbad > 0)); then
+			echo "Submitting the sweep again (same --spec) fits only what is left."
+		fi
+		if [[ ! -e $run/logs/collect.log ]]; then
+			echo "Metrics: not collected (--noCollect)"
+		elif grep -q "Metrics written:" "$run/logs/collect.log"; then
+			echo "Metrics: $sweepDir/metrics (metrics.csv, summary.csv, sweep_metrics.png)"
+		else
+			echo "Metrics: collecting failed (see logs/collect.log and the sweep's logs/collect.log)"
+		fi
+	} >> "$sum"
+	cat "$sum"
+}
+
 run_finish() {
 	local run=$1 allSubjDir stamp arr out sum s f i acct
 	[[ -d $run ]] || die "no run folder $run"
+	[[ -e $run/units.txt ]] && { finish_sweep "$run"; return; }
 	allSubjDir=$(dirname "$(dirname "$run")")
 	stamp=$(basename "$run"); local kind=${stamp##*_}; stamp=${stamp%_*}
 	local logName=prepASE_failures; [[ $kind == fit ]] && logName=fitASE_failures
@@ -327,14 +490,7 @@ run_finish() {
 	sum=$run/summary.txt
 	# task index | state | elapsed | memory (memory is reported on the batch step)
 	acct=$run/.acct.txt
-	: > "$acct"
-	if [[ -n $arr ]]; then
-		"$SACCT" -n -P -j "$arr" -o JobID,State,Elapsed,MaxRSS 2>/dev/null | awk -F'|' -v a="$arr" '
-			{ id = $1; split($2, st, " ") }
-			id ~ "^" a "_[0-9]+$"        { i = substr(id, length(a) + 2); S[i] = st[1]; E[i] = $3 }
-			id ~ "^" a "_[0-9]+\\.batch$" { i = substr(id, length(a) + 2); sub(/\..*/, "", i); M[i] = $4 }
-			END { for (i in S) printf "%s|%s|%s|%s\n", i, S[i], E[i], (M[i] == "" ? "-" : M[i]) }' > "$acct"
-	fi
+	acct_tasks "$arr" "$acct"
 	local nok=0 nfail=0 outcome note st
 	{
 		echo "Run started: $(sed -n 's/^submitted=//p' "$run/jobs.txt" 2>/dev/null) (SLURM run $(basename "$run"))"
@@ -394,8 +550,9 @@ cmd=${1:-}
 case $cmd in
 	preprocess) run_submit prep "$@" ;;
 	fit)        run_submit fit "$@" ;;
+	sweep)      run_submit sweep "$@" ;;
 	status)     run_status "${1:-}" ;;
 	finish)     run_finish "$1" ;;
 	-h|--help|"") usage ;;
-	*) die "unknown command $cmd (preprocess, fit, status)" ;;
+	*) die "unknown command $cmd (preprocess, fit, sweep, status)" ;;
 esac

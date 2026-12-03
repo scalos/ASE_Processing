@@ -80,6 +80,45 @@ mkdir -p "$1" && printf '#!/bin/bash\necho compiled\n' > "$1/run_aseMatlab.sh" &
 echo "$1" >> "$(dirname "$1")/builds.txt"
 """
 
+STUB_SWEEP = r"""#!/bin/bash
+# stub aseSweep.sh: --spec ... --dryRun plans (sweep.env from the spec's test-only "units" field);
+# --sweepDir <d> --only <unit> runs a unit (units named bad* are left partial, exit 2);
+# --status <d> --collect collects. Every call is recorded in <allSubjDir>/calls.txt.
+spec=""; root=""; sdir=""; only=""; status=""; dry=0; collect=0
+args=("$@")
+while [[ $# -gt 0 ]]; do
+	case $1 in
+		--spec) spec=$2; shift 2 ;;
+		--allSubjDir) root=$2; shift 2 ;;
+		--sweepDir) sdir=$2; shift 2 ;;
+		--only) only=$2; shift 2 ;;
+		--status) status=$2; shift 2 ;;
+		--dryRun) dry=1; shift ;;
+		--collect) collect=1; shift ;;
+		*) shift ;;
+	esac
+done
+[[ -n $status ]] && sdir=$status
+[[ -z $root ]] && root=$(cd "$sdir/../.." && pwd)
+echo "sweep ${args[*]}" >> "$root/calls.txt"
+if [[ -n $spec ]]; then
+	name=$(sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' "$spec")
+	units=$(sed -n 's/.*"units": *"\([^"]*\)".*/\1/p' "$spec")
+	[[ -n $only ]] && units=$only
+	sdir=$root/sweeps/$name; mkdir -p "$sdir/units"
+	printf 'name=%s\nunits=%s\nmotion=0\n' "$name" "$units" > "$sdir/sweep.env"
+	echo "condition  state  done"
+	echo "Dry run: sweep $name in $sdir"
+	exit 0
+fi
+if [[ -n $status ]]; then
+	((collect == 1)) && echo "Metrics written: $sdir/metrics (metrics.csv, summary.csv, sweep_metrics.png)"
+	exit 0
+fi
+if [[ $only == bad* ]]; then printf 'state=partial\nfitted=1\nfailed=1\n' > "$sdir/units/$only.status"; exit 2; fi
+printf 'state=done\nfitted=2\nfailed=0\n' > "$sdir/units/$only.status"
+"""
+
 FAKE_SACCT = r"""#!/bin/bash
 # fake sacct: -j <id> [-X] -o fields (JobID, State, Elapsed, MaxRSS) from the fake sbatch's records
 db=$FAKE_DB; job=""; fields=""; x=0
@@ -111,6 +150,9 @@ class TestSubmit(unittest.TestCase):
         self.write("repo/BashFiles/asePreProcess.sh", STUB)
         self.write("repo/BashFiles/aseCompile.sh", STUB_COMPILE)
         self.write("repo/BashFiles/aseFit.sh", STUB)                    # the same stub stands in for aseFit.sh
+        self.write("repo/BashFiles/aseSweep.sh", STUB_SWEEP)
+        os.makedirs(os.path.join(self.repo, "calibration", "sweeps"))
+        self.write("repo/calibration/sweeps/sw.json", '{"name": "sw", "units": "condA,condB,bad1"}\n')
         self.mroot = os.path.join(self.tmp, "matlab", "26.1")
         os.makedirs(self.mroot)
         self.write("repo/CoreMatFiles/a.m", "% stub\n")
@@ -224,6 +266,84 @@ class TestSubmit(unittest.TestCase):
         self.assertIn(os.path.basename(run), r.stdout)
         r = self.submit("fit", "--", "--logPrefix", "x", rc=1)
         self.assertIn("is set by aseSubmit.sh", r.stderr)
+
+    def test_sweep_run(self):
+        spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
+        sweep = os.path.join(self.data, "sweeps", "sw")
+        # no build yet: only the compile job is submitted, and the sweep is not planned
+        r = self.submit("sweep", "--spec", spec, "--dryRun")
+        self.assertIn("Planning the sweep needs it", r.stdout)
+        self.assertFalse(os.path.exists(self.env["FAKE_DB"] + ".calls"))
+        r = self.submit("sweep", "--spec", spec)
+        self.assertIn("Submitted compile job", r.stdout)
+        first = self.run_dir(r)
+        self.assertNotIn("array=", self.read(os.path.join(first, "jobs.txt")))
+        self.assertFalse(os.path.exists(sweep))
+        r = self.submit("status", os.path.basename(first))
+        self.assertIn("only the build", r.stdout)
+        # with the build: planned here, one task per unit, then the final job collects
+        r = self.submit("sweep", "--spec", spec, "--", "--aseSubjDir", "session_ase", rc=0)
+        run = self.run_dir(r)
+        self.assertTrue(run.endswith("_sweep"))
+        self.assertIn("Units: 3", r.stdout)
+        self.assertEqual(self.read(os.path.join(run, "units.txt")).split(), ["condA", "condB", "bad1"])
+        self.assertIn(f"sweepDir={sweep}", self.read(os.path.join(run, "sweep.txt")))
+        self.assertTrue(os.path.exists(os.path.join(run, "code", "calibration", "sweeps", "sw.json")))
+        self.assertTrue(os.path.exists(os.path.join(run, "spec.json")))
+        arr = self.read(os.path.join(run, "prep_array.sbatch"))
+        for line in ("--job-name=ase_sweep", "--array=1-3\n", "--mem=12G", "--time=0-03:00:00"):
+            self.assertIn(line, arr)                                     # slurm.sweep defaults
+        fin = self.read(os.path.join(run, "finish.sbatch"))
+        self.assertIn("--mem=16G", fin)                                  # slurm.sweepFinish: it collects
+        self.assertIn("--time=0-02:00:00", fin)
+        calls = self.read(os.path.join(self.data, "calls.txt")).splitlines()
+        plan = [c for c in calls if "--dryRun" in c]
+        self.assertEqual(len(plan), 1)
+        self.assertIn(f"--spec {spec}", plan[0])
+        self.assertIn("--matlabCompiled", plan[0])
+        self.assertIn("--aseSubjDir session_ase", plan[0])
+        units = [c for c in calls if "--sweepDir" in c]
+        self.assertEqual(len(units), 3)
+        self.assertIn(f"--sweepDir {sweep} --only condA", units[0])
+        self.assertIn("--matlabCompiled", units[0])
+        self.assertIn("--aseSubjDir session_ase", units[0])
+        collect = [c for c in calls if "--status" in c]
+        self.assertEqual(len(collect), 1)
+        self.assertIn("--collect", collect[0])
+        summ = self.read(os.path.join(run, "summary.txt"))
+        self.assertRegex(summ, r"condA\s+done\s+2\s+0\s+00:02:01\s+1\.1G")
+        self.assertRegex(summ, r"bad1\s+partial\s+1\s+1\s+")
+        self.assertIn("2 unit(s) done, 1 with subjects left or ended early, of 3", summ)
+        self.assertIn("fits only what is left", summ)
+        self.assertIn(f"Metrics: {sweep}/metrics", summ)
+        r = self.submit("status", os.path.basename(run))
+        self.assertIn("Units: 3", r.stdout)
+        self.assertIn(f"Sweep folder: {sweep}", r.stdout)
+
+    def test_sweep_only_nocollect_killed(self):
+        spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
+        self.submit("sweep", "--spec", spec, "--only", "condB")              # compile job only
+        r = self.submit("sweep", "--spec", spec, "--only", "condB,condA", "--noCollect", FAKE_SKIP_TASKS="2")
+        run = self.run_dir(r)
+        self.assertEqual(self.read(os.path.join(run, "units.txt")).split(), ["condB", "condA"])
+        calls = self.read(os.path.join(self.data, "calls.txt"))
+        self.assertIn("--only condB,condA", calls)                          # the plan is limited too
+        self.assertNotIn("--status", calls)
+        summ = self.read(os.path.join(run, "summary.txt"))
+        self.assertIn("Metrics: not collected", summ)
+        self.assertRegex(summ, r"condB\s+done")
+        self.assertRegex(summ, r"condA\s+ended\s+.*TIMEOUT")
+
+    def test_sweep_options_refused(self):
+        spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
+        r = self.submit("sweep", rc=1)
+        self.assertIn("sweep needs --spec", r.stderr)
+        r = self.submit("sweep", "--spec", spec, "--subjects", "subjA", rc=1)
+        self.assertIn("not for sweeps", r.stderr)
+        r = self.submit("sweep", "--spec", spec, "--", "--sweepDir", "x", rc=1)
+        self.assertIn("is set by aseSubmit.sh", r.stderr)
+        r = self.submit("fit", "--spec", spec, rc=1)
+        self.assertIn("are for sweeps", r.stderr)
 
     def test_build_reused_and_matlab_fallback(self):
         r = self.submit("preprocess", "--subjects", "subjA")
