@@ -1,10 +1,12 @@
 # Calibration sweep: plan
 
-**Status (2026-12-01, paused):** implementation steps 0–6 built and checked on `testData` (branch `calibration-sweep`, pushed; 65 tests pass). Open before any cohort run:
-1. **Residual metrics for `dBCorr` runs** (z-shim-corrected data and F² weights): currently NaN; stage 2's main metric (`metricResidualCommon.m`).
-2. **Step 7, docs:** final pass on settings / outputs / README.
-3. **Stage 1 values: settled 2026-12-01** after the three-subject check: every subject is corrected (lower threshold 0) and the high-motion rule stays off (3 voxels); only the handling of jumps is swept (`calibration/sweeps/s1-motion.json`, 6 conditions): jump threshold 0.3 / 0.5 / 0.75 / 1.0 voxels with exclusion, `correct` (jumps corrected, nothing excluded; the reference) and `anlab` (2 mm / 0.04 rad, exclude). Fit settings as the three-subject check (quality mask off, z-shim estimate, WM / GM / BS ROI fits).
-4. **Cluster checks:** a `--dryRun` of the stage 1 spec (paths, AFNI on PATH, timing) and the cluster render of the sweep figure (`Scripts/sweepFigureCheck.m`).
+**Status (2026-12-03, evening):** branch `slurm-sweep` (pushed; not yet merged into main, no PR yet). Sweeps run on SLURM (slurm.md, Sweeps).
+1. **Stage 1 decided:** correct every subject, exclude nothing (decisions.md, 2026-12-03); the defaults stay.
+2. **Stage 1b run** (`s1b-anchors`): 13 and 17 ms beat the default 8 ms on alignment; no growth in the anchors' dTE coupling. Its cluster `metrics.csv` predates the coupling metric: collect it again (`bash BashFiles/aseSweep.sh --status s1b-anchors --collect`, compiled or MATLAB) before joining it with 1c.
+3. **Stage 1c running** (`s1c-anchors`, submitted 2026-12-03): 8 ms against 13–44 ms, to find the turning point. When back: `asepull sweeps/s1c-anchors/metrics`; `aseSweepAnchorWindows({.../s1b-anchors, .../s1c-anchors}, '<file>.png')` for the joined 0–44 ms figure (alignment and coupling against the window); decide `motionAnchorMaxDTE`; if it changes, rerun the motion stage of preprocessing for the cohort before stage 2.
+4. **Stage 2 ready** (`s2-zshim.json`: noDB reference, dB, dB-joint, dB-drop, dB-fcut03, echo1 reference only; quality mask off). Runs after stage 1b/1c's decision.
+5. **Stage 2b ready** (`s2b-tcrit.json`: sensitivity sweep, tCrit_buffer 3:1:12 on both ends, ROI tables only, about 0.15 GB). Runs after stage 2 (its dBCorr in the baseline).
+6. **Stage 3** (quality thresholds) last.
 
 This plan replaces Phases 1–4 of [calibration-plan.md](calibration-plan.md); that file is kept for its history, decisions and log.
 

@@ -191,6 +191,6 @@ Copies of bch046, bch044 and mdh198 in `ase_slurm_test/trial/`, plus one made-up
 
 ## Not yet
 
-- **A first sweep on the cluster** (checked so far: planning, units at the same time, collection with MATLAB on a Mac; the SLURM side with a fake `sbatch`). Before stage 1: a `--dryRun`, then the cluster render of the sweep figure (`Scripts/sweepFigureCheck.m`).
+- Nothing open. Sweeps have run on the cluster (stages 1, 1b, 2026-12-03; 1c running); the sweep figure renders correctly from the compiled build there (stage 1).
 
 Tests: `python3 Tests/test_aseSweepLock.py` (the unit lock, with a fake `squeue`) and `python3 Tests/test_aseSubmit.py`, with a fake `sbatch`/`sacct` and a stub pipeline; no cluster needed.
