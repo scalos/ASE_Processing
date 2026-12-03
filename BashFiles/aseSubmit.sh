@@ -8,9 +8,9 @@
 #                         of a run (default: latest): its tasks (running: where; pending: why) and the
 #                         partitions' load; --follow shows it again every <s> seconds (30) until the run
 #                         has ended. --keepIdle: an adaptive cap on the run's tasks running at once, set
-#                         at every update so that about <pct>% of its partitions' CPUs stay idle (never
-#                         grown while other users have jobs pending there; between --minTasks, 4, and
-#                         --maxTasks, all); recorded in the run's cap.txt
+#                         at every update so that about <pct>% of its partitions' CPUs stay idle (between
+#                         --minTasks, 4, and --maxTasks, all; --yield: not raised while other users' jobs
+#                         wait there for Resources or Priority); recorded in the run's cap.txt
 #   aseSubmit.sh move [<run>] --partition <p[,p2]> [--only <names>] [--dryRun]   move a run's pending tasks
 #                         (all, or these units / subjects) to other partitions (scontrol update); running
 #                         and finished tasks are left alone; each move is added to the run's moves.txt
@@ -180,13 +180,15 @@ resolve_run() {
 	echo "$run"
 }
 
-# adjust_cap <run> <keep %> <min tasks> <max tasks>: the run's active array (image sets while they run,
-# else the units / subjects) gets a cap on tasks running at once (ArrayTaskThrottle) such that about
-# <keep %> of its partitions' CPUs stay idle: running + (idle CPUs - keep% of the CPUs) / cores per task,
-# between min and max; never raised while other users have jobs pending in those partitions (they would
-# take the room first). Prints one line; appends changes to <run>/cap.txt.
+# adjust_cap <run> <keep %> <min tasks> <max tasks> <yield 0/1>: the run's active array (image sets while
+# they run, else the units / subjects) gets a cap on tasks running at once (ArrayTaskThrottle) such that
+# about <keep %> of its partitions' CPUs stay idle: running + (idle CPUs - keep% of the CPUs) / cores per
+# task, between min and max. With yield, it is not raised while other users' jobs wait in those
+# partitions for Resources or Priority (jobs held for other reasons do not count). Without it, SLURM's
+# priorities decide who goes first; small tasks mostly fill gaps the waiting jobs cannot use (backfill).
+# ArrayTaskThrottle 0 is SLURM's "no cap". Prints one line; appends changes to <run>/cap.txt.
 adjust_cap() {
-	local run=$1 keep=$2 minT=$3 maxT=$4 jobs=$1/jobs.txt a sb lf parts cpt idle tot run_ pend others reserve target cur nT
+	local run=$1 keep=$2 minT=$3 maxT=$4 yield=${5:-0} jobs=$1/jobs.txt a sb lf parts cpt idle tot run_ pend others reserve target cur nT
 	a=$(sed -n 's/^sets=//p' "$jobs"); sb=$run/sets.sbatch; lf=$run/set_subjects.txt
 	local setsActive=0                                # the image-sets array while it has not ended
 	if [[ -n $a ]] && ! ended "$(job_state "$a")"; then setsActive=1; fi
@@ -202,15 +204,16 @@ adjust_cap() {
 		index(p, "," $1 ",") && !seen[$1]++ { split($2, c, "/"); i += c[2]; t += c[4] } END { print i + 0, t + 0 }')
 	run_=$("$SQUEUE" -h -j "$a" -t RUNNING -r -o '%K' 2>/dev/null | grep -c .)
 	pend=$("$SQUEUE" -h -j "$a" -t PENDING -r -o '%K' 2>/dev/null | grep -c .)
-	others=$("$SQUEUE" -h -t PENDING -p "$parts" -o '%u' 2>/dev/null | grep -vxc -- "${USER:-$(id -un)}")
+	others=$("$SQUEUE" -h -t PENDING -p "$parts" -o '%u|%r' 2>/dev/null | \
+		awk -F'|' -v me="${USER:-$(id -un)}" '$1 != me && ($2 == "Resources" || $2 == "Priority")' | grep -c .)
 	reserve=$(( (tot * keep + 99) / 100 ))
 	target=$(( run_ + (idle - reserve) / cpt ))
 	cur=$(sed -n 's/.*ArrayTaskThrottle=\([0-9]*\).*/\1/p' <<< "$("$SCONTROL" show job "$a" 2>/dev/null | head -n 20)" | head -n 1)
-	[[ -n $cur ]] || cur=$maxT
-	if ((others > 0 && target > cur)); then target=$cur; fi       # others are waiting: do not grow
+	[[ -n $cur && $cur != 0 ]] || cur=$maxT                       # 0: no cap (all tasks)
+	if ((yield == 1 && others > 0 && target > cur)); then target=$cur; fi   # others waiting: do not grow
 	((target < minT)) && target=$minT
 	((target > maxT)) && target=$maxT
-	local line="Cap: $target task(s) at once (keep ${keep}% of ${tot} CPUs idle: ${idle} idle; ${run_} running, ${pend} pending; other users' pending jobs ${others})"
+	local line="Cap: $target task(s) at once (keep ${keep}% of ${tot} CPUs idle: ${idle} idle, room for $(( (idle - reserve) / cpt )) more; ${run_} running, ${pend} pending; other users' jobs waiting for resources ${others}$( ((yield == 1)) && echo ', yielding'))"
 	if [[ $target != "$cur" ]]; then
 		if "$SCONTROL" update JobId="$a" ArrayTaskThrottle="$target" > /dev/null 2>&1; then
 			printf '%s\tarray %s\tcap %s -> %s\tidle %s of %s\trunning %s\tpending %s\tothers pending %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" \
@@ -224,7 +227,7 @@ adjust_cap() {
 }
 
 run_status() {
-	local run="" root follow=0 interval=30 keep="" minT=4 maxT=""
+	local run="" root follow=0 interval=30 keep="" minT=4 maxT="" yield=0
 	while [[ $# -gt 0 ]]; do
 		case $1 in
 			--follow|-f) follow=1; shift ;;
@@ -232,6 +235,7 @@ run_status() {
 			--keepIdle)  [[ $# -ge 2 ]] || die "--keepIdle needs a percentage"; keep=${2%\%}; shift 2 ;;
 			--minTasks)  [[ $# -ge 2 ]] || die "--minTasks needs a number"; minT=$2; shift 2 ;;
 			--maxTasks)  [[ $# -ge 2 ]] || die "--maxTasks needs a number"; maxT=$2; shift 2 ;;
+			--yield)     yield=1; shift ;;
 			*)           run=$1; shift ;;
 		esac
 	done
@@ -248,7 +252,7 @@ run_status() {
 	local out=$statusTmp
 	while true; do
 		show_status "$run" > "$out" 2>&1            # whole, then shown at once (no flicker)
-		if [[ -n $keep ]] && ! run_finished "$run"; then echo >> "$out"; adjust_cap "$run" "$keep" "$minT" "$maxT" >> "$out" 2>&1; fi
+		if [[ -n $keep ]] && ! run_finished "$run"; then echo >> "$out"; adjust_cap "$run" "$keep" "$minT" "$maxT" "$yield" >> "$out" 2>&1; fi
 		if [[ -t 1 ]]; then printf '\033[H\033[2J'; else echo "----- $(date '+%Y-%m-%d %H:%M:%S')"; fi
 		cat "$out"
 		if run_finished "$run"; then echo; echo "The run has ended."; return 0; fi

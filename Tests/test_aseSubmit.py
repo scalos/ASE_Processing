@@ -471,9 +471,9 @@ class TestSubmit(unittest.TestCase):
         self.write(db, done.replace(f"{fin}|COMPLETED|", f"{fin}|PENDING|"))      # the run still going
         self.write("sq.txt", "1|RUNNING|basic|n1|1:00|None\n2|PENDING|basic|(null)|0:00|Priority\n3|PENDING|basic|(null)|0:00|Priority\n")
         sc = db + ".scontrol"
-        def follow(**env):
+        def follow(*extra, **env):
             p = subprocess.Popen([BASH, os.path.join(self.repo, "BashFiles", "aseSubmit.sh"), "status", run, "--follow",
-                                  "--interval", "1", "--keepIdle", "25%", "--minTasks", "1"], stdout=subprocess.PIPE,
+                                  "--interval", "1", "--keepIdle", "25%", "--minTasks", "1", *extra], stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE, text=True, env=dict(self.env, **env))
             import time; time.sleep(2.2)
             self.write(db, done)                                                # the run ends: the loop stops
@@ -490,14 +490,23 @@ class TestSubmit(unittest.TestCase):
         out = follow(FAKE_SINFO_FILE=os.path.join(self.tmp, "sinfo.txt"))
         self.assertIn(f"update JobId={arr} ArrayTaskThrottle=3", self.read(sc))
         self.assertIn("(was 1)", out)
-        # others pending in these partitions: not raised
+        # another user's job waiting for resources: raised anyway (SLURM's priorities decide), unless --yield
         self.write(db + ".throttle", "1\n")
-        self.write("users.txt", "someoneelse\n")
-        out = follow(FAKE_SINFO_FILE=os.path.join(self.tmp, "sinfo.txt"), FAKE_SQ_USERS=os.path.join(self.tmp, "users.txt"))
+        self.write("users.txt", "someoneelse|Resources\nthirdone|Dependency\n")
+        users = dict(FAKE_SINFO_FILE=os.path.join(self.tmp, "sinfo.txt"), FAKE_SQ_USERS=os.path.join(self.tmp, "users.txt"))
+        out = follow(**users)
+        self.assertIn("Cap: 3 task(s)", out)
+        self.assertIn("waiting for resources 1", out)                       # the Dependency one does not count
+        self.write(db + ".throttle", "1\n")
+        out = follow("--yield", **users)
         self.assertIn("Cap: 1 task(s)", out)
-        self.assertIn("other users' pending jobs 1", out)
+        self.assertIn("yielding", out)
+        # SLURM's 0 is no cap: read as all tasks, so a busy partition lowers it from there
+        self.write(db + ".throttle", "0\n")
+        out = follow()
+        self.assertIn("(was 3)", out)
         cap = self.read(os.path.join(run, "cap.txt"))
-        self.assertIn("cap 0 -> 1", cap)
+        self.assertIn("cap 3 -> 1", cap)                                   # no cap (0) = all 3 tasks
         self.assertIn("cap 1 -> 3", cap)
         r = self.submit("status", run, "--keepIdle", "25%", rc=1)
         self.assertIn("needs --follow", r.stderr)
