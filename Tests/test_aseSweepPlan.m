@@ -95,8 +95,10 @@ function testInvalidSpecs(tc)
         {{struct('name','a','fit',struct()), struct('name','a','fit',struct())}})), ?MException);
     tc.verifyError(@() plan(struct('name','t8','subjects',{{'x'}}, 'conditions', ...
         {{struct('name','m','pipeline',struct('motionThreshLow',0))}})), ?MException);
-    tc.verifyError(@() plan(struct('name','t9','subjects',{{'x'}}, 'conditions', ...          % needs a new registration
-        {{struct('name','m','motion',struct('motionAnchorMaxDTE',4))}})), ?MException);
+    tc.verifyError(@() plan(struct('name','t9','subjects',{{'x'}}, 'conditions', ...          % every set resampled again
+        {{struct('name','m','motion',struct('motionApplyInterp','linear'))}})), ?MException);
+    tc.verifyError(@() plan(struct('name','t11','subjects',{{'x'}}, 'conditions', ...         % an image-set name
+        {{struct('name','corr-w4','motion',struct('motionAnchorMaxDTE',4))}})), ?MException);
     tc.verifyError(@() plan(struct('name','t10','subjects',{{'x'}}, 'conditions', ...
         {{struct('name','m','motion',struct('motionJumpRule','other'))}})), ?MException);
 end
@@ -128,4 +130,16 @@ function testMotionConditions(tc)
     P = plan(struct('name','f1','subjects',{{'x'}},'conditions',{{struct('name','a','fit',struct('dBCorr',true))}}), ...
         'config', 'cfg.json');                                   % no motion block: plain fit sweep
     tc.verifyFalse(any(strcmp(P.units(1).args, '--aseProcName')));
+    % anchor windows (stage 1b): written to the condition's motion settings; without a config default
+    % the other conditions carry none (the session's window)
+    P = plan(struct('name','w1','subjects',{{'x'}},'conditions',{{struct('name','correct'), ...
+        struct('name','anchor4','motion',struct('motionAnchorMaxDTE',4))}}), 'config', 'cfg.json');
+    tc.verifyEqual(P.units(2).motion.motionAnchorMaxDTE, 4);
+    tc.verifyFalse(isfield(P.units(1).motion, 'motionAnchorMaxDTE'));
+    tc.verifyNotEmpty(strfind(fileread(fullfile('subj','sweeps','w1','units','anchor4.motion')), 'motionAnchorMaxDTE=4'));
+    p.motionAnchorMaxDTE = 8;  writeSpec('cfg8.json', struct('pipeline', p, 'fit', struct()));   % with a config default
+    P = plan(struct('name','w2','subjects',{{'x'}},'conditions',{{struct('name','correct'), ...
+        struct('name','anchor13','motion',struct('motionAnchorMaxDTE',13))}}), 'config', 'cfg8.json');
+    tc.verifyEqual(P.units(1).motion.motionAnchorMaxDTE, 8);
+    tc.verifyEqual(P.units(2).overrides, '{"fit":{},"motion":{"motionAnchorMaxDTE":13}}');
 end

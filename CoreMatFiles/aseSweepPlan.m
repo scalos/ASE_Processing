@@ -28,12 +28,14 @@ function P = aseSweepPlan(specFile, opts)
 %   motion                in baseline and conditions, next to "fit": motion decision settings, with
 %                         the config's key names (motionThreshLow, motionJumpRule, motionJumpThresh,
 %                         motionJumpTransMM, motionJumpRotRad, motionJumpAction, motionThreshHigh,
-%                         motionHighAction, motionRepDropFrac); grid keys "motion.<key>". Defaults
+%                         motionHighAction, motionRepDropFrac, motionAnchorMaxDTE); grid keys "motion.<key>". Defaults
 %                         come from the config's "pipeline" section. If any condition or the baseline
 %                         has a motion block, every condition of the sweep is decided again from the
 %                         session's anchor registration (aseSweepMotionDecide) and fitted on its own
-%                         frame use and image set (aseSweep.sh). Settings that would need a new
-%                         registration or resampling (motionAnchorMaxDTE, motionApplyInterp) are refused.
+%                         frame use and image set (aseSweep.sh). A motionAnchorMaxDTE other than the
+%                         session's registers that window's anchors again (aseSweep.sh, per subject and
+%                         window) and builds its own corrected set (corr-w<window>). motionApplyInterp
+%                         (a different resampling of every set) is refused.
 %
 % Writes, in <allSubjDir>/<sweepRoot>/<name>/:
 %   spec.json                 the spec as given (each plan overwrites it)
@@ -129,6 +131,7 @@ function P = aseSweepPlan(specFile, opts)
     motDefault = struct();
     if isMotion
         for key = motionKeys()
+            if strcmp(key{1}, 'motionAnchorMaxDTE') && ~isfield(cfg.pipeline, key{1}), continue, end   % optional: the session's window
             assert(isfield(cfg.pipeline, key{1}), 'Config %s has no pipeline.%s (needed for motion sweeps).', cfgFile, key{1});
             motDefault.(key{1}) = cfg.pipeline.(key{1});
         end
@@ -185,8 +188,9 @@ function P = aseSweepPlan(specFile, opts)
             strjoin(clash, ', '), on);
     end
     if isMotion                                        % links would clash with the image-set names
-        bad = intersect({U.name}, {'corr','raw'});
-        assert(isempty(bad), 'Condition name(s) %s are reserved in motion sweeps (image sets).', strjoin(bad, ', '));
+        nm = {U.name};
+        bad = nm(ismember(nm, {'corr','raw'}) | startsWith(nm, 'corr-w'));
+        assert(isempty(bad), 'Condition name(s) %s are reserved in motion sweeps (image sets: corr, corr-w<window>, raw).', strjoin(bad, ', '));
     end
 
     % ---------- changed conditions ----------
@@ -258,14 +262,14 @@ end
 
 function k = motionKeys()
     k = {'motionThreshLow','motionJumpRule','motionJumpThresh','motionJumpTransMM','motionJumpRotRad', ...
-         'motionJumpAction','motionThreshHigh','motionHighAction','motionRepDropFrac'};
+         'motionJumpAction','motionThreshHigh','motionHighAction','motionRepDropFrac','motionAnchorMaxDTE'};
 end
 
 function m = checkMotion(m)
     f = fieldnames(m);
     bad = setdiff(f, motionKeys());
-    assert(isempty(bad), ['Motion setting(s) not allowed in a sweep: %s. Allowed: %s (motionAnchorMaxDTE ' ...
-        'and motionApplyInterp would need a new registration or resampling).'], strjoin(bad, ', '), strjoin(motionKeys(), ', '));
+    assert(isempty(bad), ['Motion setting(s) not allowed in a sweep: %s. Allowed: %s (motionApplyInterp ' ...
+        'would need every image set resampled again).'], strjoin(bad, ', '), strjoin(motionKeys(), ', '));
     for i = 1:numel(f)
         v = m.(f{i});
         switch f{i}

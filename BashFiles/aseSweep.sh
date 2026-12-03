@@ -25,6 +25,10 @@
 #     ase_motion_decision_<tag>.json), and ase_eK_proc_<tag>.nii.gz is linked to the sweep's corrected
 #     or raw image set (ase_eK_proc_sw-<sweep>-corr|raw.nii.gz, built once per subject with AFNI, as
 #     asePreProcess.sh stage 7 does). The session's own files are not touched.
+#   - Anchor windows (motionAnchorMaxDTE other than the session's): the window's anchor frames are
+#     registered to the base again (3dvolreg, as stage 7 part A; once per subject and window, in the
+#     session's sweeps/<sweep>/ folder), MATLAB interpolates and decides from them, and the window gets
+#     its own corrected set (corr-w<window>).
 # Written for basic bash (no mapfile, no associative arrays, no external dependencies).
 # Test hook: SQUEUE (command used instead of squeue).
 
@@ -343,7 +347,7 @@ ensure_set() {
 		[[ -e $sb/$tgt ]] && continue
 		rawf=$(cut -d, -f"$e" <<< "$raws")
 		tmp="$sub/ase_e${e}_proc_sw-${name}-${kind}.tmp_$(hostname -s)_$$.nii.gz"
-		if [[ $kind == corr ]]; then
+		if [[ $kind == corr || $kind == corr-w* ]]; then          # corrected (a window's own too), else raw
 			( cd "$sb" && 3dAllineate -1Dmatrix_apply "$mat" -source "$rawf" -master "$base" \
 				-final "$interp" -prefix "$tmp" -overwrite ) >> "$unitLog" 2>&1
 		else
@@ -355,17 +359,81 @@ ensure_set() {
 	rm -rf "$setLock"; setLock=""
 	return 0
 }
+# win_info <subject> <W>: "<session window>|<anchors of window W>|<raw echo-1 NIfTI>|<volregOpts>|<base>" from the
+# session's motion decision and header (anchors: 0-based sweep frames with dTE <= W, as asePreProcess.sh's
+# motion_frames picks them); W in $1's second argument. python3: standard library only.
+win_info() {
+	python3 - "$allSubjDir/$1/$aseSubjDir" "$2" "${configFile:-$scriptDir/ase_config.json}" <<-'PY'
+	import json, os, sys
+	sd, W, cfg = sys.argv[1], float(sys.argv[2]), sys.argv[3]
+	J = json.load(open(os.path.join(sd, "ase_motion_decision.json")))
+	h = json.load(open(os.path.join(sd, "ase_hdr.json")))
+	e = sorted(h["echos"], key=lambda x: x["echo"])[0]
+	d = e["dTE_ms"]; nSweep = int(round(e["MaxDTE_ms"] / e["StepDTE_ms"])) + 1; nReps = len(d) // nSweep
+	anchors = [f for f in range(nSweep * nReps) if d[f] <= W + 1e-9]
+	rawNii, base = "ase_%SERIES%.nii", "ase_base.nii.gz"
+	try:
+	    P = json.load(open(cfg))["pipeline"]; rawNii = P.get("rawNii", rawNii); base = P.get("baseName", base)
+	except Exception: pass
+	raw = rawNii.replace("%SERIES%", str(e["series"]))
+	print("%s|%s|%s|%s|%s" % (J["settings"]["anchorMaxDTE_ms"], ",".join(map(str, anchors)), raw, J["settings"]["volregOpts"], base))
+	PY
+}
+
+# register_window <subject> <window>: the window's anchors registered to the base (3dvolreg, as
+# asePreProcess.sh stage 7 part A) into the session's sweeps/<sweep>/ folder, once per subject and window
+# (a lock, like the image sets); nothing for the session's own window
+register_window() {
+	local subj=$1 W=$2 sb="$allSubjDir/$1/$aseSubjDir" sub="sweeps/$name" info sessW anch raw vro base mat par fr t0 waited=0
+	info=$(win_info "$subj" "$W" 2>> "$unitLog") || { echo "register_window: $subj: cannot read its decision / header" >> "$unitLog"; return 1; }
+	IFS='|' read -r sessW anch raw vro base <<< "$info"
+	awk -v a="$W" -v b="$sessW" 'BEGIN { exit !(a - b < 1e-9 && b - a < 1e-9) }' && return 0   # the session's window
+	[[ -n $anch ]] || { echo "register_window: $subj: no sweep frame has dTE <= $W ms" >> "$unitLog"; return 1; }
+	mat="$sub/ase_e1_mc_anchor_mat_w$W.aff12.1D"; par="$sub/ase_e1_mc_anchor_w$W.1D"; fr="$sub/ase_e1_mc_anchor_w$W.frames"
+	[[ -e $sb/$mat && -e $sb/$par && -e $sb/$fr ]] && return 0
+	mkdir -p "$sb/$sub" || return 1
+	setLock="$sb/$sub/.reg_w$W.lock"
+	while ! mkdir "$setLock" 2>/dev/null; do
+		if [[ -n $(find "$setLock" -maxdepth 0 -mmin +30 2>/dev/null) ]]; then rm -rf "$setLock"; continue; fi
+		((waited == 0)) && echo "register_window: $subj: waiting for another unit registering window $W" >> "$unitLog"
+		waited=1; sleep 5
+	done
+	if [[ ! -e $sb/$mat || ! -e $sb/$par || ! -e $sb/$fr ]]; then
+		t0=$(now)
+		# temporary names keep the .aff12.1D suffix last (3dvolreg adds it to a name without it)
+		local tmat="$sub/.anchor_mat_w$W.tmp_$(hostname -s)_$$.aff12.1D" tpar="$sub/.anchor_w$W.tmp_$(hostname -s)_$$.1D"
+		if ! ( cd "$sb" && 3dvolreg $vro -base "$base" -dfile "$tpar" -1Dmatrix_save "$tmat" \
+				-prefix NULL "${raw}[$anch]" ) >> "$unitLog" 2>&1 || [[ ! -s $sb/$tmat || ! -s $sb/$tpar ]]; then
+			rm -f "$sb/$tmat" "$sb/$tpar"; rm -rf "$setLock"; setLock=""
+			echo "register_window: $subj: 3dvolreg of the window-$W anchors failed" >> "$unitLog"; return 1
+		fi
+		mv -f "$sb/$tmat" "$sb/$mat" && mv -f "$sb/$tpar" "$sb/$par" && echo "$anch" > "$sb/$fr" \
+			|| { rm -rf "$setLock"; setLock=""; return 1; }
+		log "  $subj: anchor window $W ms: $(awk -F, '{print NF}' <<< "$anch") anchor frames registered in $(dur $(( $(now) - t0 )))"
+	fi
+	rm -rf "$setLock"; setLock=""
+	return 0
+}
+
 # prep_motion <cond> <tag> [<subject list> <result file>]: decisions for the subjects in the list
 # (default units/<cond>.todo), then their image sets and links
 prep_motion() {
 	local cond=$1 tag=$2 todoF=${3:-$sweepDir/units/$1.todo} res=${4:-$sweepDir/units/$1.decisions.tsv} s sb t1 e
-	local subj ok decision applied nEx rep nE raws mat base msg kind
+	local subj ok decision applied nEx rep nE raws mat base msg win kind
 	while IFS= read -r s; do                               # no stale links or frame use from earlier attempts
 		[[ -z $s ]] && continue
 		sb="$allSubjDir/$s/$aseSubjDir"
 		rm -f "$sb/sweeps/$name/ase_frame_use_$tag.1D" "$sb/sweeps/$name/ase_motion_decision_$tag.json" "$sb/sweeps/$name"/ase_e*_proc_"$tag".nii.gz
 	done < "$todoF"
 	rm -f "$res"
+	# an anchor window other than the session's: each subject's anchors registered for it first
+	local W; W=$(kv "$sweepDir/units/$cond.motion" motionAnchorMaxDTE)
+	if [[ -n $W ]]; then
+		while IFS= read -r s; do
+			[[ -z $s ]] && continue
+			register_window "$s" "$W" || log "  $cond: $s: anchor registration for window $W ms failed (see $(basename "$unitLog"))"
+		done < "$todoF"
+	fi
 	log "  $cond: motion decisions (MATLAB)"
 	matlab_entry sweepMotionDecide "$(json_obj allSubjDir "$allSubjDir" subjects "$todoF" tag "$tag" \
 		motionFile "$sweepDir/units/$cond.motion" resultFile "$res" aseSubjDir "$aseSubjDir" outDir "sweeps/$name")" >> "$unitLog" 2>&1
@@ -378,11 +446,12 @@ prep_motion() {
 	uIdx=$(awk -F'\t' -v c="$cond" 'NR > 1 && $1 == c {print NR - 2; exit}' "$sweepDir/plan.tsv")
 	i0=0; ((nR > 0)) && i0=$(( ${uIdx:-0} % nR ))
 	for ((j = 0; j < nR; j++)); do
-		IFS=$'\t' read -r subj ok decision applied nEx rep nE raws mat base msg <<< "${rows[$(( (i0 + j) % nR ))]}"
+		IFS=$'\t' read -r subj ok decision applied nEx rep nE raws mat base msg win <<< "${rows[$(( (i0 + j) % nR ))]}"
 		[[ -z $subj ]] && continue
 		[[ $rep == - ]] && rep=""
 		if [[ $ok != 1 ]]; then log "  $cond: $subj: no motion decision: $msg"; continue; fi
 		kind=raw; [[ $decision == correct ]] && kind=corr
+		[[ $kind == corr && -n $win && $win != - ]] && kind="corr-w$win"     # the window's own corrected set
 		t1=$(now)
 		if ! ensure_set "$subj" "$kind" "$nE" "$raws" "$mat" "$base" "$applied"; then
 			log "  $cond: $subj: building the $kind image set failed (see $(basename "$unitLog"))"; continue

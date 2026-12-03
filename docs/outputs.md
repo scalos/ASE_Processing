@@ -140,6 +140,8 @@ Metric names, units and definitions: `CoreMatFiles/sweepMetrics/sweepMetricInfo.
 | `ase_frame_use_<tag>.1D`, `ase_motion_decision_<tag>.json` | the condition's frame use and decision, from the session's anchor registration |
 | `ase_eK_proc_sw-<sweep>-corr.nii.gz`, `ase_eK_proc_sw-<sweep>-raw.nii.gz` | the sweep's corrected image set (the session's interpolated transforms applied as stage 7 does; identical to stage 7's output) and raw set; built once per subject when first needed |
 | `ase_eK_proc_<tag>.nii.gz` | link to the corrected or raw set, as the condition's decision says; what the condition's fit reads |
+| `ase_e1_mc_anchor_w<W>.frames`, `ase_e1_mc_anchor_mat_w<W>.aff12.1D`, `ase_e1_mc_anchor_w<W>.1D` | an anchor window W other than the session's (`motionAnchorMaxDTE` in the sweep): its anchor frames (0-based) and their registration to the base (3dvolreg, as stage 7 part A); once per subject and window |
+| `ase_e1_mc_mat_w<W>.aff12.1D`, `ase_eK_proc_sw-<sweep>-corr-w<W>.nii.gz` | that window's interpolated per-frame transforms and its own corrected image set |
 
 The image sets depend on the session's anchor registration: after re-preprocessing that changes it (`--regenMotion`, new raw data), remove the sweep's files and rerun it.
 

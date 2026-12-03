@@ -13,6 +13,7 @@ import socket
 import subprocess
 import tempfile
 import unittest
+import json
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SWEEP = os.path.join(REPO, "BashFiles", "aseSweep.sh")
@@ -238,23 +239,30 @@ class TestEstimates(unittest.TestCase):
 
 
 FAKE_BUILD = r"""#!/bin/bash
-# fake compiled build: sweepMotionDecide writes a "correct" decision row per subject of its list
+# fake compiled build: sweepMotionDecide writes a "correct" decision row per subject of its list; an anchor
+# window other than 8 ms (the fake sessions' own) gets its own window and transforms file, as the real one
 entry=$2; args=$3
 [[ $entry == sweepMotionDecide ]] || exit 0
 python3 - "$args" <<'PY'
 import json, sys
 a = json.load(open(sys.argv[1]))
 subs = [l.strip() for l in open(a["subjects"]) if l.strip()]
+M = dict(l.strip().split("=", 1) for l in open(a["motionFile"]) if "=" in l)
+W = M.get("motionAnchorMaxDTE", "8")
+win, mat = ("-", "mat.1D") if float(W) == 8 else (W, a["outDir"] + "/ase_e1_mc_mat_w" + W + ".aff12.1D")
 with open(a["resultFile"], "w") as f:
-    f.write("subject\tok\tdecision\tapplied\tnExcluded\trepDropped\tnEchos\traw\tmatFile\tbaseFile\tmessage\n")
+    f.write("subject\tok\tdecision\tapplied\tnExcluded\trepDropped\tnEchos\traw\tmatFile\tbaseFile\tmessage\twindow\n")
     for s in subs:
-        f.write(f"{s}\t1\tcorrect\twsinc5\t0\t-\t2\tase_e1.nii,ase_e2.nii\tmat.1D\tbase.nii\t-\n")
+        f.write(f"{s}\t1\tcorrect\twsinc5\t0\t-\t2\tase_e1.nii,ase_e2.nii\t{mat}\tbase.nii\t-\t{win}\n")
 PY
 """
 
 FAKE_AFNI = r"""#!/bin/bash
-# fake 3dAllineate / 3dTcat: makes the -prefix file, logs the call
-p=""; while [[ $# -gt 0 ]]; do [[ $1 == -prefix ]] && p=$2; shift; done
+# fake 3dAllineate / 3dTcat / 3dvolreg: makes the -prefix (3dvolreg: -dfile, -1Dmatrix_save) files, logs the call
+p=""; while [[ $# -gt 0 ]]; do
+	case $1 in -prefix) p=$2 ;; -dfile|-1Dmatrix_save) echo "0 0 0" > "$2" ;; esac; shift
+done
+[[ $p == NULL ]] && p=/dev/null
 touch "$p" && echo "$(basename "$0") $(basename "$(dirname "$PWD")")/$(basename "$PWD") $p" >> "$FAKE_AFNI_LOG"
 """
 
@@ -270,7 +278,7 @@ class TestPrepSets(unittest.TestCase):
         self.write("repo/BashFiles/aseFit.sh", STUB_FIT.replace("c1.lock", "u1.lock"))
         self.write("bin/run_aseMatlab.sh", FAKE_BUILD, 0o755)
         os.makedirs(os.path.join(self.tmp, "runtime"))
-        for t in ("3dAllineate", "3dTcat"):
+        for t in ("3dAllineate", "3dTcat", "3dvolreg"):
             self.write(f"afni/{t}", FAKE_AFNI, 0o755)
         self.sweep = os.path.join(self.root, "sweeps", "p")
         plan = "condition\ttag\tnSubjects\tfitOverrides\n"
@@ -337,6 +345,34 @@ class TestPrepSets(unittest.TestCase):
         self.assertIn("sets sA: 1 unit(s) ready", r.stdout)
         self.assertEqual(len(self.builds()), 4)
         self.assertEqual([f for f in os.listdir(os.path.join(self.sweep, "units")) if f.startswith(".sets_")], [])
+
+    def test_anchor_window_registered_once_and_corrected(self):
+        # sessions as preprocessed with an 8 ms window; unit u2 asks for 4 ms
+        for sub in ("sA", "sB"):
+            sd = f"ase/{sub}/session_ase"
+            self.write(f"{sd}/ase_motion_decision.json",
+                       '{"motionMode": "anchors", "settings": {"anchorMaxDTE_ms": 8, "volregOpts": "-Fourier"}}')
+            dte = list(range(0, 10)) * 2 + [9, 9]                            # 2 repetitions of dTE 0..9, 2 z-shim
+            self.write(f"{sd}/ase_hdr.json", json.dumps({"echos": [{"echo": 1, "series": "022", "dTE_ms": dte,
+                                                                   "MaxDTE_ms": 9, "StepDTE_ms": 1}]}))
+        self.write("ase/sweeps/p/units/u1.motion", "motionThreshLow=0\nmotionAnchorMaxDTE=8\n")
+        self.write("ase/sweeps/p/units/u2.motion", "motionThreshLow=0\nmotionAnchorMaxDTE=4\n")
+        r = self.run_sweep("--prepSets", "sA")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        b = self.builds()
+        reg = [x for x in b if x.startswith("3dvolreg")]
+        self.assertEqual(len(reg), 1, b)                                       # only the 4 ms window
+        al = [x for x in b if x.startswith("3dAllineate")]
+        self.assertEqual(len(al), 4, b)                                        # corr and corr-w4, 2 echoes each
+        self.assertFalse([x for x in b if x.startswith("3dTcat")], b)          # neither is a raw copy
+        self.assertTrue(any("corr-w4" in x for x in al), al)
+        d = os.path.join(self.root, "sA", "session_ase", "sweeps", "p")
+        self.assertEqual(open(os.path.join(d, "ase_e1_mc_anchor_w4.frames")).read().strip(), "0,1,2,3,4,10,11,12,13,14")
+        self.assertEqual(os.readlink(self.link("sA", "u2")), "ase_e1_proc_sw-p-corr-w4.nii.gz")
+        self.assertEqual(os.readlink(self.link("sA", "u1")), "ase_e1_proc_sw-p-corr.nii.gz")
+        self.assertIn("anchor window 4 ms: 10 anchor frames registered", r.stdout)
+        r = self.run_sweep("--prepSets", "sA")                                 # again: nothing new
+        self.assertEqual(len(self.builds()), len(b))
 
     def test_subject_not_in_the_sweep(self):
         r = self.run_sweep("--prepSets", "zz")

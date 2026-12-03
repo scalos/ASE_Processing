@@ -1,0 +1,19 @@
+{
+  "name": "s1b-anchors",
+  "description": "Stage 1b (motion), 2026-12-03: the anchor window (motionAnchorMaxDTE). Reference: the current default, taken as optimal (8 ms: 18 anchors, one every 5 frames; correct every subject, exclude nothing, as decided in stage 1). Conditions: 4 ms (10 anchors, gaps up to 25 frames: less contrast read as motion, sparser sampling), 13 ms (28 anchors) and 17 ms (36 anchors: denser sampling, more contrast read as motion; 17 ms was the most biased window of the bch046 anchor check). Each non-default window registers its anchors again and builds its own corrected set. Nothing is excluded, so every condition is scored on all frames; the repetition mismatch (alignment without the fit) is the main metric, the residuals support it.",
+  "expectedSecPerSubject": 60,
+  "reference": "correct",
+  "common": "pairwise",
+  "aseFitArgs": ["--segNames", "anat_fs_aparc_aseg,anat_fs_wmparc,anat_fs_bstem,anat_fs_wmgmbs",
+                 "--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt,%REPO%/calibration/luts/wmgmbs_lut.txt"],
+  "baseline": {
+    "fit": {"quality": {"zshimEstimate": true}},
+    "motion": {"motionThreshLow": 0, "motionThreshHigh": 3, "motionJumpAction": "correct", "motionJumpThresh": 10}
+  },
+  "conditions": [
+    {"name": "correct"},
+    {"name": "anchor4",  "motion": {"motionAnchorMaxDTE": 4}},
+    {"name": "anchor13", "motion": {"motionAnchorMaxDTE": 13}},
+    {"name": "anchor17", "motion": {"motionAnchorMaxDTE": 17}}
+  ]
+}

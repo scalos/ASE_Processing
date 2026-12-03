@@ -23,7 +23,7 @@ function testMissingSessionReported(tc)
     tc.verifyNotEmpty(strfind(T.message(1), 'missing'));
     L = splitlines(strtrim(fileread('r.tsv')));
     tc.verifyEqual(numel(L), 3);
-    tc.verifyEqual(numel(strsplit(L{2}, sprintf('\t'))), 11);          % no empty fields
+    tc.verifyEqual(numel(strsplit(L{2}, sprintf('\t'))), 12);          % no empty fields
     tc.verifyEmpty(regexp(L{2}, '\t\t', 'once'));
 end
 

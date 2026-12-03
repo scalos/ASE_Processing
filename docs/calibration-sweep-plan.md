@@ -57,6 +57,19 @@ So the sweep builds both image sets once per subject. Then, per condition and su
 | repetition mismatch at the same dTE, on the common frames (alignment, independent of the fit) | per-ROI change in OEF / R2′ / vCBV against the baseline |
 | agreement between the two echoes' Gz | data lost per site (bch vs mdh) |
 
+### Stage 1b: anchor window (2026-12-03)
+
+Stage 1 settled what to do with the motion estimates (correct every subject, exclude nothing). The estimates themselves come from the anchor frames, the sweep frames with dTE ≤ `motionAnchorMaxDTE` (8 ms: 18 anchors, one every 5 frames), a window chosen on bch046 alone (motion-correction-plan.md, anchor check). A larger window samples motion more densely but reads more ASE contrast as motion; a smaller one reads less contrast but leaves long gaps (25 frames at 4 ms). `calibration/sweeps/s1b-anchors.json`: reference `correct` (8 ms), and 4, 13 and 17 ms, all correcting every subject and excluding nothing, so every condition is scored on all frames. Main metric: the repetition mismatch (alignment without the fit), since the images differ between windows; the residuals support it.
+
+| window (ms) | anchors | largest gap (frames) |
+|---|---|---|
+| 4 | 10 | 25 |
+| **8 (default)** | **18** | **5** |
+| 13 | 28 | 5 |
+| 17 | 36 | 4 |
+
+A window other than the session's registers its anchors again (per subject, in the image-sets stage; seconds) and builds its own corrected set (`corr-w<W>`, about 2.5 min per subject on the cluster). Check on a bch046 copy: 10 and 28 anchors registered; frames that are anchors in both windows identical to the 8 ms set, the others different; one subject: 4 ms repetition mismatch +4.3%, residual +1.7%; 13 ms −0.5%, −0.3%.
+
 ### Stage 2: z-shim and fit model
 
 **Conditions:** `dBCorr` off / on; then, if needed, `zshim_Fcut` and `tCrit_buffer` one at a time.
@@ -158,7 +171,7 @@ Several units can run at the same time if cores and MATLAB licences allow, becau
    - **Checks:** 6 unit tests of the planner (merging, grid and crossing, array values, `only` and `%ALLSUBJDIR%`, changed condition refused, invalid specs); 56 tests pass. On `testData`: the example sweep fitted bch046 under both conditions (26 s and 30 s; `dBCorr` false / true in each `config_resolved.json`); a rerun skips both units; a changed condition is refused; a missing subject leaves the unit `partial` (exit 2) with the reason in the log, and a rerun fits only what is left; a lock held by a live process makes a second runner skip the unit, and is taken over once that process has ended.
    - **Not yet:** motion (`pipeline`) conditions (step 2); removing runs (step 4).
 2. Stage 1 prep (corrected image set, per-condition decision and frame use) and sharing identical units. *Done 2026-12-01* (sharing identical units: not built, see below):
-   - **Spec:** a `motion` block in the baseline and in conditions (config key names), grid keys `motion.<key>`; `motionAnchorMaxDTE` and `motionApplyInterp` are refused (new registration / resampling). A motion block anywhere makes every condition of the sweep a motion condition. Named conditions with `"crossGrid": false` stand next to a grid instead of being crossed with it.
+   - **Spec:** a `motion` block in the baseline and in conditions (config key names), grid keys `motion.<key>`; `motionApplyInterp` is refused (every set resampled again); `motionAnchorMaxDTE` was refused too until 2026-12-03 (stage 1b: now each window is registered again per subject). A motion block anywhere makes every condition of the sweep a motion condition. Named conditions with `"crossGrid": false` stand next to a grid instead of being crossed with it.
    - **Per unit, before fitting:** `CoreMatFiles/aseSweepMotionDecide.m` decides each subject from the session's anchor files (one MATLAB call per unit) and writes `ase_frame_use_<tag>.1D` and `ase_motion_decision_<tag>.json`; `aseSweep.sh` builds the sweep's corrected or raw image set once per subject (AFNI, as stage 7) and links `ase_eK_proc_<tag>.nii.gz` to it; `aseFit.sh` gets `--aseProcName` and the new `--frameUseName`. Subjects that cannot be decided are logged and left without a run.
    - **Checks** (`calibration/sweeps/example-motion-testData.json`, bch046, high rule off): low 0.3 → no correction, raw set (identical to the raw series); low 0 → corrected (the corrected set is identical to stage 7's output); An's rule → corrected, nothing excluded; forced 0.1 mm / 0.001 rad → 36 frames excluded, as in step 0, and the fit notes the 36. Each run read its own linked images and frame use; the session's decision and frame use are unchanged; a rerun skips every unit. The corrected set took 33 s to build (once). 59 tests pass (planner motion conditions, standalone conditions, undecidable subjects).
    - **Duplicate conditions:** with `motionJumpAction = correct` the jump threshold changes nothing that is fitted, so the stage 1 spec uses the grid only for `exclude` and three standalone `correct` conditions. Conditions that turn out identical for a given subject (e.g. two lower thresholds both below its displacement) are still fitted separately; sharing them would save time but tie runs together, so it waits until the run time is known.
@@ -218,6 +231,8 @@ bash BashFiles/aseSweep.sh --spec calibration/sweeps/<stage-1 spec>.json --colle
 
 Then set the chosen motion settings in `BashFiles/ase_config.json` and rerun `asePreProcess.sh`: only the motion decision (part B) and, where it changed, the resampling are redone.
 
+**1b. Stage 1b: anchor window** (`s1b-anchors.json`, above). Decides `motionAnchorMaxDTE`; if it changes, every session's motion stage is redone with it before stage 2 (registration of the anchors and the resampling; seconds and minutes per subject).
+
 **2. Stage 2: z-shim and fit model** (`s2-zshim.json`: `dBCorr` off / on, echo 1 alone as a reference). Decides `dBCorr` (and its weighting) for the fit defaults. `Scripts/anLin2003DesignFit.m` is the An & Lin 2003 comparison.
 
 **3. Stage 3: quality thresholds** (`s3-quality.json`, one diagnostic fit per subject with `dBCorr` from stage 2). Then `calibrateQuality('<allSubjDir>', 'sweep', 's3-quality')` proposes the thresholds; the clean-WM definition and the calibration / validation split are decided here (section 7).
@@ -244,5 +259,6 @@ Results come to the Mac with `asepull sweeps/<name>/metrics` (or `asesync sweeps
 | 2026-12-02 | stage 1, first round | run on the cohort (base: frame 0); collected. Base changed to the middle spin echo after the motion presentation: stage 1 is rerun with it |
 | 2026-12-02 | ready to run | `dBCorr` residuals (step 8); `baseSpinEcho = middle` the default; runbook. Which sweeps to run: to be discussed |
 | 2026-12-03 | pairwise comparison sets | each condition scored with the reference on the frames both keep, instead of the frames every condition keeps (the strictest condition no longer narrows the others). bch046: `noMC` now scored on all 118 long frames (was 67 with `tight` in the sweep); `tight` (36 frames excluded, no real motion) still −1.5% vs `correct`: the remaining bias of exclusion |
+| 2026-12-03 | stage 1b set up (`s1b-anchors.json`) | anchor-window conditions in sweeps: per-subject registration of the window's anchors and its own corrected set (image-sets stage). Caught in testing: windowed sets were first built as raw copies (the build only corrected sets named exactly `corr`); fixed, and a test now checks it |
 | 2026-12-03 | stage 1 decided (`s1-motion-mid`) | correct every subject, exclude nothing: the defaults stay. noMC worse in all 23 (residual +7.9% median, repetition mismatch +11.6%); exclusion ≤ 0.7% unless a repetition is dropped (then the comparison favours fitting less data). Run: 6 units on SLURM, ~1 h per corrected unit, bottleneck the corrected image sets (2.5 min per subject, built inside the units). Details: decisions.md |
 | 2026-12-03 | sweeps on SLURM | `aseSubmit.sh sweep`: planned on the login node, one task per unit, final job collects. `aseSweep.sh --sweepDir` runs planned units; units at the same time share each subject's image set under a lock. Not yet run on the cluster |
