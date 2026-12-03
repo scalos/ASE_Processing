@@ -73,7 +73,7 @@ A window other than the session's registers its anchors again (per subject, in t
 
 ### Stage 2: z-shim and fit model
 
-**Conditions:** `dBCorr` off / on; then, if needed, `zshim_Fcut` and `tCrit_buffer` one at a time.
+**Conditions (2026-12-03, `s2-zshim.json`):** reference `noDB` (the current default); `dB` (current z-shim defaults), `dB-joint` (one Gz from both echoes), `dB-drop` (frames with F < 0.5 left out instead of F² weights), `dB-fcut03` (`zshim_Fcut` 0.3); `echo1` as a reference only. Quality mask off. Runs after stage 1b (its motion settings). `tCrit_buffer` moved to its own sensitivity sweep (stage 2b). New context metric `zshimInfo*` (precision kept, calibration-metrics.md); residuals of variants that leave out different voxel-frames are read next to it, not alone.
 
 **Single echo vs both echoes (for comparison with An's lab).** Two conditions show what the second echo contributes:
 - the pipeline fitted with echo 1 only (`aseFit.sh --nEchos 1`). The long regime then has only echo 1's τ ≥ 31 ms, and R2 is unavailable. Whether the current code runs cleanly this way is to be checked on `testData` first;

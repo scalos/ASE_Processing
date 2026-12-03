@@ -54,7 +54,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
         opts.reference (1,:) char = ''
         opts.subjects string = strings(0,1)
         opts.metrics cell = {@metricFrameUse, @metricResidualCommon, @metricRepMismatch, @metricZshim, ...
-                             @metricValues, @metricRoiChange}
+                             @metricZshimInfo, @metricValues, @metricRoiChange}
         opts.outDir (1,:) char = ''
         opts.aseSubjDir (1,:) char = 'session_ase'
         opts.fitsSubdir (1,:) char = 'fits'

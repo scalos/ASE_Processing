@@ -22,7 +22,7 @@ function aseMatlab(entry, argsFile)
         entry (1,:) char
         argsFile (1,:) char
     end
-    %#function metricFrameUse metricResidualCommon metricRepMismatch metricZshim metricValues metricRoiChange
+    %#function metricFrameUse metricResidualCommon metricRepMismatch metricZshim metricZshimInfo metricValues metricRoiChange
     % (aseSweepCollect's default metrics, function handles in an arguments block: named for mcc)
     n = str2double(getenv('SLURM_CPUS_PER_TASK'));          % a SLURM job: its cores, not the node's
     if isfinite(n) && n >= 1, maxNumCompThreads(n); end

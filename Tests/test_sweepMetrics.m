@@ -102,6 +102,26 @@ function testDropMaskAppliesToEveryCondition(tc)
         tc.TestData.a*sqrt(6/3), 'AbsTol', 1e-6);
 end
 
+function testZshimInfo(tc)
+    % plain run: nothing lost
+    T = metricZshimInfo(tc.TestData.run, tc.TestData.ctx);
+    v = @(T, m) T.value(T.metric == m & T.region == "brain");
+    tc.verifyEqual(v(T, "zshimInfoLong"), 1);  tc.verifyEqual(v(T, "zshimInfoLow"), 0);
+    % dBCorr with F^2 weights: I = sum(F^2 over kept frames) / n, per regime (Gz 120: F known)
+    [run, ctx, F] = dbCorrCase(tc, 120);
+    T = metricZshimInfo(run, ctx);
+    fl = F{2}(run.long(:,2)');  fl(fl < 0.3) = 0;               % long regime: echo 2, cutoff 0.3
+    tc.verifyEqual(v(T, "zshimInfoLong"), sum(fl.^2) / numel(fl), 'AbsTol', 1e-6);
+    fs = F{1}(run.short(:,1)');                                 % short regime: echo 1, small tau
+    tc.verifyEqual(v(T, "zshimInfoShort"), sum(fs.^2) / numel(fs), 'AbsTol', 1e-6);
+    tc.verifyEqual(v(T, "zshimInfoLow"), double(sum(fl.^2) / numel(fl) < 0.5));
+    % frames dropped below F_min instead (no F^2 weights): kept frames unweighted, noise 1/F each
+    run.cfgFit.quality = struct('zshim_weightF2', false, 'zshim_Fmin', 0.3);
+    T = metricZshimInfo(run, ctx);
+    k = F{2}(run.long(:,2)');  k = k(k >= 0.3);
+    tc.verifyEqual(v(T, "zshimInfoLong"), numel(k)^2 / sum(1 ./ k.^2) / nnz(run.long(:,2)), 'AbsTol', 1e-6);
+end
+
 function testDBCorrWithoutGzFails(tc)
     run = tc.TestData.run;  run.cfgFit.dBCorr = true;
     tc.verifyError(@() metricResidualCommon(run, tc.TestData.ctx), ?MException);

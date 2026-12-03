@@ -89,6 +89,13 @@ Per voxel, over the common frames of that regime (all echoes the run used): r = 
 - Comparing **different models** (e.g. echo 1 alone vs both echoes): a single-echo fit is fitted to echo 1's frames only, so its residual on those frames is lower by construction (−28% on bch046); here the residual is not a quality measure.
 - Runs with **z-shim correction** (`dBCorr`): their data are divided by the attenuation F and weighted by F²; this is not modelled yet, so the value is NaN.
 
+### `zshimInfoLong`, `zshimInfoShort`, `zshimInfoLow`: precision kept by the z-shim correction (since 2026-12-03)
+**What:** the cost side of `dBCorr`. A dBCorr run fits S / F, so a voxel-frame with attenuation F carries noise σ / F; the fit weights it by w (F² with `zshim_weightF2`, else 1; 0 for the frames it leaves out). Per voxel and regime, the effective number of frames is n_eff = (Σw)² / Σ(w²/F²) (with F² weights: ΣF²), and I = n_eff / n, n = the frames in the run's own regime fit. I = 1: nothing lost (every run without dBCorr); I = 0.5: the precision of half the frames, standard errors about 1/√I = 1.4 times larger. Region medians for each regime; `zshimInfoLow`: the fraction of the region's voxels below 0.5 in the long regime. Computed from F rebuilt from the run's Gz maps (`zshimLogF.m`), as the residual does.
+
+**Why:** the residuals show whether the corrected model fits the data better (bias); this shows what it costs in precision. bch046: long regime, `dB` keeps 0.92 of the precision over the brain, 0.78 in the inferior third, where 39% of voxels keep less than half; the short regime 0.998.
+
+**Caution, z-shim variants and the residual:** a dBCorr run leaves out voxel-frames (F below its cutoff), and the pair is scored only on the voxel-frames neither left out. A variant that leaves out more (`dB-drop`: F < 0.5; a higher `zshim_Fcut`) is then scored where its fit did not have to cope with the hardest frames, so its residual looks better for that reason (bch046: `dB-drop` −36% in the inferior third, `dB` +13%). Compare such variants on the residual and `zshimInfo` together.
+
 ### `repMismatch_e<k>`: agreement of the two repetitions
 **What:** how well the two repetitions of the sweep agree at the same dTE, per echo k. Both repetitions see the same contrast, so with perfect alignment they differ only by noise; misalignment between repetitions (motion, drift) adds to the difference.
 
