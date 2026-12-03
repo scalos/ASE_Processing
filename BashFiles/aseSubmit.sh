@@ -25,7 +25,9 @@
 #      (per subject: outcome, time, memory, from sacct). SLURM mails the final job's end (mailType).
 # A sweep (docs/calibration-sweep-plan.md) is planned here first (aseSweep.sh --dryRun, with the compiled
 # build: seconds, no license), then runs one task per unit (condition) of the plan: aseSweep.sh --sweepDir
-# <sweep> --only <condition>, all the unit's subjects in one compiled fit process. Its final job writes the
+# <sweep> --only <condition>, all the unit's subjects in one compiled fit process. Motion sweeps first run an
+# image-sets stage, one task per subject (aseSweep.sh --prepSets <subject>: decisions, corrected / raw image
+# sets, links, a few minutes), so the sets are built in parallel; the units start after it and only fit. Its final job writes the
 # sweep's manifest, collects the metrics (aseSweep.sh --status --collect) and writes summary.txt (per unit:
 # outcome, subjects fitted / left, time, memory). Submitting again fits only what is left. When the code
 # version has no compiled build yet, the compile job runs first and this command waits for it (sbatch
@@ -103,6 +105,11 @@ show_status() {
 	echo "$( [[ $lf == */units.txt ]] && echo Units || echo Subjects ): $(wc -l < "$lf" | tr -d ' '); array job $arr, final job $fin"
 	[[ -e $run/sweep.txt ]] && echo "Sweep folder: $(sed -n 's/^sweepDir=//p' "$run/sweep.txt")"
 	[[ -n $cmp ]] && echo "Compile job $cmp: $(job_state "$cmp")"
+	local sets; sets=$(sed -n 's/^sets=//p' "$jobs")
+	if [[ -n $sets ]]; then
+		echo "Image sets, array job $sets ($(wc -l < "$run/set_subjects.txt" | tr -d ' ') subjects):$("$SACCT" -X -n -P -j "$sets" -o State 2>/dev/null | awk '
+			{ s = $1; sub(/ .*/, "", s); n[s]++ } END { for (k in n) printf " %s %d", k, n[k] }')"
+	fi
 	"$SACCT" -X -n -P -j "$arr" -o JobID,State 2>/dev/null | awk -F'|' '
 		{ s = $2; sub(/ .*/, "", s); n[s]++ }
 		END { for (k in n) printf "  %-12s %d\n", k, n[k] }'
@@ -365,7 +372,7 @@ run_submit() {
 	fi
 
 	# ---- a sweep: plan it now (the compiled build, or MATLAB on this node), one task per unit ----
-	local sweepDir="" cmpDone=""
+	local sweepDir="" cmpDone="" nSets=0
 	if [[ $kind == sweep ]]; then
 		if ((needBuild == 1)); then
 			echo "Run folder: $run"
@@ -413,6 +420,12 @@ run_submit() {
 		((${#list[@]} > 0)) || die "the plan has no units${only:+ among $only}"
 		printf '%s\n' "${list[@]}" > "$run/units.txt"
 		printf 'sweepDir=%s\nspec=%s\n' "$sweepDir" "$spec" > "$run/sweep.txt"
+		if [[ $(sed -n 's/^motion=//p' "$sweepDir/sweep.env" | head -n 1) == 1 ]]; then
+			# image-sets stage: every subject of these units, once (in the units' order)
+			for u in "${list[@]}"; do cat "$sweepDir/units/$u.subjects"; done | awk 'NF && !seen[$0]++' > "$run/set_subjects.txt"
+			nSets=$(wc -l < "$run/set_subjects.txt" | tr -d ' ')
+			((nSets > 0)) || rm -f "$run/set_subjects.txt"
+		fi
 		n=${#list[@]}
 		arrayLine="#SBATCH --array=1-$n"
 	fi
@@ -480,6 +493,36 @@ bash \"$run/code/BashFiles/$script\" --config \"$run/config.json\" --allSubjDir 
 	bash "$run/code/BashFiles/aseSubmit.sh" finish "$run"
 	EOF
 
+	local scpus smem stime
+	if ((nSets > 0)); then                            # a motion sweep's image-sets stage, before the units
+		scpus=$(cfg "$cfgSrc" slurm.sweepSets.cpus 2); smem=$(cfg "$cfgSrc" slurm.sweepSets.mem 8G)
+		stime=$(cfg "$cfgSrc" slurm.sweepSets.time 0-01:00:00)
+		local setsArray="#SBATCH --array=1-$nSets"; ((maxc > 0)) && setsArray+="%$maxc"
+		cat > "$run/sets.sbatch" <<-EOF
+		#!/bin/bash
+		#SBATCH --job-name=ase_sets
+		#SBATCH --account=$account
+		#SBATCH --partition=$partition
+		#SBATCH --nodes=1
+		#SBATCH --ntasks-per-node=1
+		#SBATCH --cpus-per-task=$scpus
+		#SBATCH --mem=$smem
+		#SBATCH --time=$stime
+		$licLine
+		$setsArray
+		#SBATCH --output=$run/logs/sets_slurm_%a.out
+		# one subject per task (line SLURM_ARRAY_TASK_ID of set_subjects.txt): its motion decisions, image sets
+		# and links for every unit of the sweep; the units start after this array and only fit
+		subj=\$(sed -n "\${SLURM_ARRAY_TASK_ID}p" "$run/set_subjects.txt")
+		echo "task \$SLURM_ARRAY_TASK_ID: image sets of \$subj on \$(hostname), \$(date)"
+		bash "$run/code/BashFiles/aseSweep.sh" --config "$run/config.json" --sweepDir "$sweepDir" \\
+		    --prepSets "\$subj"$sargs > "$run/logs/sets_\$subj.log" 2>&1
+		rc=\$?
+		echo "exit \$rc, \$(date)"
+		exit \$rc
+		EOF
+	fi
+
 	echo "Run folder: $run"
 	echo "Code: $branch @ $commit (snapshot of $repoDir)"
 	if [[ -n $dirty ]]; then
@@ -489,6 +532,7 @@ bash \"$run/code/BashFiles/$script\" --config \"$run/config.json\" --allSubjDir 
 	local limit="at most $maxc at once"; ((maxc == 0)) && limit="no limit on tasks at once"
 	local what="Subjects: $n; per subject"; [[ $kind == sweep ]] && what="Units: $n ($sweepDir); per unit"
 	echo "$what $cpus core(s), $mem, $time; $limit; account $account, partition $partition; mail $mail"
+	((nSets > 0)) && echo "Image sets first: $nSets subject(s), one task each ($scpus core(s), $smem, $stime); the units start after them"
 	if [[ $compiled == auto ]]; then
 		if ((needBuild == 1)); then echo "MATLAB: compiled; no build of this version yet: a compile job builds $bin first"
 		else echo "MATLAB: compiled build $bin"; fi
@@ -499,12 +543,19 @@ bash \"$run/code/BashFiles/$script\" --config \"$run/config.json\" --allSubjDir 
 	if ((dry == 1)); then
 		echo "Dry run: nothing submitted. To submit:"
 		((needBuild == 1)) && echo "  $SBATCH --parsable $run/compile.sbatch" && dep=" --dependency=afterok:<compile job> --kill-on-invalid-dep=yes"
+		((nSets > 0)) && echo "  $SBATCH --parsable $run/sets.sbatch" && dep=" --dependency=afterany:<sets array>"
 		echo "  $SBATCH --parsable$dep $run/prep_array.sbatch"
 		echo "  $SBATCH --parsable --dependency=afterany:<array job> $run/finish.sbatch"
 		return 0
 	fi
-	local cmp="" arr fin
-	if ((needBuild == 1)); then
+	local cmp="" arr fin sets=""
+	if ((nSets > 0)); then                            # sweeps have their build by now (waited for above)
+		sets=$("$SBATCH" --parsable "$run/sets.sbatch") || die "sbatch (image sets) failed"
+		sets=${sets%%;*}
+		# afterany: a subject whose sets task failed is prepared again by its units
+		arr=$("$SBATCH" --parsable --dependency=afterany:"$sets" "$run/prep_array.sbatch") \
+			|| die "sbatch (array) failed; image-sets array $sets is submitted"
+	elif ((needBuild == 1)); then
 		cmp=$("$SBATCH" --parsable "$run/compile.sbatch") || die "sbatch (compile job) failed"
 		cmp=${cmp%%;*}
 		arr=$("$SBATCH" --parsable --dependency=afterok:"$cmp" --kill-on-invalid-dep=yes "$run/prep_array.sbatch") \
@@ -514,11 +565,11 @@ bash \"$run/code/BashFiles/$script\" --config \"$run/config.json\" --allSubjDir 
 	fi
 	arr=${arr%%;*}
 	[[ -z $cmp ]] && cmp=$cmpDone                     # a sweep's build, made above while this command waited
-	{ [[ -n $cmp ]] && echo "compile=$cmp"; printf 'array=%s\nsubmitted=%s\n' "$arr" "$(date)"; } > "$run/jobs.txt"   # before the final job can start
+	{ [[ -n $cmp ]] && echo "compile=$cmp"; [[ -n $sets ]] && echo "sets=$sets"; printf 'array=%s\nsubmitted=%s\n' "$arr" "$(date)"; } > "$run/jobs.txt"   # before the final job can start
 	fin=$("$SBATCH" --parsable --dependency=afterany:"$arr" "$run/finish.sbatch") || die "sbatch (final job) failed; array $arr is submitted"
 	fin=${fin%%;*}
 	printf 'finish=%s\n' "$fin" >> "$run/jobs.txt"
-	echo "Submitted: ${cmp:+compile job $cmp, }array job $arr ($n tasks), final job $fin"
+	echo "Submitted: ${cmp:+compile job $cmp, }${sets:+image sets $sets ($nSets tasks), }array job $arr ($n tasks), final job $fin"
 	echo "Progress: bash BashFiles/aseSubmit.sh status $(basename "$run")"
 }
 
@@ -573,6 +624,11 @@ finish_sweep() {
 		if [[ -n $cmp ]]; then
 			cst=$("$SACCT" -X -n -P -j "$cmp" -o State 2>/dev/null | head -n 1); cst=${cst%% *}
 			echo "Compile job $cmp: ${cst:-unknown}$([[ ${cst:-} != COMPLETED ]] && echo " (the tasks did not run: see logs/compile.out)")"
+		fi
+		local sets; sets=$(sed -n 's/^sets=//p' "$run/jobs.txt" 2>/dev/null)
+		if [[ -n $sets ]]; then
+			echo "Image sets (array job $sets, $(wc -l < "$run/set_subjects.txt" | tr -d ' ') subjects):$("$SACCT" -X -n -P -j "$sets" -o State 2>/dev/null | awk '
+				{ s = $1; sub(/ .*/, "", s); n[s]++ } END { for (k in n) printf " %s %d", k, n[k] }')"
 		fi
 		echo "$nok unit(s) done, $nbad with subjects left or ended early, of $(wc -l < "$run/units.txt" | tr -d ' '). Sweep: $sweepDir"
 		if ((nbad > 0)); then

@@ -237,5 +237,118 @@ class TestEstimates(unittest.TestCase):
         self.assertIn("Subject fits left: 15; at 1m00s per subject (measured): about 15m00s", out)
 
 
+FAKE_BUILD = r"""#!/bin/bash
+# fake compiled build: sweepMotionDecide writes a "correct" decision row per subject of its list
+entry=$2; args=$3
+[[ $entry == sweepMotionDecide ]] || exit 0
+python3 - "$args" <<'PY'
+import json, sys
+a = json.load(open(sys.argv[1]))
+subs = [l.strip() for l in open(a["subjects"]) if l.strip()]
+with open(a["resultFile"], "w") as f:
+    f.write("subject\tok\tdecision\tapplied\tnExcluded\trepDropped\tnEchos\traw\tmatFile\tbaseFile\tmessage\n")
+    for s in subs:
+        f.write(f"{s}\t1\tcorrect\twsinc5\t0\t-\t2\tase_e1.nii,ase_e2.nii\tmat.1D\tbase.nii\t-\n")
+PY
+"""
+
+FAKE_AFNI = r"""#!/bin/bash
+# fake 3dAllineate / 3dTcat: makes the -prefix file, logs the call
+p=""; while [[ $# -gt 0 ]]; do [[ $1 == -prefix ]] && p=$2; shift; done
+touch "$p" && echo "$(basename "$0") $(basename "$(dirname "$PWD")")/$(basename "$PWD") $p" >> "$FAKE_AFNI_LOG"
+"""
+
+
+class TestPrepSets(unittest.TestCase):
+    """aseSweep.sh --prepSets <subject>: a subject's image sets and links for every unit, built once."""
+    def setUp(self):
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="asesweep_sets_"))
+        self.root = os.path.join(self.tmp, "ase")
+        bf = os.path.join(self.tmp, "repo", "BashFiles")
+        os.makedirs(bf)
+        shutil.copy(SWEEP, bf)
+        self.write("repo/BashFiles/aseFit.sh", STUB_FIT.replace("c1.lock", "u1.lock"))
+        self.write("bin/run_aseMatlab.sh", FAKE_BUILD, 0o755)
+        os.makedirs(os.path.join(self.tmp, "runtime"))
+        for t in ("3dAllineate", "3dTcat"):
+            self.write(f"afni/{t}", FAKE_AFNI, 0o755)
+        self.sweep = os.path.join(self.root, "sweeps", "p")
+        plan = "condition\ttag\tnSubjects\tfitOverrides\n"
+        for u in ("u1", "u2"):
+            plan += f"{u}\tsw-p-{u}\t2\t{{}}\n"
+            self.write(f"ase/sweeps/p/units/{u}.subjects", "sA\nsB\n")
+            self.write(f"ase/sweeps/p/units/{u}.motion", "motionThreshLow=0\n")
+            self.write(f"ase/sweeps/p/units/{u}.args", f"--tag\nsw-p-{u}\n")
+        self.write("ase/sweeps/p/plan.tsv", plan)
+        self.write("ase/sweeps/p/sweep.env", "name=p\nexpectedSecPerSubject=60\nunits=u1,u2\nmotion=1\n")
+        os.makedirs(os.path.join(self.sweep, "logs"))
+        for sub in ("sA", "sB"):
+            os.makedirs(os.path.join(self.root, sub, "session_ase", "fits"))
+        self.afniLog = os.path.join(self.tmp, "afni.log")
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("SLURM_")}
+        self.env.update(PATH=os.path.join(self.tmp, "afni") + os.pathsep + os.environ["PATH"],
+                        FAKE_AFNI_LOG=self.afniLog, SQUEUE="squeue_that_does_not_exist")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write(self, rel, text, mode=None):
+        p = os.path.join(self.tmp, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as f:
+            f.write(text)
+        if mode:
+            os.chmod(p, mode)
+
+    def run_sweep(self, *args):
+        r = subprocess.run([BASH, os.path.join(self.tmp, "repo", "BashFiles", "aseSweep.sh"), "--sweepDir", self.sweep,
+                            "--matlabCompiled", os.path.join(self.tmp, "bin"),
+                            "--matlabRuntime", os.path.join(self.tmp, "runtime"), *args],
+                           capture_output=True, text=True, env=self.env)
+        return r
+
+    def builds(self):
+        return open(self.afniLog).read().splitlines() if os.path.exists(self.afniLog) else []
+
+    def link(self, sub, unit, e=1):
+        return os.path.join(self.root, sub, "session_ase", "sweeps", "p", f"ase_e{e}_proc_sw-p-{unit}.nii.gz")
+
+    def test_sets_of_one_subject_then_units_only_fit(self):
+        r = self.run_sweep("--prepSets", "sA")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        b = self.builds()
+        self.assertEqual(len(b), 2, b)                                         # corrected set, 2 echoes, once
+        self.assertTrue(all("3dAllineate sA/session_ase" in x for x in b), b)
+        for u in ("u1", "u2"):                                                  # linked for both units
+            self.assertTrue(os.path.lexists(self.link("sA", u)) and os.path.exists(self.link("sA", u)))
+        self.assertFalse(os.path.lexists(self.link("sB", "u1")))
+        self.assertIn("sets sA: 2 unit(s) ready, 0 failed", r.stdout)
+        # the unit then builds only what is missing (sB), and fits both subjects
+        r = self.run_sweep("--only", "u1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        b = self.builds()
+        self.assertEqual(len(b), 4, b)
+        self.assertTrue(all("sB/session_ase" in x for x in b[2:]), b)
+        for sub in ("sA", "sB"):
+            self.assertTrue(os.path.exists(os.path.join(self.root, sub, "session_ase", "fits",
+                                                        "20261203_000000_sw-p-u1", "config_resolved.json")))
+        # again: u1 is fitted for sA (skipped), u2 still needs it, its set exists: nothing built
+        r = self.run_sweep("--prepSets", "sA")
+        self.assertIn("sets sA: 1 unit(s) ready", r.stdout)
+        self.assertEqual(len(self.builds()), 4)
+        self.assertEqual([f for f in os.listdir(os.path.join(self.sweep, "units")) if f.startswith(".sets_")], [])
+
+    def test_subject_not_in_the_sweep(self):
+        r = self.run_sweep("--prepSets", "zz")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("sets zz: 0 unit(s) ready, 0 failed", r.stdout)
+        self.assertEqual(self.builds(), [])
+
+    def test_needs_a_planned_sweep(self):
+        r = subprocess.run([BASH, SWEEP, "--prepSets", "sA", "--spec", "x.json"], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--prepSets needs --sweepDir", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

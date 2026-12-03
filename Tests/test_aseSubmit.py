@@ -85,7 +85,7 @@ STUB_SWEEP = r"""#!/bin/bash
 # stub aseSweep.sh: --spec ... --dryRun plans (sweep.env from the spec's test-only "units" field);
 # --sweepDir <d> --only <unit> runs a unit (units named bad* are left partial, exit 2);
 # --status <d> --collect collects. Every call is recorded in <allSubjDir>/calls.txt.
-spec=""; root=""; sdir=""; only=""; status=""; dry=0; collect=0
+spec=""; root=""; sdir=""; only=""; status=""; dry=0; collect=0; prep=""
 args=("$@")
 while [[ $# -gt 0 ]]; do
 	case $1 in
@@ -96,6 +96,7 @@ while [[ $# -gt 0 ]]; do
 		--status) status=$2; shift 2 ;;
 		--dryRun) dry=1; shift ;;
 		--collect) collect=1; shift ;;
+		--prepSets) prep=$2; shift 2 ;;
 		*) shift ;;
 	esac
 done
@@ -105,13 +106,16 @@ echo "sweep ${args[*]}" >> "$root/calls.txt"
 if [[ -n $spec ]]; then
 	name=$(sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' "$spec")
 	units=$(sed -n 's/.*"units": *"\([^"]*\)".*/\1/p' "$spec")
+	motion=$(sed -n 's/.*"motion": *\([01]\).*/\1/p' "$spec"); subs=$(sed -n 's/.*"subjects": *"\([^"]*\)".*/\1/p' "$spec")
 	[[ -n $only ]] && units=$only
 	sdir=$root/sweeps/$name; mkdir -p "$sdir/units"
-	printf 'name=%s\nunits=%s\nmotion=0\n' "$name" "$units" > "$sdir/sweep.env"
+	printf 'name=%s\nunits=%s\nmotion=%s\n' "$name" "$units" "${motion:-0}" > "$sdir/sweep.env"
+	for u in ${units//,/ }; do printf '%s\n' ${subs//,/ } > "$sdir/units/$u.subjects"; done
 	echo "condition  state  done"
 	echo "Dry run: sweep $name in $sdir"
 	exit 0
 fi
+if [[ -n $prep ]]; then exit 0; fi
 if [[ -n $status ]]; then
 	((collect == 1)) && echo "Metrics written: $sdir/metrics (metrics.csv, summary.csv, sweep_metrics.png)"
 	exit 0
@@ -183,6 +187,8 @@ class TestSubmit(unittest.TestCase):
         self.write("repo/BashFiles/aseSweep.sh", STUB_SWEEP)
         os.makedirs(os.path.join(self.repo, "calibration", "sweeps"))
         self.write("repo/calibration/sweeps/sw.json", '{"name": "sw", "units": "condA,condB,bad1"}\n')
+        self.write("repo/calibration/sweeps/swm.json",
+                   '{"name": "swm", "units": "u1,u2", "motion": 1, "subjects": "sA,sB,sC"}\n')
         self.mroot = os.path.join(self.tmp, "matlab", "26.1")
         os.makedirs(self.mroot)
         self.write("repo/CoreMatFiles/a.m", "% stub\n")
@@ -321,6 +327,7 @@ class TestSubmit(unittest.TestCase):
         self.assertIn(f"sweepDir={sweep}", self.read(os.path.join(run, "sweep.txt")))
         self.assertTrue(os.path.exists(os.path.join(run, "code", "calibration", "sweeps", "sw.json")))
         self.assertTrue(os.path.exists(os.path.join(run, "spec.json")))
+        self.assertFalse(os.path.exists(os.path.join(run, "sets.sbatch")))          # no motion: no image-sets stage
         arr = self.read(os.path.join(run, "prep_array.sbatch"))
         for line in ("--job-name=ase_sweep", "--array=1-3\n", "--mem=12G", "--time=0-03:00:00"):
             self.assertIn(line, arr)                                     # slurm.sweep defaults
@@ -378,6 +385,30 @@ class TestSubmit(unittest.TestCase):
         self.assertIn("are for sweeps", r.stderr)
         r = self.submit("fit", "--partition", "basic pubcpu", "--dryRun", rc=1)
         self.assertIn("comma-separated", r.stderr)
+
+    def test_sweep_motion_sets_stage(self):
+        spec = os.path.join(self.repo, "calibration", "sweeps", "swm.json")
+        r = self.submit("sweep", "--spec", spec)
+        run = self.run_dir(r)
+        self.assertEqual(self.read(os.path.join(run, "set_subjects.txt")).split(), ["sA", "sB", "sC"])
+        self.assertIn("Image sets first: 3 subject(s)", r.stdout)
+        sets = self.read(os.path.join(run, "sets.sbatch"))
+        self.assertIn("--array=1-3\n", sets)
+        self.assertIn("--job-name=ase_sets", sets)
+        calls = self.read(os.path.join(self.data, "calls.txt"))
+        for sub in ("sA", "sB", "sC"):
+            self.assertIn(f"--prepSets {sub}", calls)
+        jobs = self.read(os.path.join(run, "jobs.txt"))
+        setsId = re.search(r"sets=(\d+)", jobs).group(1)
+        sb = [l for l in self.read(self.env["FAKE_DB"] + ".calls").splitlines() if "prep_array.sbatch" in l]
+        self.assertIn(f"--dependency=afterany:{setsId}", sb[0])                    # the units wait for the sets
+        summ = self.read(os.path.join(run, "summary.txt"))
+        self.assertIn(f"Image sets (array job {setsId}, 3 subjects): COMPLETED 3", summ)
+        r = self.submit("status", os.path.basename(run))
+        self.assertIn(f"Image sets, array job {setsId} (3 subjects): COMPLETED 3", r.stdout)
+        r = self.submit("sweep", "--spec", spec, "--dryRun")
+        self.assertIn("sets.sbatch", r.stdout)
+        self.assertIn("--dependency=afterany:<sets array>", r.stdout)
 
     def test_sweep_no_wait(self):
         spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")

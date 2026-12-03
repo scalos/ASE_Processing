@@ -14,6 +14,9 @@
 #     one unit per SLURM task (aseSubmit.sh sweep), with --only <condition>. Units can then run at the
 #     same time: each subject's motion image set is built by one of them (a lock in the session's
 #     sweep folder; the others wait for it), and each unit starts its builds at a different subject.
+#   - --prepSets <subject> (with --sweepDir; motion sweeps): only the motion decisions, image sets and
+#     links of one subject, for every unit it still needs; no fitting. aseSubmit.sh runs it as one task per
+#     subject before the units, so the sets (minutes each) are built in parallel and the units only fit.
 #   - MATLAB steps (planning, motion decisions, collecting) run aseMatlab.m entries, with MATLAB or,
 #     with --matlabCompiled, a compiled build (BashFiles/aseCompile.sh; also passed to aseFit.sh).
 #   - Motion sweeps (a "motion" block in the spec): before fitting, each subject of a unit is decided
@@ -39,6 +42,7 @@ matlabBin=matlab
 matlabCompiled=""        # folder of a compiled build (aseCompile.sh): no MATLAB license used
 matlabRuntime=""         # MATLAB (or Runtime) root of that build's version
 plannedDir=""            # --sweepDir: run units of this planned sweep, without planning
+prepSubject=""           # --prepSets: only the image sets of this subject (no fitting)
 aseSubjDir=session_ase
 fitsSubdir=fits
 sweepRoot=sweeps
@@ -58,6 +62,8 @@ Options:
   --spec <file>          Sweep spec (see CoreMatFiles/aseSweepPlan.m; examples in calibration/sweeps/)
   --sweepDir <dir>       Instead of --spec: run units of the sweep already planned in <dir> (its
                          plan is not rewritten; --only selects units). Used by aseSubmit.sh sweep
+  --prepSets <subject>   With --sweepDir, motion sweeps: only this subject's motion decisions, image
+                         sets and links, for every unit (or --only units) it still needs; no fitting
   --allSubjDir <path>    Subjects folder (default: the spec's allSubjDir, then the config's)
   --only <c1,c2,...>     Run only these conditions (with --spec, also plan only these)
   --dryRun               Plan and print the progress table and time estimate; fit nothing
@@ -80,6 +86,7 @@ while [[ $# -gt 0 ]]; do
 	case $1 in
 		--spec)        need_arg "$@"; specFile=$2;   shift 2 ;;
 		--sweepDir)    need_arg "$@"; plannedDir=$2; shift 2 ;;
+		--prepSets)    need_arg "$@"; prepSubject=$2; shift 2 ;;
 		--matlabCompiled) need_arg "$@"; matlabCompiled=$2; shift 2 ;;
 		--matlabRuntime)  need_arg "$@"; matlabRuntime=$2;  shift 2 ;;
 		--allSubjDir)  need_arg "$@"; allSubjDir=$2; shift 2 ;;
@@ -97,6 +104,7 @@ while [[ $# -gt 0 ]]; do
 done
 if [[ -z $specFile && -z $statusOf && -z $plannedDir ]]; then usage; exit 1; fi
 [[ -n $specFile && -n $plannedDir ]] && { echo "Error: give --spec or --sweepDir, not both" >&2; exit 1; }
+[[ -n $prepSubject && -z $plannedDir ]] && { echo "Error: --prepSets needs --sweepDir (a planned sweep)" >&2; exit 1; }
 
 # ---------- helpers ----------
 now() { date +%s; }
@@ -347,20 +355,21 @@ ensure_set() {
 	rm -rf "$setLock"; setLock=""
 	return 0
 }
-# prep_motion <cond> <tag>: decisions for the subjects in units/<cond>.todo, then image links
+# prep_motion <cond> <tag> [<subject list> <result file>]: decisions for the subjects in the list
+# (default units/<cond>.todo), then their image sets and links
 prep_motion() {
-	local cond=$1 tag=$2 res="$sweepDir/units/$1.decisions.tsv" s sb t1 e
+	local cond=$1 tag=$2 todoF=${3:-$sweepDir/units/$1.todo} res=${4:-$sweepDir/units/$1.decisions.tsv} s sb t1 e
 	local subj ok decision applied nEx rep nE raws mat base msg kind
 	while IFS= read -r s; do                               # no stale links or frame use from earlier attempts
 		[[ -z $s ]] && continue
 		sb="$allSubjDir/$s/$aseSubjDir"
 		rm -f "$sb/sweeps/$name/ase_frame_use_$tag.1D" "$sb/sweeps/$name/ase_motion_decision_$tag.json" "$sb/sweeps/$name"/ase_e*_proc_"$tag".nii.gz
-	done < "$sweepDir/units/$cond.todo"
+	done < "$todoF"
 	rm -f "$res"
 	log "  $cond: motion decisions (MATLAB)"
-	matlab_entry sweepMotionDecide "$(json_obj allSubjDir "$allSubjDir" subjects "$sweepDir/units/$cond.todo" tag "$tag" \
+	matlab_entry sweepMotionDecide "$(json_obj allSubjDir "$allSubjDir" subjects "$todoF" tag "$tag" \
 		motionFile "$sweepDir/units/$cond.motion" resultFile "$res" aseSubjDir "$aseSubjDir" outDir "sweeps/$name")" >> "$unitLog" 2>&1
-	if [[ ! -s $res ]]; then log "  $cond: the motion decisions failed (see logs/$cond.log); no subject can be fitted"; return 1; fi
+	if [[ ! -s $res ]]; then log "  $cond: the motion decisions failed (see $(basename "$unitLog")); no subject can be fitted"; return 1; fi
 	# rows in an order that starts at a different subject for each unit (its line in plan.tsv), so units
 	# running at the same time build different subjects' image sets
 	local rows=() nR i0 j uIdx
@@ -376,7 +385,7 @@ prep_motion() {
 		kind=raw; [[ $decision == correct ]] && kind=corr
 		t1=$(now)
 		if ! ensure_set "$subj" "$kind" "$nE" "$raws" "$mat" "$base" "$applied"; then
-			log "  $cond: $subj: building the $kind image set failed (see logs/$cond.log)"; continue
+			log "  $cond: $subj: building the $kind image set failed (see $(basename "$unitLog"))"; continue
 		fi
 		sb="$allSubjDir/$subj/$aseSubjDir"
 		for ((e = 1; e <= nE; e++)); do
@@ -488,6 +497,33 @@ fi
 if ((dryRun == 1)); then
 	echo "Dry run: sweep $name in $sweepDir"
 	print_status
+	exit 0
+fi
+
+# ---------- image sets of one subject (--prepSets) ----------
+if [[ -n $prepSubject ]]; then
+	[[ $isMotion == 1 ]] || { echo "Sweep $name has no motion conditions: no image sets to build"; exit 0; }
+	setLock=""
+	trap '[[ -n $setLock ]] && rm -rf "$setLock"' EXIT
+	trap 'log "Interrupted"; exit 130' INT TERM
+	unitLog="$sweepDir/logs/sets_$prepSubject.log"
+	echo "===== $(date) image sets of $prepSubject =====" >> "$unitLog"
+	t0=$(now); nPrep=0; nFail=0
+	for cond in ${units//,/ }; do
+		tag=$(tag_of "$cond")
+		grep -qxF -- "$prepSubject" "$sweepDir/units/$cond.subjects" 2>/dev/null || continue
+		subject_done "$prepSubject" "$tag" && continue          # fitted already: needs nothing
+		tf="$sweepDir/units/.sets_${prepSubject}_$cond.todo"; rf="$sweepDir/units/.sets_${prepSubject}_$cond.tsv"
+		echo "$prepSubject" > "$tf"
+		if prep_motion "$cond" "$tag" "$tf" "$rf" && [[ -e $allSubjDir/$prepSubject/$aseSubjDir/sweeps/$name/ase_e1_proc_$tag.nii.gz ]]; then
+			nPrep=$((nPrep + 1))
+		else
+			nFail=$((nFail + 1))
+		fi
+		rm -f "$tf" "$rf"
+	done
+	log "  sets $prepSubject: $nPrep unit(s) ready, $nFail failed, in $(dur $(( $(now) - t0 )))"
+	((nFail == 0)) || exit 1
 	exit 0
 fi
 
