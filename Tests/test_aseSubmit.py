@@ -66,7 +66,8 @@ if [[ -n $arr ]]; then
 		echo "${id}_$i|$st|00:02:0$i|" >> "$db"; echo "${id}_$i.batch|$st||1.${i}G" >> "$db"
 	done
 else
-	SLURM_CPUS_PER_TASK=$cpus bash "$script" > /dev/null 2>&1
+	out=$(sed -n 's/^#SBATCH --output=//p' "$script"); [[ -n $out ]] || out=/dev/null
+	SLURM_CPUS_PER_TASK=$cpus bash "$script" > "$out" 2>&1
 	rc=$?; st=COMPLETED; ((rc != 0)) && st=FAILED
 	echo "$id|$st|00:00:05|" >> "$db"
 fi
@@ -270,20 +271,17 @@ class TestSubmit(unittest.TestCase):
     def test_sweep_run(self):
         spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
         sweep = os.path.join(self.data, "sweeps", "sw")
-        # no build yet: only the compile job is submitted, and the sweep is not planned
+        # no build yet: a dry run says it would compile first, and submits nothing
         r = self.submit("sweep", "--spec", spec, "--dryRun")
-        self.assertIn("Planning the sweep needs it", r.stdout)
+        self.assertIn("compiles first", r.stdout)
         self.assertFalse(os.path.exists(self.env["FAKE_DB"] + ".calls"))
-        r = self.submit("sweep", "--spec", spec)
-        self.assertIn("Submitted compile job", r.stdout)
-        first = self.run_dir(r)
-        self.assertNotIn("array=", self.read(os.path.join(first, "jobs.txt")))
-        self.assertFalse(os.path.exists(sweep))
-        r = self.submit("status", os.path.basename(first))
-        self.assertIn("only the build", r.stdout)
-        # with the build: planned here, one task per unit, then the final job collects
+        # one command: compile (waited for), plan, one task per unit, then the final job collects
         r = self.submit("sweep", "--spec", spec, "--", "--aseSubjDir", "session_ase", rc=0)
+        self.assertIn("waiting for it", r.stdout)
+        self.assertIn("Built: ", r.stdout)
+        self.assertIn("--wait", self.read(self.env["FAKE_DB"] + ".calls").splitlines()[0])
         run = self.run_dir(r)
+        self.assertRegex(self.read(os.path.join(run, "jobs.txt")), r"compile=\d+\narray=\d+")
         self.assertTrue(run.endswith("_sweep"))
         self.assertIn("Units: 3", r.stdout)
         self.assertEqual(self.read(os.path.join(run, "units.txt")).split(), ["condA", "condB", "bad1"])
@@ -322,7 +320,6 @@ class TestSubmit(unittest.TestCase):
 
     def test_sweep_only_nocollect_killed(self):
         spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
-        self.submit("sweep", "--spec", spec, "--only", "condB")              # compile job only
         r = self.submit("sweep", "--spec", spec, "--only", "condB,condA", "--noCollect", FAKE_SKIP_TASKS="2")
         run = self.run_dir(r)
         self.assertEqual(self.read(os.path.join(run, "units.txt")).split(), ["condB", "condA"])
@@ -344,6 +341,45 @@ class TestSubmit(unittest.TestCase):
         self.assertIn("is set by aseSubmit.sh", r.stderr)
         r = self.submit("fit", "--spec", spec, rc=1)
         self.assertIn("are for sweeps", r.stderr)
+        r = self.submit("fit", "--noWait", rc=1)
+        self.assertIn("are for sweeps", r.stderr)
+        r = self.submit("fit", "--partition", "basic pubcpu", "--dryRun", rc=1)
+        self.assertIn("comma-separated", r.stderr)
+
+    def test_sweep_no_wait(self):
+        spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
+        sweep = os.path.join(self.data, "sweeps", "sw")
+        r = self.submit("sweep", "--spec", spec, "--noWait")
+        self.assertIn("Submitted compile job", r.stdout)
+        first = self.run_dir(r)
+        self.assertNotIn("array=", self.read(os.path.join(first, "jobs.txt")))
+        self.assertNotIn("--wait", self.read(self.env["FAKE_DB"] + ".calls"))
+        self.assertFalse(os.path.exists(sweep))                            # not planned
+        r = self.submit("status", os.path.basename(first))
+        self.assertIn("only the build", r.stdout)
+        r = self.submit("sweep", "--spec", spec)                            # the build exists now
+        self.assertIn("Units: 3", r.stdout)
+        self.assertNotIn("Compiling first", r.stdout)
+
+    def test_sweep_compile_fails(self):
+        spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
+        r = self.submit("sweep", "--spec", spec, rc=1, FAKE_COMPILE_FAIL="1")
+        self.assertIn("made no build", r.stderr)
+        self.assertIn("stub mcc failed", r.stderr)                          # the end of the compile log
+        self.assertEqual(len(self.read(self.env["FAKE_DB"] + ".calls").splitlines()), 1)   # nothing else
+        self.assertFalse(os.path.exists(os.path.join(self.data, "sweeps", "sw")))
+
+    def test_partitions_and_pending_reasons(self):
+        r = self.submit("fit", "--subjects", "subjA,warnC", "--partition", "basic,pubcpu,rtx8000")
+        run = self.run_dir(r)
+        for f in ("prep_array.sbatch", "finish.sbatch", "compile.sbatch"):
+            self.assertIn("#SBATCH --partition=basic,pubcpu,rtx8000\n", self.read(os.path.join(run, f)))
+        self.assertIn("partition basic,pubcpu,rtx8000", r.stdout)
+        self.write("squeue", "#!/bin/bash\nprintf 'Resources|basic,pubcpu,rtx8000\\nResources|basic,pubcpu,rtx8000\\nPriority|basic,pubcpu,rtx8000\\n'\n")
+        os.chmod(os.path.join(self.tmp, "squeue"), 0o755)
+        r = self.submit("status", os.path.basename(run), SQUEUE=os.path.join(self.tmp, "squeue"))
+        self.assertIn("pending: 2 waiting for Resources (partition basic,pubcpu,rtx8000)", r.stdout)
+        self.assertIn("pending: 1 waiting for Priority", r.stdout)
 
     def test_status_follow(self):
         run = self.run_dir(self.submit("fit", "--subjects", "subjA"))
@@ -375,7 +411,6 @@ class TestSubmit(unittest.TestCase):
 
     def test_status_sweep_progress_before_summary(self):
         spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
-        self.submit("sweep", "--spec", spec)                                # compile job only
         run = self.run_dir(self.submit("sweep", "--spec", spec))
         os.remove(os.path.join(run, "summary.txt"))                        # as while the units run
         self.write("ase/sweeps/sw/sweep.log", "[t] Unit 1/1 condA: 2 of 23 fitted\n")

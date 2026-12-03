@@ -24,7 +24,8 @@
 # <sweep> --only <condition>, all the unit's subjects in one compiled fit process. Its final job writes the
 # sweep's manifest, collects the metrics (aseSweep.sh --status --collect) and writes summary.txt (per unit:
 # outcome, subjects fitted / left, time, memory). Submitting again fits only what is left. When the code
-# version has no compiled build yet, the first call submits only the compile job: run it again after.
+# version has no compiled build yet, the compile job runs first and this command waits for it (sbatch
+# --wait, a few minutes; --noWait: submit only the compile job, and run the command again after).
 #
 # Options (defaults from the config's "slurm" section, then these):
 #   --config <file>       config (default: BashFiles/ase_config.json of the snapshot); copied into the run
@@ -34,6 +35,12 @@
 #   --spec <file>         sweep: the sweep spec (calibration/sweeps/<name>.json)
 #   --only <c1,c2,...>    sweep: only these conditions
 #   --noCollect           sweep: the final job does not collect the metrics
+#   --noWait              sweep without a build: submit only the compile job instead of waiting for it
+#   --partition <p[,p2]>  partition(s) of the run's jobs (slurm.partition); with several, each job starts in
+#                         the first that can run it, e.g. basic,pubcpu or basic,pubcpu,rtx8000. MLSC etiquette:
+#                         CPU-only jobs generally on basic; on the GPU partitions (rtx6000, rtx8000, dgx-a100)
+#                         only with good reason and a look at the load, since their cores are what GPU jobs
+#                         need (about 3-16 per GPU)
 #   --cpus <n> --mem <m> --time <d-hh:mm:ss>   per subject (slurm.prep, slurm.fit) or unit (slurm.sweep)
 #   --compiled auto|no    auto (slurm.compiled): the MATLAB steps run as a compiled build (no license,
 #                         no limit on tasks at once); built by a compile job first if this version of
@@ -44,13 +51,14 @@
 #   --dryRun              make the run folder and print the sbatch commands; submit nothing
 # Everything after -- goes to asePreProcess.sh (e.g. -- --set motionQC=true --regenMotion) or aseFit.sh
 # (e.g. -- --tag init --fit writeRawMaps=true).
-# Test hooks: SBATCH, SACCT (commands used instead of sbatch / sacct).
+# Test hooks: SBATCH, SACCT, SQUEUE (commands used instead of sbatch / sacct / squeue).
 
 set -u
 scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repoDir="$(cd "$scriptDir/.." && pwd)"
 SBATCH=${SBATCH:-sbatch}
 SACCT=${SACCT:-sacct}
+SQUEUE=${SQUEUE:-squeue}
 
 usage() { awk 'NR > 1 && !/^#/ {exit} NR > 1 {sub(/^# ?/, ""); print}' "$0"; }   # the header comment
 # the run's list of tasks: units.txt (a sweep) or subjects.txt
@@ -92,6 +100,11 @@ show_status() {
 	"$SACCT" -X -n -P -j "$arr" -o JobID,State 2>/dev/null | awk -F'|' '
 		{ s = $2; sub(/ .*/, "", s); n[s]++ }
 		END { for (k in n) printf "  %-12s %d\n", k, n[k] }'
+	# why tasks are waiting (squeue: e.g. Resources = no free node, Priority = others first)
+	if command -v "$SQUEUE" > /dev/null 2>&1; then
+		"$SQUEUE" -h -j "$arr" -t PENDING -r -o '%r|%P' 2>/dev/null | awk -F'|' '
+			{ n[$1 " (partition " $2 ")"]++ } END { for (k in n) printf "  pending: %d waiting for %s\n", n[k], k }'
+	fi
 	echo "Final job: $(job_state "$fin")"
 	if [[ -e $run/summary.txt ]]; then echo; cat "$run/summary.txt"; return 0; fi
 	if [[ -e $run/sweep.txt ]]; then                # the sweep's own table: units' progress and end estimate
@@ -151,7 +164,7 @@ run_submit() {
 	[[ $kind == fit ]] && script=aseFit.sh && logName=fitASE_failures
 	[[ $kind == sweep ]] && script=aseSweep.sh
 	local config="" allSubjDir="" subjects="" retry="" cpus="" mem="" time="" maxc="" mail="" dry=0 compiled=""
-	local spec="" only="" collect=1
+	local spec="" only="" collect=1 noWait=0 partitionArg=""
 	local prepArgs=()
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
@@ -168,6 +181,8 @@ run_submit() {
 			--spec)          spec=$2; shift 2 ;;
 			--only)          only=$2; shift 2 ;;
 			--noCollect)     collect=0; shift ;;
+			--noWait)        noWait=1; shift ;;
+			--partition)     partitionArg=$2; shift 2 ;;
 			--dryRun)        dry=1; shift ;;
 			--)              shift; prepArgs=("$@"); break ;;
 			-h|--help)       usage; exit 0 ;;
@@ -188,7 +203,7 @@ run_submit() {
 		spec=$(cd "$(dirname "$spec")" && pwd)/$(basename "$spec")
 		[[ -z $subjects && -z $retry ]] || die "--subjects and --retry are not for sweeps: the spec lists the subjects, and a sweep submitted again fits only what is left"
 	else
-		[[ -z $spec && -z $only && $collect == 1 ]] || die "--spec, --only and --noCollect are for sweeps"
+		[[ -z $spec && -z $only && $collect == 1 && $noWait == 0 ]] || die "--spec, --only, --noCollect and --noWait are for sweeps"
 	fi
 
 	# ---- submitting needs SLURM: only the MLSC login node has it (a dry run works anywhere) ----
@@ -214,7 +229,8 @@ run_submit() {
 	allSubjDir=$(cd "$allSubjDir" && pwd)
 	local account partition runRoot license dataList
 	account=$(cfg "$cfgSrc" slurm.account);       [[ -n $account ]] || die "no slurm.account in $cfgSrc"
-	partition=$(cfg "$cfgSrc" slurm.partition basic)
+	partition=${partitionArg:-$(cfg "$cfgSrc" slurm.partition basic)}
+	[[ $partition =~ ^[A-Za-z0-9_.-]+(,[A-Za-z0-9_.-]+)*$ ]] || die "--partition: one or more partition names, comma-separated (got '$partition')"
 	runRoot=$(cfg "$cfgSrc" slurm.runRoot slurm)
 	license=$(cfg "$cfgSrc" slurm.matlabLicense matlab:1)
 	dataList=$(cfg "$cfgSrc" pipeline.dataList datalist_ase)
@@ -310,22 +326,34 @@ run_submit() {
 	fi
 
 	# ---- a sweep: plan it now (the compiled build, or MATLAB on this node), one task per unit ----
-	local sweepDir=""
+	local sweepDir="" cmpDone=""
 	if [[ $kind == sweep ]]; then
 		if ((needBuild == 1)); then
 			echo "Run folder: $run"
 			echo "MATLAB: compiled; no build of this version yet ($bin). Planning the sweep needs it."
 			if ((dry == 1)); then
-				echo "Dry run: nothing submitted. Submitting without --dryRun submits the compile job; then submit the sweep again."
+				echo "Dry run: nothing submitted. Submitting without --dryRun compiles first (a few minutes), then plans and submits."
 				return 0
 			fi
-			local cmp0
-			cmp0=$("$SBATCH" --parsable "$run/compile.sbatch") || die "sbatch (compile job) failed"
-			cmp0=${cmp0%%;*}
-			printf 'compile=%s\nsubmitted=%s\n' "$cmp0" "$(date)" > "$run/jobs.txt"
-			echo "Submitted compile job $cmp0 (a few minutes). Once it has completed (bash BashFiles/aseSubmit.sh status $(basename "$run")),"
-			echo "submit the sweep again with the same command."
-			return 0
+			if ((noWait == 1)); then
+				cmpDone=$("$SBATCH" --parsable "$run/compile.sbatch") || die "sbatch (compile job) failed"
+				cmpDone=${cmpDone%%;*}
+				printf 'compile=%s\nsubmitted=%s\n' "$cmpDone" "$(date)" > "$run/jobs.txt"
+				echo "Submitted compile job $cmpDone (a few minutes). Once it has completed (bash BashFiles/aseSubmit.sh status $(basename "$run")),"
+				echo "submit the sweep again with the same command."
+				return 0
+			fi
+			# wait for the build here (the array's size comes from the plan, and planning needs the build);
+			# the waiting process uses no CPU. Ctrl-C stops waiting; the compile job goes on.
+			echo "Compiling first: compile job submitted, waiting for it (a few minutes; Ctrl-C stops waiting, the job goes on)..."
+			cmpDone=$("$SBATCH" --parsable --wait "$run/compile.sbatch")
+			cmpDone=${cmpDone%%;*}; cmpDone=${cmpDone%%$'\n'*}
+			if [[ ! -x $bin/run_aseMatlab.sh ]]; then
+				[[ -e $run/logs/compile.out ]] && tail -n 20 "$run/logs/compile.out" >&2
+				die "the compile job${cmpDone:+ $cmpDone} made no build (log: $run/logs/compile.out); nothing else submitted"
+			fi
+			echo "Built: $bin${cmpDone:+ (compile job $cmpDone)}"
+			needBuild=0
 		fi
 		cp "$spec" "$run/spec.json"
 		local planCmd=(bash "$run/code/BashFiles/aseSweep.sh" --spec "$spec" --allSubjDir "$allSubjDir" --config "$run/config.json" --dryRun)
@@ -446,6 +474,7 @@ bash \"$run/code/BashFiles/$script\" --config \"$run/config.json\" --allSubjDir 
 		arr=$("$SBATCH" --parsable "$run/prep_array.sbatch") || die "sbatch (array) failed"
 	fi
 	arr=${arr%%;*}
+	[[ -z $cmp ]] && cmp=$cmpDone                     # a sweep's build, made above while this command waited
 	{ [[ -n $cmp ]] && echo "compile=$cmp"; printf 'array=%s\nsubmitted=%s\n' "$arr" "$(date)"; } > "$run/jobs.txt"   # before the final job can start
 	fin=$("$SBATCH" --parsable --dependency=afterany:"$arr" "$run/finish.sbatch") || die "sbatch (final job) failed; array $arr is submitted"
 	fin=${fin%%;*}

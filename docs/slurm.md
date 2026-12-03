@@ -11,7 +11,7 @@
 
 | key | default | meaning |
 |---|---|---|
-| `account`, `partition` | `yen`, `basic` | Slurm account and partition (`basic`: CPU nodes, 24 cores and 373 GB each) |
+| `account`, `partition` | `yen`, `basic` | Slurm account and partition(s) (`basic`: CPU nodes, 24 cores and 373 GB each); a comma list lets each job start in the first that can run it ([Partitions](#partitions)); `--partition` for one run |
 | `runRoot` | `slurm` | run folders go to `<allSubjDir>/<runRoot>/` |
 | `mailType` | `END` | mail from the final job: `END`, `FAIL`, `ALL` or `NONE` (`--mail` for one run) |
 | `compiled` | `auto` | `auto`: the MATLAB steps run as a compiled build (no license); `no`: MATLAB itself (`--compiled` for one run) |
@@ -92,7 +92,7 @@ bash BashFiles/aseSweep.sh --status <name>                                      
 A unit is one condition of the sweep, fitted for every subject of the spec ([calibration-sweep-plan.md](calibration-sweep-plan.md)). A run:
 
 1. **plans the sweep on the login node.** The run's code snapshot runs `aseSweep.sh --spec <file> --dryRun` with the compiled build (seconds, no MATLAB license): it writes the plan into `<allSubjDir>/sweeps/<name>/` as a local run would, and the run folder `<allSubjDir>/slurm/<timestamp>_sweep/` gets `units.txt` (one line per unit), `sweep.txt` (the sweep folder and spec), `spec.json` and `logs/plan.log`.
-   - **No build yet** for this version of the MATLAB code: the first call submits only the compile job and stops. Submit the same command again once it has completed (`aseSubmit.sh status` shows it).
+   - **No build yet** for this version of the MATLAB code: the command submits the compile job and waits for it (`sbatch --wait`, a few minutes; the waiting uses no CPU), then plans and submits. The array's size comes from the plan, and planning needs the build, so this is the one step that cannot be left to a SLURM dependency. If the compile fails, the end of `logs/compile.out` is shown and nothing else is submitted. Ctrl-C stops waiting (the compile job goes on: submit again once it has completed). `--noWait` submits only the compile job and stops, as before 2026-12-03.
    - With `--compiled no`, planning starts MATLAB on the login node.
 2. submits a **job array, one task per unit**: `aseSweep.sh --sweepDir <sweep> --only <unit>`, which fits all the unit's subjects in one compiled process. Its output goes to `logs/<unit>.log`; the sweep keeps its own logs and status files as before.
 3. submits a **final job** after every task: it writes the sweep's `manifest.tsv`, collects the metrics (`aseSweep.sh --status <sweep> --collect`, `logs/collect.log`; skipped with `--noCollect`), and writes `summary.txt` per unit (done, partial: subjects left, or ended early; fitted, left, time and memory from `sacct`).
@@ -108,6 +108,21 @@ A unit is one condition of the sweep, fitted for every subject of the spec ([cal
 **Expected time:** stage 1 (6 units, 23 subjects at about 1 min each) about 25–30 min plus the queue wait and the collection (about 15 min: pairwise comparison sets score the reference once per condition), instead of about 2.5 h one unit after another.
 
 Stage 3's `calibrateQuality` runs after the sweep, as before.
+
+## Partitions
+
+`--partition` (or `slurm.partition`) takes one partition or a comma list; with a list, SLURM starts each job in the first listed partition that can run it, so tasks spread over them when `basic` is busy:
+
+```bash
+bash BashFiles/aseSubmit.sh sweep --spec <spec> --partition basic,pubcpu
+bash BashFiles/aseSubmit.sh sweep --spec <spec> --partition basic,pubcpu,rtx8000   # GPU nodes' cores too: see below
+```
+
+From the MLSC guide (2026-12-03): `pubcpu` is the donated public node "leo" (48 cores, about 16 GB per core, no GPU). The GPU partitions (`rtx6000`, `rtx8000`, `dgx-a100`) also run CPU-only jobs, but the etiquette page asks to "generally, submit CPU-only jobs to the basic partition. If you have good reason to deviate from this guideline, adjust your usage to cluster load": GPU jobs need the cores next to each GPU (about 3 per GPU on rtx8000, 4 on rtx6000, 16 on dgx-a100), and CPU jobs holding them leave GPUs idle. The default therefore stays `basic`; adding partitions is a choice per run. Whether the `yen` account may use `pubcpu` is not stated: check with `sbatch --test-only -p pubcpu -A yen --wrap true`.
+
+To move tasks of a submitted run that are still pending: `scontrol update JobId=<array job> Partition=basic,pubcpu`.
+
+**Why tasks wait.** `aseSubmit.sh status` counts the pending tasks by SLURM's reason: `Resources` (no node with room: more partitions help), `Priority` (other jobs are ahead, e.g. by fairshare, which MLSC counts per group account: more partitions help only where those jobs are not queued), `Dependency` (waiting for the compile job or the array).
 
 ## Resources and timing
 
