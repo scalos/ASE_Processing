@@ -1,6 +1,6 @@
 # Running the pipeline on the MLSC cluster (SLURM)
 
-`BashFiles/aseSubmit.sh` runs preprocessing and fitting on the Martinos MLSC cluster, with one job per subject, so a cohort run takes about as long as its slowest subject plus the queue wait. Sweeps will follow the same pattern later. Cluster guide: https://it.martinos.org/mlsc-cluster/
+`BashFiles/aseSubmit.sh` runs preprocessing and fitting on the Martinos MLSC cluster, with one job per subject, so a cohort run takes about as long as its slowest subject plus the queue wait. Calibration sweeps run with one job per condition ([Sweeps](#sweeps)), so a sweep takes about as long as one condition over the cohort. Cluster guide: https://it.martinos.org/mlsc-cluster/
 
 ## Setup
 
@@ -22,6 +22,8 @@
 | `matlabLicense` | `matlab:1` | not compiled: `--license` of every job that runs MATLAB |
 | `prep.cpus`, `prep.mem`, `prep.time` | see below | per subject; `--cpus`, `--mem`, `--time` for one run |
 | `fit.cpus`, `fit.mem`, `fit.time` | 2, `12G`, 1 h | per subject, fitting (a full diagnostic fit peaked at 6.2 GB) |
+| `sweep.cpus`, `sweep.mem`, `sweep.time` | 2, `12G`, 3 h | per sweep unit (one condition, all its subjects one after another) |
+| `sweepFinish.cpus`, `sweepFinish.mem`, `sweepFinish.time` | 2, `16G`, 2 h | a sweep's final job, which collects the metrics (6 conditions of the cohort: 8 min) |
 | `finish.cpus`, `finish.mem`, `finish.time` | 1, `4G`, 30 min | the final job |
 | `compile.cpus`, `compile.mem`, `compile.time` | 2, `8G`, 30 min | the compile job |
 
@@ -76,6 +78,32 @@ Each subject's fit lands in its own `fits/<timestamp>[_<tag>]/` as usual; the ti
 
 `aseFit.sh` hands every MATLAB fit to `aseMatlab('fit', <jobs.json>)` (`CoreMatFiles/aseMatlab.m`), in one MATLAB session or one compiled process for all its subjects. Checked on bch046: the MATLAB and compiled fits gave byte-identical maps and ROI tables.
 
+## Sweeps
+
+```bash
+bash BashFiles/aseSubmit.sh sweep --spec calibration/sweeps/<name>.json --dryRun    # plan it, show the units and jobs
+bash BashFiles/aseSubmit.sh sweep --spec calibration/sweeps/<name>.json            # submit
+bash BashFiles/aseSubmit.sh sweep --spec calibration/sweeps/<name>.json --only correct,anlab --noCollect
+bash BashFiles/aseSubmit.sh status                                                 # the latest run
+bash BashFiles/aseSweep.sh --status <name>                                         # the sweep's own progress table
+```
+
+A unit is one condition of the sweep, fitted for every subject of the spec ([calibration-sweep-plan.md](calibration-sweep-plan.md)). A run:
+
+1. **plans the sweep on the login node.** The run's code snapshot runs `aseSweep.sh --spec <file> --dryRun` with the compiled build (seconds, no MATLAB license): it writes the plan into `<allSubjDir>/sweeps/<name>/` as a local run would, and the run folder `<allSubjDir>/slurm/<timestamp>_sweep/` gets `units.txt` (one line per unit), `sweep.txt` (the sweep folder and spec), `spec.json` and `logs/plan.log`.
+   - **No build yet** for this version of the MATLAB code: the first call submits only the compile job and stops. Submit the same command again once it has completed (`aseSubmit.sh status` shows it).
+   - With `--compiled no`, planning starts MATLAB on the login node.
+2. submits a **job array, one task per unit**: `aseSweep.sh --sweepDir <sweep> --only <unit>`, which fits all the unit's subjects in one compiled process. Its output goes to `logs/<unit>.log`; the sweep keeps its own logs and status files as before.
+3. submits a **final job** after every task: it writes the sweep's `manifest.tsv`, collects the metrics (`aseSweep.sh --status <sweep> --collect`, `logs/collect.log`; skipped with `--noCollect`), and writes `summary.txt` per unit (done, partial: subjects left, or ended early; fitted, left, time and memory from `sacct`).
+
+**Units at the same time.** In motion sweeps, every unit of a subject uses the same image set (corrected or raw), built once. A unit that needs a set another unit is building waits for it (a lock in the session's `sweeps/<name>/`; a lock older than 30 min is treated as left behind), and each unit starts at a different subject, so the cohort's sets are built in parallel. Checked on two copies of bch046: two units at once each built one subject's set and used the other's; with one subject, one unit waited for the other's build.
+
+**Again.** A sweep submitted again (same spec) fits only the subjects without a completed run of each unit, so it serves as the retry; units with nothing left end in seconds. `--subjects` and `--retry` are not used for sweeps. Options after `--` go to `aseSweep.sh` (e.g. `--aseSubjDir`); `--spec`, `--only`, `--dryRun` belong before it.
+
+**Expected time:** stage 1 (`s1-motion.json`, 16 units, 23 subjects at about 1 min each) about 25 min plus the queue wait and the collection, instead of about 6 h one unit after another.
+
+Stage 3's `calibrateQuality` runs after the sweep, as before.
+
 ## Resources and timing
 
 bch046 on a `basic` node, base rebuilt from the middle spin echo (stages 5–9), 2026-12-02:
@@ -122,6 +150,6 @@ Copies of bch046, bch044 and mdh198 in `ase_slurm_test/trial/`, plus one made-up
 
 ## Not yet
 
-- **Sweeps** on SLURM: one job per condition and subject.
+- **A first sweep on the cluster** (checked so far: planning, units at the same time, collection with MATLAB on a Mac; the SLURM side with a fake `sbatch`). Before stage 1: a `--dryRun`, then the cluster render of the sweep figure (`Scripts/sweepFigureCheck.m`).
 
 Tests: `python3 Tests/test_aseSubmit.py`, with a fake `sbatch`/`sacct` and a stub pipeline; no cluster needed.

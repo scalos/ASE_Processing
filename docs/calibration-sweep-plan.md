@@ -196,7 +196,7 @@ Several units can run at the same time if cores and MATLAB licences allow, becau
 
 ## Runbook (2026-12-02)
 
-What to run, in order, and what each stage decides for the next. The sweeps themselves are settled before running (section 7). Everything runs on the cluster, one sweep at a time; SLURM submission comes later, once this works.
+What to run, in order, and what each stage decides for the next. The sweeps themselves are settled before running (section 7). Everything runs on the cluster, one sweep at a time. Since 2026-12-03 a sweep can run on SLURM with one job per condition: `bash BashFiles/aseSubmit.sh sweep --spec <spec>` instead of `aseSweep.sh --spec <spec> --collect` ([slurm.md](slurm.md#sweeps)).
 
 **0. Preprocessing with the new base.** `baseSpinEcho = middle` is the config default, so the next run rebuilds every subject's `ase_base` from the middle spin echo and redoes registration, brain mask, motion, segmentations and quality masks (stages 5–9).
 
@@ -227,7 +227,7 @@ Results come to the Mac with `asepull sweeps/<name>/metrics` (or `asesync sweeps
 ## 7. Open decisions
 
 - Stage 1 grid (section 2).
-- How many units to run at once on the cluster: one at a time to start; decide after the first batch's measured times.
+- How many units to run at once on the cluster: on SLURM every unit at once by default (`slurm.maxConcurrent` 0, compiled MATLAB needs no license); `--maxConcurrent` limits it if the shared disk or the queue suffers. Revisit after the first sweep's measured times.
 - Clean-WM mask definition, and a more robust rule than p99 for zshimEcho (from the 2026-11-18 test run): at stage 3.
 - Calibration / validation split: at stage 3, after the Phase 0 QC.
 - Whether to move to the Martinos job service (waiting on the help desk).
@@ -243,3 +243,4 @@ Results come to the Mac with `asepull sweeps/<name>/metrics` (or `asesync sweeps
 | 2026-12-01 | stage 1 design | always correct, high rule off; sweep only the jump handling (`s1-motion.json`) |
 | 2026-12-02 | stage 1, first round | run on the cohort (base: frame 0); collected. Base changed to the middle spin echo after the motion presentation: stage 1 is rerun with it |
 | 2026-12-02 | ready to run | `dBCorr` residuals (step 8); `baseSpinEcho = middle` the default; runbook. Which sweeps to run: to be discussed |
+| 2026-12-03 | sweeps on SLURM | `aseSubmit.sh sweep`: planned on the login node, one task per unit, final job collects. `aseSweep.sh --sweepDir` runs planned units; units at the same time share each subject's image set under a lock. Not yet run on the cluster |

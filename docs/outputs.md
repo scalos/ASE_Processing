@@ -120,7 +120,7 @@ Each condition's fit runs are ordinary fit runs tagged `sw-<name>-<condition>` i
 | `units/<cond>.subjects`, `.args`, `.todo` | the unit's subjects, its `aseFit.sh` arguments, the subjects still to fit at its last start |
 | `units/<cond>.status` | `state` (running / done / partial), start and end (epoch s), seconds, subjects to do / fitted / failed, seconds per subject, `aseFit.sh` exit status |
 | `units/<cond>.lock/` | present while a runner works on the unit (`owner`: host, pid) |
-| `sweep.log` | the progress log: a line per unit and per fitted subject, with the estimated end of the unit and of the sweep |
+| `sweep.log` | the progress log: a line per unit and per fitted subject, with the estimated end of the unit and of the sweep (units run as SLURM tasks write their lines into it as they go) |
 | `logs/<cond>.log`, `logs/fitASE_failures_<cond>_<timestamp>.txt` | `aseFit.sh` output and failure log of each unit run |
 | `manifest.tsv` | written at the end of a run: per condition, state, subjects done, times, fitted / failed, seconds per subject, overrides |
 | `units/<cond>.motion`, `units/<cond>.decisions.tsv` | motion sweeps: the condition's resolved motion settings; each subject's decision at the last unit start |
