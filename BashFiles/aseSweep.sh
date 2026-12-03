@@ -23,6 +23,7 @@
 #     or raw image set (ase_eK_proc_sw-<sweep>-corr|raw.nii.gz, built once per subject with AFNI, as
 #     asePreProcess.sh stage 7 does). The session's own files are not touched.
 # Written for basic bash (no mapfile, no associative arrays, no external dependencies).
+# Test hook: SQUEUE (command used instead of squeue).
 
 scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repoDir="$(cd "$scriptDir/.." && pwd)"
@@ -41,6 +42,11 @@ plannedDir=""            # --sweepDir: run units of this planned sweep, without 
 aseSubjDir=session_ase
 fitsSubdir=fits
 sweepRoot=sweeps
+SQUEUE=${SQUEUE:-squeue}
+# this runner's SLURM job (an array task as <array job>_<task>), recorded with its locks and status
+slurmJob=""
+if [[ -n ${SLURM_ARRAY_JOB_ID:-} && -n ${SLURM_ARRAY_TASK_ID:-} ]]; then slurmJob=${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
+elif [[ -n ${SLURM_JOB_ID:-} ]]; then slurmJob=$SLURM_JOB_ID; fi
 
 usage() {
 cat <<EOF
@@ -153,6 +159,31 @@ matlab_entry() {
 	return $rc
 }
 
+# owner_state <file with host=, pid=, job=>: alive, dead or unknown. A recorded SLURM job is asked
+# about with squeue (works from any node); else the process, when it ran on this host; else unknown.
+owner_state() {
+	local f=$1 h p j out rc
+	[[ -e $f ]] || { echo dead; return; }
+	h=$(kv "$f" host); p=$(kv "$f" pid); j=$(kv "$f" job)
+	if [[ -n $j ]] && command -v "$SQUEUE" > /dev/null 2>&1; then
+		out=$("$SQUEUE" -h -j "$j" -o %T 2>&1); rc=$?
+		if ((rc == 0)); then
+			case $(echo $out) in
+				"") echo dead ;;                                    # no longer in the queue
+				PENDING*|RUNNING*|CONFIGURING*|COMPLETING*|SUSPENDED*|REQUEUE*|RESIZING*|SIGNALING*|STAGE_OUT*) echo alive ;;
+				*) echo dead ;;                                     # COMPLETED, FAILED, TIMEOUT, CANCELLED, OUT_OF_MEMORY, NODE_FAIL, ...
+			esac
+			return
+		fi
+		[[ $out == *"Invalid job id"* ]] && { echo dead; return; }   # purged from the controller
+	fi
+	if [[ -n $h && $h == "$(hostname)" && -n $p ]]; then
+		if kill -0 "$p" 2>/dev/null; then echo alive; else echo dead; fi
+		return
+	fi
+	echo unknown
+}
+
 # a completed run of this subject with this tag (config_resolved.json is written after the fit)
 subject_done() {
 	local d
@@ -200,8 +231,7 @@ print_status() {
 		st=$(kv "$sf" state); [[ -z $st ]] && st=pending
 		start=$(kv "$sf" start); end=$(kv "$sf" end); secs=$(kv "$sf" seconds)
 		if [[ $st == running ]]; then
-			local pid host; pid=$(kv "$sf" pid); host=$(kv "$sf" host)
-			if [[ $host == "$(hostname)" ]] && ! kill -0 "$pid" 2>/dev/null; then st=stopped; fi
+			[[ $(owner_state "$sf") == dead ]] && st=stopped
 			secs=$(( $(now) - start ))
 		fi
 		((todo == 0)) && [[ $st == pending ]] && st=done
@@ -419,21 +449,26 @@ for cond in "${unitList[@]}"; do
 	tag=$(tag_of "$cond")
 	ud="$sweepDir/units"; sf="$ud/$cond.status"
 
-	# lock: one runner per unit (a stale lock of a finished process on this host is taken over)
+	# lock: one runner per unit. A lock whose owner has ended is taken over: its SLURM job is no longer
+	# running (squeue, from any node), or its process on this host has ended
 	lock="$ud/$cond.lock"
 	if ! mkdir "$lock" 2>/dev/null; then
 		# a runner writes its owner file right after taking the lock: none after a short wait = stale
 		[[ -e $lock/owner ]] || sleep 2
-		lh=$(kv "$lock/owner" host); lp=$(kv "$lock/owner" pid)
-		if [[ ! -e $lock/owner ]] || { [[ $lh == "$(hostname)" ]] && ! kill -0 "$lp" 2>/dev/null; }; then
+		lh=$(kv "$lock/owner" host); lp=$(kv "$lock/owner" pid); lj=$(kv "$lock/owner" job)
+		lst=$(owner_state "$lock/owner")
+		if [[ $lst == dead ]]; then
 			rm -rf "$lock"; mkdir "$lock" || { log "Unit $cond: cannot take its lock; skipped"; continue; }
-			log "Unit $cond: stale lock removed${lp:+ (process $lp on $lh)}"
+			log "Unit $cond: stale lock removed (process $lp on $lh${lj:+, SLURM job $lj})"
+		elif [[ $lst == alive ]]; then
+			log "Unit $cond: already running (host $lh, process $lp${lj:+, SLURM job $lj}); skipped"; continue
 		else
-			log "Unit $cond: already running (host $lh, process $lp); skipped"; continue
+			log "Unit $cond: locked by process $lp on $lh, which cannot be checked from here; skipped. If it is not running, remove $lock"
+			continue
 		fi
 	fi
 	heldLock=$lock
-	printf 'host=%s\npid=%s\n' "$(hostname)" "$$" > "$lock/owner"
+	printf 'host=%s\npid=%s\njob=%s\n' "$(hostname)" "$$" "$slurmJob" > "$lock/owner"
 
 	todoFile="$ud/$cond.todo"; : > "$todoFile"; nTodo=0; nS=0
 	while IFS= read -r s; do
@@ -451,7 +486,7 @@ for cond in "${unitList[@]}"; do
 	later=$((totalTodo - nTodo))
 	t0=$(now)
 	log "Unit $k/$nU $cond: $nTodo of $nS subjects to fit (tag $tag); unit about $(dur $((nTodo * r))) (ends about $(clock $((t0 + nTodo * r)))); sweep ends about $(clock $((t0 + totalTodo * r)))"
-	printf 'state=running\nstart=%s\nhost=%s\npid=%s\ntodo=%s\n' "$t0" "$(hostname)" "$$" "$nTodo" > "$sf"
+	printf 'state=running\nstart=%s\nhost=%s\npid=%s\njob=%s\ntodo=%s\n' "$t0" "$(hostname)" "$$" "$slurmJob" "$nTodo" > "$sf"
 
 	unitLog="$sweepDir/logs/$cond.log"
 	echo "===== $(date) unit $cond =====" >> "$unitLog"

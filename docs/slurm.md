@@ -98,6 +98,8 @@ A unit is one condition of the sweep, fitted for every subject of the spec ([cal
 
 **Units at the same time.** In motion sweeps, every unit of a subject uses the same image set (corrected or raw), built once. A unit that needs a set another unit is building waits for it (a lock in the session's `sweeps/<name>/`; a lock older than 30 min is treated as left behind), and each unit starts at a different subject, so the cohort's sets are built in parallel. Checked on two copies of bch046: two units at once each built one subject's set and used the other's; with one subject, one unit waited for the other's build.
 
+**One runner per unit.** Each unit has a lock (`sweeps/<name>/units/<unit>.lock`) that records the runner's node, process and SLURM job. A unit whose lock is held is skipped, unless the holder has ended: its SLURM job is no longer running (`squeue`, which works from any node), or, without a job, its process on the same node has ended. A task killed outright (out of memory, node failure) therefore doesn't block the unit when the sweep is submitted again. When the holder can't be checked (no job recorded and another node, or SLURM not answering), the unit is skipped and the log names the lock to remove by hand. `aseSweep.sh --status` shows such units as `stopped`.
+
 **Again.** A sweep submitted again (same spec) fits only the subjects without a completed run of each unit, so it serves as the retry; units with nothing left end in seconds. `--subjects` and `--retry` are not used for sweeps. Options after `--` go to `aseSweep.sh` (e.g. `--aseSubjDir`); `--spec`, `--only`, `--dryRun` belong before it.
 
 **Expected time:** stage 1 (`s1-motion.json`, 16 units, 23 subjects at about 1 min each) about 25 min plus the queue wait and the collection, instead of about 6 h one unit after another.
@@ -152,4 +154,4 @@ Copies of bch046, bch044 and mdh198 in `ase_slurm_test/trial/`, plus one made-up
 
 - **A first sweep on the cluster** (checked so far: planning, units at the same time, collection with MATLAB on a Mac; the SLURM side with a fake `sbatch`). Before stage 1: a `--dryRun`, then the cluster render of the sweep figure (`Scripts/sweepFigureCheck.m`).
 
-Tests: `python3 Tests/test_aseSubmit.py`, with a fake `sbatch`/`sacct` and a stub pipeline; no cluster needed.
+Tests: `python3 Tests/test_aseSweepLock.py` (the unit lock, with a fake `squeue`) and `python3 Tests/test_aseSubmit.py`, with a fake `sbatch`/`sacct` and a stub pipeline; no cluster needed.
