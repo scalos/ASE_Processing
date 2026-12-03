@@ -82,6 +82,7 @@ Every setting lives in `BashFiles/ase_config.json`. Precedence: script defaults 
 | `minOverlapFrac` | 0.25 | minimum fraction of an ASE voxel inside a region for it to count as a member |
 | `writeOpts`, `overwriteOpts` | maps, coeffs, stats | what to write and what may be overwritten |
 | `writeRawMaps` | false | also write unclipped `_raw` maps |
+| `roiVoxelMedians` | true | the ROI table also gets the medians of the voxel maps (`OEF_med` …), even when no map is written (the voxel fits then run in memory); added 2026-12-03 |
 | `warnSegIssues`, `verbose` | true, true | |
 
 ## Fit: `quality` block (`Aux_Mat_Functions/qualityDefaults.m`)

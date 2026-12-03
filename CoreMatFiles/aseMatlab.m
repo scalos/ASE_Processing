@@ -17,6 +17,7 @@ function aseMatlab(entry, argsFile)
 %                 only, repo: aseSweep.sh passes repo, which a compiled build cannot find itself)
 %   sweepMotionDecide  aseSweepMotionDecide(allSubjDir, subjects, tag, motionFile, ...)
 %   sweepCollect  aseSweepCollect(sweep, ...); sweep (the sweep folder), then its options
+%   sweepSensitivity  aseSweepSensitivity(sweep, ...); a sensitivity sweep's tables and figures
 % Numeric lists are passed as row vectors and empty strings as 1x0 char (JSON loses both shapes).
     arguments
         entry (1,:) char
@@ -69,8 +70,12 @@ function aseMatlab(entry, argsFile)
             [sweep, A] = take(A, 'sweep');
             nv = namedargs2cell(A);
             aseSweepCollect(sweep, nv{:});
+        case 'sweepSensitivity'
+            [sweep, A] = take(A, 'sweep');
+            nv = namedargs2cell(A);
+            aseSweepSensitivity(sweep, nv{:});
         otherwise
-            error('aseMatlab: unknown entry "%s" (motionDecide, motionReport, motionCohort, fit, sweepPlan, sweepMotionDecide, sweepCollect).', entry);
+            error('aseMatlab: unknown entry "%s" (motionDecide, motionReport, motionCohort, fit, sweepPlan, sweepMotionDecide, sweepCollect, sweepSensitivity).', entry);
     end
 end
 

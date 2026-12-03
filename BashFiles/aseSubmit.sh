@@ -637,7 +637,7 @@ finish_sweep() {
 		if [[ ! -e $run/logs/collect.log ]]; then
 			echo "Metrics: not collected (--noCollect)"
 		elif grep -q "Metrics written:" "$run/logs/collect.log"; then
-			echo "Metrics: $sweepDir/metrics (metrics.csv, summary.csv, sweep_metrics.png)"
+			echo "Metrics: $(sed -n 's/.*Metrics written: //p' "$run/logs/collect.log" | tail -n 1)"
 		else
 			echo "Metrics: collecting failed (see logs/collect.log and the sweep's logs/collect.log)"
 		fi

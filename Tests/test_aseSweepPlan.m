@@ -89,6 +89,31 @@ function testTagClashAcrossSweeps(tc)
     plan(struct('name','aa-b','subjects',{{'x'}},'conditions',{{struct('name','d','fit',struct())}}));   % fine
 end
 
+function testSensitivityAxes(tc)
+    % two axes on the elements of an array setting (the rest of it from the config), every combination
+    s = struct('name','sens1', 'analysis','sensitivity', 'axes', {{struct('key','tCrit_buffer[1]','values',[3 6],'name','short'), ...
+        struct('key','tCrit_buffer[2]','values',[9 12],'name','long')}});
+    P = plan(s);
+    tc.verifyEqual({P.units.name}, {'short-3_long-9','short-6_long-9','short-3_long-12','short-6_long-12'});
+    tc.verifyEqual(P.units(2).overrides, '{"tCrit_buffer":[6,9]}');
+    env = fileread(fullfile('subj','sweeps','sens1','sweep.env'));
+    tc.verifyNotEmpty(strfind(env, 'analysis=sensitivity'));
+    tc.verifyNotEmpty(strfind(env, 'reference=short-3_long-12'));          % the config's [3, 12]
+    A = readtable(fullfile('subj','sweeps','sens1','axes.tsv'), 'FileType','text', 'Delimiter','\t', 'TextType','string');
+    tc.verifyEqual(A.short', [3 6 3 6]);  tc.verifyEqual(A.long', [9 9 12 12]);
+    % one axis on a scalar setting; an explicit reference
+    P = plan(struct('name','sens2', 'analysis','sensitivity', 'reference','StO2_max-0.7', ...
+        'axes', {{struct('key','StO2_max','values',[0.5 0.7])}}));
+    tc.verifyEqual({P.units.name}, {'StO2_max-0.5','StO2_max-0.7'});
+    tc.verifyNotEmpty(strfind(fileread(fullfile('subj','sweeps','sens2','sweep.env')), 'reference=StO2_max-0.7'));
+    % refused: axes without "analysis", with conditions, a bad key, no reference in the grid
+    tc.verifyError(@() plan(struct('name','sens3', 'axes', {{struct('key','StO2_max','values',0.5)}})), ?MException);
+    tc.verifyError(@() plan(struct('name','sens4', 'analysis','sensitivity', 'axes', {{struct('key','StO2_max','values',0.5)}}, ...
+        'conditions', {{struct('name','a','fit',struct())}})), ?MException);
+    tc.verifyError(@() plan(struct('name','sens5', 'analysis','sensitivity', 'axes', {{struct('key','tCrit_buffer[x]','values',3)}})), ?MException);
+    tc.verifyError(@() plan(struct('name','sens6', 'analysis','sensitivity', 'axes', {{struct('key','StO2_max','values',[0.5 0.7])}})), ?MException);
+end
+
 function testInvalidSpecs(tc)
     tc.verifyError(@() plan(struct('name','bad name','subjects',{{'x'}})), ?MException);
     tc.verifyError(@() plan(struct('name','t7','subjects',{{'x'}}, 'conditions', ...

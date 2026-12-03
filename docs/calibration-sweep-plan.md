@@ -87,6 +87,15 @@ Both are compared to the two-echo baseline on ROI values and coverage. They are 
 | ROIs with a finite OEF (coverage) | noise amplification (effective F² weight) |
 | | between-subject CV of ROI OEF |
 
+### Sensitivity sweeps and stage 2b (`tCrit_buffer`), 2026-12-03
+
+Some settings are not chosen by a contest against the reference but characterised: how much do the fitted values move when the setting moves? (`tCrit_buffer` now; later `StO2_max` and other fit parameters.) A residual cannot choose them fairly (a boundary that leaves the transition frames out always looks better), so a sensitivity sweep reads only the fitted values:
+
+- **Spec:** `"analysis": "sensitivity"` and `"axes"` (a fit setting, or one element of an array setting, `tCrit_buffer[1]`); every combination becomes a condition; the reference defaults to the configured value. Fits write only the ROI table (`writeOpts ["stats"]`, about 70 KB per run), with the ROI fit and the voxel median (`roiVoxelMedians`).
+- **Collection** (`aseSweepSensitivity.m`, by `aseSweep.sh --collect` and the SLURM final job): per region (WM, GM, BS, the cortical lobes) and parameter, the change against the reference (median and IQR across subjects, in units and %), in units of the cohort's between-subject SD, the local slope at the reference per unit of each axis, ROI coverage; figures: lines for one axis, heatmaps and slices for two (outputs.md).
+- **Stage 2b** (`s2b-tcrit.json`): both ends of `tCrit_buffer` over 3:1:12 ms, 100 conditions, after stage 2 (its `dBCorr`). Cost: about 0.15 GB on guasha; about 10 s per fit on a laptop with tables only, so roughly 5–10 min per condition on the cluster, about 30–45 min with ~35 tasks at once.
+- **Demo (local, 4 subjects: bch044, mdh198, mdh202, bch046; coarse grid 3/6/9/12 on both ends):** the long end matters, the short end hardly (it changes only vCBV and OEF, and mostly in the ROI fits): moving the long end from 12 to 3 ms raises OEF by about 6–9% and lowers vCBV by 6–10% (all regions), about 0.4–0.8% per ms at [3, 12]. `StO2_max` (0.5–0.75, 1D demo): OEF −10 to −12% at 0.75, vCBV +20%; at 0.8 no fit at all (t_crit 36 ms: the long regime starts beyond echo 1's τ, so R2 and R2′ cannot be separated).
+
 ### Stage 3: quality thresholds
 
 The diagnostic maps come from one fit per subject at the stage 1–2 choices (quality enabled with every diagnostic, `writeRawMaps = true`). Thresholds are then applied to the saved maps with `computeVoxelQuality` itself, with no refitting, so dense grids are cheap. This builds on `Scripts/calibrateQuality.m`. Its default segmentation is still the afni route's `anat_fs_aparc_aseg_al_ase`; with `anatSource = fsrecon` it should be `anat_fs_aparc_aseg_ase`.

@@ -467,8 +467,18 @@ prep_motion() {
 	return 0
 }
 
-# run_collect: metrics of every completed run (MATLAB)
+# run_collect: metrics of every completed run (MATLAB); a sensitivity sweep: its tables and figures
 run_collect() {
+	if [[ $(kv "$sweepDir/sweep.env" analysis) == sensitivity ]]; then
+		log "Collecting the sensitivity tables and figures (aseSweepSensitivity.m) into $sweepDir/sensitivity"
+		if matlab_entry sweepSensitivity "$(json_obj sweep "$sweepDir" aseSubjDir "$aseSubjDir" fitsSubdir "$fitsSubdir")" \
+			>> "$sweepDir/logs/collect.log" 2>&1; then
+			log "Metrics written: $sweepDir/sensitivity (values.csv, summary.csv, slopes.csv, sensitivity_*.png)"
+		else
+			log "Collecting the metrics failed: see $sweepDir/logs/collect.log"; return 1
+		fi
+		return 0
+	fi
 	log "Collecting metrics (aseSweepCollect.m) into $sweepDir/metrics"
 	if matlab_entry sweepCollect "$(json_obj sweep "$sweepDir" aseSubjDir "$aseSubjDir" fitsSubdir "$fitsSubdir")" \
 		>> "$sweepDir/logs/collect.log" 2>&1; then
