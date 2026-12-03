@@ -59,10 +59,11 @@ So the sweep builds both image sets once per subject. Then, per condition and su
 
 ### Stage 1b: anchor window (2026-12-03)
 
-Stage 1 settled what to do with the motion estimates (correct every subject, exclude nothing). The estimates themselves come from the anchor frames, the sweep frames with dTE ≤ `motionAnchorMaxDTE` (8 ms: 18 anchors, one every 5 frames), a window chosen on bch046 alone (motion-correction-plan.md, anchor check). A larger window samples motion more densely but reads more ASE contrast as motion; a smaller one reads less contrast but leaves long gaps (25 frames at 4 ms). `calibration/sweeps/s1b-anchors.json`: reference `correct` (8 ms), and 4, 13 and 17 ms, all correcting every subject and excluding nothing, so every condition is scored on all frames. Main metric: the repetition mismatch (alignment without the fit), since the images differ between windows; the residuals support it.
+Stage 1 settled what to do with the motion estimates (correct every subject, exclude nothing). The estimates themselves come from the anchor frames, the sweep frames with dTE ≤ `motionAnchorMaxDTE` (8 ms: 18 anchors, one every 5 frames), a window chosen on bch046 alone (motion-correction-plan.md, anchor check). A larger window samples motion more densely but reads more ASE contrast as motion; a smaller one reads less contrast but leaves long gaps (25 frames at 4 ms). `calibration/sweeps/s1b-anchors.json`: reference `correct` (8 ms), and 0, 4, 13 and 17 ms, all correcting every subject and excluding nothing, so every condition is scored on all frames. Main metric: the repetition mismatch (alignment without the fit), since the images differ between windows; the residuals support it.
 
 | window (ms) | anchors | largest gap (frames) |
 |---|---|---|
+| 0 | 2 (the spin echoes, frames 0 and 45) | 45; after frame 45 (the base, the last anchor) its transform is held, so repetition 2 and the z-shim block are not corrected: a straight-line drift across repetition 1 only, a lower bound between `noMC` and the other windows |
 | 4 | 10 | 25 |
 | **8 (default)** | **18** | **5** |
 | 13 | 28 | 5 |
