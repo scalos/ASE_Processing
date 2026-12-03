@@ -11,7 +11,7 @@
 
 | key | default | meaning |
 |---|---|---|
-| `account`, `partition` | `yen`, `basic` | Slurm account and partition(s) (`basic`: CPU nodes, 24 cores and 373 GB each); a comma list lets each job start in the first that can run it ([Partitions](#partitions)); `--partition` for one run |
+| `account`, `partition` | `yen`, `basic,pubcpu` | Slurm account and partition(s) (`basic`: CPU nodes, 24 cores and 373 GB each; `pubcpu`: the public CPU node leo, 48 cores, used when basic has no room); a comma list lets each job start in the first that can run it ([Partitions](#partitions)); `--partition` for one run |
 | `runRoot` | `slurm` | run folders go to `<allSubjDir>/<runRoot>/` |
 | `mailType` | `END` | mail from the final job: `END`, `FAIL`, `ALL` or `NONE` (`--mail` for one run) |
 | `compiled` | `auto` | `auto`: the MATLAB steps run as a compiled build (no license); `no`: MATLAB itself (`--compiled` for one run) |
@@ -118,7 +118,7 @@ bash BashFiles/aseSubmit.sh sweep --spec <spec> --partition basic,pubcpu
 bash BashFiles/aseSubmit.sh sweep --spec <spec> --partition basic,pubcpu,rtx8000   # GPU nodes' cores too: see below
 ```
 
-From the MLSC guide (2026-12-03): `pubcpu` is the donated public node "leo" (48 cores, about 16 GB per core, no GPU). The GPU partitions (`rtx6000`, `rtx8000`, `dgx-a100`) also run CPU-only jobs, but the etiquette page asks to "generally, submit CPU-only jobs to the basic partition. If you have good reason to deviate from this guideline, adjust your usage to cluster load": GPU jobs need the cores next to each GPU (about 3 per GPU on rtx8000, 4 on rtx6000, 16 on dgx-a100), and CPU jobs holding them leave GPUs idle. The default therefore stays `basic`; adding partitions is a choice per run. Whether the `yen` account may use `pubcpu` is not stated: check with `sbatch --test-only -p pubcpu -A yen --mem=1G --time=00:05:00 --wrap true` (MLSC refuses any job without memory and time; `--test-only` submits nothing and prints where and when it would start, or why it cannot).
+From the MLSC guide (2026-12-03): `pubcpu` is the donated public node "leo" (48 cores, about 16 GB per core, no GPU). The GPU partitions (`rtx6000`, `rtx8000`, `dgx-a100`) also run CPU-only jobs, but the etiquette page asks to "generally, submit CPU-only jobs to the basic partition. If you have good reason to deviate from this guideline, adjust your usage to cluster load": GPU jobs need the cores next to each GPU (about 3 per GPU on rtx8000, 4 on rtx6000, 16 on dgx-a100), and CPU jobs holding them leave GPUs idle. The default is therefore `basic,pubcpu` (since 2026-12-03); adding a GPU partition is a choice per run (`--partition basic,pubcpu,rtx8000`), and `--partition basic` keeps a run off `pubcpu`. The `yen` account may use `pubcpu` (checked 2026-12-03 with `sbatch --test-only -p pubcpu -A yen --mem=1G --time=00:05:00 --wrap true`: it would start on leo; MLSC refuses any job without memory and time, and `--test-only` submits nothing).
 
 To move tasks of a submitted run that are still pending: `scontrol update JobId=<array job> Partition=basic,pubcpu`.
 

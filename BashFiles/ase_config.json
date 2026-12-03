@@ -139,7 +139,7 @@
   },
   "slurm": {
     "account": "yen",
-    "partition": "basic",
+    "partition": "basic,pubcpu",
     "runRoot": "slurm",
     "mailType": "END",
     "compiled": "auto",
