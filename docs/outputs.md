@@ -155,8 +155,8 @@ A sweep with `"analysis": "sensitivity"` (aseSweepPlan.m) writes `axes.tsv` (eac
 | `values.csv` | subject, condition, axis values, region (WM, GM, BS, and the cortical lobes frontal, parietal, temporal, occipital, cingulate, insula: nVox-weighted means of their aparc parcels), param (OEF, R2P, vCBV, R2), summary (`roi`: ROI fit, `vox`: voxel median), value, paired change against the reference (`diff`, `rel`) |
 | `summary.csv` | per condition, region, param and summary: n, median value, median change (`medianDiff`, `medianRel`, `relP25`, `relP75`), `sdRef` (between-subject SD at the reference), `shiftSD` (median change / sdRef), `nFiniteOEF` |
 | `slopes.csv` | per axis: the local slope at the reference (other axes at the reference), per unit and in % of the reference value per unit, median over subjects |
-| `sensitivity_main.png`, `sensitivity_lobes.png` | one axis: change (%) against the setting per region and parameter, ROI fit and voxel median: median, IQR (dotted), each subject; reference dashed; × where no subject has a value |
-| `sensitivity_roi_*.png`, `sensitivity_vox_*.png`, `sensitivity_slices.png` | two axes: heatmaps of the median change (%) per region and parameter (one colour scale per parameter, the reference outlined, values in the cells), and the lines through the reference along each axis |
+| `sensitivity_main.png`, `sensitivity_lobes.png` | one axis: change against the setting in the parameter's units, per region and parameter, ROI fit and voxel median: median, IQR (dotted), each subject; the reference value in each panel; reference dashed; × where no subject has a value |
+| `sensitivity_roi_*.png`, `sensitivity_vox_*.png`, `sensitivity_slices.png` | two axes: heatmaps of the median change in the parameter's units per region and parameter (one colour scale per parameter, the reference outlined with its value above the panel, values in the cells), and the lines through the reference along each axis |
 
 ## Group statistics (`<outPath>/<timestamp>[_<fitTag>]/`, `aseGroupStats.sh`)
 

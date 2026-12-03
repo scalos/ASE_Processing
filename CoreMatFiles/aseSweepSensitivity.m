@@ -24,7 +24,8 @@ function S = aseSweepSensitivity(sweep, opts)
 %                the reference value per unit
 %   sensitivity_main.png, sensitivity_lobes.png (one axis: change vs the setting, ROI fit and voxel
 %   median; two axes: heatmaps per summary, sensitivity_<summary>_<regions>.png, and the slices
-%   through the reference, sensitivity_slices.png)
+%   through the reference, sensitivity_slices.png). Figures show absolute changes, in each
+%   parameter's units, with the reference value (median over subjects) in every panel.
 % opts: outDir, aseSubjDir, fitsSubdir, figure (true), verbose (true).
     arguments
         sweep (1,:) char
@@ -126,16 +127,16 @@ function S = aseSweepSensitivity(sweep, opts)
     if ~opts.figure, return, end
     main = 1:3;  lobes = 4:nR;
     if nA == 1
-        drawLines(V, Rl, X(:,1), axNames{1}, iRef, R, params, main, subj, env.name, ref, fullfile(opts.outDir, 'sensitivity_main.png'));
-        drawLines(V, Rl, X(:,1), axNames{1}, iRef, R, params, lobes, subj, env.name, ref, fullfile(opts.outDir, 'sensitivity_lobes.png'));
+        drawLines(V, D, X(:,1), axNames{1}, iRef, R, params, main, subj, env.name, ref, fullfile(opts.outDir, 'sensitivity_main.png'));
+        drawLines(V, D, X(:,1), axNames{1}, iRef, R, params, lobes, subj, env.name, ref, fullfile(opts.outDir, 'sensitivity_lobes.png'));
     elseif nA == 2
         for m = 1:2
-            drawHeat(Rl(:,:,:,:,m), X, axNames, iRef, R, params, main, sums{m}, env.name, ref, ...
+            drawHeat(D(:,:,:,:,m), V(:,:,:,:,m), X, axNames, iRef, R, params, main, sums{m}, env.name, ref, ...
                 fullfile(opts.outDir, sprintf('sensitivity_%s_main.png', sums{m})));
-            drawHeat(Rl(:,:,:,:,m), X, axNames, iRef, R, params, lobes, sums{m}, env.name, ref, ...
+            drawHeat(D(:,:,:,:,m), V(:,:,:,:,m), X, axNames, iRef, R, params, lobes, sums{m}, env.name, ref, ...
                 fullfile(opts.outDir, sprintf('sensitivity_%s_lobes.png', sums{m})));
         end
-        drawSlices(V, Rl, X, axNames, iRef, R, params, main, subj, env.name, ref, fullfile(opts.outDir, 'sensitivity_slices.png'));
+        drawSlices(V, D, X, axNames, iRef, R, params, main, subj, env.name, ref, fullfile(opts.outDir, 'sensitivity_slices.png'));
     else
         say('More than two axes: tables only (no figure).\n');
     end
@@ -214,12 +215,14 @@ function [f, H, W] = newFigure(W, H, titleText)
         'EdgeColor', 'none', 'HorizontalAlignment', 'center', 'FontSize', 13, 'Color', C.ink);
 end
 
-function labelsRowsCols(f, rowNames, colNames, x0, y0top, pw, ph, gapX, gapY, W)
-    % row and column labels as text in their own axes, at fixed positions
+function labelsRowsCols(f, rowNames, colNames, x0, y0top, pw, ph, gapX, gapY, W, hdr)
+    % row and column labels as text in their own axes, at fixed positions; column headers hdr px above
+    % the panels (default 12)
+    if nargin < 11, hdr = 12; end
     C = colors();
-    ax = axes(f, 'Units', 'pixels', 'Position', [0 0 W y0top + 30], 'XLim', [0 W], 'YLim', [0 y0top + 30], 'Visible', 'off');
+    ax = axes(f, 'Units', 'pixels', 'Position', [0 0 W y0top + hdr + 20], 'XLim', [0 W], 'YLim', [0 y0top + hdr + 20], 'Visible', 'off');
     for c = 1:numel(colNames)
-        text(ax, x0 + (c-1)*(pw + gapX) + pw/2, y0top + 12, colNames{c}, 'HorizontalAlignment', 'center', ...
+        text(ax, x0 + (c-1)*(pw + gapX) + pw/2, y0top + hdr, colNames{c}, 'HorizontalAlignment', 'center', ...
             'FontSize', 11, 'Color', C.ink, 'Interpreter', 'none');
     end
     for r = 1:numel(rowNames)
@@ -228,14 +231,14 @@ function labelsRowsCols(f, rowNames, colNames, x0, y0top, pw, ph, gapX, gapY, W)
     end
 end
 
-function drawLines(V, Rl, x, axName, iRef, R, params, regs, subj, name, ref, file)
+function drawLines(V, Dl, x, axName, iRef, R, params, regs, subj, name, ref, file)
     % one axis: per region (row) and parameter (column), the change against the reference (%) vs the
     % setting: ROI fit (blue) and voxel median (orange); median line, IQR band, each subject faint
     C = colors();
     [xs, o] = sort(x);  nR = numel(regs);  nP = numel(params);
     pw = 300;  ph = 190;  gapX = 70;  gapY = 60;  x0 = 140;  top = 120;
     W = x0 + nP*pw + (nP-1)*gapX + 40;  H = top + nR*ph + (nR-1)*gapY + 70;
-    f = newFigure(W, H, sprintf('Sensitivity sweep %s: change against %s (%%) vs %s; %d subject(s)', name, ref, axName, numel(subj)));
+    f = newFigure(W, H, sprintf('Sensitivity sweep %s: change against %s vs %s (parameter units); %d subject(s)', name, ref, axName, numel(subj)));
     kax = axes(f, 'Units', 'pixels', 'Position', [x0 H-90 W-x0-40 30], 'XLim', [0 1], 'YLim', [0 1], 'Visible', 'off');  hold(kax, 'on');
     keyItem(kax, 0.00, C.roi, 'ROI fit: median, IQR (dotted), subjects');
     keyItem(kax, 0.36, C.vox, 'voxel median: median, IQR (dotted), subjects');
@@ -249,23 +252,41 @@ function drawLines(V, Rl, x, axName, iRef, R, params, regs, subj, name, ref, fil
             ax = axes(f, 'Units', 'pixels', 'Position', [x0 + (p-1)*(pw + gapX), y0top - r*ph - (r-1)*gapY, pw, ph]);  hold(ax, 'on');
             yy = [];
             for m = [2 1]                                       % voxel median below, ROI fit on top
-                Y = 100 * squeeze(Rl(:, o, regs(r), p, m));  if isvector(Y), Y = reshape(Y, [], numel(xs)); end
+                Y = squeeze(Dl(:, o, regs(r), p, m));  if isvector(Y), Y = reshape(Y, [], numel(xs)); end
                 yy = [yy; Y(isfinite(Y))]; %#ok<AGROW>
                 col = C.roi;  if m == 2, col = C.vox; end
                 drawBand(ax, xs, Y, col);
             end
-            yy = [yy; 0];  pad = 0.08 * max(max(yy) - min(yy), 0.5);
+            yy = [yy; 0];  pad = 0.08 * (max(yy) - min(yy));  if pad == 0, pad = 1e-3; end
             set(ax, 'XLim', [min(xs) max(xs)] + [-0.03 0.03]*max(max(xs)-min(xs), eps), 'YLim', [min(yy)-pad, max(yy)+pad], ...
                 'TickDir', 'out', 'Box', 'off', 'FontSize', 9, 'XColor', C.ink2, 'YColor', C.ink2);
             plot(ax, ax.XLim, [0 0], '-', 'Color', C.ink2, 'LineWidth', 0.6);
             plot(ax, x(iRef)*[1 1], ax.YLim, '--', 'Color', C.ink2, 'LineWidth', 0.8);
             markNoValue(ax, xs, squeeze(V(:, o, regs(r), p, :)));
             if r == nR, xlabel(ax, axName, 'Interpreter', 'none'); end
-            if p == 1, ylabel(ax, 'change (%)'); end
+            if p == 1, ylabel(ax, 'change'); end
+            refNote(ax, V(:, iRef, regs(r), p, :));
         end
     end
-    labelsRowsCols(f, R(regs, 1), params, x0, y0top, pw, ph, gapX, gapY, W);
+    labelsRowsCols(f, R(regs, 1), withUnits(params), x0, y0top, pw, ph, gapX, gapY, W);
     print(f, file, '-dpng', '-r110');  close(f);
+end
+
+function c = withUnits(params)
+    u = struct('OEF', 'OEF (fraction)', 'R2P', 'R2'' (1/s)', 'vCBV', 'vCBV (fraction)', 'R2', 'R2 (1/s)');
+    c = cellfun(@(p) u.(p), params, 'UniformOutput', false);
+end
+
+function t = valueStr(v)
+    if ~isfinite(v), t = '-'; elseif abs(v) >= 1, t = sprintf('%.2f', v); else, t = sprintf('%.3f', v); end
+end
+
+function refNote(ax, Vr)
+    % the reference value (median over subjects) of each summary, in the panel's top-left corner
+    C = colors();
+    Vr = reshape(Vr, size(Vr, 1), []);
+    t = sprintf('reference: ROI fit %s, voxel median %s', valueStr(median(Vr(:,1), 'omitnan')), valueStr(median(Vr(:,end), 'omitnan')));
+    text(ax, ax.XLim(1), ax.YLim(2), [' ' t], 'FontSize', 7.5, 'Color', C.ink2, 'VerticalAlignment', 'top', 'Interpreter', 'none');
 end
 
 function markNoValue(ax, xs, Y)
@@ -299,22 +320,23 @@ function c = light(col)
     c = 0.35*col + 0.65;
 end
 
-function drawHeat(Rl, X, axNames, iRef, R, params, regs, summary, name, ref, file)
+function drawHeat(Dl, Vm, X, axNames, iRef, R, params, regs, summary, name, ref, file)
     % two axes: per region (row) and parameter (column), the median over subjects of the change
     % against the reference (%), one cell per grid point; the reference outlined; values written in
     % the cells. One colour scale per parameter (symmetric, blue = lower, red = higher).
     C = colors();
     xv = unique(X(:,1));  yv = unique(X(:,2));  nR = numel(regs);  nP = numel(params);
     cell_ = max(18, min(40, floor(300 / max(numel(xv), numel(yv)))));
-    pw = cell_*numel(xv);  ph = cell_*numel(yv);  gapX = 90;  gapY = 55;  x0 = 150;  top = 150;
+    pw = cell_*numel(xv);  ph = cell_*numel(yv);  gapX = 90;  gapY = 60;  x0 = 150;  top = 190;
     W = x0 + nP*pw + (nP-1)*gapX + 60;  H = top + nR*ph + (nR-1)*gapY + 80;
     lab = 'ROI fit';  if strcmp(summary, 'vox'), lab = 'voxel median'; end
-    f = newFigure(W, H, sprintf('Sensitivity sweep %s (%s): median change against %s (%%)', name, lab, ref));
+    f = newFigure(W, H, sprintf('Sensitivity sweep %s (%s): median change against %s (parameter units)', name, lab, ref));
     cmap = divergingMap(129);
     y0top = H - top;
     for p = 1:nP
-        Mx = 100 * squeeze(median(Rl(:, :, regs, p), 1, 'omitnan'));  if isvector(Mx), Mx = Mx(:); end
-        L = max([abs(Mx(isfinite(Mx))); 1]);              % this parameter's colour limit, at least 1%
+        Mx = squeeze(median(Dl(:, :, regs, p), 1, 'omitnan'));  if isvector(Mx), Mx = Mx(:); end
+        L = max([abs(Mx(isfinite(Mx))); eps]);            % this parameter's colour limit
+        fmt = sprintf('%%.%df', max(0, 1 - floor(log10(L))));   % 2 significant digits of the largest change
         for r = 1:nR
             Z = nan(numel(yv), numel(xv));
             for k = 1:size(X, 1)
@@ -330,7 +352,7 @@ function drawHeat(Rl, X, axNames, iRef, R, params, regs, summary, name, ref, fil
                 for i = 1:numel(yv), for j = 1:numel(xv)
                     if isfinite(Z(i,j))
                         tc = C.ink;  if abs(Z(i,j)) > 0.6*L, tc = [1 1 1]; end
-                        text(ax, j, i, sprintf('%.1f', Z(i,j)), 'HorizontalAlignment', 'center', 'FontSize', 7, 'Color', tc);
+                        text(ax, j, i, sprintf(fmt, Z(i,j)), 'HorizontalAlignment', 'center', 'FontSize', 7, 'Color', tc);
                     end
                 end, end
             end
@@ -344,17 +366,20 @@ function drawHeat(Rl, X, axNames, iRef, R, params, regs, summary, name, ref, fil
                 'FontSize', 8, 'XColor', C.ink2, 'YColor', C.ink2, 'Box', 'on');
             if r == nR, xlabel(ax, axNames{1}, 'Interpreter', 'none'); end
             if p == 1, ylabel(ax, axNames{2}, 'Interpreter', 'none'); end
+            rv = median(Vm(:, iRef, regs(r), p), 'omitnan');           % the reference value, above the panel
+            text(ax, 0.5, numel(yv) + 0.62, sprintf('reference %s', valueStr(rv)), 'FontSize', 8, 'Color', C.ink2, ...
+                'VerticalAlignment', 'bottom', 'Interpreter', 'none');
         end
         % this parameter's colour scale, above its column
-        cax = axes(f, 'Units', 'pixels', 'Position', [x0 + (p-1)*(pw + gapX), y0top + 38, pw, 10]);
+        cax = axes(f, 'Units', 'pixels', 'Position', [x0 + (p-1)*(pw + gapX), y0top + 42, pw, 10]);
         image(cax, 'XData', [-L L], 'YData', [0 1], 'CData', reshape(cmap, 1, [], 3));
         set(cax, 'XLim', [-L L], 'YLim', [0 1], 'YTick', [], 'TickDir', 'out', 'FontSize', 8, 'XColor', C.ink2, 'Box', 'off');
     end
-    labelsRowsCols(f, R(regs, 1), params, x0, y0top, pw, ph, gapX, gapY, W);
+    labelsRowsCols(f, R(regs, 1), withUnits(params), x0, y0top, pw, ph, gapX, gapY, W, 86);
     print(f, file, '-dpng', '-r110');  close(f);
 end
 
-function drawSlices(V, Rl, X, axNames, iRef, R, params, regs, subj, name, ref, file)
+function drawSlices(V, Dl, X, axNames, iRef, R, params, regs, subj, name, ref, file)
     % two axes: the line through the reference along each axis (the other at the reference), as in
     % the one-axis figure; rows: axis x region
     C = colors();
@@ -363,7 +388,7 @@ function drawSlices(V, Rl, X, axNames, iRef, R, params, regs, subj, name, ref, f
     nRow = numel(rowsR);
     pw = 300;  ph = 170;  gapX = 70;  gapY = 60;  x0 = 170;  top = 120;
     W = x0 + nP*pw + (nP-1)*gapX + 40;  H = top + nRow*ph + (nRow-1)*gapY + 70;
-    f = newFigure(W, H, sprintf('Sensitivity sweep %s: slices through %s, change (%%); %d subject(s)', name, ref, numel(subj)));
+    f = newFigure(W, H, sprintf('Sensitivity sweep %s: slices through %s, change (parameter units); %d subject(s)', name, ref, numel(subj)));
     kax = axes(f, 'Units', 'pixels', 'Position', [x0 H-90 W-x0-40 30], 'XLim', [0 1], 'YLim', [0 1], 'Visible', 'off');  hold(kax, 'on');
     keyItem(kax, 0.00, C.roi, 'ROI fit: median, IQR (dotted), subjects');
     keyItem(kax, 0.36, C.vox, 'voxel median: median, IQR (dotted), subjects');
@@ -378,22 +403,23 @@ function drawSlices(V, Rl, X, axNames, iRef, R, params, regs, subj, name, ref, f
             ax = axes(f, 'Units', 'pixels', 'Position', [x0 + (p-1)*(pw + gapX), y0top - k*ph - (k-1)*gapY, pw, ph]);  hold(ax, 'on');
             yy = [];
             for m = [2 1]
-                Y = 100 * squeeze(Rl(:, line, r, p, m));  if isvector(Y), Y = reshape(Y, [], numel(xs)); end
+                Y = squeeze(Dl(:, line, r, p, m));  if isvector(Y), Y = reshape(Y, [], numel(xs)); end
                 yy = [yy; Y(isfinite(Y))]; %#ok<AGROW>
                 col = C.roi;  if m == 2, col = C.vox; end
                 drawBand(ax, xs, Y, col);
             end
-            yy = [yy; 0];  pad = 0.08 * max(max(yy) - min(yy), 0.5);
+            yy = [yy; 0];  pad = 0.08 * (max(yy) - min(yy));  if pad == 0, pad = 1e-3; end
             set(ax, 'XLim', [min(xs) max(xs)] + [-0.03 0.03]*max(max(xs)-min(xs), eps), 'YLim', [min(yy)-pad, max(yy)+pad], ...
                 'TickDir', 'out', 'Box', 'off', 'FontSize', 9, 'XColor', C.ink2, 'YColor', C.ink2);
             plot(ax, ax.XLim, [0 0], '-', 'Color', C.ink2, 'LineWidth', 0.6);
             plot(ax, X(iRef, a)*[1 1], ax.YLim, '--', 'Color', C.ink2, 'LineWidth', 0.8);
             markNoValue(ax, xs, squeeze(V(:, line, r, p, :)));
             xlabel(ax, axNames{a}, 'Interpreter', 'none');
-            if p == 1, ylabel(ax, 'change (%)'); end
+            if p == 1, ylabel(ax, 'change'); end
+            refNote(ax, V(:, iRef, r, p, :));
         end
     end
-    labelsRowsCols(f, names, params, x0, y0top, pw, ph, gapX, gapY, W);
+    labelsRowsCols(f, names, withUnits(params), x0, y0top, pw, ph, gapX, gapY, W);
     print(f, file, '-dpng', '-r110');  close(f);
 end
 
