@@ -44,6 +44,8 @@ Defined per subject on the ASE grid (`aseSweepCollect.m`, `Aux_Mat_Functions/ase
 | `cortex` | cerebral cortex, labels 3, 42 and 1000–2999 (aparc) |
 | `gm` | cortex plus deep GM: 10, 11, 12, 13, 17, 18, 26, 28 (left thalamus, caudate, putamen, pallidum, hippocampus, amygdala, accumbens, ventral DC) and 49, 50, 51, 52, 53, 54, 58, 60 (right) |
 | `bs` | brainstem, label 16 |
+| `zshimOK` | brain voxels the quality mask's z-shim checks keep (`computeVoxelQuality` bits 6–8: Gz fit at the grid edge in either echo; echo 1 and echo 2 Gz differing by more than `zshimEcho_maxDiff`, 20 µT/m; more than `zshimFrac_max`, 30%, of the long frames with F < `zshim_Fmin`), from the reference run's per-echo z-shim maps (else the first run with them; a joint-Gz run's only as a last resort), so every condition of a subject is scored on the same voxels (since 2026-12-04; `addZshimRegions` in `aseSweepCollect.m`, option `zshimRegions`). The quality mask itself is off in stages 1–2: this region shows what scores would be where the mask would keep the voxels, without refitting |
+| `inferiorZshimOK` | `inferior` ∩ `zshimOK` |
 | `subject`, `roi` | not voxel regions: one value per run (frame counts), or a summary over the ROI table |
 
 The aparc+aseg in ASE space (`anat_fs_aparc_aseg_ase.nii.gz`) is on the 1 mm anatomical grid, so `wm`, `cortex`, `gm` and `bs` are taken where the label covers **at least half of the ASE voxel** (occupancy from `segToAseMembership`).
@@ -133,6 +135,9 @@ Per voxel, over the common frames of that regime (all echoes the run used): r = 
 ### `gzAvailable`
 Fraction of the region with a finite Gz for every echo the run used (`metricZshim.m`). Falls when too few z-shim moments survive the frame use (fewer than `zshim_minMoments`, 4).
 
+### `zshimPass` (since 2026-12-04)
+Fraction of the region in `zshimOK` (`metricZshim.m`): the share the quality mask's z-shim checks would keep. The same for every condition of a subject (one voxel set per subject). Context for stage 2: the cost of relying on the mask to remove voxels where the z-shim correction cannot be trusted.
+
 ### `OEF`, `R2P`, `vCBV`, `R2`: parameter values
 Voxel medians of the run's parameter maps per region (`metricValues.m`), as the fitter wrote them: values outside the physiological bounds are clipped to the bounds (`physBd_*`, `physBdClipVal` empty). R2 is not available with one echo. Compare: difference (in the parameter's unit; R2, R2′ in 1/s).
 
@@ -143,7 +148,7 @@ From the runs' ROI tables (`_ROI_Stats.csv`: each ROI's parameters from a **fit 
 |---|---|
 | `roiAbsDiff_OEF`, `roiAbsDiff_R2P`, `roiAbsDiff_vCBV` | median over ROIs of \|value − reference value\| |
 | `roiDiff_OEF` | median over ROIs of OEF − reference OEF (signed: a systematic shift) |
-| `roiFinite_OEF` | number of ROIs with a finite OEF |
+| `roiFinite_OEF` | number of ROIs with a finite OEF. **Counts OEF = 1** (the upper bound, where R2′ is large against vCBV) as finite: in stage 2 that hid most of the difference between conditions (`Scripts/zshimStage2Figures.m` counts valid ROIs, 0 < OEF < 1, separately) |
 | `roiLost_OEF` | ROIs with a finite OEF in the reference but not in this run |
 
 The reference condition itself gives 0 for the differences.
@@ -155,7 +160,7 @@ One panel per main metric: `residualLong` (brain, CSF border, inferior third), `
 | stage | decision metrics | context |
 |---|---|---|
 | 1, motion | `residualLong` / `residualShort` (brain, CSF border, inferior third), `repMismatch`, `gzEchoDiff` | frame use, parameter values, ROI changes, per-site medians |
-| 2, z-shim and fit model | residuals in the inferior third and susceptibility regions (needs the `dBCorr` residual, not yet built), ROI coverage (`roiFinite_OEF`) | parameter values, ROI changes; echo 1 alone and An & Lin 2003 as references |
+| 2, z-shim and fit model | residuals in the inferior third (all voxels and `inferiorZshimOK`), valid ROI OEF in susceptibility regions (`Scripts/zshimStage2Figures.m`) | `zshimInfo*`, `zshimPass`, `gzEchoDiff`, parameter values, ROI changes; echo 1 alone and An & Lin 2003 as references |
 | 3, quality thresholds | false exclusion in clean deep WM, selection bias (section 6) | flag rates per tissue, group and site; threshold spread |
 
 The between-subject spread of OEF is never used to choose a setting (OEF may differ with age and sex in the cohort).
