@@ -46,7 +46,10 @@ function [M, S] = aseSweepCollect(sweep, opts)
 %
 % opts: allSubjDir (with a sweep name), reference (condition; default the spec's "reference", else the
 % first condition), subjects, metrics (cell of function handles), outDir, aseSubjDir, fitsSubdir,
-% brainMaskName, xventName, asegName, common ('pairwise' or 'all'; see above), figure (true),
+% brainMaskName, xventName, asegName, common ('pairwise' or 'all'; see above), zshimRegions (true:
+% regions zshimOK and inferiorZshimOK, the voxels the quality mask's z-shim checks keep; addZshimRegions),
+% pathMap (["<from>", "<to>"]: rewrite the image and frame-use paths the runs recorded, e.g. the cluster's
+% allSubjDir to a local mirror of it), figure (true),
 % verbose (true), redraw (true: only redraw the
 % figure from an earlier metrics.csv in outDir, with the reference recorded next to it).
     arguments
@@ -63,6 +66,8 @@ function [M, S] = aseSweepCollect(sweep, opts)
         opts.xventName (1,:) char = 'anat_fs_xvent_mask_ase.nii.gz'
         opts.asegName (1,:) char = 'anat_fs_aparc_aseg_ase.nii.gz'
         opts.common (1,:) char = ''
+        opts.zshimRegions (1,1) logical = true
+        opts.pathMap string = strings(0,1)
         opts.figure (1,1) logical = true
         opts.redraw (1,1) logical = false
         opts.verbose (1,1) logical = true
@@ -118,7 +123,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
         t0 = tic;
         runs = {};
         for k = 1:numel(P.cond)
-            r = findRun(sd, opts.fitsSubdir, P.cond{k}, P.tag{k});
+            r = findRun(sd, opts.fitsSubdir, P.cond{k}, P.tag{k}, opts.pathMap);
             if isempty(r), miss(end+1,:) = {string(subj), string(P.cond{k})}; else, runs{end+1} = r; end %#ok<AGROW>
         end
         if isempty(runs), say('  %s: no completed run\n', subj); continue, end
@@ -129,6 +134,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
         end
         isRef = cellfun(@(r) strcmp(r.condition, ref), runs);
         ctx.ref = [];  if any(isRef), ctx.ref = runs{find(isRef, 1)}; end
+        if opts.zshimRegions, ctx = addZshimRegions(ctx, runs, isRef); end
         if strcmp(common, 'pairwise') && any(isRef)
             iRef = find(isRef, 1);
             refRun = loadRunData(runs{iRef}, ctx);
@@ -203,7 +209,7 @@ function n = spec_name(spec, sweepDir)
     if isfield(spec, 'name'), n = spec.name; else, [~, n] = fileparts(sweepDir); end
 end
 
-function r = findRun(sd, fitsSubdir, cond, tag)
+function r = findRun(sd, fitsSubdir, cond, tag, pathMap)
     r = [];
     d = dir(fullfile(sd, fitsSubdir, ['*_' tag]));
     d = d([d.isdir]);
@@ -213,8 +219,11 @@ function r = findRun(sd, fitsSubdir, cond, tag)
     dirr = fullfile(d(i).folder, d(i).name);
     cfg = jsondecode(fileread(fullfile(dirr, 'config_resolved.json')));
     man = jsondecode(fileread(fullfile(dirr, 'ase_fit_results_manifest.json')));
+    remap = @(p) p;
+    if numel(pathMap) == 2, remap = @(p) char(strrep(string(p), pathMap(1), pathMap(2))); end
     r = struct('condition', cond, 'tag', tag, 'dir', dirr, 'cfgFit', cfg.fit, 'manifest', man, ...
-        'aseFiles', {cellstr(string(man.sorted_ASE_Files))}, 'frameUseFile', char(string(cfg.frameUseFile)), ...
+        'aseFiles', {cellfun(remap, cellstr(string(man.sorted_ASE_Files)), 'UniformOutput', false)}, ...
+        'frameUseFile', remap(char(string(cfg.frameUseFile))), ...
         'use', [], 'long', [], 'short', [], 'decision', [], 'decisionFile', '', 'logS', {{}});
     dec = sweepSessionFile(sd, ['ase_motion_decision_' tag '.json']);
     if isempty(dec), dec = fullfile(sd, 'ase_motion_decision.json'); end
@@ -281,6 +290,35 @@ function ctx = subjectContext(subj, sd, runs, opts)
         if ~(isfield(r.cfgFit, 'dBCorr') && isequal(r.cfgFit.dBCorr, true)), continue, end
         [~, d] = zshimLogF(r, ctx);
         ctx.runDrop{k} = d;
+    end
+end
+
+function ctx = addZshimRegions(ctx, runs, isRef)
+    % regions zshimOK / inferiorZshimOK: the brain voxels the quality mask's z-shim checks would keep
+    % (computeVoxelQuality bits 6-8: Gz fit at the grid edge in any echo; echo 1 vs echo 2 Gz differing
+    % by more than zshimEcho_maxDiff; more than zshimFrac_max of the long frames with F < zshim_Fmin),
+    % from one run's per-echo z-shim maps (the reference's, else the first run that has them), so every
+    % condition is scored on the same voxels. Thresholds from that run's quality settings; a NaN input
+    % flags nothing, as in computeVoxelQuality. Nothing added when no run has the maps.
+    order = [find(isRef), find(~isRef)];
+    for k = order
+        r = runs{k};
+        G1 = readBrainMap(fullfile(r.dir, 'ase_fit_results_Gz_e1.nii'), ctx);
+        G2 = readBrainMap(fullfile(r.dir, 'ase_fit_results_Gz_e2.nii'), ctx);
+        E1 = readBrainMap(fullfile(r.dir, 'ase_fit_results_zshimEdge_e1.nii'), ctx);
+        E2 = readBrainMap(fullfile(r.dir, 'ase_fit_results_zshimEdge_e2.nii'), ctx);
+        FL = readBrainMap(fullfile(r.dir, 'ase_fit_results_zshimFracLow.nii'), ctx);
+        if any(cellfun(@isempty, {G1, G2, E1, E2, FL})), continue, end
+        % a joint-Gz run's edge maps come from the joint fit: use them only if no other run has maps
+        if isfile(fullfile(r.dir, 'ase_fit_results_GzJoint.nii')) && k ~= order(end), continue, end
+        q = struct();  if isfield(r.cfgFit, 'quality'), q = r.cfgFit.quality; end
+        maxDiff = 20;  if isfield(q, 'zshimEcho_maxDiff'), maxDiff = q.zshimEcho_maxDiff; end
+        fracMax = 0.3; if isfield(q, 'zshimFrac_max'), fracMax = q.zshimFrac_max; end
+        bad = E1(:,1) > 0 | E2(:,1) > 0 | abs(G1(:,1) - G2(:,1)) > maxDiff | FL(:,1) > fracMax;
+        ctx.regions.zshimOK = ~bad;
+        if isfield(ctx.regions, 'inferior'), ctx.regions.inferiorZshimOK = ctx.regions.inferior & ~bad; end
+        ctx.zshimRegionsFrom = r.condition;
+        return
     end
 end
 

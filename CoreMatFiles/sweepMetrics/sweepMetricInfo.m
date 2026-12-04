@@ -21,6 +21,7 @@ function I = sweepMetricInfo()
     'couplingShare',      'fraction',   'context',  'absolute',   'share of the anchors'' drift-free motion variation explained by dTE (partial R^2)'
     'couplingSpread',     'deg, mm, vox','context', 'absolute',   '|slope| x window: the systematic change across the anchors'' dTE range; _vox: combined, approximately, in voxels (rotations at 70 mm)'
     'gzAvailable',        'fraction',   'context',  'absolute',   'fraction of the region with a finite Gz for every echo'
+    'zshimPass',          'fraction',   'context',  'absolute',   'fraction of the region kept by the quality mask''s z-shim checks (bits 6-8: Gz at the grid edge, echo Gz differing by more than zshimEcho_maxDiff, too many long frames below zshim_Fmin), from the reference run''s per-echo maps; the regions zshimOK and inferiorZshimOK hold those voxels'
     'nExcluded',          'frames',     'context',  'absolute',   'frames excluded by the frame use of the run'
     'repsDropped',        'repetitions','context',  'absolute',   'repetitions dropped by the motion decision'
     'corrected',          '0/1',        'context',  'absolute',   '1 if the run used motion-corrected images'
