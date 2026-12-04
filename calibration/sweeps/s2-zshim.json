@@ -1,12 +1,15 @@
 {
   "name": "s2-zshim",
-  "description": "Stage 2 (z-shim correction), 2026-12-03. Reference: the current default, taken as optimal (dBCorr off). Candidates: dB (dBCorr on with the current z-shim defaults: F^2 weights, zshim_Fcut 0.1, Gz per echo); dB-joint (+ one Gz from both echoes); dB-drop (frames with F < zshim_Fmin 0.5 left out instead of F^2 weights); dB-fcut03 (zshim_Fcut 0.3). echo1 (echo 1 only) is a reference for the An's-lab comparison, not a candidate (its residual is not comparable). Motion: the sessions' own (stage 1 / 1b). Quality mask off (stage 3). Residuals of dBCorr runs are scored on the raw images with F put back; the voxel-frames a run leaves out are left out of its pair's scoring, which favours the variants that leave out more (dB-drop, dB-fcut03): read their residuals next to zshimInfo (precision kept), not alone.",
+  "description": "Stage 2 (z-shim correction), 2026-12-03. Reference: the current default, taken as optimal (dBCorr off). Candidates: dB (dBCorr on with the current z-shim defaults: F^2 weights, zshim_Fcut 0.1, Gz per echo); dB-joint (+ one Gz from both echoes); dB-drop (frames with F < zshim_Fmin 0.5 left out instead of F^2 weights); dB-fcut03 (zshim_Fcut 0.3). echo1 (echo 1 only) is a reference for the An's-lab comparison, not a candidate (its residual is not comparable). Motion: stage 1 (correct every subject, exclude nothing) with the anchor window chosen in stages 1b/1c (17 ms, decisions.md 2026-12-04): the sessions were preprocessed at 8 ms and not again, so this sweep registers the 17 ms anchors and builds the corrected set itself (corr-w17, once per subject, shared by every condition). Quality mask off (stage 3). Residuals of dBCorr runs are scored on the raw images with F put back; the voxel-frames a run leaves out are left out of its pair's scoring, which favours the variants that leave out more (dB-drop, dB-fcut03): read their residuals next to zshimInfo (precision kept), not alone.",
   "expectedSecPerSubject": 60,
   "reference": "noDB",
   "common": "pairwise",
   "aseFitArgs": ["--segNames", "anat_fs_aparc_aseg,anat_fs_wmparc,anat_fs_bstem,anat_fs_wmgmbs",
                  "--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt,%REPO%/calibration/luts/wmgmbs_lut.txt"],
-  "baseline": {"fit": {"quality": {"enabled": false, "zshimEstimate": true}}},
+  "baseline": {
+    "fit": {"quality": {"enabled": false, "zshimEstimate": true}},
+    "motion": {"motionAnchorMaxDTE": 17, "motionThreshLow": 0, "motionThreshHigh": 3, "motionJumpAction": "correct", "motionJumpThresh": 10}
+  },
   "conditions": [
     {"name": "noDB",      "fit": {"dBCorr": false}},
     {"name": "dB",        "fit": {"dBCorr": true}},

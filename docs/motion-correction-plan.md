@@ -5,7 +5,7 @@ Status: **implemented and merged (2026-11-30)**; `motionMode=anchors` is the def
 ## Design (agreed 2026-11-25 to 2026-11-30)
 
 ### Estimating motion
-- **Anchor frames.** Motion is estimated only on sweep frames with dTE ≤ `motionAnchorMaxDTE` (default 8 ms: 18 frames, one every 5 frames ≈ 19 s), each registered to frame 0 (`ase_base`). The window is a setting, so it can be narrowed to dTE = 0 alone.
+- **Anchor frames.** Motion is estimated only on sweep frames with dTE ≤ `motionAnchorMaxDTE` (default 17 ms since 2026-12-04: 36 frames, alternately 1 and 4 frames apart, 3.8 s and 15.2 s; 8 ms before: 18 frames, one every 5 frames ≈ 19 s; chosen by calibration stages 1b/1c), each registered to frame 0 (`ase_base`). The window is a setting, so it can be narrowed to dTE = 0 alone.
 - **Other frames** get transforms interpolated linearly (all 12 matrix entries) in acquisition order. Motion between two anchors is ignored: if it is large, the next anchor shows it; if it is small, it cannot be separated from the contrast-driven estimates anyway (known limitation, accepted).
 - **Z-shim block:** never used for motion; it holds the last anchor's transform. **Echo 2** always reuses echo 1's transforms.
 

@@ -20,7 +20,7 @@
     "motionMode": "anchors",
     "motionMatName": "ase_e1_mc_mat.aff12.1D",
     "motionApplyInterp": "wsinc5",
-    "motionAnchorMaxDTE": 8,
+    "motionAnchorMaxDTE": 17,
     "motionThreshLow": 0,
     "motionJumpRule": "displacement",
     "motionJumpThresh": 0.5,
