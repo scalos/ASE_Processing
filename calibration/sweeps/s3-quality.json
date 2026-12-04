@@ -1,10 +1,18 @@
 {
   "name": "s3-quality",
-  "description": "Stage 3 (quality thresholds), draft 2026-12-01: one diagnostic fit per subject at the stage 1 (motion) and stage 2 (dBCorr) choices, for calibrateQuality(rootDir, 'sweep', 's3-quality'): every quality diagnostic, raw maps, unnormalized imErr (An's-lab imErr < 30 set). Set dBCorr from stage 2 before running; the motion settings are taken from the sessions (stage 1's choice applied as the config default and preprocessing rerun), so this is a plain fit sweep.",
+  "description": "Stage 3 (quality thresholds), 2026-12-04: one diagnostic fit per subject and dBCorr setting, for calibrateQuality(rootDir, 'sweep', 's3-quality', 'splitFile', '<repo>/calibration/s3-split.tsv'): every quality diagnostic, raw maps, unnormalized imErr (An's-lab imErr < 30 set). Both dBCorr settings (calibration-plan.md decision 3, 2026-11-18; stage 2 on hold until this stage): noDB (the current default) and dB (per-echo Gz, the current z-shim defaults). The z-shim statistics come from the Gz estimates and are the same in both; the fit-based ones (vcbvZ, kZ, vein, r2pEcho, imErr) differ. Motion: stage 1 (correct every subject, exclude nothing) with the 17 ms anchor window (decisions.md 2026-12-04); the sessions are still at 8 ms, so the sweep builds its own corrected set (corr-w17), as s2-zshim did.",
   "expectedSecPerSubject": 60,
-  "baseline": {"fit": {"writeRawMaps": true, "normErr": false,
-                       "quality": {"enabled": true, "repNoise": true, "zshimEstimate": true, "fitExtensions": true}}},
+  "reference": "noDB",
+  "common": "pairwise",
+  "aseFitArgs": ["--segNames", "anat_fs_aparc_aseg,anat_fs_wmparc,anat_fs_bstem,anat_fs_wmgmbs",
+                 "--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt,%REPO%/calibration/luts/wmgmbs_lut.txt"],
+  "baseline": {
+    "fit": {"writeRawMaps": true, "normErr": false,
+            "quality": {"enabled": true, "repNoise": true, "zshimEstimate": true, "fitExtensions": true}},
+    "motion": {"motionAnchorMaxDTE": 17, "motionThreshLow": 0, "motionThreshHigh": 3, "motionJumpAction": "correct", "motionJumpThresh": 10}
+  },
   "conditions": [
-    {"name": "diag", "fit": {"dBCorr": false}}
+    {"name": "noDB", "fit": {"dBCorr": false}},
+    {"name": "dB",   "fit": {"dBCorr": true}}
   ]
 }

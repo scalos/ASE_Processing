@@ -48,6 +48,8 @@ function [M, S] = aseSweepCollect(sweep, opts)
 % first condition), subjects, metrics (cell of function handles), outDir, aseSubjDir, fitsSubdir,
 % brainMaskName, xventName, asegName, common ('pairwise' or 'all'; see above), zshimRegions (true:
 % regions zshimOK and inferiorZshimOK, the voxels the quality mask's z-shim checks keep; addZshimRegions),
+% zshimQuality (struct: zshimEcho_maxDiff, zshimFrac_max, useZshimEdge, useZshimEcho, useZshimFrac overriding
+% the run's quality settings for those regions, e.g. a threshold calibrated in stage 3),
 % pathMap (["<from>", "<to>"]: rewrite the image and frame-use paths the runs recorded, e.g. the cluster's
 % allSubjDir to a local mirror of it), figure (true),
 % verbose (true), redraw (true: only redraw the
@@ -67,6 +69,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
         opts.asegName (1,:) char = 'anat_fs_aparc_aseg_ase.nii.gz'
         opts.common (1,:) char = ''
         opts.zshimRegions (1,1) logical = true
+        opts.zshimQuality struct = struct()
         opts.pathMap string = strings(0,1)
         opts.figure (1,1) logical = true
         opts.redraw (1,1) logical = false
@@ -134,7 +137,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
         end
         isRef = cellfun(@(r) strcmp(r.condition, ref), runs);
         ctx.ref = [];  if any(isRef), ctx.ref = runs{find(isRef, 1)}; end
-        if opts.zshimRegions, ctx = addZshimRegions(ctx, runs, isRef); end
+        if opts.zshimRegions, ctx = addZshimRegions(ctx, runs, isRef, opts.zshimQuality); end
         if strcmp(common, 'pairwise') && any(isRef)
             iRef = find(isRef, 1);
             refRun = loadRunData(runs{iRef}, ctx);
@@ -293,13 +296,15 @@ function ctx = subjectContext(subj, sd, runs, opts)
     end
 end
 
-function ctx = addZshimRegions(ctx, runs, isRef)
+function ctx = addZshimRegions(ctx, runs, isRef, qOver)
     % regions zshimOK / inferiorZshimOK: the brain voxels the quality mask's z-shim checks would keep
     % (computeVoxelQuality bits 6-8: Gz fit at the grid edge in any echo; echo 1 vs echo 2 Gz differing
     % by more than zshimEcho_maxDiff; more than zshimFrac_max of the long frames with F < zshim_Fmin),
     % from one run's per-echo z-shim maps (the reference's, else the first run that has them), so every
-    % condition is scored on the same voxels. Thresholds from that run's quality settings; a NaN input
-    % flags nothing, as in computeVoxelQuality. Nothing added when no run has the maps.
+    % condition is scored on the same voxels. Thresholds from that run's quality settings, overridden by
+    % the fields of qOver (zshimEcho_maxDiff, zshimFrac_max, useZshimEdge / Echo / Frac; a check turned
+    % off flags nothing); a NaN input flags nothing, as in computeVoxelQuality. Nothing added when no run
+    % has the maps.
     order = [find(isRef), find(~isRef)];
     for k = order
         r = runs{k};
@@ -312,14 +317,21 @@ function ctx = addZshimRegions(ctx, runs, isRef)
         % a joint-Gz run's edge maps come from the joint fit: use them only if no other run has maps
         if isfile(fullfile(r.dir, 'ase_fit_results_GzJoint.nii')) && k ~= order(end), continue, end
         q = struct();  if isfield(r.cfgFit, 'quality'), q = r.cfgFit.quality; end
-        maxDiff = 20;  if isfield(q, 'zshimEcho_maxDiff'), maxDiff = q.zshimEcho_maxDiff; end
-        fracMax = 0.3; if isfield(q, 'zshimFrac_max'), fracMax = q.zshimFrac_max; end
-        bad = E1(:,1) > 0 | E2(:,1) > 0 | abs(G1(:,1) - G2(:,1)) > maxDiff | FL(:,1) > fracMax;
+        f = fieldnames(qOver);  for j = 1:numel(f), q.(f{j}) = qOver.(f{j}); end
+        get = @(n, d) qget(q, n, d);
+        bad = false(size(G1, 1), 1);
+        if get('useZshimEdge', true), bad = bad | E1(:,1) > 0 | E2(:,1) > 0; end
+        if get('useZshimEcho', true), bad = bad | abs(G1(:,1) - G2(:,1)) > get('zshimEcho_maxDiff', 20); end
+        if get('useZshimFrac', true), bad = bad | FL(:,1) > get('zshimFrac_max', 0.3); end
         ctx.regions.zshimOK = ~bad;
         if isfield(ctx.regions, 'inferior'), ctx.regions.inferiorZshimOK = ctx.regions.inferior & ~bad; end
         ctx.zshimRegionsFrom = r.condition;
         return
     end
+end
+
+function v = qget(q, name, default)
+    v = default;  if isfield(q, name), v = q.(name); end
 end
 
 function c = withCommon(ctx, idx)

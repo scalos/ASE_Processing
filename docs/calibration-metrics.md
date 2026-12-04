@@ -168,7 +168,7 @@ The between-subject spread of OEF is never used to choose a setting (OEF may dif
 ## 6. Stage 3: quality-threshold calibration (`Scripts/calibrateQuality.m`)
 Run on one diagnostic fit per subject (every quality diagnostic, `writeRawMaps = true`, `normErr = false`); nothing is refitted: thresholds are applied to the saved maps with `computeVoxelQuality` itself.
 
-**Tissues** (from the aparc+aseg occupancy on the ASE grid): `cleanDeepWM` (cerebral WM occupancy ≥ 0.9, eroded by a 3 × 3 × 3 cube, CSF fraction 0), `WM`, `cortex`, `deepGM`, `brain` (occupancy ≥ 0.5).
+**Tissues** (from the aparc+aseg occupancy on the ASE grid): `cleanDeepWM` (cerebral WM occupancy ≥ 0.9, eroded by a 3 × 3 × 3 cube, CSF fraction 0), `WM`, `cortex`, `deepGM`, `brain` (occupancy ≥ 0.5); since 2026-12-04 also `inferior` (brain voxels in the lowest third of the slices with brain), `suscCortex` (aparc inferior temporal, medial / lateral orbitofrontal, entorhinal, temporal pole, fusiform, parahippocampal) and `superiorCortex` (superior frontal, pre- / postcentral, superior parietal, paracentral, precuneus), occupancy ≥ 0.5. Only clean deep WM sets thresholds; the others show where flags fall.
 
 **Statistics** (one per criterion, per voxel; `distributions.csv` gives n, mean and percentiles p1–p99 per subject, run and tissue):
 
@@ -184,9 +184,9 @@ Run on one diagnostic fit per subject (every quality diagnostic, `writeRawMaps =
 | `r2pF`, `r2pRelDiff` | r2pEcho (9) | F statistic and relative difference of the per-echo R2′ |
 | `imErr` | An's lab filter | unnormalized Bessel-model RMS fitting error (raw signal units) |
 
-**Thresholds** (`thresholds.csv`): per criterion, the p99 of the statistic in clean deep WM (p1 for SNR), pooled over the calibration subjects (so about 1% of tissue that should be kept is excluded by each criterion alone), with the per-subject minimum / median / maximum and CV, and the leave-one-subject-out range.
+**Thresholds** (`thresholds.csv`, one row per criterion and percentile: `targetPct` 99 and `comparePcts`, default 95; column `setPct`): per criterion, the p99 of the statistic in clean deep WM (p1 for SNR), pooled over the calibration subjects (`splitFile` or `calibSubjects`; stage 3: `calibration/s3-split.tsv`) (so about 1% of tissue that should be kept is excluded by each criterion alone), with the per-subject minimum / median / maximum and CV, and the leave-one-subject-out range.
 
-**Flag rates** (`flagRates.csv`): fraction of each tissue flagged, per subject, run, threshold set and criterion, and `combined` (any criterion). Threshold sets: `runDefaults` (the run's own quality settings), `calibrated` (with the pooled thresholds of `calibrateFields`), any extra sets given, and `anlabImErr30`: An's lab's filter, a voxel kept only if `imErr` < 30 (no fit counts as excluded). The combined target: below 10% false exclusion in clean deep WM for every validation subject.
+**Flag rates** (`flagRates.csv`): fraction of each tissue flagged, per subject, run, threshold set and criterion, and `combined` (any criterion). Threshold sets: `runDefaults` (the run's own quality settings), `calibrated` (with the pooled thresholds of `calibrateFields`), `calibratedP95` (the same at p95), any extra sets given, and `anlabImErr30`: An's lab's filter, a voxel kept only if `imErr` < 30 (no fit counts as excluded). The combined target: below 10% false exclusion in clean deep WM for every validation subject.
 
 **Caveat on `anlabImErr30`:** An's lab computes their error on smoothed data (3 × 3 in-plane), which lowers it; on our unsmoothed data the same cut-off is stricter (bch046: 0.9% of clean deep WM but 33% of the brain excluded, against about 12% of ROI voxels for their own filter).
 

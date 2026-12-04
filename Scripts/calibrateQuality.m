@@ -14,18 +14,30 @@ function out = calibrateQuality(rootDir, opts)
 % Tissues, on the ASE grid (occupancy from segToAseMembership, aparc+aseg labels):
 %   cleanDeepWM : cerebral WM (2/41) occupancy >= 0.9, eroded by a 3x3x3 cube, CSF fraction 0
 %   WM, cortex, deepGM : occupancy >= 0.5;  brain : total brain occupancy >= 0.5
+%   inferior    : brain voxels in the lowest third of the slices that contain brain (as the sweeps'
+%                 region "inferior")
+%   suscCortex  : susceptibility cortex, occupancy >= 0.5 of aparc inferior temporal, medial and
+%                 lateral orbitofrontal, entorhinal, temporal pole, fusiform, parahippocampal
+%   superiorCortex : superior frontal, precentral, postcentral, superior parietal, paracentral,
+%                 precuneus (control for suscCortex)
+% Clean deep WM sets the thresholds; the other tissues show where the flags fall (the z-shim bits
+% matter in inferior / suscCortex, far from clean deep WM).
 %
 % Steps:
 %   1. per subject and run: distribution of each criterion's statistic, per tissue
 %   2. per run tag: threshold = p<targetPct> (p<100-targetPct> for SNR) of clean deep WM pooled
 %      over the calibration subjects, with the per-subject spread and the leave-one-subject-out
-%      range. The fields in calibrateFields form the "calibrated" threshold set.
+%      range. The fields in calibrateFields form the "calibrated" threshold set. The same at each
+%      percentile in comparePcts (default 95): rows in thresholds.csv and sets "calibratedP<pct>",
+%      since a high percentile can be set by a few voxels (bch046: zshimEcho p99 73 uT/m, p95 5.6).
 %   3. per subject, run and threshold set: fraction flagged by each criterion and combined,
 %      per tissue
 %
 % Subjects and roles come from the covariate table (default <rootDir>/cov_table_ase):
 %   healthy = group in healthyGroups;
-%   calib   = calibSubjects (default: every healthy subject, i.e. no hold-out; the summary says so);
+%   calib   = calibSubjects, or the subjects with role "calib" in splitFile (a table with columns
+%             subject and role, e.g. calibration/s3-split.tsv); default: every healthy subject, i.e.
+%             no hold-out (the summary says so);
 %   valid   = the other healthy subjects;  other = everyone else (reported, never used for thresholds).
 %
 % Threshold sets (step 3): "runDefaults" (each run's own quality block), "calibrated" (run block +
@@ -50,7 +62,9 @@ function out = calibrateQuality(rootDir, opts)
         opts.healthyGroups string = ["ctrl", "mdt"]
         opts.subjects string = strings(0,1)
         opts.calibSubjects string = strings(0,1)
+        opts.splitFile string = ""
         opts.targetPct (1,1) double {mustBeInRange(opts.targetPct, 50, 100)} = 99
+        opts.comparePcts double = 95
         opts.calibrateFields string = ["vcbvZ_max", "zshimEcho_maxDiff"]
         opts.sets struct = struct('name', {}, 'quality', {})
         opts.combinedTarget (1,1) double = 0.10
@@ -110,6 +124,12 @@ function out = calibrateQuality(rootDir, opts)
         group(tf) = string(cov.group(loc(tf)));
     end
     healthy = ismember(group, opts.healthyGroups);
+    if opts.splitFile ~= ""
+        assert(isempty(opts.calibSubjects), 'Give calibSubjects or splitFile, not both.');
+        sp = readtable(opts.splitFile, 'FileType', 'text', 'Delimiter', '\t', 'TextType', 'string', 'CommentStyle', '#');
+        opts.calibSubjects = sp.subject(sp.role == "calib");
+        assert(~isempty(opts.calibSubjects), 'No subject with role calib in %s', opts.splitFile);
+    end
     noHoldout = isempty(opts.calibSubjects);
     if noHoldout
         isCalib = healthy;
@@ -131,7 +151,7 @@ function out = calibrateQuality(rootDir, opts)
         'stat',  {'vcbvZ', 'zshimEcho', 'kZ', 'snrMin', 'veinRatio', 'zshimFrac', 'r2pRelDiff'}, ...
         'side',  {'upper', 'upper', 'upper', 'lower', 'upper', 'upper', 'upper'}, ...
         'field', {'vcbvZ_max', 'zshimEcho_maxDiff', 'quadSign_kZmin', 'snr_min', 'vein_relK', 'zshimFrac_max', ''});
-    tissues = ["cleanDeepWM", "WM", "cortex", "deepGM", "brain"];
+    tissues = ["cleanDeepWM", "WM", "cortex", "deepGM", "brain", "inferior", "suscCortex", "superiorCortex"];
     pcts = [1 5 50 90 95 99];
     nT = numel(opts.runTags);
 
@@ -193,12 +213,14 @@ function out = calibrateQuality(rootDir, opts)
          arrayfun(@(p) sprintf('p%g', p), pcts, 'UniformOutput', false)]);
 
     %% pass 2: thresholds per run tag (calibration subjects, clean deep WM)
-    pHi = opts.targetPct;  pLo = 100 - opts.targetPct;
+    allPcts = [opts.targetPct, opts.comparePcts(opts.comparePcts ~= opts.targetPct)];
     thrRows = {};
-    calibQ = cell(1, nT);
+    calibQ = cell(1, nT);  calibQcmp = cell(numel(allPcts) - 1, nT);
     for t = 1:nT
-        calibQ{t} = struct();
-        use = find(isCalib & ~cellfun(@isempty, cleanVals(:, t)));
+      use = find(isCalib & ~cellfun(@isempty, cleanVals(:, t)));
+      for ip = 1:numel(allPcts)
+        pHi = allPcts(ip);  pLo = 100 - pHi;
+        Q = struct();
         for c = 1:numel(crit)
             p = pHi;  if strcmp(crit(c).side, 'lower'), p = pLo; end
             vals = cellfun(@(z) z.(crit(c).stat), cleanVals(use, t), 'UniformOutput', false);
@@ -214,22 +236,27 @@ function out = calibrateQuality(rootDir, opts)
             cur = NaN;
             if ~isempty(crit(c).field) && ~isempty(qByTag{t}), cur = qByTag{t}.(crit(c).field); end
             applied = ~isempty(crit(c).field) && ismember(crit(c).field, opts.calibrateFields) && isfinite(pooled);
-            if applied, calibQ{t}.(crit(c).field) = round(pooled, 3, 'significant'); end
+            if applied, Q.(crit(c).field) = round(pooled, 3, 'significant'); end
             e = @(x) nanIfEmpty(x);                        % no calibration subjects: NaN, not []
             thrRows(end+1, :) = {opts.runTags(t), string(crit(c).name), string(crit(c).stat), string(crit(c).side), ...
                 p, pooled, numel(use), nVox, e(min(perSubj)), e(median(perSubj)), e(max(perSubj)), ...
-                e(std(perSubj) / mean(perSubj)), e(min(loso)), e(max(loso)), string(crit(c).field), cur, applied}; %#ok<AGROW>
+                e(std(perSubj) / mean(perSubj)), e(min(loso)), e(max(loso)), string(crit(c).field), cur, applied, pHi}; %#ok<AGROW>
         end
+        if ip == 1, calibQ{t} = Q; else, calibQcmp{ip-1, t} = Q; end
+      end
     end
     thrT = cell2table(thrRows, 'VariableNames', {'run', 'criterion', 'stat', 'side', 'pct', 'pooled', ...
         'nSubjects', 'nVox', 'perSubj_min', 'perSubj_median', 'perSubj_max', 'perSubj_cv', ...
-        'loso_min', 'loso_max', 'field', 'current', 'inCalibratedSet'});
+        'loso_min', 'loso_max', 'field', 'current', 'inCalibratedSet', 'setPct'});
 
     %% pass 3: flag rates per subject, run and threshold set
     flagRows = {};
     for t = 1:nT
         sets = [struct('name', "runDefaults", 'quality', struct()), ...
                 struct('name', "calibrated", 'quality', calibQ{t})];
+        for ip = 2:numel(allPcts)
+            sets(end+1) = struct('name', "calibratedP" + string(allPcts(ip)), 'quality', calibQcmp{ip-1, t}); %#ok<AGROW>
+        end
         for k = 1:numel(opts.sets)
             sets(end+1) = struct('name', string(opts.sets(k).name), 'quality', opts.sets(k).quality); %#ok<AGROW>
         end
@@ -290,7 +317,8 @@ function out = calibrateQuality(rootDir, opts)
     if v, fprintf('%s\nWritten to %s\n', txt, opts.outDir); end
 
     out = struct('subjects', subjT, 'distributions', distT, 'thresholds', thrT, ...
-                 'flagRates', flagT, 'calibratedQuality', {calibQ}, 'outDir', opts.outDir);
+                 'flagRates', flagT, 'calibratedQuality', {calibQ}, 'comparePctQuality', {calibQcmp}, ...
+                 'outDir', opts.outDir);
 end
 
 % ---------------------------------------------------------------------------------------------
@@ -372,6 +400,26 @@ function M = tissueMasks(segFile, aseInfo, csf)
     M.cortex = occ(:,:,:,2) >= 0.5;
     M.deepGM = occ(:,:,:,3) >= 0.5;
     M.brain  = sum(occ, 4) >= 0.5;
+    % inferior third of the slices with brain (slice index grows towards superior when T(3,3) >= 0)
+    k = find(squeeze(any(any(M.brain, 1), 2)));
+    M.inferior = false(sz);
+    if ~isempty(k)
+        third = (max(k) - min(k) + 1) / 3;
+        zz = repmat(reshape(1:sz(3), 1, 1, []), sz(1), sz(2), 1);
+        if aseInfo.Transform.T(3,3) >= 0, inf3 = zz < min(k) + third; else, inf3 = zz > max(k) - third; end
+        M.inferior = M.brain & inf3;
+    end
+    % susceptibility and superior cortex (aparc: lh 1000 + index, rh 2000 + index)
+    susc = [9 14 12 6 33 7 16];        % inferiortemporal, medial / lateral orbitofrontal, entorhinal, temporalpole, fusiform, parahippocampal
+    sup  = [28 24 22 29 17 25];        % superiorfrontal, precentral, postcentral, superiorparietal, paracentral, precuneus
+    cls2 = zeros(size(seg));
+    cls2(ismember(seg, [1000 + susc, 2000 + susc])) = 1;
+    cls2(ismember(seg, [1000 + sup, 2000 + sup])) = 2;
+    LUT2 = table((1:2).', ["suscCortex"; "superiorCortex"], 'VariableNames', {'code', 'name'});
+    Mem2 = segToAseMembership(cls2, LUT2, segInfo, aseInfo, "minFrac", 0);
+    occ2 = reshape(full(Mem2).', [sz 2]);
+    M.suscCortex = occ2(:,:,:,1) >= 0.5;
+    M.superiorCortex = occ2(:,:,:,2) >= 0.5;
 end
 
 function S = voxelStats(R, veinRef)
@@ -436,7 +484,7 @@ function txt = summaryText(subjT, thrT, flagT, opts, noHoldout)
         L(end+1) = "";  L(end+1) = "== run " + r + " ==";
         L(end+1) = sprintf("%-14s %6s %10s %10s %24s %20s", "criterion", "pct", "pooled", "current", ...
             "per-subject min/med/max", "leave-one-out range");
-        T = thrT(thrT.run == r, :);
+        T = thrT(thrT.run == r, :);  T = sortrows(T, {'criterion', 'setPct'}, {'ascend', 'descend'});
         for k = 1:height(T)
             mark = "";  if T.inCalibratedSet(k), mark = "  <- calibrated set"; end
             L(end+1) = sprintf("%-14s %6g %10.4g %10.4g %8.3g/%7.3g/%7.3g %9.4g - %-9.4g%s", T.criterion(k), ...
@@ -448,8 +496,20 @@ function txt = summaryText(subjT, thrT, flagT, opts, noHoldout)
         for st = unique(F.set, 'stable').'
             x = F.fracFlagged(F.set == st);
             if isempty(x), continue; end
-            L(end+1) = sprintf("set %-12s combined false exclusion in clean deep WM (%s, n=%d): median %.1f%%, max %.1f%%, %d over %.0f%%", ...
+            L(end+1) = sprintf("set %-14s combined false exclusion in clean deep WM (%s, n=%d): median %.1f%%, max %.1f%%, %d over %.0f%%", ...
                 st, evalRole, numel(x), 100*median(x), 100*max(x), nnz(x > opts.combinedTarget), 100*opts.combinedTarget); %#ok<AGROW>
+        end
+        % where the flags fall: combined and z-shim bits per tissue (median over the evaluated subjects)
+        G = flagT(flagT.run == r & flagT.role == evalRole, :);
+        tis = ["cleanDeepWM", "brain", "inferior", "suscCortex", "superiorCortex"];
+        crs = ["combined", "zshimEdge", "zshimEcho", "zshimFrac"];
+        crs = crs(ismember(crs, G.criterion));
+        L(end+1) = "flagged per tissue (" + evalRole + ", median %): set / criterion | " + strjoin(tis, " | ");
+        for st = unique(G.set, 'stable').'
+            for cr = crs
+                vals = arrayfun(@(tt) 100*median(G.fracFlagged(G.set == st & G.criterion == cr & G.tissue == tt)), tis);
+                L(end+1) = sprintf("  %-14s %-10s %s", st, cr, strjoin(compose("%6.1f", vals), "  ")); %#ok<AGROW>
+            end
         end
     end
     txt = strjoin(L, newline) + newline;
