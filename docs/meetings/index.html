@@ -107,16 +107,16 @@ table{font-size:13px}
 <article class="mtg" id="m-2026-12-04">
 <header class="band">
 <div class="wrap">
-<h1>Motion settled; the z-shim decision now waits on the quality thresholds</h1>
-<p class="lede">Since the 12/1 check-in, stage 1 of the calibration sweeps has fixed the motion settings: correct every subject, exclude no frames, and a 17 ms anchor window. Stage 2 showed that z-shim correction helps wherever the gradient estimate can be trusted, but echo 2's estimate fails in about half of the inferior third. That choice is on hold until stage 3 calibrates the quality mask, and stage 3 is running now.</p>
+<h1>Motion settled; quality thresholds calibrated; z-shim decision next</h1>
+<p class="lede">Since the 12/1 check-in, stage 1 of the calibration sweeps has fixed the motion settings: correct every subject, exclude no frames, and a 17 ms anchor window. Stage 2 showed that z-shim correction helps wherever the gradient estimate can be trusted, but echo 2's estimate fails in about half of the inferior third. That choice was put on hold for stage 3, which ran today: calibrated thresholds cut false exclusion in clean white matter from 31% to about 7%, and masking bad voxels brings ROI fits and voxel medians into agreement. Most of the inferior and susceptibility regions stay excluded, mainly because the fits fail there.</p>
 <div class="meta">ASE calibration sweeps, o2co2 ASE cohort (23 subjects) · changes and decisions 12/1–12/4 · branch <code>slurm-sweep</code></div>
 
 <div class="route" aria-label="Calibration stages">
 <div class="st"><i class="dot"></i><div class="tag">Decided 12/3</div><b>1 · Motion handling</b><span>Correct all, exclude nothing</span></div>
 <div class="st"><i class="dot"></i><div class="tag">Decided 12/4</div><b>1b/1c · Anchor window</b><span>8 → 17 ms</span></div>
 <div class="st hold"><i class="dot"></i><div class="tag">On hold</div><b>2 · Z-shim (dB)</b><span>Run and analysed; waits for stage 3</span></div>
-<div class="st run"><i class="dot"></i><div class="tag">Running now</div><b>3 · Quality thresholds</b><span>noDB + dB diagnostic fits</span></div>
-<div class="st hold"><i class="dot"></i><div class="tag">Next</div><b>2 again · rescore</b><span>At the calibrated threshold, no refit</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Calibrated 12/4</div><b>3 · Quality thresholds</b><span>vcbvZ 11, zshimEcho 10 µT/m (p99)</span></div>
+<div class="st run"><i class="dot"></i><div class="tag">Running now</div><b>2 again · rescore</b><span>At zshimEcho 10.3 µT/m, no refit</span></div>
 <div class="st hold"><i class="dot"></i><div class="tag">On hold</div><b>2b · tCrit buffer</b><span>Needs stage 2's dBCorr</span></div>
 </div>
 
@@ -124,13 +124,13 @@ table{font-size:13px}
 <div><strong>+7.9%</strong><small>Median residual without motion correction (worse in all 23 subjects)</small></div>
 <div><strong>17 ms</strong><small>Anchor window: 36 anchors, alternately 3.8 s and 15.2 s apart (was 19 s)</small></div>
 <div><strong>52%</strong><small>Of inferior-third voxels pass the z-shim checks (brain: 75%)</small></div>
-<div><strong>10 / 9</strong><small>Calibration / validation split of the 19 healthy subjects</small></div>
+<div><strong>31% → 7%</strong><small>False exclusion in clean deep WM, default vs calibrated thresholds (validation median)</small></div>
 </div>
 </div>
 </header>
 
 <nav class="scroll" aria-label="Sections">
-<a href="#d1204-decisions">Decisions</a><a href="#d1204-motion">Motion</a><a href="#d1204-zshim">Z-shim findings</a><a href="#d1204-stage3">Stage 3</a><a href="#d1204-questions">Questions to raise</a><a href="#d1204-infra">Infrastructure</a>
+<a href="#d1204-decisions">Decisions</a><a href="#d1204-motion">Motion</a><a href="#d1204-zshim">Z-shim findings</a><a href="#d1204-stage3">Stage 3 results</a><a href="#d1204-questions">Questions to raise</a><a href="#d1204-infra">Infrastructure</a>
 </nav>
 
 <section class="band panel" id="d1204-decisions">
@@ -190,40 +190,62 @@ table{font-size:13px}
 </section>
 
 <section class="band" id="d1204-stage3">
-<div class="wrap two">
+<div class="wrap">
+<h2>Stage 3: calibrated thresholds fix clean-WM over-exclusion, but the susceptibility regions are lost to failed fits</h2>
+<p class="meta" style="margin-bottom:14px">Run 12/4: 23 subjects × noDB / dB diagnostic fits (17 ms window); thresholds from the calibration half (10 healthy), evaluated on the validation half (9 healthy). Output: <code>sweeps/s3-quality/calibration/20261204_132619</code>.</p>
+<div class="two">
 <div>
-<h2>Stage 3 is running, with two changes to how thresholds are read</h2>
-<p>There is one diagnostic fit per subject for each of noDB and dB (17 ms window, every quality diagnostic). Thresholds are then applied to the saved maps without refitting, set at the p99 of clean deep WM in the calibration half and checked on the validation half and by leaving one subject out.</p>
-<h3>Changed because clean deep WM is far from the z-shim problem</h3>
+<h3>Thresholds (p99 of clean deep WM, calibration half)</h3>
+<div class="tbl"><table>
+<thead><tr><th>Check</th><th>Current</th><th>noDB</th><th>dB</th><th>Leave-one-out</th></tr></thead>
+<tbody>
+<tr><td>vcbvZ</td><td>3</td><td>11.3</td><td>12.1</td><td>10.9–11.6</td></tr>
+<tr><td>zshimEcho (µT/m)</td><td>20</td><td>10.3</td><td>10.3</td><td>8.7–11.1</td></tr>
+<tr><td>vein (not yet calibrated)</td><td>4</td><td>5.7</td><td>4.5</td><td>5.0–6.2</td></tr>
+</tbody></table></div>
+<h3>False exclusion in clean deep WM (validation, n = 9)</h3>
+<div class="tbl"><table>
+<thead><tr><th>Threshold set</th><th>Median</th><th>Max</th><th>Over 10%</th></tr></thead>
+<tbody>
+<tr><td>Current defaults</td><td>31%</td><td>74%</td><td>8 of 9</td></tr>
+<tr><td>Calibrated (p99)</td><td>6.6%</td><td>15%</td><td>1 of 9</td></tr>
+<tr><td>Calibrated at p95</td><td>13%</td><td>42%</td><td>5 of 9</td></tr>
+<tr><td>An &amp; Lin, imErr &lt; 30</td><td>3.5%</td><td>5.8%</td><td>0 of 9</td></tr>
+</tbody></table></div>
+<p style="font-size:14px;color:var(--mute)">noDB runs; dB within 0.5 points. Over 10%: mdh186 (15%, fewest clean-WM voxels, 565); bch017 at the line (9.8%).</p>
 <ul>
-<li><b>p95 reported next to p99:</b> a p99 can be set by a few voxels. On one test subject, a single 23-voxel cluster of failed echo-2 fits put the zshimEcho p99 at 73 µT/m, against 5.6 at p95.</li>
-<li><b>Flag rates in the inferior third and in susceptibility cortex</b> (superior cortex as control), next to clean deep WM.</li>
+<li><b>The vcbvZ placeholder of 3 caused most of the false exclusion:</b> it flagged 28% of clean WM by itself; calibrated, 0.6%.</li>
+<li><b>p99 over p95:</b> the pooled p99 is stable (leave-one-out within ±1 µT/m), even though a few subjects have heavy tails (per-subject zshimEcho p99 up to 189 µT/m). p95 is too strict.</li>
+<li><b>Vein is now the largest remaining clean-WM excluder</b> (3.6% median, up to 10%); its calibration is running now.</li>
 </ul>
-<p class="note">Early hint (one subject, older test runs, not a result): a z-shim threshold calibrated on clean deep WM (5.9 µT/m) would flag about 70% of susceptibility cortex.</p>
 </div>
 <div>
-<h3>After the sweep</h3>
-<div class="tbl">
-<table>
-<thead><tr><th>Step</th><th>What it gives</th></tr></thead>
+<h3>Where the calibrated mask excludes (median %, validation, noDB)</h3>
+<div class="tbl"><table>
+<thead><tr><th></th><th>Clean WM</th><th>Brain</th><th>Inferior third</th><th>Suscept. cortex</th><th>Superior cortex</th></tr></thead>
 <tbody>
-<tr><td>calibrateQuality</td><td>Thresholds (p99, p95), false-exclusion rate per subject, flag rates per tissue; target &lt; 10% combined in clean WM for every validation subject</td></tr>
-<tr><td>Rescore stage 2</td><td>Residuals and values on the voxels the calibrated z-shim threshold keeps; no refit</td></tr>
-<tr><td>Decide dBCorr</td><td>Then stage 2b (tCrit buffer sensitivity)</td></tr>
-</tbody>
-</table>
-</div>
-<h3>Split</h3>
-<div class="tbl">
-<table>
-<thead><tr><th></th><th>ctrl / mdt</th><th>bch / mdh</th><th>Mean age</th></tr></thead>
-<tbody>
-<tr><td>Calibration (10)</td><td>6 / 4</td><td>6 / 4</td><td>49</td></tr>
-<tr><td>Validation (9)</td><td>5 / 4</td><td>6 / 3</td><td>45</td></tr>
-</tbody>
-</table>
+<tr><td><b>Combined</b></td><td>6.6</td><td>36</td><td>66</td><td>82</td><td>27</td></tr>
+<tr><td>Implausible values</td><td>1.6</td><td>15</td><td>30</td><td>58</td><td>7</td></tr>
+<tr><td>Z-shim checks (each)</td><td>≤ 1.7</td><td>13–15</td><td>27–30</td><td>60–62</td><td>5–7</td></tr>
+<tr><td>vcbvZ</td><td>0.6</td><td>8</td><td>13</td><td>36</td><td>4</td></tr>
+<tr><td>Vein</td><td>3.6</td><td>12</td><td>24</td><td>23</td><td>4</td></tr>
+<tr><td>quadSign</td><td>0.2</td><td>9</td><td>25</td><td>15</td><td>3</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>The fits fail on their own in susceptibility cortex.</b> The implausible-value check flags 58% there regardless of the z-shim checks, and the three z-shim checks mostly flag the same voxels.</li>
+<li><b>dB barely changes coverage:</b> 83% vs 82% of susceptibility cortex excluded. It halves the vcbvZ flags there, but raises implausible and quadSign flags. So dBCorr changes values (R2′, vCBV lower) much more than it changes which voxels survive.</li>
+<li><b>About a third of the brain is excluded</b> even when calibrated, including 27% of superior cortex. That's worth discussing.</li>
+</ul>
 </div>
 </div>
+<h3>Excluding bad voxels brings ROI fits and voxel medians into agreement</h3>
+<figure><img src="figures/quality/s3_roi_vs_voxel_gap.png" alt="Gap between ROI fit and voxel median per subject, without and with the quality mask, for OEF, vCBV and R2 prime"><figcaption>Gap between each ROI's fit and the median of its voxels (median over ROIs), per subject: no quality mask (stage 2 runs) vs mask on (stage 3 runs). With the mask, both use only the kept voxels. The gap shrinks in all 23 subjects for OEF, vCBV and R2′ (OEF 2.4 → 0.7 points without z-shim correction); R2 doesn't change (0.46 → 0.50 s⁻¹). The OEF outlier (about 10 points without the mask) is mdh186, also the one subject over the false-exclusion target. Caveat: these runs used the default thresholds (42–45% of ROI voxels excluded); the calibrated set excludes less, so its gap probably falls in between.</figcaption></figure>
+<h3>Next</h3>
+<ul>
+<li>Vein threshold added to the calibrated set (running).</li>
+<li>Stage 2 rescored at zshimEcho 10.3 µT/m (running), then decide dBCorr.</li>
+<li>Check mdh186 before treating 10% as a hard target; recheck the ROI-vs-voxel gap at the calibrated thresholds.</li>
+</ul>
 </div>
 </section>
 
