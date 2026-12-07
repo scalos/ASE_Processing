@@ -1,0 +1,39 @@
+{
+  "name": "s3-quality-w8",
+  "description": "Stage 3 (quality thresholds) at the 8 ms anchor window, 2026-12-07: s3-quality (2026-12-04, run at 17 ms) again, the same fits, after the window went back to 8 ms (decisions.md 2026-12-07). For calibrateQuality(rootDir, 'sweep', 's3-quality-w8', 'splitFile', '<repo>/calibration/s3-split.tsv') (the same split): every quality diagnostic, raw maps, unnormalized imErr (An's-lab imErr < 30 set). Both dBCorr settings: noDB (the current default) and dB (per-echo Gz, the current z-shim defaults). No motion block: the sessions were preprocessed with the stage 1 settings (correct every subject, exclude nothing) at 8 ms with base frame 45 (all 23 checked in their ase_motion_decision.json), so the fits use the session's images and frame use, as a production fit would.",
+  "expectedSecPerSubject": 60,
+  "reference": "noDB",
+  "common": "pairwise",
+  "aseFitArgs": [
+    "--segNames",
+    "anat_fs_aparc_aseg,anat_fs_wmparc,anat_fs_bstem,anat_fs_wmgmbs",
+    "--segLUTs",
+    "%ALLSUBJDIR%/GM_WM_long.txt,%REPO%/calibration/luts/wmgmbs_lut.txt"
+  ],
+  "baseline": {
+    "fit": {
+      "writeRawMaps": true,
+      "normErr": false,
+      "quality": {
+        "enabled": true,
+        "repNoise": true,
+        "zshimEstimate": true,
+        "fitExtensions": true
+      }
+    }
+  },
+  "conditions": [
+    {
+      "name": "noDB",
+      "fit": {
+        "dBCorr": false
+      }
+    },
+    {
+      "name": "dB",
+      "fit": {
+        "dBCorr": true
+      }
+    }
+  ]
+}
