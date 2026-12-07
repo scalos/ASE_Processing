@@ -86,7 +86,7 @@ Kept as tissue: lesions, white-matter hypointensities and other intensity abnorm
 | `tauUsePts` | `[]` | 98 × nEchos 0/1 mask of frames to use. `aseFit.sh` also passes preprocessing's `ase_frame_use.1D` (pipeline key `frameUseName`; motion exclusion) when present: those frames are left out of the fits, the repetition noise (points not usable in every repetition) and the z-shim Gz fit, for every echo |
 | **`zshimZeroFrameInFit`** | **false** (changed) | include the z-shim block's zero-moment frame (raw frame 96) in the regime fits |
 | `averageReps` | false | average the repetitions before fitting (default: fit them stacked). Each dTE point averages the repetitions whose frame is usable; one is enough (since 2026-11-30; before, a frame excluded in one repetition dropped the point) |
-| `dBCorr` | false | through-slice z-shim correction (settings in `quality.zshim_*`) |
+| **`dBCorr`** | **true** (changed 2026-12-07) | through-slice z-shim correction, each echo with its own Gz (settings in `quality.zshim_*`). Safe only with the z-shim checks (bits 6–8) on at their calibrated values: `ASE_fitting` warns, without refusing, about every setting that weakens them (`zshimQCCheck`; warnings also in the manifest, `dBCorrQCWarnings`) |
 | `physBd_R2`, `physBd_R2P`, `physBd_vCBV`, `physBd_OEF` | [0 Inf], [0 Inf], [0 1], [0 1] | plausible ranges: output maps are clipped to them, and the quality bit 0 test uses them |
 | `physBdClipVal` | null | null = clip to the bound; a number = set out-of-range values to it |
 | `normErr` | true | normalize the error map by mean signal |
@@ -103,7 +103,7 @@ Kept as tissue: lesions, white-matter hypointensities and other intensity abnorm
 
 | key | default | meaning |
 |---|---|---|
-| `enabled` | false | build the voxel quality mask and apply it to ROI stats (turns on whatever diagnostics the enabled criteria need) |
+| **`enabled`** | **true** (changed 2026-12-07) | build the voxel quality mask and apply it to ROI stats (turns on whatever diagnostics the enabled criteria need) |
 | `repNoise` | false | write σ / SNR maps |
 | `zshimEstimate` | false | write Gz maps without correcting |
 | `fitExtensions` | false | write vCBV_quad, SEs, z, kZ and per-echo R2′ |
@@ -127,13 +127,13 @@ Kept as tissue: lesions, white-matter hypointensities and other intensity abnorm
 |---|---|---|
 | `useBounds` | true | bit 0 |
 | `useQuadSign`, `quadSign_kZmin` | true, 2 | bit 1: k/SE(k) > 2 |
-| `useVcbvZ`, `vcbvZ_max` | true, 3 | bit 2: **placeholder; recalibrate** |
+| `useVcbvZ`, `vcbvZ_max` | true, 10.75 | bit 2: p99 of clean deep WM, dB fit (calibration 2026-12-07; noDB value 9.56, not applied) |
 | `useSNR`, `snr_min` | true, 10 | bit 3 |
 | `useCSF`, `csf_max` | true, 0.2 | bit 4: needs `qualityMaskFiles` |
-| `useVein`, `vein_mode`, `vein_relK`, `vein_refTissueMin`, `vein_vCBVmax` | true, `relative`, 4, 0.9, 0.15 | bit 5. Relative mode: threshold = 4 × the median vCBV of tissue voxels (CSF < 10%, plausible fit). `vein_vCBVmax` is used only in `absolute` mode. |
+| `useVein`, `vein_mode`, `vein_relK`, `vein_refTissueMin`, `vein_vCBVmax` | true, `relative`, 4.53, 0.9, 0.15 | bit 5, "high vCBV" (named for large veins; mostly catches artifact-inflated vCBV). `vein_relK`: p99 of clean deep WM, dB fit (2026-12-07; noDB 5.72). Relative mode: threshold = `vein_relK` × the median vCBV of tissue voxels (CSF < 10%, plausible fit). `vein_vCBVmax` is used only in `absolute` mode. |
 | `useZshimEdge` | true | bit 6 |
-| `useZshimEcho`, `zshimEcho_maxDiff` | true, 20 | bit 7: **placeholder; recalibrate** |
-| `useZshimFrac`, `zshimFrac_max` | true, 0.3 | bit 8 |
+| `useZshimEcho`, `zshimEcho_maxDiff` | true, 9.05 | bit 7 (µT/m): p99 of clean deep WM (2026-12-07); the reference of `zshimQCCheck`. Ignores gradient strength: decisions.md, open question 9 |
+| `useZshimFrac`, `zshimFrac_max` | true, 0.3 | bit 8: kept (the clean-WM p99, 0.119, is unstable for this near all-or-nothing statistic; decisions.md, open question 9) |
 | `useR2PEcho`, `r2pEcho_pMax` | **false**, 0.01 | bit 9: off, because it flags a systematic model effect rather than bad voxels |
 
 ## Group statistics (`aseGroupStats.sh` → `ASE_groupROIStats.m`)

@@ -31,7 +31,9 @@ function out = calibrateQuality(rootDir, opts)
 %      percentile in comparePcts (default 95): rows in thresholds.csv and sets "calibratedP<pct>",
 %      since a high percentile can be set by a few voxels (bch046: zshimEcho p99 73 uT/m, p95 5.6).
 %   3. per subject, run and threshold set: fraction flagged by each criterion and combined,
-%      per tissue
+%      per tissue; and the combined fraction split into voxels flagged by one criterion group only
+%      ("only:<group>", groups in exclusiveGroups: the z-shim bits 6-8 count as one group) and by
+%      several groups ("several")
 %
 % Subjects and roles come from the covariate table (default <rootDir>/cov_table_ase):
 %   healthy = group in healthyGroups;
@@ -297,6 +299,15 @@ function out = calibrateQuality(rootDir, opts)
                     end
                     flagRows(end+1, :) = {subjects(i), group(i), role(i), opts.runTags(t), sets(k).name, ...
                         tissues(m), n, "combined", mean(~keep(msk))}; %#ok<AGROW>
+                    % contributions to the combined mask: flagged by one criterion group only, or by several
+                    % (the "only" shares and "several" add up to "combined")
+                    [gNames, gShare, several] = exclusiveShares(flags(msk), exclusiveGroups());
+                    for g = 1:numel(gNames)
+                        flagRows(end+1, :) = {subjects(i), group(i), role(i), opts.runTags(t), sets(k).name, ...
+                            tissues(m), n, "only:" + gNames(g), gShare(g)}; %#ok<AGROW>
+                    end
+                    flagRows(end+1, :) = {subjects(i), group(i), role(i), opts.runTags(t), sets(k).name, ...
+                        tissues(m), n, "several", several}; %#ok<AGROW>
                 end
             end
         end
@@ -520,4 +531,25 @@ function txt = summaryText(subjT, thrT, flagT, opts, noHoldout)
         end
     end
     txt = strjoin(L, newline) + newline;
+end
+
+function G = exclusiveGroups()
+% criterion groups for the contributions to the combined mask (bit numbers of computeVoxelQuality)
+    G = struct('name', {"implausible", "quadSign", "vcbvZ", "vein", "zshim", "other"}, ...
+               'bits', {0, 1, 2, 5, [6 7 8], [3 4 9]});
+end
+
+function [names, share, several] = exclusiveShares(flags, G)
+% share of voxels flagged by exactly one group (per group) and by more than one group
+    flags = uint16(flags(:));
+    n = max(numel(flags), 1);
+    hit = false(numel(flags), numel(G));
+    for g = 1:numel(G)
+        m = uint16(sum(2.^G(g).bits));
+        hit(:, g) = bitand(flags, m) > 0;
+    end
+    k = sum(hit, 2);
+    names = [G.name];
+    share = sum(hit & k == 1, 1) / n;
+    several = nnz(k >= 2) / n;
 end

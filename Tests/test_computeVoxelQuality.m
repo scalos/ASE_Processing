@@ -18,7 +18,7 @@ function [raw, qual, bds] = cleanInputs()
     bds = struct('R2',[0 Inf],'R2P',[0 Inf],'vCBV',[0 1],'OEF',[0 1]);
     raw.OEF(2) = 1.5;              % bit 0
     qual.kZ(3) = 3;                % bit 1 (k significantly >= 0)
-    qual.vCBV_z(4) = -4;           % bit 2
+    qual.vCBV_z(4) = -20;          % bit 2 (|z| above the default vcbvZ_max)
     qual.SNR(5,1,1,2) = 5;         % bit 3 (echo 2 only)
     qual.csfFrac(6) = 0.5;         % bit 4
     raw.vCBV(7) = 0.3;             % bit 5

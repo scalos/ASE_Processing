@@ -4,8 +4,10 @@ function q = qualityDefaults(q)
 %   q = qualityDefaults(q)     -> user struct with missing fields filled in
 % Unknown fields raise an error (catches typos in the config).
 %
-% Every feature is OFF by default, so the default pipeline output is unchanged.
-% Thresholds marked "to calibrate" are placeholders until validation.
+% Every feature is OFF by default here (the pipeline's defaults are in BashFiles/ase_config.json).
+% Thresholds marked "to calibrate" are placeholders until validation. The z-shim check values
+% (zshimEcho_maxDiff, zshimFrac_max, zshim_Fmin, zshim_GzRange, zshim_Fcut) are also the reference
+% zshimQCCheck compares a dB-corrected fit against.
     arguments
         q = struct()
     end
@@ -38,21 +40,22 @@ function q = qualityDefaults(q)
     d.useQuadSign      = true;    % bit 1: short-regime curvature k significantly >= 0:
     d.quadSign_kZmin   = 2;       %   k/SE(k) > quadSign_kZmin (0 = any k > 0)
     d.useVcbvZ         = true;    % bit 2: |z(vCBV_int - vCBV_quad)| > vcbvZ_max
-    d.vcbvZ_max        = 3;       %   to calibrate
+    d.vcbvZ_max        = 10.75;   %   p99 of clean deep WM, dB fit, stage 3 at 8 ms (2026-12-07; noDB: 9.56)
     d.useSNR           = true;    % bit 3: SNR < snr_min
     d.snr_min          = 10;      %   to calibrate
     d.useCSF           = true;    % bit 4: CSF fraction > csf_max (needs qualityMaskFiles)
     d.csf_max          = 0.2;
-    d.useVein          = true;    % bit 5: large-vein voxels (high intercept vCBV)
+    d.useVein          = true;    % bit 5: high-vCBV voxels ("vein"; mostly artifact-inflated vCBV, some large veins)
     d.vein_mode        = "relative";  % "relative": vCBV > vein_relK x median tissue vCBV
                                   %   (tissue = csfFrac < 1-vein_refTissueMin, plausible fit);
                                   %   "absolute": vCBV > vein_vCBVmax
-    d.vein_relK        = 4;
+    d.vein_relK        = 4.53;    %   p99 of clean deep WM, dB fit, stage 3 at 8 ms (2026-12-07; noDB: 5.72)
     d.vein_refTissueMin = 0.9;
     d.vein_vCBVmax     = 0.15;    % absolute mode only
     d.useZshimEdge     = true;    % bit 6: Gz at grid edge / peak outside sampled moments
     d.useZshimEcho     = true;    % bit 7: |Gz_e1 - Gz_e2| > zshimEcho_maxDiff
-    d.zshimEcho_maxDiff = 20;     %   uT/m, to calibrate
+    d.zshimEcho_maxDiff = 9.05;   %   uT/m: p99 of clean deep WM, calibration stage 3 at 8 ms
+                                  %   (s3-quality-w8, 2026-12-07); the reference of zshimQCCheck
     d.useZshimFrac     = true;    % bit 8: fraction of long frames with F < Fmin > zshimFrac_max
     d.zshimFrac_max    = 0.3;
     d.useR2PEcho       = false;   % bit 9: per-echo R2' F-test p < r2pEcho_pMax (off: flags a systematic

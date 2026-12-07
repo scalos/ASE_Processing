@@ -112,6 +112,11 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     end
     nReps  = info.nReps;
     nEchos = info.nEchos;
+    % dB correction relies on the z-shim checks (bits 6-8): warn about settings that weaken them
+    dBCorrQCWarnings = zshimQCCheck(opts.dBCorr, q, nEchos);
+    for i = 1:numel(dBCorrQCWarnings)
+        warning('ASE_fitting:dBCorrQC', 'dBCorr: %s.', dBCorrQCWarnings{i});
+    end
     nSweep = info.nSweep;
     ndTEs  = numel(taus_raw);
 
@@ -639,6 +644,7 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     manifest.longInds_good = longInds_good;
     manifest.t_crit = t_crit;
     manifest.fitOpts = opts;
+    manifest.dBCorrQCWarnings = dBCorrQCWarnings;   % zshimQCCheck: weakened z-shim checks
     manifest.paths = resolvedPaths;
     manifestPath = sprintf("%s_manifest.json", opts.outPref);
     fid = fopen(manifestPath, 'w');
