@@ -1,6 +1,6 @@
 # Calibration sweep: plan
 
-**Status (2026-12-07):** stages 1–3 decided: per-echo `dBCorr` and the quality mask on by default, thresholds calibrated and reviewed bit by bit (decisions.md, 2026-12-07; figure `docs/figures/quality/quality_calibration_s3w8_dB.png`). Next: stage 2b (`tCrit_buffer`) and a StO2_max sensitivity test, on the new defaults.
+**Status (2026-12-07):** stages 1–3 decided: per-echo `dBCorr` and the quality mask on by default, thresholds calibrated and reviewed bit by bit (decisions.md, 2026-12-07; figure `docs/figures/quality/quality_calibration_s3w8_dB.png`). Stage 2b (regime boundaries, covering `tCrit_buffer` and StO2_max) run 2026-12-07 on the new defaults, with the tissue masks rebuilt (87 labels): U matters, L does not (item 5). Next: choose the boundaries (keep the t_crit rule or fix them); compare An Lab's `imErr < 30` with the mask voxel by voxel.
 
 **Status (2026-12-04, end of day):** branch `slurm-sweep` (pushed; not yet merged into main, no PR yet). Sweeps run on SLURM (slurm.md, Sweeps).
 1. **Stage 1 decided:** correct every subject, exclude nothing (decisions.md, 2026-12-03); the defaults stay.
@@ -14,7 +14,7 @@
 1. *Decisions (user):* dBCorr; whether the calibrated thresholds (and the quality mask, still off) become the defaults; whether excluding a third of the brain (27% of superior cortex) is acceptable.
 2. *Docs:* write stage 3 into this plan (Stage 3 section, log), decisions.md and calibration-metrics.md. In calibration-metrics.md (coupling): at windows ≤ 8 ms the dTE slope is identified only by the two spin echoes (without them dTE is collinear with the drift terms; share 0), and the chance share is 9% at 4 ms, 3.5% at 8, 1.5% at 17: the high shares below 13 ms are not leakage. motion-correction-plan.md line 8: anchors are registered to frame 45 (middle spin echo) since 2026-12-02, not frame 0.
 3. *Checks:* mdh186 (over the false-exclusion target; OEF outlier in the gap figure); the ROI-vs-voxel gap at the calibrated thresholds; echo 2's z-shim edge flags (`zshimEdge` bit 1, peak outside the sampled moments) against the sampled range: about −35 to +87 µT/m for echo 1 (τ 44 ms), −20 to +50 for echo 2 (τ 76 ms).
-4. *Later:* stage 2b (needs the dBCorr choice); a PR for `slurm-sweep`; the `corr-w17` sets of `s2-zshim` and `s3-quality` (about 180 MB per subject per sweep) can be pruned once those sweeps are rerun or set aside; `Tests/__pycache__/` into .gitignore.
+4. *Later:* the `corr-w17` sets of `s2-zshim` and `s3-quality` (about 180 MB per subject per sweep) can be pruned once those sweeps are rerun or set aside. (Done: stage 2b; the `slurm-sweep` PR, #23; `__pycache__` in .gitignore.)
 
 Cluster jobs that are not sweeps (calibrateQuality, a re-collection): write the sbatch file locally and copy it over (tcsh breaks quoting), `--account=yen`, `--licenses=matlab:1`, MATLAB string lists in `-batch` as `{'a','b'}`.
 
