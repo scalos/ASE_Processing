@@ -38,6 +38,7 @@ bash BashFiles/aseSubmit.sh sweep --spec calibration/sweeps/<name>.json     # or
 bash BashFiles/aseSweep.sh --status <name>                                  # progress, from another terminal
 bash BashFiles/aseSweep.sh --status <name> --collect                        # metrics, summaries, figure (<sweep>/metrics)
 bash BashFiles/aseManageSessions.sh --sweep <name>                          # what removing a sweep would free (add --delete)
+bash BashFiles/aseManageSessions.sh --sweep <name> --keepRuns               # only its session files (sweeps/<name>/ per subject); fit runs kept
 bash BashFiles/aseManageSessions.sh --legacy                                # the old afni route's anatomy files (anat_fs_*_al*): what removing them frees
 
 # 4. group statistics per ROI (subjects from cov_table_ase), painted onto a template
