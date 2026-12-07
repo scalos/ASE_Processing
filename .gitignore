@@ -4,3 +4,4 @@ AnLab_Comp/*
 clusterFiles/*
 /mirror/
 CLAUDE.md
+__pycache__/
