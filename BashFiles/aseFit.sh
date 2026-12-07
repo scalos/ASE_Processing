@@ -521,7 +521,8 @@ if ((nqueued > 0)); then
 	printf '{"failFile": %s, "jobs": [%s\n]}\n' "$(json_s "$failFile")" "$jobsJson" > "$jobsFile"
 	if [[ -n $matlabCompiled ]]; then
 		echo "Running the compiled fits for $nqueued subject(s)..."
-		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="${TMPDIR:-/tmp}/mcr_cache_$$" \
+		# its cache in this run's temporary folder (removed with it; in a SLURM job TMPDIR is /scratch/<job>)
+		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="$tmpDir/mcr_cache" \
 			"$matlabCompiled/run_aseMatlab.sh" "$matlabRuntime" fit "$jobsFile"
 	else
 		echo "Opening MATLAB for $nqueued subject(s)..."

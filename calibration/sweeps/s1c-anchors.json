@@ -1,0 +1,23 @@
+{
+  "name": "s1c-anchors",
+  "description": "Stage 1c (motion), 2026-12-03: the anchor window beyond stage 1b, to find the turning point where contrast read as motion outweighs denser sampling. In 1b, 13 and 17 ms beat the default 8 ms (repetition mismatch -1.1% / -1.8%) with no growth in the anchors' dTE coupling. Reference: the current default (8 ms, 18 anchors), as in every sweep. Windows 13 (28 anchors), 17 (36), 22 (46), 26 (54), 30 (62), 35 (72) and 44 ms (90: every sweep frame). All correct every subject and exclude nothing, so every condition is scored on all frames. Read the repetition mismatch and residuals (alignment) next to anchor_windows.png (alignment and the dTE coupling of the motion estimates, which the repetition mismatch cannot see, against the window).",
+  "expectedSecPerSubject": 30,
+  "reference": "correct",
+  "common": "pairwise",
+  "aseFitArgs": ["--segNames", "anat_fs_aparc_aseg,anat_fs_wmparc,anat_fs_bstem,anat_fs_wmgmbs",
+                 "--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt,%REPO%/calibration/luts/wmgmbs_lut.txt"],
+  "baseline": {
+    "fit": {"quality": {"zshimEstimate": true}},
+    "motion": {"motionThreshLow": 0, "motionThreshHigh": 3, "motionJumpAction": "correct", "motionJumpThresh": 10}
+  },
+  "conditions": [
+    {"name": "correct"},
+    {"name": "anchor13", "motion": {"motionAnchorMaxDTE": 13}},
+    {"name": "anchor17", "motion": {"motionAnchorMaxDTE": 17}},
+    {"name": "anchor22", "motion": {"motionAnchorMaxDTE": 22}},
+    {"name": "anchor26", "motion": {"motionAnchorMaxDTE": 26}},
+    {"name": "anchor30", "motion": {"motionAnchorMaxDTE": 30}},
+    {"name": "anchor35", "motion": {"motionAnchorMaxDTE": 35}},
+    {"name": "anchor44", "motion": {"motionAnchorMaxDTE": 44}}
+  ]
+}

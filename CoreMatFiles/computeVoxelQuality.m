@@ -75,7 +75,7 @@ function [keep, flags, bitInfo, info] = computeVoxelQuality(rawMaps, qual, physB
     % bit 4: CSF partial volume
     enabled(5) = q.useCSF;  avail(5) = has('csfFrac');
     if enabled(5) && avail(5), setBit(4, qual.csfFrac > q.csf_max); end
-    % bit 5: large vein (raw intercept vCBV), absolute or relative to the subject's tissue vCBV
+    % bit 5: high vCBV ("vein": raw intercept vCBV outliers, large veins among them), absolute or relative to the subject's tissue vCBV
     info = struct('veinRef', NaN, 'veinThreshold', NaN, 'veinRefN', 0);
     enabled(6) = q.useVein;
     relVein = strcmpi(q.vein_mode, 'relative');

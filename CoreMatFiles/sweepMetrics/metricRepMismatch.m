@@ -1,7 +1,7 @@
 function T = metricRepMismatch(run, ctx)
 % metricRepMismatch  Agreement of the two repetitions at the same dTE (repMismatch_e<k>;
 % sweepMetricInfo): per voxel, RMS over the sweep points of (ln S_rep1 - ln S_rep2) / sqrt(2), on
-% the points whose frames every condition keeps (ctx.commonUse), in the run's own images. It measures
+% the points whose frames every run of the comparison set keeps (ctx.commonUse), in the run's own images. It measures
 % misalignment between repetitions directly, without the fit. With more than two repetitions, every
 % pair of consecutive repetitions counts.
     names = fieldnames(ctx.regions);

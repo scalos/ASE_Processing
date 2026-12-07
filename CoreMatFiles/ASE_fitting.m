@@ -58,6 +58,7 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
         opts.writeOpts {mustBeMember(opts.writeOpts,{'maps','coeffs','stats'})} = {'maps','coeffs','stats'}; %outputs
         opts.overwriteOpts {mustBeMember(opts.overwriteOpts,{'maps','coeffs','stats'})} = {'maps','coeffs','stats'}; %overwriting
         opts.writeRawMaps = false;
+        opts.roiVoxelMedians (1,1) logical = true   % ROI table: also the medians of the voxel maps (_med)
 
         % Other options:
         opts.verbose = false;
@@ -111,6 +112,11 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     end
     nReps  = info.nReps;
     nEchos = info.nEchos;
+    % dB correction relies on the z-shim checks (bits 6-8): warn about settings that weaken them
+    dBCorrQCWarnings = zshimQCCheck(opts.dBCorr, q, nEchos);
+    for i = 1:numel(dBCorrQCWarnings)
+        warning('ASE_fitting:dBCorrQC', 'dBCorr: %s.', dBCorrQCWarnings{i});
+    end
     nSweep = info.nSweep;
     ndTEs  = numel(taus_raw);
 
@@ -418,9 +424,10 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
                      "vCBV",opts.physBd_vCBV,...
                      "OEF",opts.physBd_OEF);
     wantStats = any(contains(opts.writeOpts,'stats')) && ~isempty(opts.segFiles);
-    if any(contains(opts.writeOpts,{'maps','coeffs'})) || (q.enabled && wantStats)
+    if any(contains(opts.writeOpts,{'maps','coeffs'})) || (q.enabled && wantStats) || (opts.roiVoxelMedians && wantStats)
         %If either maps or fit coeffs are asked for, do global fits.
-        %The voxel quality mask also needs them, so they always run when it is applied to stats.
+        %The voxel quality mask also needs them, so they always run when it is applied to stats, and
+        %so do the ROI table's voxel medians (roiVoxelMedians), even when no map is written.
         fitRes = fitASERegimes(ase_long, ase_short, taus_long, TEs_long, taus_short, TEs_short, nEchos, ...
                     (4/3)*pi*gamma*dChi_0*Hct*B0, [], wLong, wShort);
         B_long = fitRes.BL;
@@ -531,6 +538,7 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
         segInfo = niftiinfo(opts.segFiles{1});
         M = segToAseMembership(segVol, LUT, segInfo, templateHdr,"maxSampling",[5,5,5],"minFrac",opts.minOverlapFrac);
         nVoxReg = full(sum(M,2));            % effective voxel count (weighted)
+        Mmember = M > 0;                     % membership before exclusion and weights (voxel medians)
         % remove the size-equality assert and the buildMembership call
         nReg = height(LUT);
 
@@ -607,6 +615,8 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
         end
         if useQ
             roiData = addQualityColumns(roiData, M0, nVoxReg, nVoxKept, qual, rawMaps);
+        elseif opts.roiVoxelMedians && exist('rawMaps', 'var')
+            roiData = voxelMedianColumns(roiData, Mmember, (1:numel(rawMaps.OEF))', rawMaps);   % every member voxel
         end
     
         overwriteStats = any(contains(opts.overwriteOpts,'stats'));
@@ -634,6 +644,7 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     manifest.longInds_good = longInds_good;
     manifest.t_crit = t_crit;
     manifest.fitOpts = opts;
+    manifest.dBCorrQCWarnings = dBCorrQCWarnings;   % zshimQCCheck: weakened z-shim checks
     manifest.paths = resolvedPaths;
     manifestPath = sprintf("%s_manifest.json", opts.outPref);
     fid = fopen(manifestPath, 'w');
@@ -658,13 +669,18 @@ function roiData = addQualityColumns(roiData, M0, nVoxReg, nVoxKept, qual, rawMa
         roiData.(sprintf('fracExcl_b%d_%s', bi.Bit(i), bi.Name{i})) = full(sum(M0 .* hit, 2)) ./ nVoxReg;
     end
     keepIdx = find(qual.keep(:));
-    Mk = M0(:, keepIdx) > 0;                                % kept members of each region
+    roiData = voxelMedianColumns(roiData, M0(:, keepIdx) > 0, keepIdx, rawMaps);   % kept members
+end
+
+function roiData = voxelMedianColumns(roiData, Mk, idx, rawMaps)
+% <map>_med: per region (rows of Mk, logical over the voxels idx), the median of the raw (unclipped)
+% voxel map over its member voxels; NaN for a map that does not exist (one echo: no R2)
     for f = {'OEF','R2P','vCBV','R2'}
         med = NaN(size(Mk,1),1);
-        if ~isfield(rawMaps, f{1}) || isempty(rawMaps.(f{1}))    % one echo: no R2
+        if ~isfield(rawMaps, f{1}) || isempty(rawMaps.(f{1}))
             roiData.([f{1} '_med']) = med;  continue
         end
-        x = rawMaps.(f{1})(keepIdx);
+        x = rawMaps.(f{1})(idx);
         for r = 1:size(Mk,1)
             med(r) = median(x(Mk(r,:)), 'omitnan');
         end

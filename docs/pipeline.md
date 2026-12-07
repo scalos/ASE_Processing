@@ -137,17 +137,17 @@ flowchart TD
 | bit | name | flags a voxel when | default threshold | calibrated? |
 |---|---|---|---|---|
 | 0 | implausible | a raw map is NaN or outside `physBd_*` | bounds | — |
-| 1 | quadSign | the short-regime curvature is significantly the wrong sign: k/SE(k) > 2 | 2 | yes (noise rate 2.3%) |
-| 2 | vcbvZ | the two vCBV estimates disagree: \|z\| > `vcbvZ_max` | 3 (placeholder) | **no** |
+| 1 | quadSign | the short-regime curvature is significantly the wrong sign: k/SE(k) > 2 | 2 | significance level (noise rate 2.3%) |
+| 2 | vcbvZ | the two vCBV estimates disagree: \|z\| > `vcbvZ_max` | 10.75 | yes (clean-WM p99, dB, 2026-12-07) |
 | 3 | lowSNR | min SNR over echoes < `snr_min` | 10 | rarely active |
-| 4 | csf | CSF fraction > `csf_max` (CSF = 1 − xvent tissue fraction) | 0.2 | — |
-| 5 | vein | vCBV > 4 × the median vCBV of tissue voxels | relative, k = 4 | yes |
+| 4 | csf | CSF fraction > `csf_max` (CSF = 1 − xvent tissue fraction: unlabelled voxels and every non-tissue FreeSurfer label) | 0.2 | — |
+| 5 | vein (high vCBV) | vCBV > `vein_relK` × the median vCBV of tissue voxels. Named for large veins; in practice it catches vCBV outliers, mostly artifact-inflated vCBV in susceptibility regions | relative, k = 4.53 | yes (clean-WM p99, dB, 2026-12-07) |
 | 6 | zshimEdge | the Gz fit hit the grid edge, or the profile peak is outside the sampled moments | — | — |
-| 7 | zshimEcho | \|Gz_e1 − Gz_e2\| > `zshimEcho_maxDiff` | 20 µT/m (placeholder) | **no** |
-| 8 | zshimFrac | more than 30% of long frames have F < 0.5 | 0.3 | — |
+| 7 | zshimEcho | \|Gz_e1 − Gz_e2\| > `zshimEcho_maxDiff` | 9.05 µT/m | yes (clean-WM p99, 2026-12-07; ignores gradient strength: decisions.md, open question 9) |
+| 8 | zshimFrac | more than 30% of long frames have F < 0.5 | 0.3 | kept (clean-WM p99 0.119 unstable: the statistic is nearly all-or-nothing; decisions.md, open question 9) |
 | 9 | r2pEcho | per-echo R2′ F-test p < 0.01 | **off by default** | flags a model effect, not bad voxels |
 
-**Thresholds still to recalibrate on several subjects:** bits 2 and 7. The working "set C" values from the 2026-11-12 calibration (vcbvZ 8.9, zshimEcho 12.7) predate later fit changes. The mask stays off by default until recalibration.
+**Calibration (2026-12-07):** stage 3 of the calibration sweep at the 8 ms anchor window, dB fit, mdh186 excluded (`docs/calibration-sweep-plan.md`; figure `docs/figures/quality/quality_calibration_s3w8_dB.png`). The bit-by-bit review of the defaults is in progress; the table is updated as each bit is settled.
 
 ## 5. Where each step lives
 

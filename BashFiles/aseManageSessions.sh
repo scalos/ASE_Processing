@@ -6,18 +6,21 @@
 # Without --delete nothing is removed: the selected items are listed with their sizes (a dry run).
 # Only three kinds of item can ever be selected:
 #   - fit runs: folders <aseSubjDir>/<fitsSubdir>/<timestamp>[_<tag>]
-#   - sweep files written by aseSweep.sh, in <aseSubjDir>/sweeps/<sweep>/ (since 2026-12-02; before, in
-#     <aseSubjDir> itself): ase_frame_use_<tag>.1D,
-#     ase_motion_decision_<tag>.json, ase_e<k>_proc_<tag>.nii.gz and the image sets
-#     ase_e<k>_proc_sw-<sweep>-corr|raw.nii.gz; and with --sweepFolder the sweep's own folder in
-#     <allSubjDir>/sweeps/
+#   - sweep files written by aseSweep.sh: since 2026-12-02 everything in the subject's
+#     <aseSubjDir>/sweeps/<sweep>/ (frame use, motion decisions, image sets, among them the anchor
+#     windows' corr-w<W> sets, and the anchor windows' registrations); before, in <aseSubjDir> itself,
+#     by exact name: ase_frame_use_<tag>.1D, ase_motion_decision_<tag>.json, ase_e<k>_proc_<tag>.nii.gz
+#     and the image sets ase_e<k>_proc_sw-<sweep>-corr|raw.nii.gz; and with --sweepFolder the sweep's
+#     own folder in <allSubjDir>/sweeps/
 #   - with --legacy, the anatomy of the old afni route in <aseSubjDir> (BOLD-aligned, from
 #     session_afni_nortc): anat_fs_*_al.nii*, anat_fs_*_al_ase.nii*, anat_fs_*_al_mask.nii*. Unused
 #     with anatSource=fsrecon; refused when the config's anatSource is afni. ase_base_al* (the
 #     registration to the FreeSurfer anatomy) never matches.
 # --sweep takes the sweep's exact tags from its plan (<allSubjDir>/sweeps/<name>/plan.tsv) and compares
 # whole names: sweep and condition names can begin other names (example / example-motion,
-# correct-low0 / correct-low0.15), so prefixes are never used.
+# correct-low0 / correct-low0.15), so prefixes are never used. A subject's sweeps/<sweep>/ folder holds
+# only that sweep's files, so it is selected whole (folder name equal to the sweep's name).
+# --sweep selects the sweep's fit runs too; --keepRuns leaves them (session files only).
 # Preprocessing outputs never match.
 # Written for basic bash (no mapfile, no associative arrays, no external dependencies).
 
@@ -29,6 +32,7 @@ fitsSubdir=fits
 tagGlob=""
 sweep=""
 sweepFolder=0
+keepRuns=0
 legacy=0
 olderThan=""
 untagged=0
@@ -60,6 +64,8 @@ Selection (fit runs must match every run filter given):
                            runs with its tags and its session files (frame use, decisions, image sets
                            and links), by exact name from <allSubjDir>/sweeps/<name>/plan.tsv
   --sweepFolder            With --sweep: also its folder <allSubjDir>/sweeps/<name> (plan, logs, metrics)
+  --keepRuns               With --sweep: only the session files (each subject's sweeps/<name>/ and the
+                           older files in the session folder); the sweep's fit runs are kept
   --legacy                 The old afni route's anatomy in the session folder (anat_fs_*_al*, 8 files per
                            subject); unused with anatSource=fsrecon
   --keepLatestN <n>        Per subject, select all but the n latest runs (of those matching the filters)
@@ -74,6 +80,7 @@ Examples:
   $0                                          # what is there
   $0 --sweep example-motion                   # what removing that sweep would free
   $0 --sweep example-motion --delete          # remove its runs and session files
+  $0 --sweep 's*' --keepRuns --delete         # every s* sweep's session files; fit runs and sweep folders kept
   $0 --legacy                                 # the old afni-route anatomy files: what removing them frees
   $0 --tag 'calDiag-*' --keepLatestN 1 --delete
 EOF
@@ -93,6 +100,7 @@ while [[ $# -gt 0 ]]; do
 		--olderThan)    need_arg "$@"; olderThan=${2//-/}; shift 2 ;;
 		--sweep)        need_arg "$@"; sweep=$2;        shift 2 ;;
 		--sweepFolder)  sweepFolder=1; shift ;;
+		--keepRuns)     keepRuns=1; shift ;;
 		--legacy)       legacy=1; shift ;;
 		--keepLatestN)  need_arg "$@"; keepLatestN=$2;  shift 2 ;;
 		--rmLatestN)    need_arg "$@"; rmLatestN=$2;    shift 2 ;;
@@ -110,6 +118,12 @@ done
 if [[ -n $olderThan && ! $olderThan =~ ^[0-9]{8}$ ]]; then echo "Error: --olderThan needs YYYYMMDD or YYYY-MM-DD" >&2; exit 1; fi
 if [[ -n $keepLatestN && -n $rmLatestN ]]; then echo "Error: use --keepLatestN or --rmLatestN, not both" >&2; exit 1; fi
 if ((sweepFolder == 1)) && [[ -z $sweep ]]; then echo "Error: --sweepFolder needs --sweep" >&2; exit 1; fi
+if ((keepRuns == 1)); then
+	[[ -n $sweep ]] || { echo "Error: --keepRuns needs --sweep" >&2; exit 1; }
+	if [[ -n $tagGlob || -n $olderThan || -n $keepLatestN || -n $rmLatestN ]] || ((untagged == 1 || allRuns == 1)); then
+		echo "Error: --keepRuns selects no fit runs; it cannot be combined with --tag, --untagged, --olderThan, --keepLatestN, --rmLatestN or --allRuns" >&2; exit 1
+	fi
+fi
 if [[ -n $sweep && $sweep == *[/]* ]]; then echo "Error: --sweep takes a name or glob, not a path" >&2; exit 1; fi
 if ((legacy == 1)) && grep -q '"anatSource"[[:space:]]*:[[:space:]]*"afni"' "$(dirname "${BASH_SOURCE[0]}")/ase_config.json" 2>/dev/null; then
 	echo "Error: --legacy: the config's anatSource is afni, so these files are in use" >&2; exit 1
@@ -119,7 +133,8 @@ selecting=0
 [[ -n $tagGlob || -n $olderThan || -n $sweep || -n $keepLatestN || -n $rmLatestN ]] && selecting=1
 ((untagged == 1 || allRuns == 1 || legacy == 1)) && selecting=1
 runFilter=0
-[[ -n $tagGlob || -n $olderThan || -n $sweep ]] && runFilter=1
+[[ -n $tagGlob || -n $olderThan ]] && runFilter=1
+[[ -n $sweep ]] && ((keepRuns == 0)) && runFilter=1
 ((untagged == 1 || allRuns == 1)) && runFilter=1
 if ((doDelete == 1 && selecting == 0)); then
 	echo "Error: --delete needs a selection (see --help)" >&2; exit 1
@@ -148,6 +163,7 @@ if [[ -n $sweep ]]; then
 	fi
 fi
 in_sweep() { [[ $sweepTokens == *"|$1|"* ]]; }
+is_sweep_name() { local nm; for nm in "${sweepNames[@]+"${sweepNames[@]}"}"; do [[ $nm == "$1" ]] && return 0; done; return 1; }
 # sweep file name -> its tag (or image-set name); empty if the name is not a sweep file
 file_token() {
 	local b=$1
@@ -189,7 +205,7 @@ for subj in "${subjlist[@]}"; do
 	[[ -d $sb ]] || continue
 	shopt -s nullglob
 	runs=( "$sb/$fitsSubdir"/[0-9]*_[0-9]* )
-	sfiles=( "$sb"/*sw-* "$sb"/sweeps/*/*sw-* )
+	sfiles=( "$sb"/*sw-* "$sb"/sweeps/*/* )
 	shopt -u nullglob
 	allRunsN=$((allRunsN + ${#runs[@]}));  allFilesN=$((allFilesN + ${#sfiles[@]}))
 
@@ -213,8 +229,12 @@ for subj in "${subjlist[@]}"; do
 	fsel=()
 	if [[ -n $sweep ]]; then
 		for f in "${sfiles[@]}"; do
-			tk=$(file_token "$(basename "$f")")
-			[[ -n $tk ]] && in_sweep "$tk" && fsel+=("$f")
+			if [[ $f == "$sb"/sweeps/*/* ]]; then             # a sweep's own folder: selected whole
+				d=${f%/*}; is_sweep_name "${d##*/}" && fsel+=("$f")
+			else                                             # older layout: exact names
+				tk=$(file_token "$(basename "$f")")
+				[[ -n $tk ]] && in_sweep "$tk" && fsel+=("$f")
+			fi
 		done
 	fi
 
@@ -247,7 +267,7 @@ for subj in "${subjlist[@]}"; do
 		k=$(sizeK "$f"); [[ -L $f ]] && k=0
 		totFilesK=$((totFilesK + k)); totFiles=$((totFiles + 1))
 		say "  file  ${f#"$sb"/}  $(human "$k")"
-		((doDelete == 1)) && rm -f "$f"
+		((doDelete == 1)) && rm -rf "$f"
 	done
 	for f in "${lsel[@]+"${lsel[@]}"}"; do
 		k=$(sizeK "$f"); totLegK=$((totLegK + k)); totLeg=$((totLeg + 1))

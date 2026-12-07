@@ -1,0 +1,69 @@
+{
+  "name": "s2-zshim-w8",
+  "description": "Stage 2 (z-shim correction) at the 8 ms anchor window, 2026-12-07: s2-zshim (2026-12-04, run at 17 ms) again, the same conditions, after the window went back to 8 ms (decisions.md 2026-12-07). Reference noDB (the current default). Candidates: dB (dBCorr on with the current z-shim defaults: F^2 weights, zshim_Fcut 0.1, Gz per echo); dB-joint (+ one Gz from both echoes); dB-drop (frames with F < zshim_Fmin 0.5 left out instead of F^2 weights); dB-fcut03 (zshim_Fcut 0.3). echo1 (echo 1 only) is a reference for the An's-lab comparison, not a candidate. No motion block: the sessions are at the stage 1 settings and 8 ms, so the fits use the session's images and frame use. Quality mask off; the z-shim checks are applied at collection: collect it again at s3-quality-w8's calibrated zshimEcho_maxDiff (aseSweepCollect(..., 'zshimQuality', struct('zshimEcho_maxDiff', <value>)), no refit). Residuals of dBCorr runs are scored on the raw images with F put back; the voxel-frames a run leaves out are left out of its pair's scoring, which favours the variants that leave out more (dB-drop, dB-fcut03): read their residuals next to zshimInfo (precision kept), not alone.",
+  "expectedSecPerSubject": 60,
+  "reference": "noDB",
+  "common": "pairwise",
+  "aseFitArgs": [
+    "--segNames",
+    "anat_fs_aparc_aseg,anat_fs_wmparc,anat_fs_bstem,anat_fs_wmgmbs",
+    "--segLUTs",
+    "%ALLSUBJDIR%/GM_WM_long.txt,%REPO%/calibration/luts/wmgmbs_lut.txt"
+  ],
+  "baseline": {
+    "fit": {
+      "quality": {
+        "enabled": false,
+        "zshimEstimate": true
+      }
+    }
+  },
+  "conditions": [
+    {
+      "name": "noDB",
+      "fit": {
+        "dBCorr": false
+      }
+    },
+    {
+      "name": "dB",
+      "fit": {
+        "dBCorr": true
+      }
+    },
+    {
+      "name": "dB-joint",
+      "fit": {
+        "dBCorr": true,
+        "quality": {
+          "zshim_jointGz": true
+        }
+      }
+    },
+    {
+      "name": "dB-drop",
+      "fit": {
+        "dBCorr": true,
+        "quality": {
+          "zshim_weightF2": false
+        }
+      }
+    },
+    {
+      "name": "dB-fcut03",
+      "fit": {
+        "dBCorr": true,
+        "quality": {
+          "zshim_Fcut": 0.3
+        }
+      }
+    },
+    {
+      "name": "echo1",
+      "fit": {
+        "dBCorr": false,
+        "nEchosUsed": 1
+      }
+    }
+  ]
+}

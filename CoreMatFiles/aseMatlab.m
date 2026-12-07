@@ -13,11 +13,18 @@ function aseMatlab(entry, argsFile)
 %                 the run log, which gets "+<subject>" or "Failed <subject> (MATLAB error):" per job.
 %                 A job: subject, index, n, B0, hdrFile, aseFiles (one per echo), runOutDir, outPref,
 %                 cfgFile, overrides, segFiles, segLUTs, qualityMaskFiles, frameUseFile
+%   sweepPlan     aseSweepPlan(specFile, ...); specFile, then its options (allSubjDir, config, infoFile,
+%                 only, repo: aseSweep.sh passes repo, which a compiled build cannot find itself)
+%   sweepMotionDecide  aseSweepMotionDecide(allSubjDir, subjects, tag, motionFile, ...)
+%   sweepCollect  aseSweepCollect(sweep, ...); sweep (the sweep folder), then its options
+%   sweepSensitivity  aseSweepSensitivity(sweep, ...); a sensitivity sweep's tables and figures
 % Numeric lists are passed as row vectors and empty strings as 1x0 char (JSON loses both shapes).
     arguments
         entry (1,:) char
         argsFile (1,:) char
     end
+    %#function metricFrameUse metricResidualCommon metricRepMismatch metricZshim metricZshimInfo metricAnchorCoupling metricValues metricRoiChange
+    % (aseSweepCollect's default metrics, function handles in an arguments block: named for mcc)
     n = str2double(getenv('SLURM_CPUS_PER_TASK'));          % a SLURM job: its cores, not the node's
     if isfinite(n) && n >= 1, maxNumCompThreads(n); end
     A = jsondecode(fileread(argsFile));
@@ -49,8 +56,26 @@ function aseMatlab(entry, argsFile)
             for k = 1:numel(jobs)
                 fitOne(jobs{k}, failFile);
             end
+        case 'sweepPlan'
+            [specFile, A] = take(A, 'specFile');
+            if isfield(A, 'only'), A.only = string(A.only); end   % one name arrives as char
+            nv = namedargs2cell(A);
+            aseSweepPlan(specFile, nv{:});
+        case 'sweepMotionDecide'
+            [root, A] = take(A, 'allSubjDir');  [subjects, A] = take(A, 'subjects');
+            [tag, A] = take(A, 'tag');  [motionFile, A] = take(A, 'motionFile');
+            nv = namedargs2cell(A);
+            aseSweepMotionDecide(root, subjects, tag, motionFile, nv{:});
+        case 'sweepCollect'
+            [sweep, A] = take(A, 'sweep');
+            nv = namedargs2cell(A);
+            aseSweepCollect(sweep, nv{:});
+        case 'sweepSensitivity'
+            [sweep, A] = take(A, 'sweep');
+            nv = namedargs2cell(A);
+            aseSweepSensitivity(sweep, nv{:});
         otherwise
-            error('aseMatlab: unknown entry "%s" (motionDecide, motionReport, motionCohort, fit).', entry);
+            error('aseMatlab: unknown entry "%s" (motionDecide, motionReport, motionCohort, fit, sweepPlan, sweepMotionDecide, sweepCollect, sweepSensitivity).', entry);
     end
 end
 

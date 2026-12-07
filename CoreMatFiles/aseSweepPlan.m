@@ -25,15 +25,26 @@ function P = aseSweepPlan(specFile, opts)
 %                         with "conditions" as well, the grid is crossed with each of them
 %                         (names <condition>_<grid part>), except conditions with "crossGrid": false,
 %                         which are kept as they are (e.g. a grid plus a few standalone conditions)
+%   analysis              "sensitivity": a sensitivity sweep (aseSweepSensitivity.m collects it: how ROI
+%                         values move with the settings, not which condition is better), with
+%   axes                  [{"key": "tCrit_buffer[1]", "values": [3,4,5], "name": "short"}, ...]: fit
+%                         settings to vary, every combination a condition named <name>-<value>_...
+%                         (name: default the key's last part, with the element number). key: a fit
+%                         setting (dots for nested ones), or one element of an array setting with [k]
+%                         (1-based; the rest of the array from the baseline or the config). Not with
+%                         conditions or grid. reference: a condition name; default the combination at
+%                         the baseline / config values, if it is in the grid.
 %   motion                in baseline and conditions, next to "fit": motion decision settings, with
 %                         the config's key names (motionThreshLow, motionJumpRule, motionJumpThresh,
 %                         motionJumpTransMM, motionJumpRotRad, motionJumpAction, motionThreshHigh,
-%                         motionHighAction, motionRepDropFrac); grid keys "motion.<key>". Defaults
+%                         motionHighAction, motionRepDropFrac, motionAnchorMaxDTE); grid keys "motion.<key>". Defaults
 %                         come from the config's "pipeline" section. If any condition or the baseline
 %                         has a motion block, every condition of the sweep is decided again from the
 %                         session's anchor registration (aseSweepMotionDecide) and fitted on its own
-%                         frame use and image set (aseSweep.sh). Settings that would need a new
-%                         registration or resampling (motionAnchorMaxDTE, motionApplyInterp) are refused.
+%                         frame use and image set (aseSweep.sh). A motionAnchorMaxDTE other than the
+%                         session's registers that window's anchors again (aseSweep.sh, per subject and
+%                         window) and builds its own corrected set (corr-w<window>). motionApplyInterp
+%                         (a different resampling of every set) is refused.
 %
 % Writes, in <allSubjDir>/<sweepRoot>/<name>/:
 %   spec.json                 the spec as given (each plan overwrites it)
@@ -41,7 +52,8 @@ function P = aseSweepPlan(specFile, opts)
 %   units/<cond>.subjects     the unit's subjects, one per line
 %   units/<cond>.args         the unit's aseFit.sh arguments, one per line
 %   units/<cond>.motion       motion sweeps: the condition's resolved motion settings (key=value)
-%   sweep.env                 name, expectedSecPerSubject, units, motion (0/1) (for aseSweep.sh)
+%   sweep.env                 name, expectedSecPerSubject, units, motion (0/1), analysis, reference
+%   axes.tsv                  sensitivity sweeps: condition and its value on each axis
 % A condition whose overrides differ from the existing plan.tsv under the same name is an error:
 % its existing runs (same tag) would no longer match. Rename the condition, or remove its runs and
 % the plan first.
@@ -49,7 +61,8 @@ function P = aseSweepPlan(specFile, opts)
 % opts: allSubjDir (default: spec.allSubjDir, then pipeline.allSubjDir of the config), config
 % (default BashFiles/ase_config.json), sweepRoot ('sweeps'), only (condition names to keep),
 % infoFile (write sweepDir, allSubjDir, name and sweepRel as key=value lines, for aseSweep.sh),
-% write (false: plan without writing).
+% write (false: plan without writing), repo (the repository that %REPO% and the default config refer
+% to; default: the one holding this file, which a compiled build does not know).
     arguments
         specFile (1,:) char
         opts.allSubjDir (1,:) char = ''
@@ -58,8 +71,10 @@ function P = aseSweepPlan(specFile, opts)
         opts.only string = strings(0,1)
         opts.infoFile (1,:) char = ''
         opts.write (1,1) logical = true
+        opts.repo (1,:) char = ''
     end
-    repo = fileparts(fileparts(mfilename('fullpath')));
+    repo = opts.repo;
+    if isempty(repo), repo = fileparts(fileparts(mfilename('fullpath'))); end
     spec = jsondecode(fileread(specFile));
     txtSpec = fileread(specFile);
 
@@ -103,6 +118,16 @@ function P = aseSweepPlan(specFile, opts)
             alone(end+1,1) = isfield(c, 'crossGrid') && isequal(c.crossGrid, false); %#ok<AGROW>
         end
     end
+    axNames = {};  axVals = zeros(0,0);  analysis = 'compare';  refName = '';
+    if isfield(spec, 'analysis'), analysis = char(spec.analysis); end
+    assert(any(strcmp(analysis, {'compare','sensitivity'})), 'analysis must be "compare" or "sensitivity" (got %s).', analysis);
+    if isfield(spec, 'axes') && ~isempty(spec.axes)
+        assert(strcmp(analysis, 'sensitivity'), 'axes need "analysis": "sensitivity".');
+        assert(isempty(conds) && ~(isfield(spec, 'grid') && ~isempty(spec.grid)), 'axes cannot be combined with conditions or grid.');
+        [conds, axNames, axVals, refName] = axisConditions(spec.axes, base, cfg);
+    end
+    assert(~strcmp(analysis, 'sensitivity') || ~isempty(axNames), 'A sensitivity sweep needs axes.');
+    if isfield(spec, 'reference') && ~isempty(axNames), refName = char(spec.reference); end
     if isfield(spec, 'grid') && ~isempty(spec.grid)
         G = gridConditions(spec.grid);
         keep = conds(alone);  conds = conds(~alone);           % crossGrid false: kept as they are
@@ -126,6 +151,7 @@ function P = aseSweepPlan(specFile, opts)
     motDefault = struct();
     if isMotion
         for key = motionKeys()
+            if strcmp(key{1}, 'motionAnchorMaxDTE') && ~isfield(cfg.pipeline, key{1}), continue, end   % optional: the session's window
             assert(isfield(cfg.pipeline, key{1}), 'Config %s has no pipeline.%s (needed for motion sweeps).', cfgFile, key{1});
             motDefault.(key{1}) = cfg.pipeline.(key{1});
         end
@@ -138,7 +164,13 @@ function P = aseSweepPlan(specFile, opts)
     if ~isempty(opts.only)
         bad = setdiff(cellstr(opts.only), names);
         assert(isempty(bad), 'Unknown condition(s) in only: %s', strjoin(bad, ', '));
-        conds = conds(ismember(names, cellstr(opts.only)));
+        sel = ismember(names, cellstr(opts.only));
+        conds = conds(sel);
+        if ~isempty(axNames), axVals = axVals(sel, :); end
+    end
+    if ~isempty(axNames)
+        assert(any(strcmp({conds.name}, refName)) || ~isempty(opts.only), ...
+            'Sensitivity sweep: no reference condition (%s): set "reference", or include the baseline values in the axes.', refName);
     end
 
     % ---------- units ----------
@@ -182,8 +214,9 @@ function P = aseSweepPlan(specFile, opts)
             strjoin(clash, ', '), on);
     end
     if isMotion                                        % links would clash with the image-set names
-        bad = intersect({U.name}, {'corr','raw'});
-        assert(isempty(bad), 'Condition name(s) %s are reserved in motion sweeps (image sets).', strjoin(bad, ', '));
+        nm = {U.name};
+        bad = nm(ismember(nm, {'corr','raw'}) | startsWith(nm, 'corr-w'));
+        assert(isempty(bad), 'Condition name(s) %s are reserved in motion sweeps (image sets: corr, corr-w<window>, raw).', strjoin(bad, ', '));
     end
 
     % ---------- changed conditions ----------
@@ -231,7 +264,14 @@ function P = aseSweepPlan(specFile, opts)
     writeText(planFile, [strjoin([{'condition	tag	nSubjects	fitOverrides'}, rows], newline) newline]);
     order = {U.name};
     writeText(fullfile(sweepDir, 'sweep.env'), sprintf(['name=%s\nexpectedSecPerSubject=%g\nnUnits=%d\n' ...
-        'nSubjects=%d\nunits=%s\nmotion=%d\n'], spec.name, secPer, numel(U), numel(subj), strjoin(order, ','), isMotion));
+        'nSubjects=%d\nunits=%s\nmotion=%d\nanalysis=%s\nreference=%s\n'], spec.name, secPer, numel(U), numel(subj), ...
+        strjoin(order, ','), isMotion, analysis, refName));
+    if ~isempty(axNames)                                   % the axis values of every condition
+        L = [strjoin([{'condition'}, axNames], sprintf('\t')); arrayfun(@(k) ...
+            strjoin([{U(k).name}, arrayfun(@(x) sprintf('%.10g', x), axVals(k,:), 'UniformOutput', false)], sprintf('\t')), ...
+            (1:numel(U))', 'UniformOutput', false)];
+        writeText(fullfile(sweepDir, 'axes.tsv'), [strjoin(L', newline) newline]);
+    end
     if ~isempty(opts.infoFile)
         writeText(opts.infoFile, sprintf('sweepDir=%s\nallSubjDir=%s\nname=%s\nsweepRel=%s\n', ...
             sweepDir, root, spec.name, [opts.sweepRoot '/' spec.name]));
@@ -255,14 +295,14 @@ end
 
 function k = motionKeys()
     k = {'motionThreshLow','motionJumpRule','motionJumpThresh','motionJumpTransMM','motionJumpRotRad', ...
-         'motionJumpAction','motionThreshHigh','motionHighAction','motionRepDropFrac'};
+         'motionJumpAction','motionThreshHigh','motionHighAction','motionRepDropFrac','motionAnchorMaxDTE'};
 end
 
 function m = checkMotion(m)
     f = fieldnames(m);
     bad = setdiff(f, motionKeys());
-    assert(isempty(bad), ['Motion setting(s) not allowed in a sweep: %s. Allowed: %s (motionAnchorMaxDTE ' ...
-        'and motionApplyInterp would need a new registration or resampling).'], strjoin(bad, ', '), strjoin(motionKeys(), ', '));
+    assert(isempty(bad), ['Motion setting(s) not allowed in a sweep: %s. Allowed: %s (motionApplyInterp ' ...
+        'would need every image set resampled again).'], strjoin(bad, ', '), strjoin(motionKeys(), ', '));
     for i = 1:numel(f)
         v = m.(f{i});
         switch f{i}
@@ -272,6 +312,65 @@ function m = checkMotion(m)
         end
         assert(ok, 'Invalid value for motion setting %s.', f{i});
     end
+end
+
+function [C, names, V, ref] = axisConditions(A, base, cfg)
+    % every combination of the axes' values; V(k, a) the value of condition k on axis a
+    if isstruct(A), A = num2cell(A); end
+    nA = numel(A);  names = cell(1, nA);  keys = cell(1, nA);  idx = zeros(1, nA);  vals = cell(1, nA);  dflt = nan(1, nA);
+    for a = 1:nA
+        e = A{a};
+        assert(isfield(e, 'key') && isfield(e, 'values'), 'Axis %d needs "key" and "values".', a);
+        % (MATLAB drops a group nested in a non-capturing one: capture "[k]" whole)
+        t = regexp(char(e.key), '^([A-Za-z]\w*(?:\.[A-Za-z]\w*)*)(\[\d+\])?$', 'tokens', 'once');
+        assert(~isempty(t), 'Axis %d: invalid key %s (a fit setting, or setting[k]).', a, e.key);
+        keys{a} = strsplit(t{1}, '.');
+        if numel(t) > 1 && ~isempty(t{2}), idx(a) = str2double(t{2}(2:end-1)); end
+        v = e.values;  assert(isnumeric(v) && ~isempty(v), 'Axis %d: values must be numbers.', a);
+        vals{a} = v(:)';
+        nm = keys{a}{end};  if idx(a) > 0, nm = sprintf('%s%d', nm, idx(a)); end
+        if isfield(e, 'name') && ~isempty(e.name), nm = char(e.name); end
+        assert(isValidName(nm), 'Axis %d: invalid name %s.', a, nm);
+        names{a} = nm;
+        d = getNested(base, keys{a});
+        if isempty(d) && isfield(cfg, 'fit'), d = getNested(cfg.fit, keys{a}); end
+        if idx(a) > 0
+            assert(isnumeric(d) && numel(d) >= idx(a), ['Axis %d (%s): the baseline or config value of %s must be ' ...
+                'an array with at least %d elements.'], a, e.key, t{1}, idx(a));
+            d = d(idx(a));
+        end
+        if isnumeric(d) && isscalar(d), dflt(a) = d; end
+    end
+    assert(numel(unique(names)) == nA, 'Axis names must differ.');
+    grids = cell(1, nA);  [grids{:}] = ndgrid(vals{:});
+    V = cell2mat(cellfun(@(g) g(:), grids, 'UniformOutput', false));
+    C = struct('name', {}, 'fit', {}, 'motion', {});  ref = '';
+    for k = 1:size(V, 1)
+        f = struct();  parts = cell(1, nA);
+        for a = 1:nA
+            if idx(a) > 0                                   % one element of an array setting
+                arr = getNested(f, keys{a});
+                if isempty(arr), arr = getNested(base, keys{a}); end
+                if isempty(arr), arr = getNested(cfg.fit, keys{a}); end
+                arr = reshape(arr, 1, []);  arr(idx(a)) = V(k, a);
+                f = setNested(f, keys{a}, arr);
+            else
+                f = setNested(f, keys{a}, V(k, a));
+            end
+            parts{a} = sprintf('%s-%s', names{a}, valueText(V(k, a)));
+        end
+        C(k) = struct('name', strjoin(parts, '_'), 'fit', f, 'motion', struct());
+        if all(abs(V(k, :) - dflt) < 1e-9), ref = C(k).name; end
+    end
+end
+
+function v = getNested(s, key)
+    v = [];
+    for i = 1:numel(key)
+        if ~isstruct(s) || ~isfield(s, key{i}), v = []; return, end
+        s = s.(key{i});
+    end
+    v = s;
 end
 
 function C = gridConditions(G)

@@ -9,7 +9,7 @@
 | `ase_hdr.json` | 3 | combined header: actual field `B0_T` (from the imaging frequency) and nominal `MagneticFieldStrength`, `ImagingFrequency`; per echo: TE, dTEs, z-moments, `SliceThickness_mm` |
 | `anat_fs_T1`, `anat_fs_aseg`, `anat_fs_aparc_aseg`, `anat_fs_wmparc`, `anat_fs_bstem`, `anat_fs_brainmask` (`.nii.gz`) | 4 | FreeSurfer volumes converted with `mri_convert` (FreeSurfer's 256³ 1 mm grid, not resampled); list in `fsVolumes` |
 | `anat_fs_brain.nii.gz` | 4 | registration target: T1 × step(aseg), 3dUnifize |
-| `anat_fs_xvent_mask.nii.gz` | 4 | tissue mask: aparc+aseg > 0 minus the ventricles (`xventExcludeLabels`) |
+| `anat_fs_xvent_mask.nii.gz` | 4 | tissue mask: aparc+aseg > 0 minus the ventricles, CSF and choroid plexus (`xventExcludeLabels`) |
 | `ase_base.nii.gz`, `ase_base_settings.txt` | 5 | raw echo-1 frame `baseFrame` (default 0, the first spin echo) or the spin echo of repetition `baseSpinEcho`: registration and motion reference (made before motion correction); and the frame it was made from (a change rebuilds it) |
 | `ase_base_al.nii.gz`, `ase_base_al_mat.aff12.1D`, `ase_base_al_inv_mat.aff12.1D` | 5 | ASE → anatomy registration (`ase_base_al` = the ASE base on the anatomy grid) |
 | `ase_base_al_mat_settings.txt` | 5 | the settings the matrix was made with (`anatSource`, target, `registerDof`, `allineateOpts`); a mismatch on a later run re-registers |
@@ -101,7 +101,7 @@ One row per region of the LUT. **The values come from fitting each region's aver
 | `nVox` | effective voxel count (occupancy-weighted) |
 | `<map>_raw` | unclipped ROI values (`writeRawMaps`) |
 | `nVox_kept`, `fracExcluded`, `fracExcl_b<k>_<name>` | with `quality.enabled`: kept voxels, total excluded fraction, and the fraction each criterion flags (overlapping) |
-| `OEF_med`, `R2P_med`, `vCBV_med`, `R2_med` | with `quality.enabled`: medians of the voxel maps over kept voxels |
+| `OEF_med`, `R2P_med`, `vCBV_med`, `R2_med` | medians of the raw voxel maps over the region's voxels: kept voxels with `quality.enabled`, else every member voxel (`roiVoxelMedians`, default true since 2026-12-03) |
 
 ## Painted maps (`paintStats.sh`)
 
@@ -120,27 +120,44 @@ Each condition's fit runs are ordinary fit runs tagged `sw-<name>-<condition>` i
 | `units/<cond>.subjects`, `.args`, `.todo` | the unit's subjects, its `aseFit.sh` arguments, the subjects still to fit at its last start |
 | `units/<cond>.status` | `state` (running / done / partial), start and end (epoch s), seconds, subjects to do / fitted / failed, seconds per subject, `aseFit.sh` exit status |
 | `units/<cond>.lock/` | present while a runner works on the unit (`owner`: host, pid) |
-| `sweep.log` | the progress log: a line per unit and per fitted subject, with the estimated end of the unit and of the sweep |
+| `sweep.log` | the progress log: a line per unit and per fitted subject, with the estimated end of the unit and of the sweep (units run as SLURM tasks write their lines into it as they go) |
 | `logs/<cond>.log`, `logs/fitASE_failures_<cond>_<timestamp>.txt` | `aseFit.sh` output and failure log of each unit run |
 | `manifest.tsv` | written at the end of a run: per condition, state, subjects done, times, fitted / failed, seconds per subject, overrides |
 | `units/<cond>.motion`, `units/<cond>.decisions.tsv` | motion sweeps: the condition's resolved motion settings; each subject's decision at the last unit start |
 
 | `metrics/metrics.csv` | `aseSweepCollect.m` (`aseSweep.sh --collect`): one row per subject, condition, metric and region: `value`, `paired` (change against the reference condition of the same subject: relative, difference or none, column `compare`), `site` |
 | `metrics/summary.csv` | per condition, metric and region: n, median and quartiles of the values and of the paired change, and the paired median per site |
+| `metrics/anchor_windows.png` | sweeps whose conditions differ in anchor window (`sweepAnchorFigure.m`), all against the window: top row, alignment (paired change against the reference window, %: repetition mismatch e1 brain / CSF border, e2 brain, long residual brain / inferior third, short residual brain; ROI |ΔOEF| in percentage points); below, contrast read as motion (the anchors' motion estimates against dTE: slope, dTE share, change across the window per parameter, combined in voxels). Each subject and the median; shared y-limits for comparable panels. Several sweeps with the same reference window: `aseSweepAnchorWindows({sweepDirs}, '<file>.png')` joins them by window (also `<file>.csv`, and `<file>_duplicates.csv`: agreement of windows run in more than one sweep) |
 | `metrics/missing.csv`, `metrics/sweep_metrics.png` | subject / condition pairs without a completed run; the figure (one panel per main metric: each subject's change against the reference, median per condition; every subject has its own colour and marker and the same height within each row, with a key of subject IDs; `aseSweepCollect(..., 'redraw', true)` redraws it from `metrics.csv`) |
+| `metrics/reference.txt`, `metrics/common.txt` | the reference condition and the comparison sets used (`pairwise`: each condition with the reference on the frames both keep, so `value`s of different conditions are on different frames and only `paired` compares them; `all`: one set per subject; docs/calibration-metrics.md) |
 | `logs/collect.log` | MATLAB output of the collection |
 
 Metric names, units and definitions: `CoreMatFiles/sweepMetrics/sweepMetricInfo.m`.
 
-**Motion sweeps** also write, in each subject's `session_ase/sweeps/<sweep>/` (since 2026-12-02; before, in `session_ase/` itself; the session's own files are not touched). `aseManageSessions.sh --sweep <name>` lists and removes them:
+**Motion sweeps** also write, in each subject's `session_ase/sweeps/<sweep>/` (since 2026-12-02; before, in `session_ase/` itself; the session's own files are not touched). `aseManageSessions.sh --sweep <name>` lists and removes them (the whole `sweeps/<name>/` folder per subject, with its fit runs; `--keepRuns` keeps the runs):
 
 | file | contents |
 |---|---|
 | `ase_frame_use_<tag>.1D`, `ase_motion_decision_<tag>.json` | the condition's frame use and decision, from the session's anchor registration |
 | `ase_eK_proc_sw-<sweep>-corr.nii.gz`, `ase_eK_proc_sw-<sweep>-raw.nii.gz` | the sweep's corrected image set (the session's interpolated transforms applied as stage 7 does; identical to stage 7's output) and raw set; built once per subject when first needed |
 | `ase_eK_proc_<tag>.nii.gz` | link to the corrected or raw set, as the condition's decision says; what the condition's fit reads |
+| `ase_e1_mc_anchor_w<W>.frames`, `ase_e1_mc_anchor_mat_w<W>.aff12.1D`, `ase_e1_mc_anchor_w<W>.1D` | an anchor window W other than the session's (`motionAnchorMaxDTE` in the sweep): its anchor frames (0-based) and their registration to the base (3dvolreg, as stage 7 part A); once per subject and window |
+| `ase_e1_mc_mat_w<W>.aff12.1D`, `ase_eK_proc_sw-<sweep>-corr-w<W>.nii.gz` | that window's interpolated per-frame transforms and its own corrected image set |
 
 The image sets depend on the session's anchor registration: after re-preprocessing that changes it (`--regenMotion`, new raw data), remove the sweep's files and rerun it.
+
+
+## Sensitivity sweep (`<allSubjDir>/sweeps/<name>/sensitivity/`, `aseSweepSensitivity.m`)
+
+A sweep with `"analysis": "sensitivity"` (aseSweepPlan.m) writes `axes.tsv` (each condition's value on every axis) and, collected from the runs' ROI tables only:
+
+| file | contents |
+|---|---|
+| `values.csv` | subject, condition, axis values, region (WM, GM, BS, and the cortical lobes frontal, parietal, temporal, occipital, cingulate, insula: nVox-weighted means of their aparc parcels), param (OEF, R2P, vCBV, R2), summary (`roi`: ROI fit, `vox`: voxel median), value, paired change against the reference (`diff`, `rel`) |
+| `summary.csv` | per condition, region, param and summary: n, median value, median change (`medianDiff`, `medianRel`, `relP25`, `relP75`), `sdRef` (between-subject SD at the reference), `shiftSD` (median change / sdRef), `nFiniteOEF` |
+| `slopes.csv` | per axis: the local slope at the reference (other axes at the reference), per unit and in % of the reference value per unit, median over subjects |
+| `sensitivity_main.png`, `sensitivity_lobes.png` | one axis (200 dpi): change against the setting (OEF and vCBV in %, so their changes in percentage points; R2′ and R2 in 1/s), per region and parameter, ROI fit and voxel median: median, IQR (dotted), each subject; the reference value above each panel; reference dashed; × where no subject has a value |
+| `sensitivity_roi_*.png`, `sensitivity_vox_*.png`, `sensitivity_slices.png` | two axes (200 dpi): heatmaps of the median change (units as above) per region and parameter (one colour scale per parameter, the reference outlined with its value above the panel, values in the cells), and the lines through the reference along each axis |
 
 ## Group statistics (`<outPath>/<timestamp>[_<fitTag>]/`, `aseGroupStats.sh`)
 

@@ -107,7 +107,10 @@ fsSubjDir=fsrecon
 # registration target, aparc+aseg.mgz the xvent mask; the others are only segmentations.
 fsVolumes="T1.mgz=anat_fs_T1.nii.gz,aseg.mgz=anat_fs_aseg.nii.gz,aparc+aseg.mgz=anat_fs_aparc_aseg.nii.gz,wmparc.mgz=anat_fs_wmparc.nii.gz,brainstemSsLabels.v13.FSvoxelSpace.mgz=anat_fs_bstem.nii.gz,brainmask.mgz=anat_fs_brainmask.nii.gz"
 xventName=anat_fs_xvent_mask.nii.gz          # fsrecon: aparc+aseg > 0 minus xventExcludeLabels
-xventExcludeLabels="4,5,14,15,43,44"         # lateral, inferior-lateral, 3rd and 4th ventricles (as the old xvent)
+# every non-tissue label of FreeSurferColorLUT: CSF and ventricles, choroid plexus, vessels, exterior/undetermined,
+# head and other non-brain structures (groups in docs/settings.md). recon-all's aparc+aseg uses only 4,5,14,15,24,30,
+# 31,43,44,62,63,72 of them; the rest covers other segmenters. Lesions and hypointensities count as tissue.
+xventExcludeLabels="1,4,5,6,14,15,24,29,30,31,40,43,44,45,61,62,63,72,98,118,119,120,121,122,123,124,125,127,129,130,131,132,133,134,135,140,142,143,144,145,146,147,148,149,151,152,153,154,165,167,168,193,197,213,215,221,224,257,258,259,260,261,262,263,264,265,266,701,883,901,902,903,904,906,907,908,909,911,914,915,916,917,920,931,970,974,975"
 # "auto" = the names for anatSource (fsrecon: anat_fs_brain, anat_fs_aparc_aseg, anat_fs_wmparc,
 # anat_fs_bstem, anat_fs_xvent_mask; afni: the "_al" names). An empty segNames means no ROI stats.
 regBaseName=auto
@@ -388,6 +391,12 @@ json_n() { local v=$1; [[ $v == .* ]] && v="0$v"; printf '%s' "$v"; }
 # prov_reason <file>: why it is not current (empty when current)
 prov() { python3 "$scriptDir/aseProvenance.py" "$@"; }
 prov_reason() { python3 "$scriptDir/aseProvenance.py" check --quiet "$1" 2>&1 | head -n 1; }
+# prov_setting <file> <key>: the setting recorded when <file> was made (empty: no record or no such key)
+prov_setting() {
+	local d b; d=$(dirname "$1"); b=$(basename "$1"); b=${b%.gz}; b=${b%.nii}
+	python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("settings", {}).get(sys.argv[2], ""))' \
+		"$d/provenance/$b.json" "$2" 2>/dev/null
+}
 codeVersion=$(git -C "$scriptDir/.." rev-parse --short HEAD 2>/dev/null)
 if [[ -n $codeVersion ]]; then
 	[[ -n $(git -C "$scriptDir/.." status --porcelain --untracked-files=no 2>/dev/null) ]] && codeVersion+="+uncommitted"
@@ -398,11 +407,17 @@ fi
 
 matlab_label() { if [[ -n $matlabCompiled ]]; then printf 'compiled build %s' "$matlabCompiled"; else printf '%s' "$matlabBin"; fi; }
 # run_matlab <entry> <args.json> <log>: one MATLAB step (CoreMatFiles/aseMatlab.m), output to the log;
-# the compiled build when matlabCompiled is set (its cache in the job's temporary folder), else MATLAB
+# the compiled build when matlabCompiled is set (its cache in a temporary folder under TMPDIR, which a
+# SLURM job sets to /scratch/<job>; removed after the call, so none is left in /tmp outside a job), else MATLAB
 run_matlab() {
 	if [[ -n $matlabCompiled ]]; then
-		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="${TMPDIR:-/tmp}/mcr_cache_$$" \
+		local mcr rc
+		mcr=$(mktemp -d "${TMPDIR:-/tmp}/mcr_cache.XXXXXX") || return 1
+		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="$mcr" \
 			"$matlabCompiled/run_aseMatlab.sh" "$matlabRuntime" "$1" "$2" > "$3" 2>&1
+		rc=$?
+		rm -rf "$mcr"
+		return $rc
 	else
 		"$matlabBin" $matlabOpts -batch "addpath(genpath('$(mq "$matdir/CoreMatFiles")'), genpath('$(mq "$matdir/Aux_Mat_Functions")')); aseMatlab('$1', '$(mq "$2")')" > "$3" 2>&1
 	fi
@@ -738,6 +753,9 @@ check_subject() {
 			if ((needXvent == 1)); then
 				if ((regenTransfer == 1 || xferDo[$(xfer_index "$fsAparc")] == 1)) || [[ ! -e $subjBase/$xventName ]]; then
 					xventDo=1
+				elif [[ $(prov_setting "$subjBase/$xventName" excludeLabels) != "$xventExcludeLabels" ]]; then
+					# made with other labels, or before the labels were recorded: rebuild (and resample)
+					xventDo=1; warnMsg+="  - note: rebuilding $xventName: made without xventExcludeLabels=$xventExcludeLabels${nl}"
 				fi
 			fi
 		fi
@@ -1425,6 +1443,9 @@ stage_fsrecon() {
 			rm -f "$xventName"
 			procErr+="  - could not build $xventName${nl}"; return 1
 		fi
+		prov write "$xventName" --madeBy "asePreProcess stage 4 (xvent tissue mask)" --input "$fsAparc" \
+			--setting excludeLabels="$xventExcludeLabels" --code "$codeVersion" \
+			|| { procErr+="  - could not write the provenance record of $xventName${nl}"; return 1; }
 	fi
 	return 0
 }

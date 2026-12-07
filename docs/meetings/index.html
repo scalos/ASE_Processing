@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<!-- ASE check-in notes, one page for every meeting, newest first (docs/meetings/index.html).
+     Figures load from docs/figures through the link docs/meetings/figures -> ../figures.
+     New meeting: copy an <article class="mtg"> block to the top of <main>, give it id="m-YYYY-MM-DD",
+     and add a link to the meetings bar. Publishing: index.html plus each figure as figures/<path>. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASE check-ins</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a lab status write-up, read before and during a check-in
+   IDEA a planning office's route sheet: the calibration stages as stations on one line
+   PICTURE the stage route with each station's status and decision, then a ruled decisions table
+   COLOUR stone ground, black ink, brick for what needs attention, white panels
+   TYPE Schibsted Grotesk 700 + 400
+   LAYOUT title and conclusion across the top, route full width beneath; phone: route turns vertical */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--ink:light-dark(#141210,#ece8e2);--mute:light-dark(#5d5750,#a39c93);--rule:light-dark(#c9c4bc,#3a3632);--panel:light-dark(#ffffff,#211e1b);--brick:light-dark(#c8371e,#e8603f);--ok:light-dark(#141210,#ece8e2)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance;max-width:24ch}
+h2{font-size:26px;line-height:1.15;letter-spacing:-.01em;margin:0 0 14px;text-wrap:balance;max-width:40ch}
+h3{font-size:17px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:72ch}
+.lede{font-size:18px;max-width:68ch}
+.meta{color:var(--mute);font-size:14px;margin-bottom:22px}
+nav.scroll{display:flex;gap:18px;overflow-x:auto;font-size:14px;padding:10px max(5vw,16px);border-block:1px solid var(--rule);background:var(--panel);white-space:nowrap}
+nav a{color:var(--ink);text-decoration:none;flex:none}
+nav a:hover{color:var(--brick)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+.route{position:relative;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-top:30px}
+.route::before{content:"";position:absolute;left:4%;right:4%;top:15px;height:6px;background:var(--ink);border-radius:3px}
+.st{position:relative;padding-top:42px}
+.dot{position:absolute;top:4px;left:0;width:28px;height:28px;border-radius:50%;border:5px solid var(--ink);background:var(--ink)}
+.st.run .dot{background:var(--brick);border-color:var(--brick);box-shadow:0 0 0 6px color-mix(in srgb,var(--brick) 25%,transparent)}
+.st.hold .dot{background:var(--bg)}
+.st .tag{font-size:13px;font-weight:700;color:var(--mute)}
+.st.run .tag{color:var(--brick)}
+.st b{display:block;font-size:17px;line-height:1.2;margin:2px 0 6px}
+.st span{display:block;font-size:14px;line-height:1.4;color:var(--ink)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:34px}
+.figs div{background:var(--panel);padding:14px 16px}
+.figs strong{display:block;font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.02em;white-space:nowrap}
+.figs small{font-size:13px;color:var(--mute);display:block;margin-top:4px}
+.panel{background:var(--panel)}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:500;border-bottom:2px solid var(--ink);padding:8px 10px 6px}
+td{border-bottom:1px solid var(--rule);padding:10px;vertical-align:top}
+td:first-child{white-space:nowrap;font-weight:500}
+td b{font-weight:700}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+ul{margin:0 0 12px;padding-left:20px}
+li{margin-bottom:6px;max-width:72ch}
+figure{margin:18px 0 0;background:var(--panel);border:1px solid var(--rule);padding:12px}
+figure img{display:block;width:100%;height:auto;background:#fff}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px}
+.note{border-left:4px solid var(--brick);padding:4px 0 4px 14px;margin:16px 0}
+.qs{counter-reset:q;list-style:none;padding:0}
+.qs li{counter-increment:q;position:relative;padding-left:40px;margin-bottom:16px}
+.qs li::before{content:counter(q);position:absolute;left:0;top:-2px;width:28px;height:28px;border-radius:50%;background:var(--brick);color:#fff;font-weight:700;font-size:14px;display:grid;place-items:center}
+code{font-size:.92em;overflow-wrap:anywhere}
+footer{color:var(--mute);font-size:14px}
+.mbar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:baseline;padding:12px max(5vw,16px);background:var(--ink);color:var(--bg);font-size:14px}
+.mbar strong{font-size:15px}
+.mbar a{color:var(--bg);opacity:.75;text-decoration:none}
+.mbar a.cur{opacity:1;text-decoration:underline;text-underline-offset:4px}
+.mtg+.mtg{border-top:6px solid var(--ink)}
+figure img{cursor:zoom-in}
+dialog.lb{padding:0;border:0;max-width:none;max-height:none;width:100vw;height:100dvh;background:rgba(10,9,8,.94);color:#eee}
+dialog.lb::backdrop{background:rgba(10,9,8,.94)}
+.lbv{position:absolute;inset:0 0 56px;overflow:auto;display:grid;place-items:center}
+.lbv img{max-width:100%;max-height:100%;background:#fff;cursor:zoom-in}
+.lbv.full{place-items:start}
+.lbv.full img{max-width:none;max-height:none;cursor:zoom-out}
+.lbbar{position:absolute;left:0;right:0;bottom:0;height:56px;display:flex;gap:12px;align-items:center;padding:0 16px;font-size:14px}
+.lbbar span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lbbar button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid #777;background:#222;color:#eee;cursor:pointer}
+.lbbar button:focus-visible{outline:2px solid var(--brick);outline-offset:2px}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){
+.route{grid-template-columns:minmax(0,1fr);gap:18px;margin-top:20px}
+.route::before{left:11px;right:auto;top:8px;bottom:8px;width:6px;height:auto}
+.st{padding:0 0 0 46px}
+.dot{top:0}
+table{font-size:13px}
+.stack thead{display:none}
+.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}
+.stack td{border:0;padding:3px 0;white-space:normal}
+.stack td::before{content:attr(data-l);display:block;font-size:12px;color:var(--mute)}
+}
+@media(prefers-reduced-motion:no-preference){.st.run .dot{animation:pulse 2.4s ease-in-out infinite}}
+@keyframes pulse{50%{box-shadow:0 0 0 11px color-mix(in srgb,var(--brick) 0%,transparent)}}
+</style>
+</head>
+<body>
+<div class="mbar"><strong>ASE check-ins</strong><a class="cur" href="#m-2026-12-04">2026-12-04 (changes since 12/1)</a></div>
+<main>
+<article class="mtg" id="m-2026-12-04">
+<header class="band">
+<div class="wrap">
+<h1>Motion settled; quality thresholds calibrated; z-shim decision next</h1>
+<p class="lede">Since the 12/1 check-in, stage 1 of the calibration sweeps has fixed the motion settings: correct every subject, exclude no frames, and a 17 ms anchor window. Stage 2 showed that z-shim correction helps wherever the gradient estimate can be trusted, but echo 2's estimate fails in about half of the inferior third. That choice was put on hold for stage 3, which ran today: calibrated thresholds cut false exclusion in clean white matter from 31% to about 7%, and masking bad voxels brings ROI fits and voxel medians into agreement. Most of the inferior and susceptibility regions stay excluded, mainly because the fits fail there.</p>
+<div class="meta">ASE calibration sweeps, o2co2 ASE cohort (23 subjects) · changes and decisions 12/1–12/4 · branch <code>slurm-sweep</code></div>
+
+<div class="route" aria-label="Calibration stages">
+<div class="st"><i class="dot"></i><div class="tag">Decided 12/3</div><b>1 · Motion handling</b><span>Correct all, exclude nothing</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Decided 12/4</div><b>1b/1c · Anchor window</b><span>8 → 17 ms</span></div>
+<div class="st hold"><i class="dot"></i><div class="tag">On hold</div><b>2 · Z-shim (dB)</b><span>Run and analysed; waits for stage 3</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Calibrated 12/4</div><b>3 · Quality thresholds</b><span>vcbvZ 11, zshimEcho 10 µT/m (p99)</span></div>
+<div class="st run"><i class="dot"></i><div class="tag">Running now</div><b>2 again · rescore</b><span>At zshimEcho 10.3 µT/m, no refit</span></div>
+<div class="st hold"><i class="dot"></i><div class="tag">On hold</div><b>2b · tCrit buffer</b><span>Needs stage 2's dBCorr</span></div>
+</div>
+
+<div class="figs">
+<div><strong>+7.9%</strong><small>Median residual without motion correction (worse in all 23 subjects)</small></div>
+<div><strong>17 ms</strong><small>Anchor window: 36 anchors, alternately 3.8 s and 15.2 s apart (was 19 s)</small></div>
+<div><strong>52%</strong><small>Of inferior-third voxels pass the z-shim checks (brain: 75%)</small></div>
+<div><strong>31% → 7%</strong><small>False exclusion in clean deep WM, default vs calibrated thresholds (validation median)</small></div>
+</div>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#d1204-decisions">Decisions</a><a href="#d1204-motion">Motion</a><a href="#d1204-zshim">Z-shim findings</a><a href="#d1204-stage3">Stage 3 results</a><a href="#d1204-questions">Questions to raise</a><a href="#d1204-infra">Infrastructure</a>
+</nav>
+
+<section class="band panel" id="d1204-decisions">
+<div class="wrap">
+<h2>Seven decisions since 12/1, all recorded in decisions.md</h2>
+<div class="tbl">
+<table class="stack">
+<thead><tr><th>Date</th><th>Decision</th><th>Basis</th></tr></thead>
+<tbody>
+<tr><td data-l="Date">12/2</td><td data-l="Decision"><b>Motion base frame is the middle spin echo</b> (frame 45), not frame 0</td><td data-l="Basis">Follow-up to the 12/1 motion presentation; the cohort was re-preprocessed from registration onward</td></tr>
+<tr><td data-l="Date">12/3</td><td data-l="Decision"><b>Correct every subject, exclude no frames</b> (defaults unchanged)</td><td data-l="Basis">Stage 1, 23 subjects. No correction is worse in every subject: residual +7.9% median, mismatch between the two repetitions +11.6%. Excluding frames (any jump threshold, or An's-lab rule) changes the residual by ≤ 0.7% unless a whole repetition is dropped</td></tr>
+<tr><td data-l="Date">12/3</td><td data-l="Decision"><b>Conditions scored pairwise against the reference</b>, on the frames both keep</td><td data-l="Basis">Scoring on the frames every condition keeps let the strictest condition narrow every comparison</td></tr>
+<tr><td data-l="Date">12/4</td><td data-l="Decision"><b>Motion anchor window 8 → 17 ms</b></td><td data-l="Basis">Stages 1b/1c, windows 0–44 ms. Alignment keeps improving as the window widens, but beyond 17 ms ASE contrast starts to be read as motion (new coupling metric)</td></tr>
+<tr><td data-l="Date">12/4</td><td data-l="Decision"><b>Cohort not re-preprocessed</b> for the new window</td><td data-l="Basis">Stage 1 excludes nothing anyway; each sweep builds its own 17 ms corrected images, and any future preprocessing uses 17 ms</td></tr>
+<tr><td data-l="Date">12/4</td><td data-l="Decision"><b>Z-shim correction on hold</b> until the quality thresholds are calibrated</td><td data-l="Basis">The variants differ only in voxels the quality mask's z-shim checks would remove; no variant is chosen just to minimise residuals</td></tr>
+<tr><td data-l="Date">12/4</td><td data-l="Decision"><b>Stage 3 split:</b> 10 calibration / 9 validation</td><td data-l="Basis">19 healthy subjects (ctrl + mdt), balanced by group, site and age; AD, ipv and covid subjects reported only</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band" id="d1204-motion">
+<div class="wrap two">
+<div>
+<h2>A wider anchor window aligns better, up to the point where contrast leaks in</h2>
+<p>Motion is estimated on anchor frames whose dTE is at most the window. A wider window gives more anchors, closer in time, so alignment keeps improving: at 17 ms, echo-1 repetition mismatch is 1.8% lower than at 8 ms.</p>
+<p>The price is that the anchors then differ in ASE contrast, which registration can read as motion. The coupling metric fits each motion parameter against dTE across the anchors, on top of a slow drift per repetition. Its dTE share stays flat up to 17 ms, then climbs from 22 ms on (dS and dP in particular).</p>
+<p><b>17 ms</b> takes the alignment gain before the climb: frames 5k and 5k+4, alternately 1 and 4 frames apart.</p>
+</div>
+<figure><img src="figures/motion/anchor_windows_s1b-s1c.png" alt="Alignment and coupling metrics against anchor window, 0 to 44 ms, 23 subjects"><figcaption>Stages 1b + 1c, 23 subjects. Top row: alignment against the 8 ms reference (dashed). Lower rows: dTE coupling of each motion parameter. Black: median.</figcaption></figure>
+</div>
+</section>
+
+<section class="band panel" id="d1204-zshim">
+<div class="wrap">
+<h2>Z-shim correction works where echo 2's gradient estimate holds, and that is not the inferior third</h2>
+<div class="two">
+<div>
+<h3>What the stage 2 sweep showed (23 subjects, 17 ms window)</h3>
+<ul>
+<li><b>Where the estimate is trustworthy, correction helps</b> and every variant agrees: residual −2.3% (brain) and −2.9% (inferior); R2′ about −1.3 s⁻¹, vCBV about −2.7 percentage points, OEF +0.4 points.</li>
+<li><b>Echo 2's own Gz fails in about half of the inferior third.</b> It sits at the edge of the fit range in 33–40% of inferior voxels, against 3–14% for echo 1. Echo 2 comes 32 ms later and is likely dephased beyond what the sinc model describes.</li>
+<li><b>Per-echo correction</b> raises the inferior residual about 2× where the echoes disagree by more than 70 µT/m (+30% overall).</li>
+<li><b>Joint Gz</b> follows echo 1. It avoids the residual increase, but leaves the susceptibility regions about as poorly fitted as no correction.</li>
+<li><b>The quality mask's z-shim checks</b> (bits 6–8) keep 75% of the brain, 52% of the inferior third, 90% of WM and 93% of brainstem.</li>
+</ul>
+<p class="note">Set aside: choosing a variant to minimise residuals, and using echo 1's Gz for both echoes. Both would extrapolate the model exactly where it fails.</p>
+</div>
+<div>
+<figure><img src="figures/zshim/s2_roi_regions.png" alt="Valid OEF fraction and OEF values in susceptibility and superior cortex by condition"><figcaption>ROI fits. In susceptibility cortex, valid OEF rises from 48% (noDB) to 92% (dB), and median OEF drops from about 41% to about 24%, close to the superior-cortex control (about 26%). Hard to trust, because these are the regions where the per-voxel Gz is least reliable.</figcaption></figure>
+</div>
+</div>
+<figure><img src="figures/zshim/s2_residual_vs_gzdiff.png" alt="Voxel residual change against Gz disagreement between echoes, three subjects"><figcaption>Inferior third, three subjects: change of the voxel residual against noDB (log₂) as the echoes' Gz estimates disagree. Per-echo dB worsens steadily as disagreement grows.</figcaption></figure>
+<figure><img src="figures/zshim/s2_inferior_maps.png" alt="Inferior slice maps of OEF, vCBV, Gz per echo and residual ratios for three subjects"><figcaption>Inferior slices (10%, 22%, 34% of the brain's height) of three subjects: OEF and vCBV (%) per variant, each echo's Gz and their difference (µT/m), and the residual ratio against noDB.</figcaption></figure>
+</div>
+</section>
+
+<section class="band" id="d1204-stage3">
+<div class="wrap">
+<h2>Stage 3: calibrated thresholds fix clean-WM over-exclusion, but the susceptibility regions are lost to failed fits</h2>
+<p class="meta" style="margin-bottom:14px">Run 12/4: 23 subjects × noDB / dB diagnostic fits (17 ms window); thresholds from the calibration half (10 healthy), evaluated on the validation half (9 healthy). Output: <code>sweeps/s3-quality/calibration/20261204_132619</code>.</p>
+<div class="two">
+<div>
+<h3>Thresholds (p99 of clean deep WM, calibration half)</h3>
+<div class="tbl"><table>
+<thead><tr><th>Check</th><th>Current</th><th>noDB</th><th>dB</th><th>Leave-one-out</th></tr></thead>
+<tbody>
+<tr><td>vcbvZ</td><td>3</td><td>11.3</td><td>12.1</td><td>10.9–11.6</td></tr>
+<tr><td>zshimEcho (µT/m)</td><td>20</td><td>10.3</td><td>10.3</td><td>8.7–11.1</td></tr>
+<tr><td>vein (not yet calibrated)</td><td>4</td><td>5.7</td><td>4.5</td><td>5.0–6.2</td></tr>
+</tbody></table></div>
+<h3>False exclusion in clean deep WM (validation, n = 9)</h3>
+<div class="tbl"><table>
+<thead><tr><th>Threshold set</th><th>Median</th><th>Max</th><th>Over 10%</th></tr></thead>
+<tbody>
+<tr><td>Current defaults</td><td>31%</td><td>74%</td><td>8 of 9</td></tr>
+<tr><td>Calibrated (p99)</td><td>6.6%</td><td>15%</td><td>1 of 9</td></tr>
+<tr><td>Calibrated at p95</td><td>13%</td><td>42%</td><td>5 of 9</td></tr>
+<tr><td>An &amp; Lin, imErr &lt; 30</td><td>3.5%</td><td>5.8%</td><td>0 of 9</td></tr>
+</tbody></table></div>
+<p style="font-size:14px;color:var(--mute)">noDB runs; dB within 0.5 points. Over 10%: mdh186 (15%, fewest clean-WM voxels, 565); bch017 at the line (9.8%).</p>
+<ul>
+<li><b>The vcbvZ placeholder of 3 caused most of the false exclusion:</b> it flagged 28% of clean WM by itself; calibrated, 0.6%.</li>
+<li><b>p99 over p95:</b> the pooled p99 is stable (leave-one-out within ±1 µT/m), even though a few subjects have heavy tails (per-subject zshimEcho p99 up to 189 µT/m). p95 is too strict.</li>
+<li><b>Vein is now the largest remaining clean-WM excluder</b> (3.6% median, up to 10%); its calibration is running now.</li>
+</ul>
+</div>
+<div>
+<h3>Where the calibrated mask excludes (median %, validation, noDB)</h3>
+<div class="tbl"><table>
+<thead><tr><th></th><th>Clean WM</th><th>Brain</th><th>Inferior third</th><th>Suscept. cortex</th><th>Superior cortex</th></tr></thead>
+<tbody>
+<tr><td><b>Combined</b></td><td>6.6</td><td>36</td><td>66</td><td>82</td><td>27</td></tr>
+<tr><td>Implausible values</td><td>1.6</td><td>15</td><td>30</td><td>58</td><td>7</td></tr>
+<tr><td>Z-shim checks (each)</td><td>≤ 1.7</td><td>13–15</td><td>27–30</td><td>60–62</td><td>5–7</td></tr>
+<tr><td>vcbvZ</td><td>0.6</td><td>8</td><td>13</td><td>36</td><td>4</td></tr>
+<tr><td>Vein</td><td>3.6</td><td>12</td><td>24</td><td>23</td><td>4</td></tr>
+<tr><td>quadSign</td><td>0.2</td><td>9</td><td>25</td><td>15</td><td>3</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>The fits fail on their own in susceptibility cortex.</b> The implausible-value check flags 58% there regardless of the z-shim checks, and the three z-shim checks mostly flag the same voxels.</li>
+<li><b>dB barely changes coverage:</b> 83% vs 82% of susceptibility cortex excluded. It halves the vcbvZ flags there, but raises implausible and quadSign flags. So dBCorr changes values (R2′, vCBV lower) much more than it changes which voxels survive.</li>
+<li><b>About a third of the brain is excluded</b> even when calibrated, including 27% of superior cortex. That's worth discussing.</li>
+</ul>
+</div>
+</div>
+<h3>Excluding bad voxels brings ROI fits and voxel medians into agreement</h3>
+<figure><img src="figures/quality/s3_roi_vs_voxel_gap.png" alt="Gap between ROI fit and voxel median per subject, without and with the quality mask, for OEF, vCBV and R2 prime"><figcaption>Gap between each ROI's fit and the median of its voxels (median over ROIs), per subject: no quality mask (stage 2 runs) vs mask on (stage 3 runs). With the mask, both use only the kept voxels. The gap shrinks in all 23 subjects for OEF, vCBV and R2′ (OEF 2.4 → 0.7 points without z-shim correction); R2 doesn't change (0.46 → 0.50 s⁻¹). The OEF outlier (about 10 points without the mask) is mdh186, also the one subject over the false-exclusion target. Caveat: these runs used the default thresholds (42–45% of ROI voxels excluded); the calibrated set excludes less, so its gap probably falls in between.</figcaption></figure>
+<h3>Next</h3>
+<ul>
+<li>Vein threshold added to the calibrated set (running).</li>
+<li>Stage 2 rescored at zshimEcho 10.3 µT/m (running), then decide dBCorr.</li>
+<li>Check mdh186 before treating 10% as a hard target; recheck the ROI-vs-voxel gap at the calibrated thresholds.</li>
+</ul>
+</div>
+</section>
+
+<section class="band panel" id="d1204-questions">
+<div class="wrap">
+<h2>Three questions to raise</h2>
+<ol class="qs">
+<li><b>Z-shim: are the inferior voxels worth recovering, or should they just be masked?</b> That depends on the stage 3 thresholds. Possible acquisition-side fixes: slices thinner than 4.8 mm (less through-slice dephasing), and a distortion-correction scan, which hasn't been identified for these sessions.</li>
+<li><b>Absolute vCBV is still about 2× An &amp; Lin's,</b> even with z-shim correction, which narrows the gap. That points to the fitting window or the model, and links to the planned full static-dephasing model fit.</li>
+<li><b>mdt as controls:</b> the calibration pools ctrl and mdt as healthy, as planned on 11/18. Still the right call?</li>
+</ol>
+</div>
+</section>
+
+<section class="band" id="d1204-infra">
+<div class="wrap two">
+<div>
+<h2>Infrastructure: the whole pipeline now runs on the cluster</h2>
+<ul>
+<li><b>SLURM:</b> preprocessing, fitting and sweeps run with compiled MATLAB, so no license is needed; one core per task, an adaptive cap that keeps idle CPUs free, <code>basic</code> and <code>pubcpu</code> partitions.</li>
+<li><b>asesync / asepull:</b> a one-way local mirror of the cluster data, with placeholders until a file is pulled.</li>
+<li><b>Provenance records</b> for every derived file; fits refuse inputs that have changed.</li>
+</ul>
+</div>
+<div>
+<h3>Sweep tooling</h3>
+<ul>
+<li>Spec → plan → one task per unit, with a final job that collects the metrics.</li>
+<li>Pairwise metrics and sensitivity sweeps.</li>
+<li>New metrics: anchor coupling (contrast read as motion), z-shim precision kept, z-shim pass rate.</li>
+<li>PRs #13–22 merged 12/2; the stage work since is on <code>slurm-sweep</code>, not yet merged.</li>
+</ul>
+<footer>Sources: docs/decisions.md, docs/calibration-sweep-plan.md (status and log), figures in docs/figures/motion and docs/figures/zshim.</footer>
+</div>
+</div>
+</section>
+</article>
+</main>
+<dialog class="lb" id="lb" aria-label="Figure">
+<div class="lbv" id="lbv"><img id="lbimg" alt=""></div>
+<div class="lbbar"><span id="lbcap"></span><button type="button" id="lbzoom">Actual size</button><button type="button" id="lbclose">Close</button></div>
+</dialog>
+<script>
+{
+  const dlg = document.getElementById('lb'), view = document.getElementById('lbv'), img = document.getElementById('lbimg');
+  const cap = document.getElementById('lbcap'), zoom = document.getElementById('lbzoom');
+  const setFull = on => { view.classList.toggle('full', on); zoom.textContent = on ? 'Fit to screen' : 'Actual size'; };
+  document.querySelectorAll('figure img').forEach(f => f.addEventListener('click', () => {
+    img.src = f.src; img.alt = f.alt;
+    cap.textContent = f.closest('figure').querySelector('figcaption')?.textContent || f.alt;
+    setFull(false);
+    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+  }));
+  img.addEventListener('click', e => {
+    const full = !view.classList.contains('full');
+    const r = img.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+    setFull(full);
+    if (full) { view.scrollLeft = fx * img.scrollWidth - view.clientWidth / 2; view.scrollTop = fy * img.scrollHeight - view.clientHeight / 2; }
+  });
+  zoom.addEventListener('click', () => setFull(!view.classList.contains('full')));
+  document.getElementById('lbclose').addEventListener('click', () => dlg.close());
+  view.addEventListener('click', e => { if (e.target === view) dlg.close(); });
+}
+</script>
+</body>
+</html>

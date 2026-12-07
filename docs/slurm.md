@@ -1,6 +1,6 @@
 # Running the pipeline on the MLSC cluster (SLURM)
 
-`BashFiles/aseSubmit.sh` runs preprocessing and fitting on the Martinos MLSC cluster, with one job per subject, so a cohort run takes about as long as its slowest subject plus the queue wait. Sweeps will follow the same pattern later. Cluster guide: https://it.martinos.org/mlsc-cluster/
+`BashFiles/aseSubmit.sh` runs preprocessing and fitting on the Martinos MLSC cluster, with one job per subject, so a cohort run takes about as long as its slowest subject plus the queue wait. Calibration sweeps run with one job per condition ([Sweeps](#sweeps)), so a sweep takes about as long as one condition over the cohort. Cluster guide: https://it.martinos.org/mlsc-cluster/
 
 ## Setup
 
@@ -11,7 +11,7 @@
 
 | key | default | meaning |
 |---|---|---|
-| `account`, `partition` | `yen`, `basic` | Slurm account and partition (`basic`: CPU nodes, 24 cores and 373 GB each) |
+| `account`, `partition` | `yen`, `basic,pubcpu` | Slurm account and partition(s) (`basic`: CPU nodes, 24 cores and 373 GB each; `pubcpu`: the public CPU node leo, 48 cores, used when basic has no room); a comma list lets each job start in the first that can run it ([Partitions](#partitions)); `--partition` for one run |
 | `runRoot` | `slurm` | run folders go to `<allSubjDir>/<runRoot>/` |
 | `mailType` | `END` | mail from the final job: `END`, `FAIL`, `ALL` or `NONE` (`--mail` for one run) |
 | `compiled` | `auto` | `auto`: the MATLAB steps run as a compiled build (no license); `no`: MATLAB itself (`--compiled` for one run) |
@@ -21,7 +21,10 @@
 | `maxMatlabJobs` | 5 | not compiled: tasks running at once (MLSC allows 5 licensed MATLAB jobs per user) |
 | `matlabLicense` | `matlab:1` | not compiled: `--license` of every job that runs MATLAB |
 | `prep.cpus`, `prep.mem`, `prep.time` | see below | per subject; `--cpus`, `--mem`, `--time` for one run |
-| `fit.cpus`, `fit.mem`, `fit.time` | 2, `12G`, 1 h | per subject, fitting (a full diagnostic fit peaked at 6.2 GB) |
+| `fit.cpus`, `fit.mem`, `fit.time` | 1, `8G`, 1 h | per subject, fitting (a full diagnostic fit peaked at 6.2 GB; one core: see [Cores per task](#cores-per-task)) |
+| `sweep.cpus`, `sweep.mem`, `sweep.time` | 1, `8G`, 3 h | per sweep unit (one condition, all its subjects one after another) |
+| `sweepSets.cpus`, `sweepSets.mem`, `sweepSets.time` | 2, `8G`, 1 h | per subject, a motion sweep's image-sets stage (a corrected set: about 2.5 min) |
+| `sweepFinish.cpus`, `sweepFinish.mem`, `sweepFinish.time` | 2, `16G`, 2 h | a sweep's final job, which collects the metrics (6 conditions of the cohort: 8 min) |
 | `finish.cpus`, `finish.mem`, `finish.time` | 1, `4G`, 30 min | the final job |
 | `compile.cpus`, `compile.mem`, `compile.time` | 2, `8G`, 30 min | the compile job |
 
@@ -34,6 +37,7 @@ bash BashFiles/aseSubmit.sh preprocess --dryRun                          # make 
 bash BashFiles/aseSubmit.sh preprocess -- --set motionQC=true            # every subject of datalist_ase
 bash BashFiles/aseSubmit.sh preprocess --subjects bch046_250816,mdh198_250412
 bash BashFiles/aseSubmit.sh status                                       # the latest run (or: status <run>)
+bash BashFiles/aseSubmit.sh status --follow                              # shown again every 30 s until the run has ended (--interval <s>)
 bash BashFiles/aseSubmit.sh preprocess --retry <allSubjDir>/prepASE_failures_<run>.txt   # what did not complete
 ```
 
@@ -76,6 +80,71 @@ Each subject's fit lands in its own `fits/<timestamp>[_<tag>]/` as usual; the ti
 
 `aseFit.sh` hands every MATLAB fit to `aseMatlab('fit', <jobs.json>)` (`CoreMatFiles/aseMatlab.m`), in one MATLAB session or one compiled process for all its subjects. Checked on bch046: the MATLAB and compiled fits gave byte-identical maps and ROI tables.
 
+## Sweeps
+
+```bash
+bash BashFiles/aseSubmit.sh sweep --spec calibration/sweeps/<name>.json --dryRun    # plan it, show the units and jobs
+bash BashFiles/aseSubmit.sh sweep --spec calibration/sweeps/<name>.json            # submit
+bash BashFiles/aseSubmit.sh sweep --spec calibration/sweeps/<name>.json --only correct,anlab --noCollect
+bash BashFiles/aseSubmit.sh status --follow                                        # the latest run, refreshed until it has ended
+bash BashFiles/aseSweep.sh --status <name>                                         # the sweep's own progress table
+```
+
+A unit is one condition of the sweep, fitted for every subject of the spec ([calibration-sweep-plan.md](calibration-sweep-plan.md)). A run:
+
+1. **plans the sweep on the login node.** The run's code snapshot runs `aseSweep.sh --spec <file> --dryRun` with the compiled build (seconds, no MATLAB license): it writes the plan into `<allSubjDir>/sweeps/<name>/` as a local run would, and the run folder `<allSubjDir>/slurm/<timestamp>_sweep/` gets `units.txt` (one line per unit), `sweep.txt` (the sweep folder and spec), `spec.json` and `logs/plan.log`.
+   - **No build yet** for this version of the MATLAB code: the command submits the compile job and waits for it (`sbatch --wait`, a few minutes; the waiting uses no CPU), then plans and submits. The array's size comes from the plan, and planning needs the build, so this is the one step that cannot be left to a SLURM dependency. If the compile fails, the end of `logs/compile.out` is shown and nothing else is submitted. Ctrl-C stops waiting (the compile job goes on: submit again once it has completed). `--noWait` submits only the compile job and stops, as before 2026-12-03.
+   - With `--compiled no`, planning starts MATLAB on the login node.
+2. **motion sweeps:** submits an **image-sets array, one task per subject** (`aseSweep.sh --sweepDir <sweep> --prepSets <subject>`): the subject's motion decisions for every unit, its corrected and / or raw image set, built once, and the links each unit's fit reads. Subjects in `set_subjects.txt`, logs in `logs/sets_<subject>.log`.
+3. submits a **job array, one task per unit**, which starts after the image-sets array has ended, whatever its outcome (a subject whose sets task failed is prepared again by its units): `aseSweep.sh --sweepDir <sweep> --only <unit>`, which fits all the unit's subjects in one compiled process. Its output goes to `logs/<unit>.log`; the sweep keeps its own logs and status files as before.
+4. submits a **final job** after every task: it writes the sweep's `manifest.tsv`, collects the metrics (`aseSweep.sh --status <sweep> --collect`, `logs/collect.log`; skipped with `--noCollect`), and writes `summary.txt` per unit (done, partial: subjects left, or ended early; fitted, left, time and memory from `sacct`).
+
+**Image sets.** In motion sweeps, every unit of a subject uses the same image set (corrected or raw), built once. Building a corrected set takes about 2.5 min per subject on the cluster; in the first stage 1 run (2026-12-03) each unit built its subjects' sets before fitting, mostly one after another, so a corrected unit took about 1 h against 22 min for one without correction. Since then the image-sets stage builds them all in parallel first (a few minutes), and the units only fit. Locally (`aseSweep.sh --spec`) the units still build them as they go. When units do build (a local run, or a sets task that failed), a unit that needs a set another unit is building waits for it (a lock in the session's `sweeps/<name>/`; a lock older than 30 min is treated as left behind), and each unit starts at a different subject, so the cohort's sets are built in parallel. Checked on two copies of bch046: two units at once each built one subject's set and used the other's; with one subject, one unit waited for the other's build.
+
+**One runner per unit.** Each unit has a lock (`sweeps/<name>/units/<unit>.lock`) that records the runner's node, process and SLURM job. A unit whose lock is held is skipped, unless the holder has ended: its SLURM job is no longer running (`squeue`, which works from any node), or, without a job, its process on the same node has ended. A task killed outright (out of memory, node failure) therefore doesn't block the unit when the sweep is submitted again. When the holder can't be checked (no job recorded and another node, or SLURM not answering), the unit is skipped and the log names the lock to remove by hand. `aseSweep.sh --status` shows such units as `stopped`.
+
+**Watching a sweep.** Until the final job has written `summary.txt`, `aseSubmit.sh status` also shows the sweep's own progress table (per unit: state, subjects done, start, expected end and measured time per subject; the last running unit's end; units not started yet) and the last lines of `sweep.log`. Times are measured from the running units as they go ([calibration-sweep-plan.md](calibration-sweep-plan.md#progress-and-timing)). With `--follow` it refreshes every 30 s (`--interval <s>`) and stops when the final job has ended; Ctrl-C stops watching without touching the jobs.
+
+**Again.** A sweep submitted again (same spec) fits only the subjects without a completed run of each unit, so it serves as the retry; units with nothing left end in seconds. `--subjects` and `--retry` are not used for sweeps. Options after `--` go to `aseSweep.sh` (e.g. `--aseSubjDir`); `--spec`, `--only`, `--dryRun` belong before it.
+
+**Expected time:** a stage-1-like motion sweep (6 units, 23 subjects): the image sets a few minutes, then each unit about 23 min (about 1 min per subject, as `noMC` took), plus the queue wait and the collection (about 15 min: pairwise comparison sets score the reference once per condition).
+
+Stage 3's `calibrateQuality` runs after the sweep, as before.
+
+## Partitions
+
+`--partition` (or `slurm.partition`) takes one partition or a comma list; with a list, SLURM starts each job in the first listed partition that can run it, so tasks spread over them when `basic` is busy:
+
+```bash
+bash BashFiles/aseSubmit.sh sweep --spec <spec> --partition basic,pubcpu
+bash BashFiles/aseSubmit.sh sweep --spec <spec> --partition basic,pubcpu,rtx8000   # GPU nodes' cores too: see below
+```
+
+From the MLSC guide (2026-12-03): `pubcpu` is the donated public node "leo" (48 cores, about 16 GB per core, no GPU). The GPU partitions (`rtx6000`, `rtx8000`, `dgx-a100`) also run CPU-only jobs, but the etiquette page asks to "generally, submit CPU-only jobs to the basic partition. If you have good reason to deviate from this guideline, adjust your usage to cluster load": GPU jobs need the cores next to each GPU (about 3 per GPU on rtx8000, 4 on rtx6000, 16 on dgx-a100), and CPU jobs holding them leave GPUs idle. The default is therefore `basic,pubcpu` (since 2026-12-03); adding a GPU partition is a choice per run (`--partition basic,pubcpu,rtx8000`), and `--partition basic` keeps a run off `pubcpu`. The `yen` account may use `pubcpu` (checked 2026-12-03 with `sbatch --test-only -p pubcpu -A yen --mem=1G --time=00:05:00 --wrap true`: it would start on leo; MLSC refuses any job without memory and time, and `--test-only` submits nothing).
+
+**Moving pending tasks** of a submitted run (`aseSubmit.sh move`): the run folder knows the array job and which task is which unit or subject, so tasks are named, not numbered. Only pending tasks move (`scontrol update`); running and finished ones are reported and left alone. Each move is added to the run's `moves.txt`, and `summary.txt` shows where each task actually ran (`partition` column, from `sacct`).
+
+```bash
+bash BashFiles/aseSubmit.sh move --partition basic,pubcpu --dryRun              # every pending task of the latest run: what would move
+bash BashFiles/aseSubmit.sh move <run> --only anlab --partition basic,pubcpu    # one unit (or subjects: --only mdh198_250412,...)
+```
+
+Tasks are not moved automatically: which partitions to use, the GPU ones in particular, stays a decision per run.
+
+**What `status` shows.** Per task: where it runs (partition, node, time so far) and, for pending tasks, why they wait, with the `move` command when moving could help. Below, the load of every partition (`sinfo`: CPUs in use / total, idle CPUs, nodes; `squeue`: pending jobs of all users, a job listed for several partitions counted in each), this run's partitions marked `*`. Pending reasons: `Resources` (no node with room: more partitions help), `Priority` (other jobs are ahead, e.g. by fairshare, which MLSC counts per group account: more partitions help only where those jobs are not queued), `Dependency` (waiting for the compile job or the array).
+
+## Cores per task
+
+What other users feel is the cores a run holds, not the number of its tasks, so a task should ask for the cores it uses. The fit is mostly single-threaded: on a laptop (2026-12-03), two subjects took 37 s with one MATLAB thread, 30 s with two (1.23 times faster) and 27 s with four (1.37). Thirty cores as one-core tasks therefore finish a fit run or a sweep about 1.6 times sooner than as two-core tasks, at the same load. Fits and sweep units use one core since then. Preprocessing keeps four: its registration and resampling (AFNI) use them (1195 s → 828 s), and a subject's wait matters there; the image-sets stage keeps two for the same reason.
+
+## Sharing the partitions: an adaptive cap
+
+```bash
+bash BashFiles/aseSubmit.sh status --follow --keepIdle 25%      # [--minTasks 4] [--maxTasks <n>]
+```
+
+While it watches, `status --follow` sets the run's cap on tasks running at once (SLURM's `ArrayTaskThrottle`, changed with `scontrol update`) at every update so that about 25% of its partitions' CPUs stay idle: running tasks + (idle CPUs − 25% of the partitions' CPUs) / cores per task, between `--minTasks` (4, so the run always moves) and `--maxTasks` (all its tasks). Only the run's own partitions count (with `basic,pubcpu`: their 768 CPUs; the GPU partitions are ignored). By default other users' waiting jobs do not stop it growing: SLURM's priorities decide who goes first, and the idle cores a waiting job cannot use (it needs a whole node, or more memory) are what small one-core tasks fill (backfill). `--yield` holds the cap while other users' jobs wait in those partitions for `Resources` or `Priority` (jobs held for other reasons, e.g. dependencies or their own group limits, do not count). The cap is printed with its details on separate lines: the partitions (CPUs, idle), the reserve in CPUs, the room above it (in CPUs and in tasks of the array's cores), the array (running, pending) and other users' jobs waiting for resources. A cap only holds back pending tasks: when every task of the array has started, SLURM keeps no pending record of it and refuses an update, so none is tried ("Cap: not needed now"); a refused update shows SLURM's message. (Before 2026-12-03 it always yielded, to any pending job, and read SLURM's "no cap", `ArrayTaskThrottle=0`, as 0: on a busy cluster the cap fell to the minimum and stayed there.) A lower cap stops no running task; it only holds new ones back. It acts on the image-sets array while that runs, then on the units' (or subjects') array; every change goes to the run's `cap.txt`. It only works while the watcher runs (keep the terminal open, or use `tmux`). When it stops, SLURM keeps each array's last cap; the watcher only ever sets the array that is active, so an array that has not started yet (the units, while the image sets run) keeps the cap it was submitted with (none, unless `slurm.maxConcurrent`). Every update therefore ends with "if the watcher stops, the caps stay:" and each array's cap as SLURM holds it then, also when nothing needs capping. Our pending tasks hold nothing; SLURM itself shares the cluster by group fairshare, so the cap is a courtesy on top of that.
+
 ## Resources and timing
 
 bch046 on a `basic` node, base rebuilt from the middle spin echo (stages 5–9), 2026-12-02:
@@ -99,7 +168,7 @@ The pipeline's MATLAB steps (motion decision, motion report, cohort figure) go t
   - When a run's code has no build, `aseSubmit.sh` first submits a compile job: a few minutes, and one of the site's 2 MATLAB Compiler licenses.
   - The array waits for that job; if the compile fails, SLURM cancels the tasks and `summary.txt` says so.
   - Two runs building the same version at once keep the first finished build.
-- **Running it:** the tasks call `<build>/run_aseMatlab.sh <matlabRoot> <entry> <args.json>`. Its cache goes to the job's temporary folder (`MCR_CACHE_ROOT`), so parallel jobs don't share one in the home folder.
+- **Running it:** the tasks call `<build>/run_aseMatlab.sh <matlabRoot> <entry> <args.json>`. Its cache (`MCR_CACHE_ROOT`) goes to a new folder under `TMPDIR` for each call, removed afterwards, so parallel jobs don't share one in the home folder. MLSC sets `TMPDIR=/scratch/$SLURM_JOBID` in every job (the node's local scratch, removed when the job ends; MLSC asks for it instead of `/tmp`). Outside a job, e.g. a sweep planned on the login node, `TMPDIR` is unset and the folder is made in `/tmp`, then removed. Every other temporary file of the pipeline also goes through `mktemp` / `TMPDIR`.
 - **Using it outside `aseSubmit.sh`:** `asePreProcess.sh --set matlabCompiled=<build> --set matlabRuntime=<matlabRoot>`. Without them it starts MATLAB as before.
 - **Startup files:** `mcc` builds in the user's `startup.m`. At Martinos that file adds FreeSurfer's MATLAB folders when `FREESURFER_HOME` / `FSFAST_HOME` are set, so both are unset while compiling and running.
 - **Files `mcc` misses:** `aseCompile.sh` adds MATLAB files that the dependency analysis does not find, when the MATLAB in use has them. R2026a: `niftiinfo` → `affine3d` calls GPU Coder's `coder.gpu.internal.isGpuEnabled` (a `.p` file), and a build without it fails with `undefinedVarOrClass`. The build's version includes `aseCompile.sh`, so a changed recipe gets a new build.
@@ -122,6 +191,6 @@ Copies of bch046, bch044 and mdh198 in `ase_slurm_test/trial/`, plus one made-up
 
 ## Not yet
 
-- **Sweeps** on SLURM: one job per condition and subject.
+- Nothing open. Sweeps have run on the cluster (stages 1, 1b, 2026-12-03; 1c running); the sweep figure renders correctly from the compiled build there (stage 1).
 
-Tests: `python3 Tests/test_aseSubmit.py`, with a fake `sbatch`/`sacct` and a stub pipeline; no cluster needed.
+Tests: `python3 Tests/test_aseSweepLock.py` (the unit lock, with a fake `squeue`) and `python3 Tests/test_aseSubmit.py`, with a fake `sbatch`/`sacct` and a stub pipeline; no cluster needed.
