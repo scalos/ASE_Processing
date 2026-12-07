@@ -64,7 +64,7 @@ motionMatName="ase_e1_mc_mat.aff12.1D"   # per-frame echo-1 transforms (applied 
 motionApplyInterp="wsinc5"          # 3dAllineate -final when applying the transforms
 # ---- motionMode=anchors (thresholds in voxels: displacement components / voxel size; placeholders
 #      until calibrated, see docs/motion-correction-plan.md) ----
-motionAnchorMaxDTE=17               # anchor frames: sweep frames with dTE <= this (ms)
+motionAnchorMaxDTE=8                # anchor frames: sweep frames with dTE <= this (ms)
 motionThreshLow=0.3                 # largest displacement from frame 0 below this: no correction
 motionJumpRule=displacement         # jump between consecutive anchors: displacement (motionJumpThresh, voxels) |
                                     # parameters (An's lab: any translation > motionJumpTransMM or rotation > motionJumpRotRad)
