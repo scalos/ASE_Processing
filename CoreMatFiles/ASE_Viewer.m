@@ -75,6 +75,7 @@ classdef ASE_Viewer<handle
             obj.params.B0 = manifest.B0;
             obj.params.critTime = manifest.t_crit;
             obj.params.tCrit_buffer = getOr(fitOpts,'tCrit_buffer',0);
+            obj.params.regimeEdges = getOr(manifest,'regimeEdges',[]);   % ms [short max, long min]; older fits: none
             obj.params.tauRange = getOr(fitOpts,'tauRange',[]);
             obj.params.normErr = logical(getOr(fitOpts,'normErr',true));   % imErr = RMS / mean signal
 
@@ -659,7 +660,13 @@ classdef ASE_Viewer<handle
                                                  'Color','black', ...
                                                  'FontSize',12,...
                                                  'DisplayName',sprintf('1.5x Critical Time (%0.1fms)',critTime));
-                critRange = [max(0,critTime-critBuffer),critTime+critBuffer];
+                if numel(obj.params.regimeEdges) == 2
+                    critRange = obj.params.regimeEdges;
+                elseif isscalar(critBuffer)
+                    critRange = [max(0,critTime-critBuffer),critTime+critBuffer];
+                else
+                    critRange = [max(0,critTime-critBuffer(1)),critTime+critBuffer(2)];
+                end
                 lgdHandles(end+1) = xregion(dTE_ax,critRange, ...
                                                     'LineStyle','--', ...
                                                     'FaceColor',[1,0,0], ...

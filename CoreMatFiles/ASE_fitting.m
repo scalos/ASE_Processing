@@ -18,6 +18,9 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
         opts.tauRange = []; %ms
         opts.tCrit_buffer = [3 12]; %ms; [below above] t_crit (scalar = symmetric). Above > below because
                                     %   the long regime is reached late when true t_c > assumed (StO2_max); see docs Q3
+        opts.tauRegimeEdges = []    %ms; [L U]: short regime |tau| <= L, long regime |tau| >= U, set directly.
+                                    %   Overrides StO2_max and tCrit_buffer for the regime split (both only place
+                                    %   these two edges). An Lab's fixed split is [15 30]. [] = from t_crit.
         opts.averageReps = false %whether to average repetitions before fitting 
         opts.dBCorr = false %Through-slice (z-shim based) dB correction; settings in opts.quality.zshim_*
         opts.zshimZeroFrameInFit = false %use the zero-moment frame of the trailing z-shim block in the
@@ -282,21 +285,36 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     tcBuf = opts.tCrit_buffer(:).';
     assert(any(numel(tcBuf) == [1 2]) && all(tcBuf >= 0), 'tCrit_buffer must be a scalar or [below above], >= 0 (ms).');
     if isscalar(tcBuf), tcBuf = [tcBuf tcBuf]; end
-    t_crit_lower = max(0,t_crit-tcBuf(1));
-    t_crit_upper = t_crit+tcBuf(2);
+    edges = opts.tauRegimeEdges(:).';
+    if isempty(edges)
+        t_crit_lower = max(0,t_crit-tcBuf(1));
+        t_crit_upper = t_crit+tcBuf(2);
+    else
+        assert(numel(edges) == 2 && all(isfinite(edges)) && edges(1) >= 0 && edges(2) > edges(1), ...
+            'tauRegimeEdges must be [L U] ms with 0 <= L < U (got %s).', mat2str(edges));
+        t_crit_lower = edges(1);  t_crit_upper = edges(2);
+    end
     [~,critInd] = min(abs(taus_full-t_crit));
     [~,critInd_lower] = min(abs(taus_full-t_crit_lower));
     [~,critInd_upper] = min(abs(taus_full-t_crit_upper));
     absTau    = abs(taus_full);                                   % NaN for z-shim frames
     inRange   = taus_full >= tauRange(1) & taus_full <= tauRange(2);
     shortMask = inRange & absTau <= t_crit_lower;
-    longMask  = inRange & absTau >  t_crit_upper;
+    if isempty(edges)
+        longMask  = inRange & absTau >  t_crit_upper;
+    else
+        longMask  = inRange & absTau >= t_crit_upper;           % An Lab's convention: both edges inclusive
+    end
     shortInds  = find(shortMask);   
     longInds = find(longMask);
     shortTimes = taus_full(shortInds);
     longTimes = taus_full(longInds);
     shortIndsPretty = compressIntArr(shortInds);
     longIndsPretty = compressIntArr(longInds);
+    if v && ~isempty(edges)
+        fprintf('Regime edges set directly (tauRegimeEdges): short |tau| <= %g ms, long |tau| >= %g ms (t_crit %.2f ms not used)\n', ...
+            edges(1), edges(2), t_crit);
+    end
     if v; fprintf(['Computed critical time (1.5x): %0.2fms (at idx %d)\n' ...
                    '\t- -%0.1f/+%0.1fms buffer => [%0.1fms-%0.1fms] = crit-window\n' ...
                    '\t=> - Short Regime: [%0.1f:%0.1f]ms (frames %s)\n' ...
@@ -678,6 +696,8 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     manifest.shortInds_good = shortInds_good;
     manifest.longInds_good = longInds_good;
     manifest.t_crit = t_crit;
+    manifest.regimeEdges = [t_crit_lower t_crit_upper];   % ms: short |tau| <= (1), long |tau| > (2) (>= with tauRegimeEdges)
+    if isempty(edges), manifest.regimeEdgesSource = "t_crit"; else, manifest.regimeEdgesSource = "tauRegimeEdges"; end
     manifest.fitOpts = opts;
     manifest.dBCorrQCWarnings = dBCorrQCWarnings;   % zshimQCCheck: weakened z-shim checks
     if ~isempty(sortedInfo), manifest.aseSorted = sortedInfo; end
