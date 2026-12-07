@@ -140,7 +140,7 @@ flowchart TD
 | 1 | quadSign | the short-regime curvature is significantly the wrong sign: k/SE(k) > 2 | 2 | yes (noise rate 2.3%) |
 | 2 | vcbvZ | the two vCBV estimates disagree: \|z\| > `vcbvZ_max` | 3 (placeholder) | **no** |
 | 3 | lowSNR | min SNR over echoes < `snr_min` | 10 | rarely active |
-| 4 | csf | CSF fraction > `csf_max` (CSF = 1 − xvent tissue fraction) | 0.2 | — |
+| 4 | csf | CSF fraction > `csf_max` (CSF = 1 − xvent tissue fraction: unlabelled voxels and every non-tissue FreeSurfer label) | 0.2 | — |
 | 5 | vein | vCBV > 4 × the median vCBV of tissue voxels | relative, k = 4 | yes |
 | 6 | zshimEdge | the Gz fit hit the grid edge, or the profile peak is outside the sampled moments | — | — |
 | 7 | zshimEcho | \|Gz_e1 − Gz_e2\| > `zshimEcho_maxDiff` | 20 µT/m (placeholder) | **no** |

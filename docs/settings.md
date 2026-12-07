@@ -43,7 +43,7 @@ Every setting lives in `BashFiles/ase_config.json`. Precedence: script defaults 
 | **`anatSource`** | **`fsrecon`** (changed) | where the anatomy comes from. `fsrecon`: the FreeSurfer recon, converted with `mri_convert` (needs FreeSurfer on PATH). `afni`: the legacy BOLD-aligned `_al` copies in `transferSrcDir` (`session_afni_nortc`), kept to reproduce old results. Also read by `aseFit.sh` (`--anatSource`) to resolve `auto` names. See [anat-route-report.md](anat-route-report.md). |
 | `fsSubjDir` | `fsrecon` | FreeSurfer subject folder (`fsrecon`): subject-relative, or absolute with `%SUBJ%` for the subject ID, e.g. `/autofs/…/fsrecon/%SUBJ%`. `Scripts/linkO2co2Ase.sh` links `<subj>/fsrecon`. |
 | `fsVolumes` | T1, aseg, aparc+aseg, wmparc, brainstemSsLabels.v13.FSvoxelSpace | `<file in fsSubjDir/mri>=<name>` pairs, converted into `aseSubjDir` (`fsrecon`). `T1.mgz` and `aseg.mgz` are required (registration target); `aparc+aseg.mgz` is required when the xvent mask is used. A missing segmentation (e.g. no brainstem module) is left out with a warning. |
-| `xventName`, `xventExcludeLabels` | `anat_fs_xvent_mask.nii.gz`, `4,5,14,15,43,44` | tissue mask built from aparc+aseg (`fsrecon`): labelled voxels minus these labels (lateral, inferior-lateral, 3rd, 4th ventricles: the old xvent rule) |
+| `xventName`, `xventExcludeLabels` | `anat_fs_xvent_mask.nii.gz`, every non-tissue label of FreeSurfer's colour table (below) | tissue mask built from aparc+aseg (`fsrecon`): labelled voxels minus these labels. Unlabelled voxels (sulcal CSF, outside the brain) are 0 too. CSF fraction (quality bit 4) = 1 − this mask on the ASE grid. A mask made with other labels is rebuilt on the next run (its provenance records them). |
 | `regBaseName` | `auto` | registration target. `auto`: `anat_fs_brain.nii.gz` (`fsrecon`: T1 × step(aseg), 3dUnifize, built in stage 4) or `anat_fs_brain_al.nii.gz` (`afni`) |
 | **`registerDof`** | **12** | parameters of the ASE → anatomy registration: 12 (affine), 9 (shift, rotation, scale) or 6 (rigid). 12 matches the old route; a rigid fit misses the ~3–4% anterior–posterior compression of the EPI (report §3). Changing it re-registers on the next run. |
 | `baseAlName`, `allineateOpts` | `ase_base_al.nii.gz`, `-twopass -cost lpa+ -autoweight -fineblur 1 -cmass` | registered ASE base on the anatomy grid; 3dAllineate options (no `-warp`: set `registerDof`) |
@@ -57,6 +57,18 @@ Every setting lives in `BashFiles/ase_config.json`. Precedence: script defaults 
 | `fitsSubdir`, `outPref` | `fits`, `ase_fit_results` | output folder (`<subject>/<aseSubjDir>/<fitsSubdir>/<timestamp>/`) and file prefix. `aseFit.sh --tag <label>` names the run folder `<timestamp>_<label>` so later steps can select it (`--fitTag`). |
 | `matlabBin`, `matdir` | `matlab`, repo | MATLAB location; used by `aseFit.sh` and, with `motionMode=anchors`, by `asePreProcess.sh` stage 7 |
 | **`B0`** | null = header `B0_T` (changed) | field strength (T) for t_crit and the OEF scale. By default the **actual** field from each subject's header, `B0_T` = ImagingFrequency / 42.577478518 MHz/T, written by `asePreProcess.sh`. It used to be the nominal `MagneticFieldStrength` (3). Set a number (or `aseFit.sh --B0`) to override. Headers without `B0_T` are rejected: rerun `asePreProcess.sh --regenHdr`. |
+
+**Excluded labels (`xventExcludeLabels`, 2026-12-07).** Everything in `FreeSurferColorLUT.txt` that isn't brain or spinal-cord tissue,
+so a segmentation that uses a rarer label is still handled. recon-all's aparc+aseg only uses those marked *.
+- CSF and ventricles: 4*, 5*, 14*, 15*, 24* (CSF, mostly basal cisterns), 43*, 44*, 72* (5th ventricle), 122, 193, 197, 213, 215, 221,
+  257, 259, 261, 701, 920, 931, 970
+- choroid plexus: 31*, 63*
+- blood: 30*, 62* (vessel), 168 (hematoma), 902 (artery), 914 (vein)
+- exterior, undetermined, background: 1, 6, 29, 40, 45, 61, 224, 917
+- head and other non-brain: 98 (dura), 118–121, 123–125, 127, 129–135, 140, 142–149, 151–154, 165, 167, 258, 260, 262–266, 883,
+  901, 903, 904, 906–909, 911, 915, 916, 974, 975 (bone, air, fat, muscle, skin, eyes, sinuses, pituitary, …)
+
+Kept as tissue: lesions, white-matter hypointensities and other intensity abnormalities, nerves, optic chiasm and tracts, spinal cord.
 
 **Motion reruns (`motionMode=anchors`):** the decision file records the inputs of the anchor registration (raw echo 1, `ase_base`, the anchors, `volregOpts`) and of the decision (brain mask, thresholds, actions, `motionApplyInterp`). A later run redoes the registration only when the first group changed, the decision when only the second did, and resamples the echoes only when the applied correction changed; otherwise the stage is skipped.
 
