@@ -38,7 +38,9 @@ function out = calibrateQuality(rootDir, opts)
 %   calib   = calibSubjects, or the subjects with role "calib" in splitFile (a table with columns
 %             subject and role, e.g. calibration/s3-split.tsv); default: every healthy subject, i.e.
 %             no hold-out (the summary says so);
-%   valid   = the other healthy subjects;  other = everyone else (reported, never used for thresholds).
+%   valid   = the other healthy subjects;  other = everyone else (reported, never used for thresholds),
+%             and the subjects with role "other" in splitFile (e.g. a protocol deviation: healthy, but
+%             left out of both calibration and validation).
 %
 % Threshold sets (step 3): "runDefaults" (each run's own quality block), "calibrated" (run block +
 % the calibrated fields of that run tag), plus any in opts.sets: struct array with fields name and
@@ -124,10 +126,14 @@ function out = calibrateQuality(rootDir, opts)
         group(tf) = string(cov.group(loc(tf)));
     end
     healthy = ismember(group, opts.healthyGroups);
+    splitOther = strings(0,1);
     if opts.splitFile ~= ""
         assert(isempty(opts.calibSubjects), 'Give calibSubjects or splitFile, not both.');
         sp = readtable(opts.splitFile, 'FileType', 'text', 'Delimiter', '\t', 'TextType', 'string', 'CommentStyle', '#');
+        badRole = setdiff(unique(sp.role), ["calib", "valid", "other"]);
+        assert(isempty(badRole), 'Unknown role(s) in %s: %s (calib, valid or other)', opts.splitFile, strjoin(badRole, ', '));
         opts.calibSubjects = sp.subject(sp.role == "calib");
+        splitOther = sp.subject(sp.role == "other");
         assert(~isempty(opts.calibSubjects), 'No subject with role calib in %s', opts.splitFile);
     end
     noHoldout = isempty(opts.calibSubjects);
@@ -144,6 +150,7 @@ function out = calibrateQuality(rootDir, opts)
     role = repmat("other", nS, 1);
     role(healthy) = "valid";
     role(isCalib) = "calib";
+    role(ismember(subjects, splitOther)) = "other";   % the split's own exclusions
 
     %% criteria: statistic, side of the threshold, quality field it calibrates
     crit = struct( ...

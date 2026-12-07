@@ -2,6 +2,8 @@
 # Strata group x site (ctrl-bch, ctrl-mdh, mdt-bch, mdt-mdh), each sorted by age, alternating calib / valid;
 # the starting role switches after each stratum with an odd count. Read by calibrateQuality(..., splitFile=...).
 # Other groups (AD, ipv, covid) are reported, never used for thresholds.
+# 2026-12-07: mdh186 valid -> other: acquired with another protocol (TE 93.2 / 125.2 ms instead of 61.2 / 93.2,
+# 10 z-shim frames instead of 8); clean-WM false exclusion 18% at the 8 ms calibration, mostly vcbvZ.
 subject	site	group	sex	age	role
 bch006_241028	bch	mdt	2	40	calib
 bch014_241029	bch	mdt	2	45	valid
@@ -15,7 +17,7 @@ bch044_250809	bch	ctrl	2	27	calib
 bch045_250823	bch	mdt	1	23	calib
 bch046_250816	bch	ctrl	2	53	valid
 bch048_251119	bch	ctrl	2	24	valid
-mdh186_240824	mdh	ctrl	2	71	valid
+mdh186_240824	mdh	ctrl	2	71	other
 mdh196_250427	mdh	ctrl	1	69	calib
 mdh197_250322	mdh	ctrl	1	80	calib
 mdh198_250412	mdh	ctrl	2	69	valid
