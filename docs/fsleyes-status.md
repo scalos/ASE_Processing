@@ -6,7 +6,7 @@ Branch `claude/jolly-gates-yqlxvl`. Plan: the "ASE Viewer → FSLeyes Plugin Pla
 
 | plan step | state | commit |
 |---|---|---|
-| 1. Fit saves `_aseSorted` + ROI membership; `.nii.gz` outputs | done, **MATLAB untested** | 52c6326 |
+| 1. Fit saves `_aseSorted` + ROI membership; `.nii.gz` outputs | done; MATLAB unit tests pass, real fit not yet run | 52c6326 |
 | 3. Sidecars per file, manifests per directory, backfill | done, tested (Python) | e0b50d4 |
 | 2. FSLeyes plugin (`fsleyes_ase/`): ASE plot, info / manifests / session-files panels, presets, launcher, `aseView.sh` default | done, tested headless | 5899e4a |
 | 4. Storage: report, sweep image-set cleanup, compress old fit runs | done except raw-series gzip (question 1) | 422342b |
@@ -16,7 +16,8 @@ Branch `claude/jolly-gates-yqlxvl`. Plan: the "ASE Viewer → FSLeyes Plugin Pla
 
 - Python: `python3 -m pytest Tests` → 75 passed, 46 skipped (asesync tests need gfind / rsync).
 - Plugin: `cd fsleyes_ase && python -m pytest tests` → 22 passed, including a GUI smoke test in FSLeyes 1.20 under xvfb on a synthetic session: preset loads, panels open, voxel and ROI plots, readout, Show region, frames row in the info panel.
-- **Not run:** `Tests/test_fitViewerOutputs.m` and any real fit (no MATLAB in the build environment); the plugin on real data, on a real display, on macOS.
+- MATLAB (R2025b, macOS, 2026-12-08): `runtests('Tests')` → 90 passed, including `test_fitViewerOutputs` (4).
+- **Not run:** a real fit; the plugin on real data, on a real display, on macOS.
 
 ### To pick up on another machine
 
