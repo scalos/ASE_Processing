@@ -14,6 +14,8 @@ The voxel-median regions of `aseSweepCollect.m` (`wm`, `gm`, `bs`) use the same 
 ROI fits use the pipeline's ROI membership instead (`minOverlapFrac`, default 0.25, weighted by occupancy).
 
 `maskVsImErr.lut`: FSLeyes lookup table for the category maps of `Scripts/compareMaskImErr.m`
-(`imErrCompare/maps/<subject>_<run>_maskVsImErr.nii.gz`): 1 kept by both, 2 excluded by the quality mask
-only, 3 by An Lab's imErr < 30 only, 4 by both. In FSLeyes: overlay type "Label image", lookup table
-loaded from this file (Settings → Lookup tables → Load).
+(`imErrCompare/maps/<subject>_<run>_maskVsImErr.nii.gz`: 1 kept by both, 2 excluded by the quality mask
+only, 3 by An Lab's imErr < 30 only, 4 by both). Label 1 has no entry, so kept voxels show the underlay;
+colours as in `Scripts/maskImErrMapFigure.m`. Load with
+`fsleyes <underlay> <map> -ot label -l <repo>/calibration/luts/maskVsImErr.lut` (a path works for `-l`),
+or in the GUI: overlay display settings → overlay type "Label image" → lookup table → Load.
