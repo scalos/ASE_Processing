@@ -24,8 +24,8 @@ function T = roiFitVsMedianFigure(mirrorAse, opts)
     runs = {A, B};  lab = [opts.labelOff, opts.labelOn];
     col = [0.55 0.55 0.55; 0.16 0.42 0.70];
     T = table();
-    f = figure('Color', 'w', 'Units', 'centimeters', 'Position', [2 2 17 24]);
-    tl = tiledlayout(f, size(P, 1), 2, 'TileSpacing', 'compact', 'Padding', 'compact');
+    f = figure('Color', 'w', 'Units', 'centimeters', 'Position', [2 2 25 15]);
+    tl = tiledlayout(f, 2, size(P, 1), 'TileSpacing', 'compact', 'Padding', 'compact');
     for j = 1:size(P, 1)
         xy = cell(1, 2);
         for c = 1:2
@@ -45,7 +45,7 @@ function T = roiFitVsMedianFigure(mirrorAse, opts)
         allv = [xy{1}(:); xy{2}(:)];
         lim = prctile(allv, [0.5 99.5]);  lim = lim + [-1 1] * 0.04 * diff(lim);
         for c = 1:2
-            ax = nexttile(tl);  hold(ax, 'on');
+            ax = nexttile(tl, (c - 1) * size(P, 1) + j);  hold(ax, 'on');   % rows: mask off / on; columns: parameters
             d = xy{c};
             plot(ax, lim, lim, '-', 'Color', [0 0 0 0.6], 'LineWidth', 0.8);
             scatter(ax, d(:,1), d(:,2), 6, col(c,:), 'filled', 'MarkerFaceAlpha', 0.25, 'MarkerEdgeColor', 'none');
@@ -53,11 +53,11 @@ function T = roiFitVsMedianFigure(mirrorAse, opts)
             r = corr(d(:,1), d(:,2), 'rows', 'complete');
             text(ax, 0.04, 0.96, sprintf('median abs. gap %.2f\nmedian gap (fit - median) %+.2f\nr = %.2f;  %d ROIs', ...
                 median(g, 'omitnan'), median(d(:,2) - d(:,1), 'omitnan'), r, size(d, 1)), 'Units', 'normalized', ...
-                'VerticalAlignment', 'top', 'FontSize', 8.5, 'Interpreter', 'none', 'BackgroundColor', [1 1 1 0.8], 'Margin', 1);
+                'VerticalAlignment', 'top', 'FontSize', 8, 'Interpreter', 'none', 'BackgroundColor', [1 1 1 0.8], 'Margin', 1);
             axis(ax, 'square');  xlim(ax, lim);  ylim(ax, lim);
             grid(ax, 'on');  ax.GridAlpha = 0.12;  box(ax, 'off');  ax.FontSize = 9;
             xlabel(ax, ['voxel median, ' P{j,3}]);  ylabel(ax, ['ROI fit, ' P{j,3}]);
-            if j == 1, title(ax, lab(c), 'FontSize', 10, 'Color', col(c,:) * 0.8); end
+            title(ax, lab(c), 'FontSize', 9.5, 'Color', col(c,:) * 0.8);
         end
     end
     title(tl, sprintf('ROI fit vs median of the ROI''s voxel fits: %d subjects, ROIs with >= %d (kept) voxels', ...
