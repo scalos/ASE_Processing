@@ -102,8 +102,194 @@ table{font-size:13px}
 </style>
 </head>
 <body>
-<div class="mbar"><strong>ASE check-ins</strong><a class="cur" href="#m-2026-12-04">2026-12-04 (changes since 12/1)</a></div>
+<div class="mbar"><strong>ASE check-ins</strong><a class="cur" href="#m-2026-12-08">2026-12-08 (changes since 12/4)</a><a href="#m-2026-12-04">2026-12-04 (changes since 12/1)</a></div>
 <main>
+<article class="mtg" id="m-2026-12-08">
+<header class="band">
+<div class="wrap">
+<h1>Defaults set; the regime boundaries and the error filter to decide</h1>
+<p class="lede">Since 12/4, every calibration stage up to the quality mask is decided. The anchor window is back at 8 ms, per-echo z-shim correction and the quality mask are on, and the thresholds are calibrated. Two things are open. First, the regime boundaries: the start of the long regime (U) moves OEF by about 0.2 points per ms, and the current t_crit rule ties U to StO2_max. Second, how our quality mask compares with An Lab's <code>imErr &lt; 30</code>. Both exclude about 38% of the brain and mostly agree on which voxels, but imErr's cut-off follows signal brightness. Normalized by the signal, it agrees with the mask decile for decile.</p>
+<div class="meta">ASE calibration sweeps, o2co2 ASE cohort (23 subjects) · changes and decisions 12/4–12/8 · branches <code>regime-edges</code>, <code>mask-vs-imerr</code></div>
+
+<div class="route" aria-label="Calibration stages">
+<div class="st"><i class="dot"></i><div class="tag">Decided 12/3</div><b>1 · Motion handling</b><span>Correct all, exclude nothing</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Decided 12/7</div><b>1b/1c · Anchor window</b><span>Back to 8 ms (17 ms reverted)</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Decided 12/7</div><b>2 · Z-shim (dB)</b><span>Per-echo correction on</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Decided 12/7</div><b>3 · Quality mask</b><span>On; vcbvZ 10.75, zshimEcho 9.05, vein 4.53</span></div>
+<div class="st run"><i class="dot"></i><div class="tag">Decide today</div><b>2b · Regime boundaries</b><span>t_crit rule, [15, 31] or [15, 30]</span></div>
+<div class="st run"><i class="dot"></i><div class="tag">Discuss today</div><b>3b · Mask vs imErr &lt; 30</b><span>Run 12/8, 23 subjects</span></div>
+</div>
+
+<div class="figs">
+<div><strong>38%</strong><small>Of the brain excluded by the production mask (median, dB fit); imErr &lt; 30 excludes 38.5%</small></div>
+<div><strong>6.1%</strong><small>False exclusion in clean deep WM (validation median, n = 8, dB)</small></div>
+<div><strong>−0.2</strong><small>WM OEF points per ms of U, the long-regime start (between-subject SD 1.74)</small></div>
+<div><strong>76% vs 47%</strong><small>Of the brightest tenth of brain voxels excluded by imErr &lt; 30 vs the mask</small></div>
+</div>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#d1208-decisions">Decisions</a><a href="#d1208-regime">Regime boundaries</a><a href="#d1208-imerr">Mask vs imErr</a><a href="#d1208-bright">Brightness</a><a href="#d1208-questions">Questions to raise</a><a href="#d1208-next">Next and tooling</a>
+</nav>
+
+<section class="band panel" id="d1208-decisions">
+<div class="wrap">
+<h2>Six decisions since 12/4, all recorded in decisions.md</h2>
+<div class="tbl">
+<table class="stack">
+<thead><tr><th>Date</th><th>Decision</th><th>Basis</th></tr></thead>
+<tbody>
+<tr><td data-l="Date">12/7</td><td data-l="Decision"><b>Anchor window back to 8 ms</b> (reverses 12/4)</td><td data-l="Basis">Same data (stages 1b/1c). The 17 ms gains are small (repetition mismatch −1.8%, ROI |ΔOEF| 0.09 points), and 17 ms sits at the edge of the dTE coupling. The cohort was already preprocessed at 8 ms</td></tr>
+<tr><td data-l="Date">12/7</td><td data-l="Decision"><b>Per-echo z-shim (dB) correction on by default</b></td><td data-l="Basis">Stage 2 rerun at 8 ms and rescored at zshimEcho 9.05: the same as at 17 ms within 0.01–0.07. On voxels that pass the z-shim checks (69% of brain), every dB variant agrees: residual −2.4%, OEF +0.4 points against noDB</td></tr>
+<tr><td data-l="Date">12/7</td><td data-l="Decision"><b>Quality mask on, thresholds calibrated</b> (p99 of clean deep WM, dB fit)</td><td data-l="Basis">Stage 3 at 8 ms, reviewed bit by bit: vcbvZ 10.75 (was 3), zshimEcho 9.05 µT/m (was 20), vein 4.53 × the subject's tissue median. False exclusion in clean deep WM: 6.1% median on validation, none over 10%</td></tr>
+<tr><td data-l="Date">12/7</td><td data-l="Decision"><b>mdh186 out of validation</b> (protocol deviation)</td><td data-l="Basis">TE 93.2 / 125.2 ms instead of 61.2 / 93.2, and 10 z-shim frames instead of 8. Thresholds unchanged after the rerun; whether it stays in group statistics is open</td></tr>
+<tr><td data-l="Date">12/7</td><td data-l="Decision"><b>Tissue mask excludes every non-tissue FreeSurfer label</b> (87 labels)</td><td data-l="Basis">The old list held only the ventricles: CSF (label 24), choroid plexus and vessels counted as tissue</td></tr>
+<tr><td data-l="Date">12/8</td><td data-l="Decision"><b>Fits save the data they fit; FSLeyes becomes the viewer</b></td><td data-l="Basis">The FSLeyes plugin shows each voxel's or region's ASE curve with its fit, describes every file, and decodes the quality bits. The fitted data adds 30–65 MB per fit run; outputs are compressed</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band" id="d1208-regime">
+<div class="wrap">
+<h2>Regime boundaries: U matters, L hardly does, and the current rule ties U to StO2_max</h2>
+<p class="meta" style="margin-bottom:14px">Stage 2b, run 12/7: boundaries set directly (<code>tauRegimeEdges</code> = [L U]), L 7–23 × U 25–41 ms in 2 ms steps, 81 conditions × 23 subjects at the production defaults, against the reference [15, 31]. Sweep <code>s2b-edges-odd</code>; figures by <code>Scripts/regimeEdgesFigure.m</code>.</p>
+<div class="two">
+<div>
+<ul>
+<li><b>U drives the result.</b> In the WM ROI fit, moving U by ±2 ms changes OEF by +0.34 / −0.46 points (about −0.2 per ms), against a between-subject SD of 1.74. vCBV and R2′ rise with U, faster past about 31 ms.</li>
+<li><b>L hardly matters:</b> ±2 ms moves WM OEF by ±0.04 points. Echo 2's τ starts at 32 ms, so L only moves echo-1 frames.</li>
+<li><b>The current rule moves both edges together with StO2_max.</b> Over StO2_max 0.40–0.70, WM OEF goes from +0.9 to −1.5 points (GM alike; brainstem less). At the default B0 rounding, 3 of 23 subjects get [14, 30] instead of [15, 31].</li>
+<li><b>An Lab's fixed [15, 30]</b> lies within about 0.2 OEF points of the reference.</li>
+<li><b>ROI fit and voxel median agree</b> on all of this.</li>
+</ul>
+</div>
+<div>
+<h3>Options</h3>
+<div class="tbl"><table>
+<thead><tr><th>Option</th><th>For</th><th>Against</th></tr></thead>
+<tbody>
+<tr><td>Keep the t_crit rule</td><td>Physically motivated; today's default</td><td>The split, and so OEF, depends on the StO2_max assumption and B0 rounding (3 subjects differ)</td></tr>
+<tr><td>Fixed [15, 31]</td><td>Today's results for 20 of 23 subjects; the same split for all</td><td>Drops the physical motivation, which may need defending</td></tr>
+<tr><td>Fixed [15, 30]</td><td>An Lab's split: directly comparable</td><td>About 0.2 OEF points from today's results</td></tr>
+</tbody></table></div>
+</div>
+</div>
+<figure><img src="figures/regime/regime_edges_map_roi.png" alt="Change in OEF, R2 prime, vCBV and R2 over the grid of short-regime end L and long-regime start U, for WM, GM and brainstem"><figcaption>Change against [15, 31] over the L × U grid (ROI fits, median over 23 subjects). Colour changes along U (rows), barely along L (columns). The line is the current rule as StO2_max moves (values on the right); the diamond is An Lab's [15, 30].</figcaption></figure>
+<figure><img src="figures/regime/regime_edges_bounds.png" alt="Change per millisecond of L or U along the current rule's path, for OEF, R2 prime, vCBV and R2"><figcaption>Sensitivity per ms of one boundary along the current rule's path. Orange: moving U; blue: moving L; solid: ROI fit; dashed: voxel median. Grey band: the reference [15, 31].</figcaption></figure>
+</div>
+</section>
+
+<section class="band panel" id="d1208-imerr">
+<div class="wrap">
+<h2>Mask vs imErr &lt; 30: the same budget, mostly the same voxels, for different reasons</h2>
+<p class="meta" style="margin-bottom:14px">Run 12/8 on the stage 3 fits (dB, 8 ms): production mask vs An Lab's filter, voxel by voxel, 18 calibration and validation subjects (mdh186 left out). <code>Scripts/compareMaskImErr.m</code>, output <code>sweeps/s3-quality-w8/calibration/20261207_vein_no186/imErrCompare</code>.</p>
+<p>The mask's criteria each name a cause: z-shim failure, inconsistency between repetitions, low SNR, CSF, veins, implausible values. imErr measures only how well the curve fits, as an RMS in raw signal units. An Lab's cut-off of 30 was set on data smoothed 3 × 3 in-plane before fitting, which lowers the RMS. Their fit also differs from ours: it includes the z-shim sinc term.</p>
+<div class="two">
+<div>
+<h3>Overlap (median % of each tissue)</h3>
+<div class="tbl"><table>
+<thead><tr><th></th><th>Mask</th><th>imErr</th><th>Both</th><th>Mask only</th><th>imErr only</th><th>Dice</th></tr></thead>
+<tbody>
+<tr><td>Clean deep WM</td><td>4.8</td><td>2.6</td><td>2.1</td><td>1.5</td><td>0.3</td><td>0.63</td></tr>
+<tr><td>WM</td><td>23.9</td><td>22.9</td><td>19.3</td><td>5.5</td><td>3.5</td><td>0.79</td></tr>
+<tr><td>Deep GM</td><td>47.6</td><td>37.4</td><td>36.0</td><td>12.6</td><td>1.5</td><td>0.83</td></tr>
+<tr><td>Cortex</td><td>45.7</td><td>54.8</td><td>39.2</td><td>6.6</td><td>15.6</td><td>0.79</td></tr>
+<tr><td>Superior cortex</td><td>30.8</td><td>44.3</td><td>23.3</td><td>5.9</td><td><b>20.0</b></td><td>0.64</td></tr>
+<tr><td>Suscept. cortex</td><td>82.6</td><td>82.8</td><td>78.3</td><td>3.7</td><td>3.9</td><td>0.95</td></tr>
+<tr><td>Inferior third</td><td>66.3</td><td>58.2</td><td>52.5</td><td>12.7</td><td>5.0</td><td>0.86</td></tr>
+<tr><td><b>Brain</b></td><td>38.0</td><td>38.5</td><td>30.2</td><td>8.0</td><td>8.8</td><td>0.79</td></tr>
+</tbody></table></div>
+<p style="font-size:14px;color:var(--mute)">Medians per column, so the parts don't add up exactly. noDB: the same pattern (brain 34.7 / 35.9%, Dice 0.74).</p>
+</div>
+<div>
+<h3>What the disagreeing voxels are (brain, medians over subjects)</h3>
+<div class="tbl"><table>
+<thead><tr><th></th><th>Signal vs brain median</th><th>OEF</th><th>imErr</th><th>imErr / σ</th><th>Main mask bits</th></tr></thead>
+<tbody>
+<tr><td>Kept by both</td><td>0.95×</td><td>0.240</td><td>11.8</td><td>1.25</td><td>none</td></tr>
+<tr><td>Mask only</td><td>0.90×</td><td>0.217</td><td>18.3</td><td>1.65</td><td>quadSign 35%, csf 21%, zshimEcho 17%</td></tr>
+<tr><td>imErr only</td><td><b>1.55×</b></td><td>0.194</td><td>41.3</td><td><b>1.60</b></td><td>none, by definition</td></tr>
+<tr><td>Excluded by both</td><td>1.03×</td><td>0.161</td><td>90.7</td><td>6.3</td><td>implausible 62%, zshimEcho 51%, zshimEdge 44%</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>The voxels only imErr excludes are bright, not badly fitted.</b> Their residual is 1.6 × their own noise, about the same as the mask-only voxels and close to the kept ones (1.25). Their raw imErr crosses 30 because their signal is 1.55 × the brain median.</li>
+<li><b>The mask-only voxels have named problems:</b> the quadratic sign check, CSF partial volume, disagreement between the echoes' z-shim gradients. Their curves fit well enough that imErr doesn't catch them.</li>
+<li><b>Both reject the same badly failed fits:</b> residual 6 × the noise, mostly implausible values or z-shim failure.</li>
+</ul>
+</div>
+</div>
+<h3>Effect on OEF: median of the kept voxels, change from no filter (points)</h3>
+<div class="tbl"><table>
+<thead><tr><th></th><th>WM</th><th>Deep GM</th><th>Cortex</th><th>Superior cortex</th><th>Suscept. cortex</th><th>Inferior third</th><th>Brain</th></tr></thead>
+<tbody>
+<tr><td>Mask</td><td>+0.53</td><td>+0.76</td><td>+1.12</td><td>+0.43</td><td>+2.62</td><td>+2.60</td><td>+0.93</td></tr>
+<tr><td>imErr &lt; 30</td><td>+0.62</td><td>+0.60</td><td>+1.98</td><td>+1.14</td><td>+4.12</td><td>+2.13</td><td>+1.24</td></tr>
+<tr><td><b>Mask − imErr</b></td><td>−0.08</td><td>+0.11</td><td><b>−0.98</b></td><td><b>−0.85</b></td><td><b>−0.88</b></td><td>+0.55</td><td>−0.15</td></tr>
+</tbody></table></div>
+<p style="font-size:14px;color:var(--mute)">Both filters raise OEF, since they remove low-OEF failed fits. In WM and over the whole brain they agree within 0.15 points. In cortex, imErr gives about 1 point more, because it removes bright cortical voxels whose OEF is lower than the kept ones'.</p>
+</div>
+</section>
+
+<section class="band" id="d1208-bright">
+<div class="wrap">
+<h2>imErr's cut-off follows brightness; normalized by the signal, it matches the mask</h2>
+<div class="two">
+<div>
+<figure><img src="figures/quality/mask_vs_imerr_brightness.png" alt="Percent of voxels excluded per signal decile for the quality mask, imErr below 30, imErr divided by S0 and imErr divided by noise, in brain and WM"><figcaption>Share excluded per tenth of each subject's signal range (echo-1 base signal S0), within the brain and within WM. Median and IQR over 18 subjects, dB fit. imErr / S0 and imErr / σ are cut at the share of the brain imErr &lt; 30 excludes (39%), so only where they exclude differs.</figcaption></figure>
+</div>
+<div>
+<ul>
+<li><b>An RMS in raw units grows with the signal.</b> imErr &lt; 30 excludes 26% of the middle deciles but 53% of the ninth and 76% of the brightest, against 47% for the mask. In WM the same: 47% of the brightest decile against 34%.</li>
+<li><b>Divided by the signal (imErr / S0), the curve lies on the mask's,</b> within about 3 points from the second decile up (brightest: 46% vs 47%). Its overlap with the mask rises (brain Dice 0.80; superior cortex excluded 29% instead of 44%).</li>
+<li><b>Divided by the noise (imErr / σ), it doesn't work as well:</b> it excludes 11.7% of clean deep WM (mask 4.8%).</li>
+<li><b>Raw units can also differ between sessions</b> with the receiver scaling, so 30 may mean something different in each scan (not tested). A per-signal error doesn't have that problem.</li>
+<li><b>Both filters exclude more in the dimmest decile</b> (CSF borders and signal voids); the mask more so (49% vs 39%).</li>
+</ul>
+<p>The comparison therefore answers both questions. The mask is defensible against the field's filter: same total, 79% overlap, and the main difference is a brightness artifact of imErr. If we want an error criterion as well, imErr / S0 is the form that fits the mask's design.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="d1208-questions">
+<div class="wrap">
+<h2>Four questions to raise</h2>
+<ol class="qs">
+<li><b>Regime boundaries:</b> keep the t_crit rule, fix them at [15, 31], or use An Lab's [15, 30]?</li>
+<li><b>Error filter:</b> keep the mask alone and report <code>imErr &lt; 30</code> only for comparison, or add a per-signal error bit (imErr / S0, calibrated like the others at p99 of clean deep WM)?</li>
+<li><b>Exclusion level:</b> is losing 38% of the brain (83% of susceptibility cortex, 31% of superior cortex) acceptable for the cohort analysis? Open since 12/4. imErr &lt; 30 loses the same amount.</li>
+<li><b>mdh186:</b> keep it in group statistics despite its protocol deviation?</li>
+</ol>
+</div>
+</section>
+
+<section class="band" id="d1208-next">
+<div class="wrap two">
+<div>
+<h2>Next</h2>
+<ul>
+<li>Set the boundary default and merge <code>regime-edges</code>, then <code>mask-vs-imerr</code>.</li>
+<li>If wanted: calibrate an imErr / S0 bit (stage 3 fits are kept; no refit).</li>
+<li>Refit the cohort at the final defaults.</li>
+<li>Prune old sweep image sets; retire the MATLAB viewer once FSLeyes has seen more use.</li>
+</ul>
+</div>
+<div>
+<h3>Tooling since 12/4</h3>
+<ul>
+<li><b>FSLeyes viewer</b> (PR #24): each voxel's or region's ASE curve with its fit next to the maps; file descriptions and provenance; presets, including one that decodes the quality bits per voxel.</li>
+<li><b>Provenance</b> checks work in the local mirror; fit outputs are compressed.</li>
+<li><b>Regime edges</b> can be set directly (<code>tauRegimeEdges</code>); the fit records the edges it used.</li>
+</ul>
+<footer>Sources: docs/decisions.md, docs/calibration-sweep-plan.md, docs/calibration-metrics.md; figures in docs/figures/regime and docs/figures/quality.</footer>
+</div>
+</div>
+</section>
+</article>
+
 <article class="mtg" id="m-2026-12-04">
 <header class="band">
 <div class="wrap">
