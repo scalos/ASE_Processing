@@ -1,6 +1,6 @@
 function tests = test_aseSweepMotionDecide
 % Unit tests for aseSweepMotionDecide: subjects that cannot be decided are reported, not fatal.
-% (Decisions themselves: test_aseMotionDecide; end to end: calibration/sweeps/example-motion-testData.json.)
+% (Decisions themselves: test_aseMotionDecide; end to end: calibration/sweeps/example-motion-local.json.)
     tests = functiontests(localfunctions);
 end
 

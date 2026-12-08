@@ -63,6 +63,9 @@ DEFAULTS = {
     "preproc_set": "ase_base_al.nii.gz anat_fs_brain.nii.gz ase_brain_mask.nii.gz motion_report.png",
     "ase_subdir": "session_ase",
     "fits_subdir": "fits",
+    "local_work_root": "~/ase_local",    # aselocal: disposable working copy of the test subjects
+    "local_subjects": "bch046_250816",   # aselocal: test subjects (space-separated)
+    "local_skip": "session_ase/fits",    # aselocal: subject subfolders not copied
 }
 
 

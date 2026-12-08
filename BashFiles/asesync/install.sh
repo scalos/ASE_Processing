@@ -42,11 +42,11 @@ EOF
 fi
 
 mkdir -p "$binDir"
-for c in asesync asepull asestatus asefree; do
+for c in asesync asepull asestatus asefree aselocal; do
 	ln -sfn "$repoDir/BashFiles/asesync.sh" "$binDir/$c"
 done
 chmod +x "$repoDir/BashFiles/asesync.sh" "$scriptDir/asesync.py"
-echo "Linked asesync, asepull, asestatus, asefree in $binDir"
+echo "Linked asesync, asepull, asestatus, asefree, aselocal in $binDir"
 
 rs=""
 for d in /opt/homebrew/bin /usr/local/bin "$HOME/.homebrew/bin" $(echo "$PATH" | tr ':' ' '); do

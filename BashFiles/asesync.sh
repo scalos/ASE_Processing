@@ -7,6 +7,7 @@
 #   asepull   <path or glob>... | shortcuts   download files or folders
 #   asestatus [path] [--stale] [--list KIND]  placeholders, downloaded, stale, orphaned
 #   asefree   <path>... [--dry-run]           turn downloaded files back into placeholders
+#   aselocal  setup | run <script> ... | path  disposable working copy of the test subjects (aselocal.py)
 # Called as asesync.sh, the first argument may name the command: asesync.sh pull <path>.
 # Each command's --help gives its options. Settings: ~/.config/asesync/config.
 
@@ -19,6 +20,7 @@ done
 scriptDir="$(cd "$(dirname "$src")" && pwd)"
 
 case "$(basename "$0")" in
+	aselocal)  exec python3 "$scriptDir/asesync/aselocal.py" "$@" ;;
 	asepull)   cmd=pull ;;
 	asestatus) cmd=status ;;
 	asefree)   cmd=free ;;

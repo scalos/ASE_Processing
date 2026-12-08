@@ -165,6 +165,30 @@ If the remote root or an included folder is missing (e.g. the file system is not
 
 The mirror is inside `ASE_Code`, so Dropbox syncs it. Pulled files upload to Dropbox, and other computers linked to this Dropbox, including collaborators' if they share `ASE_Code`, receive the mirror too, unless they set `mirror/` to online-only. Run `asesync` from one Mac only: the bookkeeping in `.asesync/` belongs to the Mac that runs it. On other computers, placeholders are plain empty files.
 
+## Local working copy: aselocal
+
+For building and quick tests on the laptop, one test subject (bch046) is kept downloaded and a disposable copy of it is rebuilt for every run. Real runs and formal analysis always go through the cluster.
+
+```bash
+aselocal setup                                   # once: download the test subject into the mirror (bch046: 3.5 GB, ~15 min)
+aselocal run aseFit.sh --singleSubjID bch046_250816 --tag local-x [...]
+aselocal run asePreProcess.sh --singleSubjID bch046_250816 [...]
+aselocal run --keep aseFit.sh ...                # don't rebuild: fit on the outputs of the previous run
+aselocal run aseSweep.sh --spec calibration/sweeps/example-local.json
+aselocal path                                    # the copy's subjects folder, for MATLAB tests (--allSubjDir)
+aselocal status | refresh | reset | clean
+```
+
+- **Downloads live in the mirror.** `setup` pulls the test subject's whole tree except `session_ase/fits` (the session, raw DICOMs, `session_afni_nortc` and `fsrecon` through their links into `o2co2_ase`), plus `datalist_ase`, `GM_WM_long.txt` and `cov_table_ase`. The mirror stays the one local store of cluster data.
+- **Checked against the cluster before every run.** `run` lists the subject on the cluster and re-downloads what changed (and any placeholder). If the cluster can't be reached it says so and uses the mirror as it is; it refuses if a needed file was never downloaded. `--offline` skips the check.
+- **The working copy** (`local_work_root`, default `~/ase_local`; `ASE_LOCAL` overrides) has the cluster's layout and is rebuilt from the mirror for each run with APFS clones: as fast as links and no extra disk space, but a write changes only the clone, never the mirror. So each run starts clean and the previous run's outputs are discarded; nothing there is kept. Its `datalist_ase` lists only the test subjects.
+- **Pipeline settings:** scripts get `--config <root>/ase_config.local.json`, which is `BashFiles/ase_config.json` with the cluster root replaced by the working copy's root (`allSubjDir`, `segLUTs`). Pass your own `--config` to override.
+- **Safety:** the working copy must be outside the mirror and outside any git repo, and `aselocal` only deletes a folder it made (marked by its `.aselocal` file). It is outside Dropbox by default, so sync can't interfere with runs.
+- **Settings** (asesync config): `local_work_root`, `local_subjects` (space-separated; default `bch046_250816`), `local_skip` (subject subfolders not copied; default `session_ase/fits`).
+- **Example sweeps** `calibration/sweeps/example*-local.json` are the local smoke tests of the sweep machinery.
+
+Anything worth keeping goes to the cluster or into a git-tracked folder, not here. (This replaces `testData/`, removed 2026-12-08.)
+
 ## For Claude
 
-Search tools skip git-ignored files by default, so the mirror doesn't flood searches. Any mirror path can still be opened directly. Before reading a file under `mirror/`, check whether it is a placeholder (0 bytes, `xattr -p user.asesync` succeeds), and if so run `asepull <path>`.
+Search tools skip git-ignored files by default, so the mirror doesn't flood searches. Any mirror path can still be opened directly. Before reading a file under `mirror/`, check whether it is a placeholder (0 bytes, `xattr -p user.asesync` succeeds), and if so run `asepull <path>`. Local builds and tests run in the aselocal working copy (`aselocal run ...`), never in `mirror/` or the repo; delete test outputs you made, and keep nothing there.
