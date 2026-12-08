@@ -77,7 +77,7 @@ The run folder is `<timestamp>` or, with `aseFit.sh --tag <label>`, `<timestamp>
 Images are written as `.nii.gz` since 2026-12-08 (`compressOutputs`; before, `.nii`, and the manifest paths had no extension). Readers in this repository accept either.
 
 **Always written:**
-- **`_manifest.json`:** the frame map (τ, TE, echo, source frame), which frames were used, t_crit, all fit options including the resolved `quality` block, and the path of every file below.
+- **`_manifest.json`:** the frame map (τ, TE, echo, source frame), which frames were used, t_crit, all fit options including the resolved `quality` block, and the path of every file below. With the quality mask on (since 2026-12-08): `qualityBits` (per bit: name, enabled, available, voxels flagged over the whole field of view) and `qualityInfo` (the vein reference and threshold), read by the viewer's Quality preset.
 - **`config_resolved.json`:** the full configuration that produced the run.
 
 **Maps** (`writeOpts` contains `maps`):
