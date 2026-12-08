@@ -23,10 +23,10 @@ bash BashFiles/aseView.sh <subject>/session_ase/fits/<run>  # that run in place 
 bash BashFiles/aseView.sh <file.nii.gz>                     # its session's preset, plus the file
 bash BashFiles/aseView.sh <subject> --preset "Motion QC"
 bash BashFiles/aseView.sh <subject> --download              # fetch placeholders the preset needs (asepull)
-fsleyes-ase --list-presets
+bash BashFiles/aseView.sh --list-presets                    # the presets, built-in and your own
 ```
 
-`aseView.sh` calls `fsleyes-ase`, which starts FSLeyes with `--showAllPlugins` and a small runscript that loads the preset. Inside FSLeyes the plugin is also reachable without the launcher:
+`aseView.sh` calls `fsleyes-ase` (or, when that is not on PATH, the plugin in FSLeyes' own Python: `$FSLDIR/bin/fsleyes-ase`), which starts FSLeyes with `--showAllPlugins` and a small runscript that loads the preset. Inside FSLeyes the plugin is also reachable without the launcher:
 
 - **View → ASE plot**
 - **Settings → (Ortho view) → ASE file info / ASE manifests / ASE session files**

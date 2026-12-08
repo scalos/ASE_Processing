@@ -9,7 +9,8 @@
 #   newest *_manifest.json; MATLAB runs without the desktop and exits when the viewer window closes.
 #
 # Options:
-#   --preset <name>      FSLeyes load preset (default "Fit review"; fsleyes-ase --list-presets lists them)
+#   --preset <name>      FSLeyes load preset (default "Fit review"; --list-presets lists them)
+#   --list-presets       list the FSLeyes load presets (built-in and your own) and exit
 #   --download           download placeholder files the preset needs (asepull) instead of leaving them out
 #   --fsleyes <path>     FSLeyes executable (default: fsleyes on PATH, $FSLDIR/bin/fsleyes)
 #   --matlab             use the MATLAB ASE_Viewer
@@ -24,14 +25,16 @@ useMatlab=0
 preset="Fit review"
 download=0
 fsleyesBin=""
+listPresets=0
 
-usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^[^#]/p' "$0" | grep '^#' | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--matlabBin) [[ $# -ge 2 ]] || { echo "Error: --matlabBin requires an argument" >&2; exit 1; }; matlabBin=$2; shift 2 ;;
 		--preset)    [[ $# -ge 2 ]] || { echo "Error: --preset requires an argument" >&2; exit 1; };    preset=$2;    shift 2 ;;
 		--download)  download=1; shift ;;
+		--list-presets) listPresets=1; shift ;;
 		--fsleyes)   [[ $# -ge 2 ]] || { echo "Error: --fsleyes requires an argument" >&2; exit 1; };   fsleyesBin=$2; shift 2 ;;
 		--matlab)    useMatlab=1; shift ;;
 		--matdir)    [[ $# -ge 2 ]] || { echo "Error: --matdir requires an argument" >&2; exit 1; };    matdir=$2;    shift 2 ;;
@@ -41,20 +44,12 @@ while [[ $# -gt 0 ]]; do
 		             target=$1; shift ;;
 	esac
 done
-if [[ -z $target ]]; then usage >&2; exit 1; fi
-if [[ ! -e $target ]]; then echo "Error: not found: $target" >&2; exit 1; fi
 
-# ---- FSLeyes (default) ----
-if [[ $useMatlab -eq 0 ]]; then
-	args=("$target" --preset "$preset")
-	[[ $download -eq 1 ]] && args+=(--download)
-	[[ -n $fsleyesBin ]] && args+=(--fsleyes "$fsleyesBin")
-	# a manifest: open its fit run folder
-	if [[ -f $target && $target == *_manifest.json ]]; then args[0]=$(dirname "$target"); fi
+# ---- FSLeyes launcher: fsleyes-ase on PATH, else the plugin in FSLeyes' own Python ----
+run_launcher() {
 	if command -v fsleyes-ase > /dev/null 2>&1; then
-		exec fsleyes-ase "${args[@]}"
+		exec fsleyes-ase "$@"
 	fi
-	# fsleyes-ase is not on PATH: run the plugin with FSLeyes' own Python, if it has it
 	fsl=${fsleyesBin:-$(command -v fsleyes 2>/dev/null)}
 	[[ -z $fsl && -n $FSLDIR ]] && fsl=$FSLDIR/bin/fsleyes
 	py=""
@@ -65,8 +60,23 @@ if [[ $useMatlab -eq 0 ]]; then
 		echo "Error: fsleyes_ase is not installed in FSLeyes' Python (see docs/fsleyes.md), or use --matlab" >&2
 		exit 1
 	fi
-	[[ -n $fsl ]] && ! [[ " ${args[*]} " == *" --fsleyes "* ]] && args+=(--fsleyes "$fsl")
+	local args=("$@")
+	[[ -n $fsl && $listPresets -eq 0 ]] && ! [[ " ${args[*]} " == *" --fsleyes "* ]] && args+=(--fsleyes "$fsl")
 	exec "$py" -m fsleyes_ase.launch "${args[@]}"
+}
+
+if [[ $listPresets -eq 1 ]]; then run_launcher --list-presets; fi
+if [[ -z $target ]]; then usage >&2; exit 1; fi
+if [[ ! -e $target ]]; then echo "Error: not found: $target" >&2; exit 1; fi
+
+# ---- FSLeyes (default) ----
+if [[ $useMatlab -eq 0 ]]; then
+	args=("$target" --preset "$preset")
+	[[ $download -eq 1 ]] && args+=(--download)
+	[[ -n $fsleyesBin ]] && args+=(--fsleyes "$fsleyesBin")
+	# a manifest: open its fit run folder
+	if [[ -f $target && $target == *_manifest.json ]]; then args[0]=$(dirname "$target"); fi
+	run_launcher "${args[@]}"
 fi
 
 # ---- resolve the manifest ----
