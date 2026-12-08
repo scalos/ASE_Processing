@@ -247,6 +247,7 @@ table{font-size:13px}
 <ul>
 <li><b>The voxels only imErr excludes are bright, not badly fitted.</b> Their residual is 1.6 × their own noise, about the same as the mask-only voxels and close to the kept ones (1.25). Their raw imErr crosses 30 because their signal is 1.55 × the brain median.</li>
 <li><b>The mask-only voxels have named problems:</b> the quadratic sign check, CSF partial volume, disagreement between the echoes' z-shim gradients. Their curves fit well enough that imErr doesn't catch them.</li>
+<li><b>The quadratic sign check is a significance test.</b> In the short regime log S = a + k·τ², and physically k &lt; 0. The bit flags k / SE(k) &gt; 2, with SE(k) from the voxel's repetition noise: curvature of the impossible sign at one-sided p &lt; 0.023 (under k = 0; real tissue, with k &lt; 0, is flagged less often: 0.2% of clean deep WM). Unlike vcbvZ, zshimEcho and vein, this threshold is the original default, not calibrated.</li>
 <li><b>Both reject the same badly failed fits:</b> residual 6 × the noise, mostly implausible values or z-shim failure.</li>
 </ul>
 </div>
