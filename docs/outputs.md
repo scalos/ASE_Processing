@@ -61,7 +61,7 @@ Every NIfTI of a session now has a record, the same `provenance/<name>.json`, wh
 - `aseFit.sh` writes each fit run's sidecars after the fit (`aseProvenance.py fitrun --code <commit>`): real records, with the MD5 of every input. The run's own `_manifest.json` is its directory manifest.
 - Sessions processed earlier: `python3 BashFiles/aseProvenance.py backfill <allSubjDir>` (descriptions only, provenance unknown; real records are kept).
 - `python3 BashFiles/aseProvenance.py storage <allSubjDir> [--csv f]`: disk use per file class (raw, processed, segmentations, anatomy, QC, fit maps, aseSorted, other fit files, sweep image sets) per session and in total.
-- `python3 BashFiles/aseProvenance.py compress <root> [--dryRun]`: gzips the `.nii` files of fit runs made before 2026-12-08. Each file is checked against the original before the `.nii` is removed. The run's manifest paths and every provenance record naming a moved file are updated; an MD5 is updated only where it matched the old file, so a stale record stays stale. Raw series are not touched (see [fsleyes.md](fsleyes.md#decisions-made-during-the-build)).
+- `python3 BashFiles/aseProvenance.py compress <root> [--dryRun]`: gzips the `.nii` files of fit runs made before 2026-12-08. Each file is checked against the original before the `.nii` is removed. The run's manifest paths and every provenance record naming a moved file are updated; an MD5 is updated only where it matched the old file, so a stale record stays stale. Raw series are not touched (see [fsleyes.md](fsleyes.md#decisions-2026-12-08)).
 
 ## Cohort (`allSubjDir`, after a multi-subject preprocessing run)
 
