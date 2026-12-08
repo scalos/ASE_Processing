@@ -296,7 +296,7 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__status.SetLabel("  ".join(msgs))
         self.__readout.SetLabel("\n\n".join(readouts))
         try:
-            self.__fig.tight_layout(rect=(0, 0, 0.78 if self.__cbLeg.GetValue() else 1, 1))
+            self.__fig.tight_layout()               # fits the legend outside the axes (matplotlib >= 3.x)
         except Exception:                          # noqa: BLE001 (tight_layout can fail on tiny panels)
             pass
         self.__canvas.draw_idle()
