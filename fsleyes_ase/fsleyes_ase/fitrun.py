@@ -9,7 +9,7 @@ import threading
 
 import numpy as np
 
-from . import sidecar
+from . import placeholders, sidecar
 
 
 class NoSortedData(Exception):
@@ -61,6 +61,7 @@ class FitRun(object):
         self.name = os.path.basename(self.dir)
         self._lock = threading.Lock()
         self._sorted = None
+        self._loadError = None                 # (file stamp, message) of the last failed load
         self._slope = 1.0
         self._noValue = 0
         self._vol = {}
@@ -80,10 +81,43 @@ class FitRun(object):
     def has_sorted(self):
         return self.sorted_file is not None
 
+    def sorted_placeholder(self):
+        """Cluster size in bytes if aseSorted is an asesync placeholder (not downloaded), else None."""
+        f = self.sorted_file
+        info = placeholders.placeholder_info(f) if f else None
+        return info[0] if info else None
+
+    def _stamp(self):
+        f = self.sorted_file
+        try:
+            st = os.stat(f)
+            return (f, st.st_size, st.st_mtime)
+        except (OSError, TypeError):
+            return (f, None, None)
+
+    def load_error(self):
+        """The message of the last failed load, while aseSorted is unchanged on disk; None once it changes
+        (downloaded, rewritten), so the next load tries again."""
+        if self._loadError and self._loadError[0] == self._stamp():
+            return self._loadError[1]
+        return None
+
     # ---------------------------------------------------------------- data
     def load(self):
         """Read aseSorted into memory (int16 or float32 as stored; gzip files are not seekable, so it is read
-        whole once). Raises NoSortedData if the run has none."""
+        whole once). Raises NoSortedData if the run has none. A failure is remembered (load_error) until the
+        file changes, so a caller does not retry an unreadable file in a loop."""
+        stamp = self._stamp()
+        try:
+            self._load()
+        except NoSortedData:
+            raise
+        except Exception as e:                       # noqa: BLE001: remembered, then raised again
+            self._loadError = (stamp, "%s: %s" % (type(e).__name__, e))
+            raise
+        self._loadError = None
+
+    def _load(self):
         import nibabel as nib
         with self._lock:
             if self._sorted is not None:
