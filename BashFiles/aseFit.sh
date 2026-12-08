@@ -44,6 +44,14 @@ logPrefix="fitASE_failures"
 
 echoTok='%ECHO%'
 nl=$'\n'
+# code version recorded in the fit run's sidecars (as asePreProcess.sh)
+codeVersion=$(git -C "$repoDir" rev-parse --short HEAD 2>/dev/null)
+if [[ -n $codeVersion ]]; then
+	[[ -n $(git -C "$repoDir" status --porcelain --untracked-files=no 2>/dev/null) ]] && codeVersion+="+uncommitted"
+else
+	codeVersion=$(sed -n 's/^commit //p' "$repoDir/COMMIT" 2>/dev/null | head -n 1)   # aseSubmit.sh snapshot
+	[[ -n $codeVersion ]] || codeVersion=unknown
+fi
 runTimestamp=$(date +%Y%m%d_%H%M%S)
 
 usage() {
@@ -542,11 +550,14 @@ else
 	echo "No subjects queued; skipping matlab."
 fi
 
-# ---- tally results from the log ----
+# ---- tally results from the log; sidecars of every fitted run (the viewer's descriptions and frames) ----
 nMatFail=0; matFailList=""
-for x in "${queuedSubjs[@]}"; do
+for i in "${!queuedSubjs[@]}"; do
+	x=${queuedSubjs[$i]}
 	if ! grep -qxF "+$x" "$failFile"; then
 		((nMatFail++)); matFailList+="  - $x${nl}"
+	elif ! python3 "$scriptDir/aseProvenance.py" fitrun "${queuedDirs[$i]}" --code "$codeVersion" > /dev/null; then
+		echo "Warning: could not write the sidecars of ${queuedDirs[$i]} (the viewer shows less)" >&2
 	fi
 done
 if ((matStatus != 0 && nMatFail > 0)); then

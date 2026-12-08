@@ -2,8 +2,17 @@
 """aseProvenance.py: what each derived session file was made from, and whether it is still current.
 
   aseProvenance.py write <file> --madeBy <step> [--input <file>]... [--setting key=value]... [--code <version>]
+                         [--description <text>] [--manifest <file>] [--frames <tsv>] [--display <json>]
+  aseProvenance.py annotate <file> [--description ...] [--manifest ...] [--frames <tsv>] [--display <json>]
   aseProvenance.py check <file>... [--quiet]          exit 0 if every file is current
   aseProvenance.py report <allSubjDir or session folder> [--suffix _ase] [--aseSubjDir session_ase]
+  aseProvenance.py session <session folder>           sidecars of every NIfTI there + directory manifests
+  aseProvenance.py fitrun <fit run folder> [--code <version>]   sidecars of a fit run's files
+  aseProvenance.py backfill <allSubjDir or session folder>      session + every fit run, for old data
+  aseProvenance.py storage <allSubjDir or session folder> [--csv <file>]   sizes by file class
+
+The sidecar fields (description, manifest, frames, display) and the commands session, fitrun,
+backfill and storage are in aseSidecars.py; docs/outputs.md (Sidecars) and docs/fsleyes.md.
 
 The record of <dir>/<name>.nii.gz is <dir>/provenance/<name>.json: the step that made it, when, the
 code version, its settings, and every input with its MD5 (paths relative to <dir> when inside it).
@@ -11,7 +20,8 @@ A file is
   current   its record matches: the file and every input are unchanged since it was made, and every
             input that has a record of its own is current too (checked down the chain);
   stale     an input changed or is gone, or the file itself changed after it was made;
-  unknown   it has no record (made before records were kept, or by hand);
+  unknown   it has no record (made before records were kept, or by hand), or its record was written
+            afterwards to describe the file ("provenance": "unknown"; backfill, session);
   missing   the file does not exist.
 docs/outputs.md (Provenance). Python 3.6 or later, standard library only.
 """
@@ -52,6 +62,96 @@ def rel_or_abs(path, base):
     return a if r.startswith("..") else r
 
 
+SIDECAR_KEYS = ("description", "manifest", "frames", "display", "encoding")
+
+
+def load_record(path):
+    """The record of path (dict), or None if it has none or it cannot be read."""
+    rp = record_path(path)
+    try:
+        with open(rp) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def save_record(path, rec):
+    rp = record_path(path)
+    os.makedirs(os.path.dirname(rp), exist_ok=True)
+    tmp = rp + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(rec, fh, indent=2)
+        fh.write("\n")
+    os.replace(tmp, rp)
+
+
+def is_unknown_record(rec):
+    return isinstance(rec, dict) and rec.get("provenance") == "unknown"
+
+
+def _value(v):
+    """A TSV cell as int, float, bool or string."""
+    if v in ("true", "false"):
+        return v == "true"
+    for t in (int, float):
+        try:
+            return t(v)
+        except ValueError:
+            pass
+    return v
+
+
+def read_frames_tsv(path):
+    """A frames table {"fields": [...], "rows": [[...], ...]} from a TSV with a header line ('#' lines skipped)."""
+    with open(path) as fh:
+        lines = [l.rstrip("\n") for l in fh if l.strip() and not l.startswith("#")]
+    if not lines:
+        sys.exit("aseProvenance: empty frames table: %s" % path)
+    fields = lines[0].split("\t")
+    rows = []
+    for l in lines[1:]:
+        cells = l.split("\t")
+        if len(cells) != len(fields):
+            sys.exit("aseProvenance: %s: a row has %d cells, the header %d" % (path, len(cells), len(fields)))
+        rows.append([_value(c) for c in cells])
+    return {"fields": fields, "rows": rows}
+
+
+def sidecar_fields(args):
+    """The sidecar fields given on the command line (only those given)."""
+    out = {}
+    if getattr(args, "description", None) is not None:
+        out["description"] = args.description
+    if getattr(args, "manifest", None) is not None:
+        out["manifest"] = args.manifest
+    if getattr(args, "frames", None):
+        out["frames"] = read_frames_tsv(args.frames)
+    if getattr(args, "display", None):
+        try:
+            out["display"] = json.loads(args.display)
+        except ValueError as e:
+            sys.exit("aseProvenance: --display is not JSON (%s): %s" % (e, args.display))
+    return out
+
+
+def annotate(path, fields, create=True):
+    """Add sidecar fields to the record of path; without a record, make one marked "provenance": "unknown"
+    (create=True). Provenance fields of an existing record are left as they are."""
+    rec = load_record(path)
+    if rec is None:
+        if not create:
+            return None
+        rec = {"file": os.path.basename(path), "provenance": "unknown", "madeBy": "unknown",
+               "made": None, "code": "unknown", "settings": {}, "inputs": []}
+    for k, v in fields.items():
+        if v is None:
+            rec.pop(k, None)
+        else:
+            rec[k] = v
+    save_record(path, rec)
+    return rec
+
+
 def write(args):
     f = os.path.abspath(args.file)
     if not os.path.isfile(f):
@@ -70,13 +170,12 @@ def write(args):
            "made": datetime.datetime.now().replace(microsecond=0).isoformat(),
            "code": args.code or "unknown", "settings": settings, "inputs": inputs,
            "output": {"md5": md5(f)}}
-    rp = record_path(f)
-    os.makedirs(os.path.dirname(rp), exist_ok=True)
-    tmp = rp + ".tmp"
-    with open(tmp, "w") as fh:
-        json.dump(rec, fh, indent=2)
-        fh.write("\n")
-    os.replace(tmp, rp)
+    old = load_record(f) or {}
+    for k in SIDECAR_KEYS:                 # a remade file keeps its description unless a new one is given
+        if k in old:
+            rec[k] = old[k]
+    rec.update(sidecar_fields(args))
+    save_record(f, rec)
 
 
 def status(path, seen=None):
@@ -96,6 +195,8 @@ def status(path, seen=None):
             rec = json.load(fh)
     except (OSError, ValueError) as e:
         return "unknown", ["unreadable provenance record: %s" % e]
+    if is_unknown_record(rec):
+        return "unknown", ["no provenance record (only a description, written %s)" % (rec.get("described") or "later")]
     reasons = []
     if rec.get("output", {}).get("md5") != md5(f):
         reasons.append("the file changed after it was made (%s)" % rec.get("made", "?"))
@@ -108,7 +209,7 @@ def status(path, seen=None):
         if md5(p) != inp.get("md5"):
             reasons.append("input %s changed since %s" % (inp["file"], rec.get("made", "?")))
             continue
-        if os.path.isfile(record_path(p)):                     # an input with a record: down the chain
+        if os.path.isfile(record_path(p)) and not is_unknown_record(load_record(p)):   # down the chain
             st, why = status(p, seen)
             if st != "current":
                 reasons.append("input %s is %s: %s" % (inp["file"], st, "; ".join(why)))
@@ -143,6 +244,13 @@ def report(args):
     return 0 if set(counts) <= {"current"} else 1
 
 
+def add_sidecar_args(p):
+    p.add_argument("--description", help="one line shown above everything else in the viewer")
+    p.add_argument("--manifest", help="the directory manifest this file belongs to (relative to the file)")
+    p.add_argument("--frames", help="TSV, one header line of field names and one row per volume")
+    p.add_argument("--display", help='JSON, e.g. {"cmap": "hot", "displayRange": [0, 15]}')
+
+
 def main():
     p = argparse.ArgumentParser(prog="aseProvenance.py", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd")
@@ -152,6 +260,10 @@ def main():
     w.add_argument("--input", action="append")
     w.add_argument("--setting", action="append")
     w.add_argument("--code")
+    add_sidecar_args(w)
+    an = sub.add_parser("annotate", help="add a description, manifest, frames table or display settings")
+    an.add_argument("file")
+    add_sidecar_args(an)
     c = sub.add_parser("check", help="current / stale / unknown / missing, per file (exit 1 unless all current)")
     c.add_argument("files", nargs="+")
     c.add_argument("--quiet", action="store_true", help="print only the files that are not current")
@@ -160,10 +272,19 @@ def main():
     r.add_argument("--suffix", default="_ase")
     r.add_argument("--aseSubjDir", default="session_ase")
     r.add_argument("--all", action="store_true", help="also list the current files")
+    import aseSidecars                                  # next to this file
+    aseSidecars.add_commands(sub)
     a = p.parse_args()
     if a.cmd == "write":
         write(a)
         return 0
+    if a.cmd == "annotate":
+        if not os.path.isfile(a.file):
+            sys.exit("aseProvenance annotate: no such file: %s" % a.file)
+        annotate(os.path.abspath(a.file), sidecar_fields(a))
+        return 0
+    if hasattr(a, "func"):
+        return a.func(a)
     if a.cmd == "check":
         return check(a)
     if a.cmd == "report":
