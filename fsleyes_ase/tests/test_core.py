@@ -238,6 +238,41 @@ class TestFitRun(unittest.TestCase):
         with self.assertRaises(fitrun.NoSortedData):
             fr.signal((0, 0, 0))
 
+    def test_sorted_placeholder(self):
+        """A not-downloaded aseSorted is reported with its size and never read (it would fail: empty file)."""
+        from fsleyes_ase import placeholders
+        f = self.pref + "_aseSorted.nii.gz"
+        open(f, "wb").close()
+        try:
+            os.setxattr(f, placeholders.XATTR, b"32398074\t1796758711.7")       # Linux
+        except AttributeError:                                                  # macOS: no os.setxattr
+            import subprocess
+            if subprocess.run(["xattr", "-w", placeholders.XATTR, "32398074\t1796758711.7", f]).returncode:
+                self.skipTest("no user extended attributes on this file system")
+        except OSError:
+            self.skipTest("no user extended attributes on this file system")
+        fr = fitrun.FitRun(self.pref + "_manifest.json")
+        self.assertTrue(fr.has_sorted())
+        self.assertEqual(fr.sorted_placeholder(), 32398074)
+
+    def test_failed_load_remembered(self):
+        """A failed load is remembered while the file is unchanged, and forgotten once it changes."""
+        f = self.pref + "_aseSorted.nii.gz"
+        good = open(f, "rb").read()
+        open(f, "wb").close()                       # an unreadable (empty) aseSorted
+        fr = fitrun.FitRun(self.pref + "_manifest.json")
+        self.assertIsNone(fr.sorted_placeholder())
+        self.assertIsNone(fr.load_error())
+        with self.assertRaises(Exception):
+            fr.load()
+        self.assertIn("Empty", fr.load_error() or "")
+        self.assertFalse(fr.loaded)
+        with open(f, "wb") as h:                    # downloaded: the error no longer applies
+            h.write(good)
+        self.assertIsNone(fr.load_error())
+        fr.load()
+        self.assertTrue(fr.loaded)
+
 
 class TestPlotting(unittest.TestCase):
     def setUp(self):

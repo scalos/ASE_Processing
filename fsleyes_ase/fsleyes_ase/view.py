@@ -23,7 +23,7 @@ from matplotlib.figure import Figure  # noqa: E402
 
 import fsleyes.views.viewpanel as viewpanel  # noqa: E402
 
-from . import fitrun, plotting, quality, session, sidecar  # noqa: E402
+from . import fitrun, placeholders, plotting, quality, session, sidecar  # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -315,8 +315,17 @@ class ASEPlotView(viewpanel.ViewPanel):
                                 % s.run.name)
                     continue
                 if not s.run.loaded:
-                    msgs.append("Loading %s ..." % os.path.basename(s.run.sorted_file))
-                    self.__startLoad(s.run)
+                    name = os.path.basename(s.run.sorted_file)
+                    size = s.run.sorted_placeholder()
+                    err = s.run.load_error()
+                    if size is not None:               # reading the 0-byte placeholder would fail
+                        msgs.append("%s is not downloaded (%s): double-click it in ASE session files (or asepull "
+                                    "it), then select the map again." % (name, placeholders.human(size)))
+                    elif err:                          # failed before and unchanged since: no retry loop
+                        msgs.append("cannot read %s (%s)" % (name, err))
+                    else:
+                        msgs.append("Loading %s ..." % name)
+                        self.__startLoad(s.run)
                     continue
             drawable.append(s)
         n = max(len(drawable), 1)
