@@ -50,7 +50,7 @@ Fit runs made before 2026-12-08 have no `_aseSorted`; the plot then says so. Ref
 
 ## Panels
 
-- **ASE file info:** the selected file's description, path, header essentials, storage encoding, the frames-table row of the current volume, and its provenance. **Check current / stale** runs `aseProvenance.py check` on it (reads every input, so it runs on request, in the background).
+- **ASE file info:** the selected file's description, path, header essentials, storage encoding, the frames-table row of the current volume, and its provenance. **Check current / stale** runs `aseProvenance.py check` on it (reads every input, so it runs on request, in the background). In the mirror it reads the cluster paths of the record under the mirror and reports inputs not downloaded as unverified, or probably stale when they changed on the cluster after the file was made ([outputs.md](outputs.md), Provenance).
 - **ASE manifests:** the directory manifests of the loaded files (session, motion QC, fit run), each once, as collapsible trees.
 - **ASE session files:** every NIfTI of the session's top level, `motion_qc/` and each fit run, with descriptions. Files not downloaded from the cluster (asesync placeholders) are greyed, with their size; double-click loads a file, asking to download a placeholder first. **Open session…** and **Load preset…** buttons.
 

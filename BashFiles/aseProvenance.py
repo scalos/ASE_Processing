@@ -23,7 +23,13 @@ A file is
   unknown   it has no record (made before records were kept, or by hand), or its record was written
             afterwards to describe the file ("provenance": "unknown"; backfill, session);
   missing   the file does not exist.
-docs/outputs.md (Provenance). Python 3.6 or later, standard library only.
+In an asesync mirror (a folder with .asesync/ above the file; docs/asesync.md) records name cluster paths:
+they are read under the mirror root. A file there that is not downloaded (a placeholder), or whose
+download is older than the cluster copy, cannot be checked by MD5, so a file is also
+  probably stale  such an input changed on the cluster after the file was made (the cluster modification
+            time from the last asesync listing), and nothing is known to be stale;
+  unverified  only such inputs (or the file itself) could not be checked; the rest is current.
+On the cluster nothing changes. docs/outputs.md (Provenance). Python 3.6 or later, standard library only.
 """
 import argparse
 import datetime
@@ -32,8 +38,11 @@ import hashlib
 import json
 import os
 import sys
+import time
 
 RECORD_DIR = "provenance"
+MIRROR_META = ".asesync"                          # asesync's folder at a mirror's root
+DEFAULT_REMOTE_ROOT = "/autofs/space/guasha_004/users/crbc/yen"
 
 
 def md5(path):
@@ -178,13 +187,119 @@ def write(args):
     save_record(f, rec)
 
 
-def status(path, seen=None):
-    """(state, reasons): state current / stale / unknown / missing."""
+# ---------------------------------------------------------------- asesync mirror
+
+def _remote_roots():
+    """The cluster root(s) records name: asesync's remote_root and remote_aliases (its config), or the default."""
+    roots = []
+    cfg = os.environ.get("ASESYNC_CONFIG") or os.path.expanduser("~/.config/asesync/config")
+    try:
+        with open(cfg) as fh:
+            for line in fh:
+                line = line.split("#", 1)[0].strip()
+                if "=" in line:
+                    k, v = (x.strip() for x in line.split("=", 1))
+                    if k in ("remote_root", "remote_aliases"):
+                        roots += v.split()
+    except OSError:
+        pass
+    roots = [r.rstrip("/") for r in roots if r.rstrip("/")] or [DEFAULT_REMOTE_ROOT]
+    return sorted(set(roots), key=len, reverse=True)
+
+
+def _read_listing(path):
+    """asesync index.tsv / state.tsv: {relative path: (size, mtime)} as written (strings)."""
+    out = {}
+    try:
+        with open(path) as fh:
+            for line in fh:
+                if line.startswith("#"):
+                    continue
+                c = line.rstrip("\n").split("\t")
+                if len(c) >= 5 and c[0] in ("f", "d", "l"):          # index: type, size, mtime, path, link
+                    if c[0] == "f":
+                        out[c[3]] = (c[1], c[2])
+                elif len(c) >= 3:                                    # state: path, size, mtime
+                    out[c[0]] = (c[1], c[2])
+    except OSError:
+        pass
+    return out
+
+
+class Mirror(object):
+    """An asesync mirror: cluster paths map to <root>/<path under the cluster root>; index.tsv is the last
+    cluster listing, state.tsv the downloaded files (with the cluster size and time they had then)."""
+
+    def __init__(self, root):
+        self.root = root
+        self.remotes = _remote_roots()
+        self.index = _read_listing(os.path.join(root, MIRROR_META, "index.tsv"))
+        self.state = _read_listing(os.path.join(root, MIRROR_META, "state.tsv"))
+
+    def local(self, path):
+        for r in self.remotes:
+            if path == r or path.startswith(r + "/"):
+                return os.path.join(self.root, path[len(r):].lstrip("/"))
+        return path
+
+    def unverifiable(self, path):
+        """(why, cluster mtime) if path's MD5 cannot be checked here, else None."""
+        rel = os.path.relpath(os.path.realpath(path), self.root)
+        if rel.startswith("..") or rel not in self.index:
+            return None
+        mt = float(self.index[rel][1])
+        if rel not in self.state:
+            return "not downloaded", mt
+        if self.state[rel] != self.index[rel]:
+            return "downloaded copy older than the cluster's (asepull refreshes it)", mt
+        return None
+
+
+_MIRRORS = {}
+
+
+def find_mirror(path):
+    """The Mirror holding path (a folder with .asesync/ above it), or None (the cluster, or no mirror)."""
+    d = os.path.dirname(os.path.realpath(path))
+    while True:
+        if d in _MIRRORS:
+            return _MIRRORS[d]
+        if os.path.isdir(os.path.join(d, MIRROR_META)):
+            _MIRRORS[d] = Mirror(d)
+            return _MIRRORS[d]
+        up = os.path.dirname(d)
+        if up == d:
+            return None
+        d = up
+
+
+def _made_time(rec):
+    try:
+        return time.mktime(datetime.datetime.strptime(str(rec.get("made"))[:19], "%Y-%m-%dT%H:%M:%S").timetuple())
+    except (TypeError, ValueError):
+        return None
+
+
+def _short(name):
+    return os.path.basename(name) if os.path.isabs(name) else name
+
+
+def _when(t):
+    return datetime.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
+
+
+STATE_ORDER = ("current", "unverified", "probably stale", "stale")
+
+
+def status(path, seen=None, mirror=None):
+    """(state, reasons): state current / stale / probably stale / unverified / unknown / missing."""
     seen = set() if seen is None else seen
     f = os.path.abspath(path)
     if f in seen:
         return "current", []
     seen.add(f)
+    if mirror is None:
+        mirror = find_mirror(f) or False
     if not os.path.isfile(f):
         return "missing", ["%s does not exist" % os.path.basename(f)]
     rp = record_path(f)
@@ -197,23 +312,45 @@ def status(path, seen=None):
         return "unknown", ["unreadable provenance record: %s" % e]
     if is_unknown_record(rec):
         return "unknown", ["no provenance record (only a description, written %s)" % (rec.get("described") or "later")]
-    reasons = []
-    if rec.get("output", {}).get("md5") != md5(f):
-        reasons.append("the file changed after it was made (%s)" % rec.get("made", "?"))
+    found = {"stale": [], "probably stale": [], "unverified": []}
+    made = _made_time(rec)
+    u = mirror.unverifiable(f) if mirror else None
+    if u:
+        found["unverified"].append("this file: %s" % u[0])
+    elif rec.get("output", {}).get("md5") != md5(f):
+        found["stale"].append("the file changed after it was made (%s)" % rec.get("made", "?"))
     base = os.path.dirname(f)
     for inp in rec.get("inputs", []):
+        name = _short(inp["file"])
         p = inp["file"] if os.path.isabs(inp["file"]) else os.path.join(base, inp["file"])
-        if not os.path.isfile(p):
-            reasons.append("input %s is gone" % inp["file"])
+        if mirror:
+            p = mirror.local(p)
+        u = mirror.unverifiable(p) if mirror else None
+        if u:
+            why, mt = u
+            if made is not None and mt > made + 1:
+                found["probably stale"].append("input %s changed on the cluster (%s) after this was made (%s; %s)"
+                                               % (name, _when(mt), rec.get("made", "?"), why))
+            else:
+                found["unverified"].append("input %s: %s" % (name, why))
+        elif not os.path.isfile(p):
+            found["stale"].append("input %s is gone" % name)
             continue
-        if md5(p) != inp.get("md5"):
-            reasons.append("input %s changed since %s" % (inp["file"], rec.get("made", "?")))
+        elif md5(p) != inp.get("md5"):
+            found["stale"].append("input %s changed since %s" % (name, rec.get("made", "?")))
             continue
         if os.path.isfile(record_path(p)) and not is_unknown_record(load_record(p)):   # down the chain
-            st, why = status(p, seen)
-            if st != "current":
-                reasons.append("input %s is %s: %s" % (inp["file"], st, "; ".join(why)))
-    return ("stale" if reasons else "current"), reasons
+            st, why = status(p, seen, mirror)
+            if u:                                  # already reported above, not again from its own check
+                why = [w for w in why if not w.startswith("this file:")]
+                if not why:
+                    continue
+            if st in found:
+                found[st].append("input %s is %s: %s" % (name, st, "; ".join(why)))
+    for st in ("stale", "probably stale", "unverified"):
+        if found[st]:
+            return st, found["stale"] + found["probably stale"] + found["unverified"]
+    return "current", []
 
 
 def check(args):

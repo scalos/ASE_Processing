@@ -48,6 +48,25 @@ def _esc(x):
     return html.escape("%s" % (x,))
 
 
+STATUS_COLOURS = {"current": "#1a7f37", "unverified": "#6e7781", "probably stale": "#bf8700", "stale": "#cf222e"}
+STATUS_NOTES = {
+    "current": "file and inputs unchanged",
+    "unverified": "nothing found changed, but some files are not downloaded here (or older than the cluster's) "
+                  "and could not be checked",
+    "probably stale": "an input not downloaded here changed on the cluster after this file was made",
+}
+
+
+def _status_html(st):
+    """The result of aseProvenance.status: the state, a note, and one line per reason."""
+    state, why = st
+    col = STATUS_COLOURS.get(state, "#000000")
+    note = STATUS_NOTES.get(state, "")
+    items = "".join("<li>%s</li>" % _esc(w) for w in why)
+    return '<br><font color="%s"><b>%s</b></font>%s%s' % (col, _esc(state), (": " + _esc(note)) if note else "",
+                                                         ("<ul>%s</ul>" % items) if items else "")
+
+
 class ASEInfoPanel(ctrlpanel.ControlPanel):
 
     @staticmethod
@@ -146,8 +165,7 @@ class ASEInfoPanel(ctrlpanel.ControlPanel):
         if sc:
             unknown = sc.get("provenance") == "unknown"
             st = self.__status.get(path)
-            stxt = ("<br><b>%s</b>: %s" % (_esc(st[0]), _esc("; ".join(st[1]) or "file and inputs unchanged"))
-                    if st else "")
+            stxt = _status_html(st) if st else ""
             if unknown:
                 out.append("<p><b>Provenance</b> unknown (described %s)%s</p>" % (_esc(sc.get("described") or "later"),
                                                                                  stxt))

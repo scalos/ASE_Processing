@@ -37,6 +37,13 @@ Every `*_ase` file has a record, `provenance/<name>.json`. It holds the step tha
 - **stale:** an input changed or is gone (e.g. a new registration matrix), or the file itself changed afterwards;
 - **unknown:** it has no record (made before 2026-12-02, or by hand).
 
+In the local asesync mirror ([asesync.md](asesync.md); since 2026-12-08) the records' cluster paths are read under the mirror root (`remote_root` from the asesync config). A file there that is not downloaded (a placeholder), or whose download is older than the cluster copy, has no MD5 to compare, so two more results:
+
+- **probably stale:** such an input changed on the cluster after the file was made (its cluster modification time in the last `asesync` listing), and nothing is known to be stale;
+- **unverified:** only such files could not be checked; everything downloaded is current. `asepull` the files named, or check on the cluster, for a definite answer.
+
+On the cluster the check is unchanged.
+
 Where it is checked:
 
 - **`asePreProcess.sh`** redoes any `*_ase` file of stages 8–9 that is not current. Its run log gives the reason ("note: redoing …").

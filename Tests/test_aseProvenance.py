@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -105,6 +106,104 @@ class TestProvenance(unittest.TestCase):
         self.assertIn("1 session(s): 1 current, 1 unknown", r.stdout)
         r = self.run_tool("report", self.s, "--all", rc=1)
         self.assertIn("current  anat_fs_aparc_aseg_ase.nii.gz", r.stdout)
+
+
+class TestMirror(unittest.TestCase):
+    """Records name cluster paths; in an asesync mirror they are read under the mirror root, and inputs that
+    are not downloaded (or downloaded before the cluster copy changed) are not called stale."""
+    REMOTE = "/cluster/root"
+
+    def setUp(self):
+        import hashlib
+        self.md5 = lambda b: hashlib.md5(b).hexdigest()
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="aseprov_mirror_"))
+        self.root = os.path.join(self.tmp, "mirror")
+        self.s = os.path.join(self.root, "ase", "subj", "session_ase")
+        os.makedirs(os.path.join(self.s, "fits", "run", "provenance"))
+        os.makedirs(os.path.join(self.root, ".asesync"))
+        self.cfg = os.path.join(self.tmp, "config")
+        with open(self.cfg, "w") as f:
+            f.write("remote_root=%s   # comment\nlocal_root=%s\n" % (self.REMOTE, self.root))
+        self.index, self.state = {}, {}
+        self.made = "2026-12-08T10:00:00"
+        self.t_made = time.mktime(time.strptime(self.made, "%Y-%m-%dT%H:%M:%S"))
+        self.out = os.path.join(self.s, "fits", "run", "map.nii.gz")
+        with open(self.out, "wb") as f:
+            f.write(b"map")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def add_input(self, name, data, downloaded=True, mtime_offset=-3600, outdated=False):
+        """A session file: in the cluster listing; downloaded (its data) or a 0-byte placeholder."""
+        rel = "ase/subj/session_ase/" + name
+        mt = "%.4f" % (self.t_made + mtime_offset)
+        self.index[rel] = (str(len(data)), mt)
+        with open(os.path.join(self.root, rel), "wb") as f:
+            f.write(data if downloaded else b"")
+        if downloaded:
+            self.state[rel] = (str(len(data)), "%.4f" % (float(mt) - 100) if outdated else mt)
+        return {"file": self.REMOTE + "/" + rel, "md5": self.md5(data)}
+
+    def check(self, inputs):
+        with open(os.path.join(self.s, "fits", "run", "provenance", "map.json"), "w") as f:
+            json.dump({"file": "map.nii.gz", "madeBy": "test", "made": self.made, "inputs": inputs,
+                       "output": {"md5": self.md5(b"map")}}, f)
+        with open(os.path.join(self.root, ".asesync", "index.tsv"), "w") as f:
+            f.write("# asesync index v1: type\tsize\tmtime\tpath\tlink\n")
+            for k, (sz, mt) in self.index.items():
+                f.write("f\t%s\t%s\t%s\t\n" % (sz, mt, k))
+        with open(os.path.join(self.root, ".asesync", "state.tsv"), "w") as f:
+            f.write("# asesync state v1: path\tsize\tmtime\n")
+            for k, (sz, mt) in self.state.items():
+                f.write("%s\t%s\t%s\n" % (k, sz, mt))
+        r = subprocess.run([sys.executable, TOOL, "check", self.out], capture_output=True, text=True,
+                           env=dict(os.environ, ASESYNC_CONFIG=self.cfg))
+        return r.stdout
+
+    def test_downloaded_inputs_current(self):
+        out = self.check([self.add_input("a.nii.gz", b"a"), self.add_input("b.1D", b"b")])
+        self.assertTrue(out.startswith("current"), out)
+
+    def test_changed_download_stale(self):
+        i = self.add_input("a.nii.gz", b"a")
+        i["md5"] = self.md5(b"other")
+        out = self.check([i])
+        self.assertTrue(out.startswith("stale"), out)
+        self.assertIn("input a.nii.gz changed", out)
+
+    def test_placeholder_unverified(self):
+        out = self.check([self.add_input("a.nii.gz", b"a"), self.add_input("b.nii.gz", b"b", downloaded=False)])
+        self.assertTrue(out.startswith("unverified"), out)
+        self.assertIn("input b.nii.gz: not downloaded", out)
+
+    def test_placeholder_changed_after_probably_stale(self):
+        out = self.check([self.add_input("b.nii.gz", b"b", downloaded=False, mtime_offset=3600)])
+        self.assertTrue(out.startswith("probably stale"), out)
+        self.assertIn("changed on the cluster", out)
+
+    def test_outdated_download_unverified(self):
+        i = self.add_input("a.nii.gz", b"a", outdated=True)
+        with open(os.path.join(self.s, "a.nii.gz"), "wb") as f:
+            f.write(b"old copy")                       # differs from the record, but the cluster copy is newer
+        out = self.check([i])
+        self.assertTrue(out.startswith("unverified"), out)
+        self.assertIn("older than the cluster", out)
+
+    def test_stale_wins(self):
+        i = self.add_input("a.nii.gz", b"a")
+        i["md5"] = self.md5(b"other")
+        out = self.check([i, self.add_input("b.nii.gz", b"b", downloaded=False, mtime_offset=3600)])
+        self.assertTrue(out.startswith("stale"), out)
+        self.assertIn("changed on the cluster", out)
+
+    def test_no_mirror_unchanged(self):
+        self.check([self.add_input("b.nii.gz", b"b", downloaded=False)])       # writes the record
+        shutil.rmtree(os.path.join(self.root, ".asesync"))                       # not a mirror: as on the cluster
+        r = subprocess.run([sys.executable, TOOL, "check", self.out], capture_output=True, text=True,
+                           env=dict(os.environ, ASESYNC_CONFIG=self.cfg))
+        self.assertTrue(r.stdout.startswith("stale"), r.stdout)
+        self.assertIn("input b.nii.gz is gone", r.stdout)
 
 
 if __name__ == "__main__":
