@@ -203,6 +203,7 @@ table{font-size:13px}
 <tr><td>9 r2pEcho</td><td>R2′ differs between the echoes (F-test)</td><td><b>Off:</b> flags a systematic model effect rather than bad voxels</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>
 <tr><td><b>Any bit</b></td><td></td><td>False-exclusion target: &lt; 10% of clean deep WM in every validation subject (met: max 9.3%)</td><td><b>6.1</b></td><td><b>37.8</b></td><td><b>66.9</b></td><td><b>82.6</b></td><td><b>29.1</b></td></tr>
 </tbody></table></div>
+<figure><img src="figures/quality/quality_calibration_s3w8_dB.png" alt="Pie charts of the share of each tissue flagged by each quality criterion at the calibrated thresholds, with pre-calibration values, calibration ranges and the combined mask by cause"><figcaption>Calibration of 12/7 (dB fit, <code>sweeps/s3-quality-w8/calibration/20261207_vein_no186</code>). Pies: share flagged at the calibrated thresholds, median of the 8 validation subjects; "was": at the old defaults. Right column: each threshold, its leave-one-subject-out (LOSO) range and per-subject spread, or why it was kept; the kept ones (curvature sign, SNR, attenuation) are already looser than their clean-WM p99 / p1. Bottom row: the combined mask split by cause: an "only" slice is what switching that group off would give back; "several" stays excluded either way (21% of the brain, 71% of susceptibility cortex).</figcaption></figure>
 <div class="two" style="margin-top:18px">
 <div>
 <h3>Three kinds of threshold</h3>
