@@ -50,6 +50,8 @@ Select any file of a fit run (a map, `_aseSorted`, …); the plot shows that run
 
 Fit runs made before 2026-12-08 have no `_aseSorted`; the plot then says so. Refit to get it (`saveSorted`, on by default).
 
+If `_aseSorted` is an asesync placeholder (not downloaded), the plot says so with its size instead of reading it: double-click it in ASE session files (or `asepull` it), then select the map again. If it cannot be read for another reason, the error is shown once and the load is not retried until the file changes on disk. (Before PR #25, 2026-12-08, a placeholder made the plot retry the load endlessly: FSLeyes at full CPU, showing "Loading ...".)
+
 ## Panels
 
 - **ASE file info:** the selected file's description, path, header essentials, storage encoding, the frames-table row of the current volume, and its provenance. **Check current / stale** runs `aseProvenance.py check` on it (reads every input, so it runs on request, in the background). In the mirror it reads the cluster paths of the record under the mirror and reports inputs not downloaded as unverified, or probably stale when they changed on the cluster after the file was made ([outputs.md](outputs.md), Provenance).

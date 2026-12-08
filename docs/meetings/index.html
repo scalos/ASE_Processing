@@ -3,7 +3,7 @@
      Figures load from docs/figures through the link docs/meetings/figures -> ../figures.
      New meeting: copy an <article class="mtg"> block to the top of <main>, give it id="m-YYYY-MM-DD",
      and add its tab to the meetings bar (first in the bar = shown when the page opens). Each meeting shows
-     alone; a link to a section (#d1208-regime) opens that meeting's tab. Without script, all show in a row. Publishing: index.html plus each figure as figures/<path>. -->
+     alone; a link to a section (#d1209-regime) opens that meeting's tab. Without script, all show in a row. Publishing: index.html plus each figure as figures/<path>. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -104,9 +104,9 @@ table{font-size:13px}
 </style>
 </head>
 <body>
-<div class="mbar"><strong>ASE check-ins</strong><a class="cur" href="#m-2026-12-08">2026-12-08 (changes since 12/4)</a><a href="#m-2026-12-04">2026-12-04 (changes since 12/1)</a></div>
+<div class="mbar"><strong>ASE check-ins</strong><a class="cur" href="#m-2026-12-09">2026-12-09 (changes since 12/4)</a><a href="#m-2026-12-04">2026-12-04 (changes since 12/1)</a></div>
 <main>
-<article class="mtg" id="m-2026-12-08">
+<article class="mtg" id="m-2026-12-09">
 <header class="band">
 <div class="wrap">
 <h1>Defaults set; the regime boundaries and the error filter to decide</h1>
@@ -132,10 +132,10 @@ table{font-size:13px}
 </header>
 
 <nav class="scroll" aria-label="Sections">
-<a href="#d1208-decisions">Decisions</a><a href="#d1208-regime">Regime boundaries</a><a href="#d1208-bits">Quality bits</a><a href="#d1208-imerr">Mask vs imErr</a><a href="#d1208-bright">Brightness</a><a href="#d1208-questions">Questions to raise</a><a href="#d1208-next">Next and tooling</a>
+<a href="#d1209-decisions">Decisions</a><a href="#d1209-regime">Regime boundaries</a><a href="#d1209-bits">Quality bits</a><a href="#d1209-imerr">Mask vs imErr</a><a href="#d1209-bright">Brightness</a><a href="#d1209-questions">Questions to raise</a><a href="#d1209-next">Next and tooling</a>
 </nav>
 
-<section class="band panel" id="d1208-decisions">
+<section class="band panel" id="d1209-decisions">
 <div class="wrap">
 <h2>Six decisions since 12/4, all recorded in decisions.md</h2>
 <div class="tbl">
@@ -154,7 +154,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band" id="d1208-regime">
+<section class="band" id="d1209-regime">
 <div class="wrap">
 <h2>Regime boundaries: U matters, L hardly does, and the current rule ties U to StO2_max</h2>
 <p class="meta" style="margin-bottom:14px">Stage 2b, run 12/7: boundaries set directly (<code>tauRegimeEdges</code> = [L U]), L 7–23 × U 25–41 ms in 2 ms steps, 81 conditions × 23 subjects at the production defaults, against the reference [15, 31]. Sweep <code>s2b-edges-odd</code>; figures by <code>Scripts/regimeEdgesFigure.m</code>.</p>
@@ -184,7 +184,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band panel" id="d1208-bits">
+<section class="band panel" id="d1209-bits">
 <div class="wrap">
 <h2>The quality bits: what each one tests, where its threshold comes from, and what it removes</h2>
 <p class="meta" style="margin-bottom:14px">Production settings (<code>ase_config.json</code>, decided 12/7). A voxel is excluded when any enabled bit is set. Flag rates: stage 3 at 8 ms, dB fit, median over the 8 validation subjects, % of each tissue; one voxel can carry several bits.</p>
@@ -237,7 +237,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band" id="d1208-imerr">
+<section class="band" id="d1209-imerr">
 <div class="wrap">
 <h2>Mask vs imErr &lt; 30: the same budget, mostly the same voxels, for different reasons</h2>
 <p class="meta" style="margin-bottom:14px">Run 12/8 on the stage 3 fits (dB, 8 ms): production mask vs An Lab's filter, voxel by voxel, 18 calibration and validation subjects (mdh186 left out). <code>Scripts/compareMaskImErr.m</code>, output <code>sweeps/s3-quality-w8/calibration/20261207_vein_no186/imErrCompare</code>.</p>
@@ -317,7 +317,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band panel" id="d1208-bright">
+<section class="band panel" id="d1209-bright">
 <div class="wrap">
 <h2>imErr's cut-off follows brightness; normalized by the signal, it matches the mask</h2>
 <div class="two">
@@ -338,7 +338,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band" id="d1208-questions">
+<section class="band" id="d1209-questions">
 <div class="wrap">
 <h2>Four questions to raise</h2>
 <ol class="qs">
@@ -350,7 +350,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band panel" id="d1208-next">
+<section class="band panel" id="d1209-next">
 <div class="wrap two">
 <div>
 <h2>Next</h2>
