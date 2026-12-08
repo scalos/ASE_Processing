@@ -39,7 +39,7 @@ bash BashFiles/aseView.sh --list-presets                    # the presets, built
 
 Select any file of a fit run (a map, `_aseSorted`, …); the plot shows that run.
 
-- **Voxel mode:** the signal (log scale, as `ASE_Viewer`) of the voxel under the cursor, per echo, coloured by regime (short / long / excluded), with the fitted short- and long-regime curves, the t_crit band and the readout (R2, R2′, vCBV, OEF, RMS, imErr).
+- **Voxel mode:** the signal (log scale, as `ASE_Viewer`) of the voxel under the cursor, per echo, coloured by regime (short / long / excluded), with the fitted short- and long-regime curves, the band between the regimes (the edges the fit used: `regimeEdges` in the manifest, so `tauRegimeEdges` when set, else t_crit with `tCrit_buffer` and the 1.5x t_crit line) and the readout (R2, R2′, vCBV, OEF, RMS, imErr).
 - **ROI mode:** the weighted mean signal of a region (the same weights the fit used, from `_roiMembership.csv.gz`) with the ROI fit from `_ROI_Stats.csv`. The region list holds the regions containing the cursor voxel, largest fraction first; **Show region** adds the region as an overlay.
 - The current volume of `_aseSorted` is marked: a green vertical line and its point drawn larger in green (in its echo's marker shape). Clicking a point sets the volume slider to that frame; moving the slider moves the mark.
 - Points are drawn at 60% opacity with the black fit lines behind them (echo 1 solid, echo 2 dashed).
