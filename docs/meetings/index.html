@@ -132,7 +132,7 @@ table{font-size:13px}
 </header>
 
 <nav class="scroll" aria-label="Sections">
-<a href="#d1208-decisions">Decisions</a><a href="#d1208-regime">Regime boundaries</a><a href="#d1208-imerr">Mask vs imErr</a><a href="#d1208-bright">Brightness</a><a href="#d1208-questions">Questions to raise</a><a href="#d1208-next">Next and tooling</a>
+<a href="#d1208-decisions">Decisions</a><a href="#d1208-regime">Regime boundaries</a><a href="#d1208-bits">Quality bits</a><a href="#d1208-imerr">Mask vs imErr</a><a href="#d1208-bright">Brightness</a><a href="#d1208-questions">Questions to raise</a><a href="#d1208-next">Next and tooling</a>
 </nav>
 
 <section class="band panel" id="d1208-decisions">
@@ -184,7 +184,48 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band panel" id="d1208-imerr">
+<section class="band panel" id="d1208-bits">
+<div class="wrap">
+<h2>The quality bits: what each one tests, where its threshold comes from, and what it removes</h2>
+<p class="meta" style="margin-bottom:14px">Production settings (<code>ase_config.json</code>, decided 12/7). A voxel is excluded when any enabled bit is set. Flag rates: stage 3 at 8 ms, dB fit, median over the 8 validation subjects, % of each tissue; one voxel can carry several bits.</p>
+<div class="tbl"><table>
+<thead><tr><th>Bit</th><th>Flags a voxel when</th><th>Threshold and its origin</th><th>Clean deep WM</th><th>Brain</th><th>Inferior third</th><th>Suscept. cortex</th><th>Superior cortex</th></tr></thead>
+<tbody>
+<tr><td>0 implausible</td><td>No fit, or a raw value outside physical bounds: R2 or R2′ &lt; 0, vCBV or OEF outside [0, 1]</td><td>Physical bounds, no tuning</td><td>1.7</td><td>19.1</td><td>33.6</td><td>61.4</td><td>12.1</td></tr>
+<tr><td>1 quadSign</td><td>Short-regime curvature has the impossible sign: in log S = a + k·τ², k must be &lt; 0; flags k / SE(k) &gt; 2, with SE(k) from the voxel's repetition noise</td><td>One-sided significance test: p &lt; 0.023 under k = 0. Default, not calibrated (clean-WM p99 of k / SE(k) is 0.87, dB fit)</td><td>0.1</td><td>11.8</td><td>32.4</td><td>20.7</td><td>4.4</td></tr>
+<tr><td>2 vcbvZ</td><td>The two independent vCBV estimates disagree: from the regime intercepts vs from the short-regime curvature (−0.3 R2′² / k); flags |z| &gt; 10.75, z = difference / its SE from the repetition noise</td><td>Calibrated: p99 of clean deep WM (12/7). Far above a nominal z cut, because real tissue varies more than the noise model says (the old default 3 flagged 28% of clean WM)</td><td>0.6</td><td>6.2</td><td>7.7</td><td>19.5</td><td>4.3</td></tr>
+<tr><td>3 lowSNR</td><td>Base-frame signal / repetition noise &lt; 10 in either echo</td><td>Default</td><td>0.0</td><td>0.9</td><td>2.0</td><td>3.9</td><td>0.5</td></tr>
+<tr><td>4 csf</td><td>CSF occupancy &gt; 20% (FreeSurfer labels on the ASE grid)</td><td>Default: partial volume with a compartment the model doesn't describe</td><td>0.0</td><td>3.6</td><td>3.0</td><td>4.9</td><td>5.9</td></tr>
+<tr><td>5 vein</td><td>Raw vCBV &gt; 4.53 × the subject's median tissue vCBV</td><td>Calibrated: p99 of clean deep WM (12/7). Relative to each subject, so global differences in vCBV don't change the rate</td><td>1.8</td><td>9.3</td><td>20.4</td><td>25.0</td><td>2.7</td></tr>
+<tr><td>6 zshimEdge</td><td>The z-shim gradient estimate lies on the edge of the search grid (±150 µT/m), or its peak moment outside the sampled moments, in either echo: the correction would extrapolate</td><td>Geometric, no threshold</td><td>0.7</td><td>14.2</td><td>30.5</td><td>61.1</td><td>7.7</td></tr>
+<tr><td>7 zshimEcho</td><td>The two echoes' z-shim gradients disagree by more than 9.05 µT/m (they see the same field, so they should agree)</td><td>Calibrated: p99 of clean deep WM (12/7)</td><td>1.4</td><td>16.2</td><td>31.0</td><td>64.2</td><td>7.8</td></tr>
+<tr><td>8 zshimFrac</td><td>More than 30% of the long-regime frames are attenuated below F = 0.5 by through-slice dephasing</td><td>Default kept: the clean-WM p99 (0.12) is unstable for this near all-or-nothing statistic</td><td>1.1</td><td>12.5</td><td>26.6</td><td>58.5</td><td>4.4</td></tr>
+<tr><td>9 r2pEcho</td><td>R2′ differs between the echoes (F-test)</td><td><b>Off:</b> flags a systematic model effect rather than bad voxels</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>
+<tr><td><b>Any bit</b></td><td></td><td>False-exclusion target: &lt; 10% of clean deep WM in every validation subject (met: max 9.3%)</td><td><b>6.1</b></td><td><b>37.8</b></td><td><b>66.9</b></td><td><b>82.6</b></td><td><b>29.1</b></td></tr>
+</tbody></table></div>
+<div class="two" style="margin-top:18px">
+<div>
+<h3>Three kinds of threshold</h3>
+<ul>
+<li><b>Physical or geometric, no tuning:</b> implausible values (bit 0) and a z-shim estimate the data can't support (bit 6).</li>
+<li><b>Calibrated on clean deep WM</b> (bits 2, 5, 7): each set at the p99 of WM far from CSF, edges and susceptibility, pooled over 10 calibration subjects and checked on 8 others. By construction each removes about 1% of the calibration subjects' clean WM (0.6–1.8% on validation).</li>
+<li><b>Defaults with a stated rationale</b> (bits 1, 3, 4, 8): a significance level, an SNR floor, a partial-volume limit, an attenuation limit. Each removes ≤ 1.1% of clean deep WM.</li>
+</ul>
+</div>
+<div>
+<h3>Where the exclusions come from</h3>
+<ul>
+<li><b>Clean tissue is barely touched:</b> 6.1% of clean deep WM in total, under the 10% target in every validation subject.</li>
+<li><b>The inferior and susceptibility regions are lost to failed fits and z-shim failure together:</b> bits 0, 6, 7 and 8 each flag 59–64% of susceptibility cortex, mostly the same voxels.</li>
+<li><b>quadSign and vein matter most in the inferior third</b> (32% and 20%), where the signal is distorted.</li>
+<li><b>Superior cortex</b> (29% excluded) is the open question from 12/4: mostly implausible values (12%), z-shim bits (8%) and quadSign / vcbvZ (4% each).</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="d1208-imerr">
 <div class="wrap">
 <h2>Mask vs imErr &lt; 30: the same budget, mostly the same voxels, for different reasons</h2>
 <p class="meta" style="margin-bottom:14px">Run 12/8 on the stage 3 fits (dB, 8 ms): production mask vs An Lab's filter, voxel by voxel, 18 calibration and validation subjects (mdh186 left out). <code>Scripts/compareMaskImErr.m</code>, output <code>sweeps/s3-quality-w8/calibration/20261207_vein_no186/imErrCompare</code>.</p>
@@ -247,7 +288,6 @@ table{font-size:13px}
 <ul>
 <li><b>The voxels only imErr excludes are bright, not badly fitted.</b> Their residual is 1.6 × their own noise, about the same as the mask-only voxels and close to the kept ones (1.25). Their raw imErr crosses 30 because their signal is 1.55 × the brain median.</li>
 <li><b>The mask-only voxels have named problems:</b> the quadratic sign check, CSF partial volume, disagreement between the echoes' z-shim gradients. Their curves fit well enough that imErr doesn't catch them.</li>
-<li><b>The quadratic sign check is a significance test.</b> In the short regime log S = a + k·τ², and physically k &lt; 0. The bit flags k / SE(k) &gt; 2, with SE(k) from the voxel's repetition noise: curvature of the impossible sign at one-sided p &lt; 0.023 (under k = 0; real tissue, with k &lt; 0, is flagged less often: 0.2% of clean deep WM). Unlike vcbvZ, zshimEcho and vein, this threshold is the original default, not calibrated.</li>
 <li><b>Both reject the same badly failed fits:</b> residual 6 × the noise, mostly implausible values or z-shim failure.</li>
 </ul>
 </div>
@@ -264,7 +304,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band" id="d1208-bright">
+<section class="band panel" id="d1208-bright">
 <div class="wrap">
 <h2>imErr's cut-off follows brightness; normalized by the signal, it matches the mask</h2>
 <div class="two">
@@ -285,7 +325,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band panel" id="d1208-questions">
+<section class="band" id="d1208-questions">
 <div class="wrap">
 <h2>Four questions to raise</h2>
 <ol class="qs">
@@ -297,7 +337,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band" id="d1208-next">
+<section class="band panel" id="d1208-next">
 <div class="wrap two">
 <div>
 <h2>Next</h2>
