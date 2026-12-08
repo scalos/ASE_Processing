@@ -2,8 +2,17 @@
 """aseProvenance.py: what each derived session file was made from, and whether it is still current.
 
   aseProvenance.py write <file> --madeBy <step> [--input <file>]... [--setting key=value]... [--code <version>]
+                         [--description <text>] [--manifest <file>] [--frames <tsv>] [--display <json>]
+  aseProvenance.py annotate <file> [--description ...] [--manifest ...] [--frames <tsv>] [--display <json>]
   aseProvenance.py check <file>... [--quiet]          exit 0 if every file is current
   aseProvenance.py report <allSubjDir or session folder> [--suffix _ase] [--aseSubjDir session_ase]
+  aseProvenance.py session <session folder>           sidecars of every NIfTI there + directory manifests
+  aseProvenance.py fitrun <fit run folder> [--code <version>]   sidecars of a fit run's files
+  aseProvenance.py backfill <allSubjDir or session folder>      session + every fit run, for old data
+  aseProvenance.py storage <allSubjDir or session folder> [--csv <file>]   sizes by file class
+
+The sidecar fields (description, manifest, frames, display) and the commands session, fitrun,
+backfill and storage are in aseSidecars.py; docs/outputs.md (Sidecars) and docs/fsleyes.md.
 
 The record of <dir>/<name>.nii.gz is <dir>/provenance/<name>.json: the step that made it, when, the
 code version, its settings, and every input with its MD5 (paths relative to <dir> when inside it).
@@ -11,9 +20,16 @@ A file is
   current   its record matches: the file and every input are unchanged since it was made, and every
             input that has a record of its own is current too (checked down the chain);
   stale     an input changed or is gone, or the file itself changed after it was made;
-  unknown   it has no record (made before records were kept, or by hand);
+  unknown   it has no record (made before records were kept, or by hand), or its record was written
+            afterwards to describe the file ("provenance": "unknown"; backfill, session);
   missing   the file does not exist.
-docs/outputs.md (Provenance). Python 3.6 or later, standard library only.
+In an asesync mirror (a folder with .asesync/ above the file; docs/asesync.md) records name cluster paths:
+they are read under the mirror root. A file there that is not downloaded (a placeholder), or whose
+download is older than the cluster copy, cannot be checked by MD5, so a file is also
+  probably stale  such an input changed on the cluster after the file was made (the cluster modification
+            time from the last asesync listing), and nothing is known to be stale;
+  unverified  only such inputs (or the file itself) could not be checked; the rest is current.
+On the cluster nothing changes. docs/outputs.md (Provenance). Python 3.6 or later, standard library only.
 """
 import argparse
 import datetime
@@ -22,8 +38,11 @@ import hashlib
 import json
 import os
 import sys
+import time
 
 RECORD_DIR = "provenance"
+MIRROR_META = ".asesync"                          # asesync's folder at a mirror's root
+DEFAULT_REMOTE_ROOT = "/autofs/space/guasha_004/users/crbc/yen"
 
 
 def md5(path):
@@ -52,6 +71,96 @@ def rel_or_abs(path, base):
     return a if r.startswith("..") else r
 
 
+SIDECAR_KEYS = ("description", "manifest", "frames", "display", "encoding")
+
+
+def load_record(path):
+    """The record of path (dict), or None if it has none or it cannot be read."""
+    rp = record_path(path)
+    try:
+        with open(rp) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def save_record(path, rec):
+    rp = record_path(path)
+    os.makedirs(os.path.dirname(rp), exist_ok=True)
+    tmp = rp + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(rec, fh, indent=2)
+        fh.write("\n")
+    os.replace(tmp, rp)
+
+
+def is_unknown_record(rec):
+    return isinstance(rec, dict) and rec.get("provenance") == "unknown"
+
+
+def _value(v):
+    """A TSV cell as int, float, bool or string."""
+    if v in ("true", "false"):
+        return v == "true"
+    for t in (int, float):
+        try:
+            return t(v)
+        except ValueError:
+            pass
+    return v
+
+
+def read_frames_tsv(path):
+    """A frames table {"fields": [...], "rows": [[...], ...]} from a TSV with a header line ('#' lines skipped)."""
+    with open(path) as fh:
+        lines = [l.rstrip("\n") for l in fh if l.strip() and not l.startswith("#")]
+    if not lines:
+        sys.exit("aseProvenance: empty frames table: %s" % path)
+    fields = lines[0].split("\t")
+    rows = []
+    for l in lines[1:]:
+        cells = l.split("\t")
+        if len(cells) != len(fields):
+            sys.exit("aseProvenance: %s: a row has %d cells, the header %d" % (path, len(cells), len(fields)))
+        rows.append([_value(c) for c in cells])
+    return {"fields": fields, "rows": rows}
+
+
+def sidecar_fields(args):
+    """The sidecar fields given on the command line (only those given)."""
+    out = {}
+    if getattr(args, "description", None) is not None:
+        out["description"] = args.description
+    if getattr(args, "manifest", None) is not None:
+        out["manifest"] = args.manifest
+    if getattr(args, "frames", None):
+        out["frames"] = read_frames_tsv(args.frames)
+    if getattr(args, "display", None):
+        try:
+            out["display"] = json.loads(args.display)
+        except ValueError as e:
+            sys.exit("aseProvenance: --display is not JSON (%s): %s" % (e, args.display))
+    return out
+
+
+def annotate(path, fields, create=True):
+    """Add sidecar fields to the record of path; without a record, make one marked "provenance": "unknown"
+    (create=True). Provenance fields of an existing record are left as they are."""
+    rec = load_record(path)
+    if rec is None:
+        if not create:
+            return None
+        rec = {"file": os.path.basename(path), "provenance": "unknown", "madeBy": "unknown",
+               "made": None, "code": "unknown", "settings": {}, "inputs": []}
+    for k, v in fields.items():
+        if v is None:
+            rec.pop(k, None)
+        else:
+            rec[k] = v
+    save_record(path, rec)
+    return rec
+
+
 def write(args):
     f = os.path.abspath(args.file)
     if not os.path.isfile(f):
@@ -70,22 +179,127 @@ def write(args):
            "made": datetime.datetime.now().replace(microsecond=0).isoformat(),
            "code": args.code or "unknown", "settings": settings, "inputs": inputs,
            "output": {"md5": md5(f)}}
-    rp = record_path(f)
-    os.makedirs(os.path.dirname(rp), exist_ok=True)
-    tmp = rp + ".tmp"
-    with open(tmp, "w") as fh:
-        json.dump(rec, fh, indent=2)
-        fh.write("\n")
-    os.replace(tmp, rp)
+    old = load_record(f) or {}
+    for k in SIDECAR_KEYS:                 # a remade file keeps its description unless a new one is given
+        if k in old:
+            rec[k] = old[k]
+    rec.update(sidecar_fields(args))
+    save_record(f, rec)
 
 
-def status(path, seen=None):
-    """(state, reasons): state current / stale / unknown / missing."""
+# ---------------------------------------------------------------- asesync mirror
+
+def _remote_roots():
+    """The cluster root(s) records name: asesync's remote_root and remote_aliases (its config), or the default."""
+    roots = []
+    cfg = os.environ.get("ASESYNC_CONFIG") or os.path.expanduser("~/.config/asesync/config")
+    try:
+        with open(cfg) as fh:
+            for line in fh:
+                line = line.split("#", 1)[0].strip()
+                if "=" in line:
+                    k, v = (x.strip() for x in line.split("=", 1))
+                    if k in ("remote_root", "remote_aliases"):
+                        roots += v.split()
+    except OSError:
+        pass
+    roots = [r.rstrip("/") for r in roots if r.rstrip("/")] or [DEFAULT_REMOTE_ROOT]
+    return sorted(set(roots), key=len, reverse=True)
+
+
+def _read_listing(path):
+    """asesync index.tsv / state.tsv: {relative path: (size, mtime)} as written (strings)."""
+    out = {}
+    try:
+        with open(path) as fh:
+            for line in fh:
+                if line.startswith("#"):
+                    continue
+                c = line.rstrip("\n").split("\t")
+                if len(c) >= 5 and c[0] in ("f", "d", "l"):          # index: type, size, mtime, path, link
+                    if c[0] == "f":
+                        out[c[3]] = (c[1], c[2])
+                elif len(c) >= 3:                                    # state: path, size, mtime
+                    out[c[0]] = (c[1], c[2])
+    except OSError:
+        pass
+    return out
+
+
+class Mirror(object):
+    """An asesync mirror: cluster paths map to <root>/<path under the cluster root>; index.tsv is the last
+    cluster listing, state.tsv the downloaded files (with the cluster size and time they had then)."""
+
+    def __init__(self, root):
+        self.root = root
+        self.remotes = _remote_roots()
+        self.index = _read_listing(os.path.join(root, MIRROR_META, "index.tsv"))
+        self.state = _read_listing(os.path.join(root, MIRROR_META, "state.tsv"))
+
+    def local(self, path):
+        for r in self.remotes:
+            if path == r or path.startswith(r + "/"):
+                return os.path.join(self.root, path[len(r):].lstrip("/"))
+        return path
+
+    def unverifiable(self, path):
+        """(why, cluster mtime) if path's MD5 cannot be checked here, else None."""
+        rel = os.path.relpath(os.path.realpath(path), self.root)
+        if rel.startswith("..") or rel not in self.index:
+            return None
+        mt = float(self.index[rel][1])
+        if rel not in self.state:
+            return "not downloaded", mt
+        if self.state[rel] != self.index[rel]:
+            return "downloaded copy older than the cluster's (asepull refreshes it)", mt
+        return None
+
+
+_MIRRORS = {}
+
+
+def find_mirror(path):
+    """The Mirror holding path (a folder with .asesync/ above it), or None (the cluster, or no mirror)."""
+    d = os.path.dirname(os.path.realpath(path))
+    while True:
+        if d in _MIRRORS:
+            return _MIRRORS[d]
+        if os.path.isdir(os.path.join(d, MIRROR_META)):
+            _MIRRORS[d] = Mirror(d)
+            return _MIRRORS[d]
+        up = os.path.dirname(d)
+        if up == d:
+            return None
+        d = up
+
+
+def _made_time(rec):
+    try:
+        return time.mktime(datetime.datetime.strptime(str(rec.get("made"))[:19], "%Y-%m-%dT%H:%M:%S").timetuple())
+    except (TypeError, ValueError):
+        return None
+
+
+def _short(name):
+    return os.path.basename(name) if os.path.isabs(name) else name
+
+
+def _when(t):
+    return datetime.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
+
+
+STATE_ORDER = ("current", "unverified", "probably stale", "stale")
+
+
+def status(path, seen=None, mirror=None):
+    """(state, reasons): state current / stale / probably stale / unverified / unknown / missing."""
     seen = set() if seen is None else seen
     f = os.path.abspath(path)
     if f in seen:
         return "current", []
     seen.add(f)
+    if mirror is None:
+        mirror = find_mirror(f) or False
     if not os.path.isfile(f):
         return "missing", ["%s does not exist" % os.path.basename(f)]
     rp = record_path(f)
@@ -96,23 +310,47 @@ def status(path, seen=None):
             rec = json.load(fh)
     except (OSError, ValueError) as e:
         return "unknown", ["unreadable provenance record: %s" % e]
-    reasons = []
-    if rec.get("output", {}).get("md5") != md5(f):
-        reasons.append("the file changed after it was made (%s)" % rec.get("made", "?"))
+    if is_unknown_record(rec):
+        return "unknown", ["no provenance record (only a description, written %s)" % (rec.get("described") or "later")]
+    found = {"stale": [], "probably stale": [], "unverified": []}
+    made = _made_time(rec)
+    u = mirror.unverifiable(f) if mirror else None
+    if u:
+        found["unverified"].append("this file: %s" % u[0])
+    elif rec.get("output", {}).get("md5") != md5(f):
+        found["stale"].append("the file changed after it was made (%s)" % rec.get("made", "?"))
     base = os.path.dirname(f)
     for inp in rec.get("inputs", []):
+        name = _short(inp["file"])
         p = inp["file"] if os.path.isabs(inp["file"]) else os.path.join(base, inp["file"])
-        if not os.path.isfile(p):
-            reasons.append("input %s is gone" % inp["file"])
+        if mirror:
+            p = mirror.local(p)
+        u = mirror.unverifiable(p) if mirror else None
+        if u:
+            why, mt = u
+            if made is not None and mt > made + 1:
+                found["probably stale"].append("input %s changed on the cluster (%s) after this was made (%s; %s)"
+                                               % (name, _when(mt), rec.get("made", "?"), why))
+            else:
+                found["unverified"].append("input %s: %s" % (name, why))
+        elif not os.path.isfile(p):
+            found["stale"].append("input %s is gone" % name)
             continue
-        if md5(p) != inp.get("md5"):
-            reasons.append("input %s changed since %s" % (inp["file"], rec.get("made", "?")))
+        elif md5(p) != inp.get("md5"):
+            found["stale"].append("input %s changed since %s" % (name, rec.get("made", "?")))
             continue
-        if os.path.isfile(record_path(p)):                     # an input with a record: down the chain
-            st, why = status(p, seen)
-            if st != "current":
-                reasons.append("input %s is %s: %s" % (inp["file"], st, "; ".join(why)))
-    return ("stale" if reasons else "current"), reasons
+        if os.path.isfile(record_path(p)) and not is_unknown_record(load_record(p)):   # down the chain
+            st, why = status(p, seen, mirror)
+            if u:                                  # already reported above, not again from its own check
+                why = [w for w in why if not w.startswith("this file:")]
+                if not why:
+                    continue
+            if st in found:
+                found[st].append("input %s is %s: %s" % (name, st, "; ".join(why)))
+    for st in ("stale", "probably stale", "unverified"):
+        if found[st]:
+            return st, found["stale"] + found["probably stale"] + found["unverified"]
+    return "current", []
 
 
 def check(args):
@@ -143,6 +381,13 @@ def report(args):
     return 0 if set(counts) <= {"current"} else 1
 
 
+def add_sidecar_args(p):
+    p.add_argument("--description", help="one line shown above everything else in the viewer")
+    p.add_argument("--manifest", help="the directory manifest this file belongs to (relative to the file)")
+    p.add_argument("--frames", help="TSV, one header line of field names and one row per volume")
+    p.add_argument("--display", help='JSON, e.g. {"cmap": "hot", "displayRange": [0, 15]}')
+
+
 def main():
     p = argparse.ArgumentParser(prog="aseProvenance.py", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd")
@@ -152,6 +397,10 @@ def main():
     w.add_argument("--input", action="append")
     w.add_argument("--setting", action="append")
     w.add_argument("--code")
+    add_sidecar_args(w)
+    an = sub.add_parser("annotate", help="add a description, manifest, frames table or display settings")
+    an.add_argument("file")
+    add_sidecar_args(an)
     c = sub.add_parser("check", help="current / stale / unknown / missing, per file (exit 1 unless all current)")
     c.add_argument("files", nargs="+")
     c.add_argument("--quiet", action="store_true", help="print only the files that are not current")
@@ -160,10 +409,19 @@ def main():
     r.add_argument("--suffix", default="_ase")
     r.add_argument("--aseSubjDir", default="session_ase")
     r.add_argument("--all", action="store_true", help="also list the current files")
+    import aseSidecars                                  # next to this file
+    aseSidecars.add_commands(sub)
     a = p.parse_args()
     if a.cmd == "write":
         write(a)
         return 0
+    if a.cmd == "annotate":
+        if not os.path.isfile(a.file):
+            sys.exit("aseProvenance annotate: no such file: %s" % a.file)
+        annotate(os.path.abspath(a.file), sidecar_fields(a))
+        return 0
+    if hasattr(a, "func"):
+        return a.func(a)
     if a.cmd == "check":
         return check(a)
     if a.cmd == "report":

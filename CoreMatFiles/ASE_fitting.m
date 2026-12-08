@@ -59,6 +59,12 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
         opts.overwriteOpts {mustBeMember(opts.overwriteOpts,{'maps','coeffs','stats'})} = {'maps','coeffs','stats'}; %overwriting
         opts.writeRawMaps = false;
         opts.roiVoxelMedians (1,1) logical = true   % ROI table: also the medians of the voxel maps (_med)
+        opts.compressOutputs (1,1) logical = true   % maps and coefficients as .nii.gz (before 2026-12-08: .nii)
+        opts.saveSorted (1,1) logical = true        % write <outPref>_aseSorted: the data the fit used (viewer)
+        opts.sortedEncoding {mustBeMember(opts.sortedEncoding,{'int16','single'})} = 'int16'
+                                                    % int16 + scale (0 = no value) or float32 (NaN = no value)
+        opts.brainMaskFile = ''                     % ASE-grid brain mask (ase_brain_mask): aseSorted is
+                                                    % written inside it only (empty = every voxel)
 
         % Other options:
         opts.verbose = false;
@@ -390,6 +396,26 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
         end
     end
 
+    %% the data the fit uses, for the viewer (before the frame mask, so excluded frames stay visible;
+    %% the z-shim correction and its voxel x frame exclusions are in it)
+    resolvedPaths = struct;
+    sortedInfo = struct([]);
+    if opts.saveSorted && any(contains(opts.writeOpts,{'maps','coeffs'}))
+        sMask = [];
+        if ~isempty(opts.brainMaskFile)
+            if isfile(opts.brainMaskFile)
+                isequalNiftiGeometry({templateHdr, niftiinfo(opts.brainMaskFile)}, "onMismatch","error");
+                sMask = niftiread(opts.brainMaskFile) > 0;
+            else
+                warning('ASE_fitting:brainMask', 'brainMaskFile not found (aseSorted written unmasked): %s', opts.brainMaskFile);
+            end
+        end
+        [resolvedPaths.aseSorted, sortedInfo] = writeAseSorted(templateHdr, ase_sorted, ...
+            sprintf("%s_aseSorted", opts.outPref), 'encoding', opts.sortedEncoding, 'mask', sMask, ...
+            'maskFile', opts.brainMaskFile, 'compressed', true, ...
+            'overwrite', any(contains(opts.overwriteOpts,{'maps','coeffs'})), 'verbose', v);
+    end
+
     %handle optional further restrictions on fitting points:
     %excluded frames -> NaN (keeps size; fitting ignores NaNs)
     frameMask = ones(1,1,1,nFrames);
@@ -418,7 +444,6 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     end
         
 
-    resolvedPaths = struct;
     physBds = struct("R2",opts.physBd_R2,...
                      "R2P",opts.physBd_R2P,...
                      "vCBV",opts.physBd_vCBV,...
@@ -488,18 +513,20 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
                                                  'overwrite',overwriteCoeffs,...
                                                  'vecName','Long_Coeffs',...
                                                  'vecDesc','Lin. Fit Coeffs.',...
-                                                 'intent','LinFitParams');
+                                                 'intent','LinFitParams', ...
+                                                 'compressed',opts.compressOutputs);
             cShort_path = sprintf("%s_CoeffsShort",opts.outPref);
             resolvedPaths.CoeffsShort = writeVec(templateHdr,B_short,cShort_path,'verbose',v,...
                                                   'overwrite',overwriteCoeffs,...
                                                   'vecName','Short_Coeffs',...
                                                   'vecDesc','Lin. Fit Coeffs.',...
-                                                  'intent','LinFitParams');
+                                                  'intent','LinFitParams', ...
+                                                  'compressed',opts.compressOutputs);
             % fit RMS (log space) per regime
             resolvedPaths.RMS_L = writeMap(templateHdr, fitRes.rmsL, sprintf("%s_RMS_L",opts.outPref), ...
-                                           'verbose',v, 'overwrite',overwriteCoeffs, 'mapName','RMS_L');
+                                           'verbose',v, 'overwrite',overwriteCoeffs, 'mapName','RMS_L', 'compressed',opts.compressOutputs);
             resolvedPaths.RMS_S = writeMap(templateHdr, fitRes.rmsS, sprintf("%s_RMS_S",opts.outPref), ...
-                                           'verbose',v, 'overwrite',overwriteCoeffs, 'mapName','RMS_S');
+                                           'verbose',v, 'overwrite',overwriteCoeffs, 'mapName','RMS_S', 'compressed',opts.compressOutputs);
         end
         %add error map to list of maps to write
         maps.imErr = imErr;
@@ -512,11 +539,11 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
                 map = maps.(nm);
                 if isempty(map), continue; end
                 pth_Bd = writeMap(templateHdr, map, sprintf("%s_%s", opts.outPref, nm), ...
-                         'verbose',v, 'overwrite',overwriteMaps, 'mapName',nm);
+                         'verbose',v, 'overwrite',overwriteMaps, 'mapName',nm, 'compressed',opts.compressOutputs);
                 resolvedPaths.(nm) = pth_Bd;
                 if opts.writeRawMaps && isfield(rawMaps,nm) && ~isempty(rawMaps.(nm))
                     pth_Raw = writeMap(templateHdr, rawMaps.(nm), sprintf("%s_%s_raw", opts.outPref, nm), ...
-                         'verbose',v, 'overwrite',overwriteMaps, 'mapName',nm);
+                         'verbose',v, 'overwrite',overwriteMaps, 'mapName',nm, 'compressed',opts.compressOutputs);
                     resolvedPaths.(sprintf("%s_raw",nm)) = pth_Raw;
                 end
             end
@@ -526,7 +553,7 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     %% write quality diagnostic maps
     if any(contains(opts.writeOpts,'maps')) && ~isempty(fieldnames(qual))
         overwriteMaps = any(contains(opts.overwriteOpts,'maps'));
-        resolvedPaths = writeQualityMaps(qual, templateHdr, opts.outPref, nEchos, overwriteMaps, v, resolvedPaths);
+        resolvedPaths = writeQualityMaps(qual, templateHdr, opts.outPref, nEchos, overwriteMaps, v, resolvedPaths, opts.compressOutputs);
     end
 
     if any(contains(opts.writeOpts,'stats')) && ~isempty(opts.segFiles)
@@ -537,6 +564,7 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
         warning(orig_state);
         segInfo = niftiinfo(opts.segFiles{1});
         M = segToAseMembership(segVol, LUT, segInfo, templateHdr,"maxSampling",[5,5,5],"minFrac",opts.minOverlapFrac);
+        Mocc = M;                            % occupancy before any exclusion or weighting (viewer)
         nVoxReg = full(sum(M,2));            % effective voxel count (weighted)
         Mmember = M > 0;                     % membership before exclusion and weights (voxel medians)
         % remove the size-equality assert and the buildMembership call
@@ -579,6 +607,13 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
                     100*full(sum(M,'all'))/occTot, 100*occZero/occTot); 
             end
         end
+
+        % membership as fitted (fraction and final weights), for the viewer's ROI mode
+        if opts.saveSorted
+            resolvedPaths.roiMembership = writeRoiMembership(Mocc, M, ...
+                sprintf("%s_roiMembership.csv", opts.outPref), 'verbose', v);
+        end
+        roiNames = cellstr(LUT.name);
 
         if v; fprintf('Averaging signal and fitting %d regions...\n',nReg); end
         meanLong  = regionMeans(ase_long,  M);
@@ -645,6 +680,15 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     manifest.t_crit = t_crit;
     manifest.fitOpts = opts;
     manifest.dBCorrQCWarnings = dBCorrQCWarnings;   % zshimQCCheck: weakened z-shim checks
+    if ~isempty(sortedInfo), manifest.aseSorted = sortedInfo; end
+    if exist('qual','var') && isstruct(qual) && isfield(qual,'bitInfo')
+        % the quality bits for the viewer: names, enabled, flagged voxels (whole FOV), vein threshold
+        bi = qual.bitInfo;
+        manifest.qualityBits = struct('bit', num2cell(bi.Bit), 'name', bi.Name(:), ...
+            'enabled', num2cell(bi.Enabled), 'available', num2cell(bi.Available), 'nFlagged', num2cell(bi.nFlagged));
+        manifest.qualityInfo = qual.qInfo;
+    end
+    if exist('roiNames','var'), manifest.roiNames = roiNames; end
     manifest.paths = resolvedPaths;
     manifestPath = sprintf("%s_manifest.json", opts.outPref);
     fid = fopen(manifestPath, 'w');
@@ -688,7 +732,7 @@ function roiData = voxelMedianColumns(roiData, Mk, idx, rawMaps)
     end
 end
 
-function resolvedPaths = writeQualityMaps(qual, templateHdr, outPref, nEchos, overwrite, v, resolvedPaths)
+function resolvedPaths = writeQualityMaps(qual, templateHdr, outPref, nEchos, overwrite, v, resolvedPaths, compressed)
 % Write per-echo quality diagnostics (4th dim = echo) as <outPref>_<name>_e<k>,
 % and single maps as <outPref>_<name>. Every file gets a manifest entry.
     if isfield(qual,'keep')
@@ -702,7 +746,7 @@ function resolvedPaths = writeQualityMaps(qual, templateHdr, outPref, nEchos, ov
         for e = 1:nEchos
             key = sprintf('%s_e%d', nm, e);
             resolvedPaths.(key) = writeMap(templateHdr, qual.(nm)(:,:,:,e), sprintf("%s_%s", outPref, key), ...
-                'verbose',v, 'overwrite',overwrite, 'mapName',key);
+                'verbose',v, 'overwrite',overwrite, 'mapName',key, 'compressed',compressed);
         end
     end
     single = {'qualityMask','qualityFlags','csfFrac','GzJoint','zshimFracLow','vCBV_quad','vCBV_SE','vCBVquad_SE','vCBV_z','kZ','R2P_e1','R2P_e2','R2P_Fstat'};
@@ -710,7 +754,7 @@ function resolvedPaths = writeQualityMaps(qual, templateHdr, outPref, nEchos, ov
         nm = single{i};
         if ~isfield(qual,nm) || isempty(qual.(nm)), continue; end
         resolvedPaths.(nm) = writeMap(templateHdr, qual.(nm), sprintf("%s_%s", outPref, nm), ...
-            'verbose',v, 'overwrite',overwrite, 'mapName',nm);
+            'verbose',v, 'overwrite',overwrite, 'mapName',nm, 'compressed',compressed);
     end
 end
 

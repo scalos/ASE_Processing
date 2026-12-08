@@ -45,7 +45,7 @@ flowchart TD
     S8 --> F2
 
     FIT --> OUT["fits/{timestamp}[_tag]/<br/>maps · ROI_Stats.csv · manifest.json · config_resolved.json"]
-    OUT --> VIEW["aseView.sh → ASE_Viewer"]
+    OUT --> VIEW["aseView.sh → FSLeyes (fsleyes_ase)"]
     OUT --> PAINT["paintStats.sh → one subject's ROI values painted on templates"]
     OUT --> GROUP["aseGroupStats.sh → ASE_groupROIStats.m<br/>per-ROI model across subjects (cov_table_ase)"]
     GROUP --> GPAINT["paintStats.sh --table → group results painted on templates"]
@@ -161,7 +161,7 @@ flowchart TD
 | z-shim | `CoreMatFiles/fitZshimGradient.m`, `fitZshimGradientJoint.m`, `zshimAttenuation.m` |
 | noise, SEs, quality | `Aux_Mat_Functions/estimateRepNoise.m`, `CoreMatFiles/vcbvConsistency.m`, `computeVoxelQuality.m`, `Aux_Mat_Functions/qualityDefaults.m` |
 | ROI membership | `Aux_Mat_Functions/segToAseMembership.m`, `combineSegVols.m` |
-| viewing / painting / housekeeping | `BashFiles/aseView.sh` (`ASE_Viewer.m`), `paintStats.sh` (`ASE_paintROIStats.m`), `aseManageSessions.sh` |
+| viewing / painting / housekeeping | `BashFiles/aseView.sh` (FSLeyes plugin `fsleyes_ase/`; `--matlab`: `ASE_Viewer.m`), `paintStats.sh` (`ASE_paintROIStats.m`), `aseManageSessions.sh` |
 | group statistics | `BashFiles/aseGroupStats.sh` → `CoreMatFiles/ASE_groupROIStats.m` (helpers: `Aux_Mat_Functions/readCovTable.m`, `applyCovFilters.m`, `findFitRun.m`, `bhFDR.m`) |
 | analysis scripts | `Scripts/regimeBoundarySim.m` (regime-split bias, with noise), `Scripts/anLin2003DesignFit.m` (An & Lin 2003 design), `Scripts/compareAnatRoutes.m` (anatomy routes, [anat-route-report.md](anat-route-report.md)), `Scripts/makeDocFigures.m` (figures for these docs) |
 | tests | `Tests/` (run `runtests('Tests')` with `CoreMatFiles` and `Aux_Mat_Functions` on the path) |

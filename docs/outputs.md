@@ -37,6 +37,13 @@ Every `*_ase` file has a record, `provenance/<name>.json`. It holds the step tha
 - **stale:** an input changed or is gone (e.g. a new registration matrix), or the file itself changed afterwards;
 - **unknown:** it has no record (made before 2026-12-02, or by hand).
 
+In the local asesync mirror ([asesync.md](asesync.md); since 2026-12-08) the records' cluster paths are read under the mirror root (`remote_root` from the asesync config). A file there that is not downloaded (a placeholder), or whose download is older than the cluster copy, has no MD5 to compare, so two more results:
+
+- **probably stale:** such an input changed on the cluster after the file was made (its cluster modification time in the last `asesync` listing), and nothing is known to be stale;
+- **unverified:** only such files could not be checked; everything downloaded is current. `asepull` the files named, or check on the cluster, for a definite answer.
+
+On the cluster the check is unchanged.
+
 Where it is checked:
 
 - **`asePreProcess.sh`** redoes any `*_ase` file of stages 8–9 that is not current. Its run log gives the reason ("note: redoing …").
@@ -44,6 +51,17 @@ Where it is checked:
 - **On request:** `python3 BashFiles/aseProvenance.py report <allSubjDir>` lists every `*_ase` file of every session that is not current (`--all`: every file).
 
 `anat_fs_wmgmbs_ase` is not remade by preprocessing: after a new registration it is stale until `makeRegionSeg` is run again.
+
+### Sidecars and directory manifests (since 2026-12-08; for the FSLeyes viewer, [fsleyes.md](fsleyes.md))
+
+Every NIfTI of a session now has a record, the same `provenance/<name>.json`, which doubles as its **sidecar**: besides the provenance fields it may hold `description` (one line), `manifest` (the directory manifest it belongs to), `frames` (one row per volume, with the field the 1D plot uses as its x-axis), `display` (FSLeyes overlay type, colour map, range, lookup table) and, for `_aseSorted`, `encoding`. The rules that turn file names into descriptions are in `BashFiles/aseSidecars.py`.
+
+- Files without a real record get one marked `"provenance": "unknown"`: `check` reports them as unknown, and they never make a file made from them stale.
+- `asePreProcess.sh` writes the session's sidecars after stage 9 (`aseProvenance.py session`), plus `session_ase/manifest.json` (acquisition, stages, settings, motion summary, fit runs, files) and `motion_qc/manifest.json`.
+- `aseFit.sh` writes each fit run's sidecars after the fit (`aseProvenance.py fitrun --code <commit>`): real records, with the MD5 of every input. The run's own `_manifest.json` is its directory manifest.
+- Sessions processed earlier: `python3 BashFiles/aseProvenance.py backfill <allSubjDir>` (descriptions only, provenance unknown; real records are kept).
+- `python3 BashFiles/aseProvenance.py storage <allSubjDir> [--csv f]`: disk use per file class (raw, processed, segmentations, anatomy, QC, fit maps, aseSorted, other fit files, sweep image sets) per session and in total.
+- `python3 BashFiles/aseProvenance.py compress <root> [--dryRun]`: gzips the `.nii` files of fit runs made before 2026-12-08. Each file is checked against the original before the `.nii` is removed. The run's manifest paths and every provenance record naming a moved file are updated; an MD5 is updated only where it matched the old file, so a stale record stays stale. Raw series are not touched (see [fsleyes.md](fsleyes.md#decisions-2026-12-08)).
 
 ## Cohort (`allSubjDir`, after a multi-subject preprocessing run)
 
@@ -56,8 +74,10 @@ Where it is checked:
 
 The run folder is `<timestamp>` or, with `aseFit.sh --tag <label>`, `<timestamp>_<label>`.
 
+Images are written as `.nii.gz` since 2026-12-08 (`compressOutputs`; before, `.nii`, and the manifest paths had no extension). Readers in this repository accept either.
+
 **Always written:**
-- **`_manifest.json`:** the frame map (τ, TE, echo, source frame), which frames were used, t_crit, all fit options including the resolved `quality` block, and the path of every file below.
+- **`_manifest.json`:** the frame map (τ, TE, echo, source frame), which frames were used, t_crit, all fit options including the resolved `quality` block, and the path of every file below. With the quality mask on (since 2026-12-08): `qualityBits` (per bit: name, enabled, available, voxels flagged over the whole field of view) and `qualityInfo` (the vein reference and threshold), read by the viewer's Quality preset.
 - **`config_resolved.json`:** the full configuration that produced the run.
 
 **Maps** (`writeOpts` contains `maps`):
@@ -66,6 +86,8 @@ The run folder is `<timestamp>` or, with `aseFit.sh --tag <label>`, `<timestamp>
 |---|---|
 | `_OEF`, `_R2P`, `_vCBV`, `_R2` | parameter maps, clipped to `physBd_*` (R2, R2′ in 1/s) |
 | `_<map>_raw` | unclipped versions (`writeRawMaps`) |
+| `_aseSorted` | 4D: the data as fitted, one volume per frame in manifest order (`taus_full`, `TEs_full`, `frameEcho`, `frameSrc`), after the z-shim correction when `dBCorr`, before the frame mask (excluded frames are kept, `usePts_full` says which). `saveSorted` (default on; off in sweeps). Stored as int16 with a scale factor (`sortedEncoding`), 0 = no value (outside `brainMaskFile`, NaN, ≤ 0); the manifest's `aseSorted` block gives the encoding. What the FSLeyes plot shows |
+| `_roiMembership.csv.gz` | with `saveSorted` and ROI stats: one row per region and member voxel: `region` (row of the ROI table), `voxel` (1-based, column-major), `frac` (fraction inside the region) and `weight` (the weight the ROI fit gave it, after the quality, noise and z-shim weighting). With `_aseSorted` it reproduces each ROI's fitted curve |
 | `_imErr` | RMS misfit of the full Bessel ASE model over all used frames (no z-shim correction), normalized by mean signal when `normErr` |
 
 **Coefficients** (`coeffs`):
@@ -143,6 +165,8 @@ Metric names, units and definitions: `CoreMatFiles/sweepMetrics/sweepMetricInfo.
 | `ase_eK_proc_<tag>.nii.gz` | link to the corrected or raw set, as the condition's decision says; what the condition's fit reads |
 | `ase_e1_mc_anchor_w<W>.frames`, `ase_e1_mc_anchor_mat_w<W>.aff12.1D`, `ase_e1_mc_anchor_w<W>.1D` | an anchor window W other than the session's (`motionAnchorMaxDTE` in the sweep): its anchor frames (0-based) and their registration to the base (3dvolreg, as stage 7 part A); once per subject and window |
 | `ase_e1_mc_mat_w<W>.aff12.1D`, `ase_eK_proc_sw-<sweep>-corr-w<W>.nii.gz` | that window's interpolated per-frame transforms and its own corrected image set |
+
+The per-window sets (`*-corr-w<W>`) are deleted after a successful `aseSweep.sh --collect` of a sweep with no subjects left (since 2026-12-08; `--keepImages` keeps them; a rerun rebuilds them). The shared corrected and raw sets, decisions and fit runs stay.
 
 The image sets depend on the session's anchor registration: after re-preprocessing that changes it (`--regenMotion`, new raw data), remove the sweep's files and rerun it.
 

@@ -1,0 +1,92 @@
+"""FSLeyes runscript of tests/test_gui.py (env ASE_S = session, ASE_OUT = result JSON; screenshots beside it).
+FSLeyes does not exit on Close under xvfb, so it ends with os._exit."""
+import json, os, sys, traceback, wx
+from fsleyes_ase import loader
+from fsleyes_ase.view import ASEPlotView
+from fsleyes_ase import panels as P
+S = os.environ["ASE_S"]; OUT = os.environ["ASE_OUT"]
+res = {}
+loader.open_session(frame, overlayList, displayCtx, S, "Fit review")
+res["overlays"] = [o.name for o in overlayList]
+def step1():
+    try:
+        v = [p for p in frame.viewPanels if isinstance(p, ASEPlotView)][0]
+        res["views"] = [type(p).__name__ for p in frame.viewPanels]
+        ortho = [p for p in frame.viewPanels if not isinstance(p, ASEPlotView)][0]
+        res["controls"] = [type(c).__name__ for c in ortho.getPanels()]
+        displayCtx.selectOverlay(overlayList[[o.name for o in overlayList].index("ase_fit_results_aseSorted")])
+        ovl = displayCtx.getSelectedOverlay()
+        displayCtx.worldLocation.xyz = ovl.voxToWorldMat.dot([3, 2, 1, 1])[:3]
+        wx.CallLater(1500, step2, v)
+    except Exception:
+        res["err1"] = traceback.format_exc(); finish()
+def step2(v):
+    try:
+        ax = v._ASEPlotView__fig.axes if hasattr(v, "_ASEPlotView__fig") else None
+        res["axes"] = len(ax) if ax else None
+        res["lines"] = sum(len(a.lines) for a in ax) if ax else None
+        res["status"] = v._ASEPlotView__status.GetLabel()
+        res["readout"] = v._ASEPlotView__readout.GetLabel()
+        frame.SetSize((1400, 900))
+        wx.Yield()
+        shot(v, "voxel.png")
+        a = v._ASEPlotView__axes[0]; a.set_xlim(5, 25); v._ASEPlotView__onView()        # as after a toolbar zoom
+        ovl = displayCtx.getSelectedOverlay()
+        displayCtx.worldLocation.xyz = ovl.voxToWorldMat.dot([2, 2, 1, 1])[:3]; wx.Yield()
+        v._ASEPlotView__redraw(); res["zoom_kept"] = list(v._ASEPlotView__axes[0].get_xlim())
+        v._ASEPlotView__onView(None); res["zoom_home"] = list(v._ASEPlotView__axes[0].get_xlim())
+        displayCtx.worldLocation.xyz = ovl.voxToWorldMat.dot([3, 2, 1, 1])[:3]; wx.Yield()
+        m = v._ASEPlotView__mode; m.SetSelection(1)
+        evt = wx.CommandEvent(wx.wxEVT_CHOICE, m.GetId()); evt.SetEventObject(m); m.GetEventHandler().ProcessEvent(evt)
+        wx.CallLater(1000, step3, v)
+    except Exception:
+        res["err2"] = traceback.format_exc(); finish()
+def step3(v):
+    try:
+        res["roi_regions"] = v._ASEPlotView__region.GetItems()
+        srcs = v._ASEPlotView__currentSources()
+        res["srcs"] = [(x.kind, x.label) for x in srcs]
+        if srcs:
+            vx = v._ASEPlotView__voxel(srcs[0]); res["vox"] = str(vx)
+            res["regs"] = str(srcs[0].run.regions_at(vx[0])) if vx[0] is not None else None
+        f_ = v._ASEPlotView__fig; res["dpi"] = (f_.dpi, getattr(f_.canvas, "device_pixel_ratio", None), f_.get_size_inches().tolist())
+        res["mode"] = v._ASEPlotView__mode.GetSelection()
+        res["fig_texts"] = [t.get_text() for a in v._ASEPlotView__fig.axes for t in a.texts]
+        res["roi_status"] = v._ASEPlotView__status.GetLabel()
+        res["roi_readout"] = v._ASEPlotView__readout.GetLabel()
+        shot(v, "roi.png")
+        v._ASEPlotView__onShowRegion(None); res["after_region"] = [o.name for o in overlayList]
+        opts = displayCtx.getOpts(displayCtx.getSelectedOverlay()); opts.volume = 4
+        wx.Yield()
+        ortho = [p for p in frame.viewPanels if not isinstance(p, ASEPlotView)][0]
+        info = [c for c in ortho.getPanels() if isinstance(c, P.ASEInfoPanel)]
+        res["info_has"] = bool(info)
+        if info:
+            res["info_text"] = info[0]._ASEInfoPanel__html.ToText()[:1500]
+        if not ortho.isPanelOpen(P.ASEFilesPanel): ortho.togglePanel(P.ASEFilesPanel)
+        wx.Yield()
+        fp = ortho.getPanel(P.ASEFilesPanel)
+        res["files_groups"] = [g for g, _ in fp.list_files(S)]
+        fp._ASEFilesPanel__session = None                  # as after a preset that loads nothing
+        loader.set_files_session(frame, S); res["files_session"] = fp.sessionDir
+        shot(frame, "frame.png")
+    except Exception:
+        res["err3"] = traceback.format_exc()
+    finish()
+def shot(w, name):
+    sz = w.GetClientSize(); dc = wx.ClientDC(w); bmp = wx.Bitmap(sz.width, sz.height)
+    m = wx.MemoryDC(bmp); m.Blit(0, 0, sz.width, sz.height, dc, 0, 0); m.SelectObject(wx.NullBitmap)
+    bmp.SaveFile(os.path.join(os.path.dirname(OUT), name), wx.BITMAP_TYPE_PNG)
+def finish():
+    json.dump(res, open(OUT, "w"), indent=1, default=str)
+    def c():
+        L = open(OUT + ".close", "w")
+        try:
+            L.write("closing\n"); L.flush()
+            frame.Close(askUnsaved=False)
+            L.write("closed\n")
+        except Exception:
+            L.write(traceback.format_exc())
+        L.close()
+    wx.CallLater(300, c); wx.CallLater(800, lambda: os._exit(0))
+wx.CallLater(2000, step1)

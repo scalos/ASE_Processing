@@ -41,6 +41,8 @@ statusOf=""
 only=""
 dryRun=0
 collect=0
+saveSorted=0           # 1: sweep fits keep aseSorted (--saveSorted)
+keepImages=0           # 1: keep the per-window corrected image sets after collecting (--keepImages)
 configFile=""
 matlabBin=matlab
 matlabCompiled=""        # folder of a compiled build (aseCompile.sh): no MATLAB license used
@@ -80,6 +82,12 @@ Options:
   --matlabRuntime <dir>  MATLAB (or Runtime) root of that build's version
   --aseSubjDir <dir>     [$aseSubjDir]   (where finished runs are looked for)
   --fitsSubdir <dir>     [$fitsSubdir]
+  --keepImages           Keep the per-window corrected image sets (sweeps/<name>/*_corr-w<W>) after a
+                         successful --collect of a sweep with no subjects left. Default: deleted then
+                         (about 0.5 GB per subject and window; a rerun rebuilds them)
+  --saveSorted           Keep each fit's aseSorted (the data as fitted, for the viewer; about 65 MB per
+                         run). Default: not written in sweeps, unless a condition's fit overrides set
+                         saveSorted (e.g. "saveSorted": true in the spec)
   -h | --help
 EOF
 }
@@ -102,6 +110,8 @@ while [[ $# -gt 0 ]]; do
 		--matlabBin)   need_arg "$@"; matlabBin=$2;  shift 2 ;;
 		--aseSubjDir)  need_arg "$@"; aseSubjDir=$2; shift 2 ;;
 		--fitsSubdir)  need_arg "$@"; fitsSubdir=$2; shift 2 ;;
+		--saveSorted)  saveSorted=1; shift ;;
+		--keepImages)  keepImages=1; shift ;;
 		-h|--help)     usage; exit 0 ;;
 		*) echo "Unknown option: $1 (use --help)" >&2; exit 1 ;;
 	esac
@@ -488,6 +498,32 @@ run_collect() {
 	fi
 }
 
+# prune_sets: after a successful collect, when no unit has subjects left, delete the per-window corrected
+# image sets (ase_e*_proc_sw-<name>-corr-w<W>.nii.gz) in each session's sweeps/<name>/ folder and the
+# links left pointing at nothing. They are only for fitting; the motion decisions, frame-use files, the
+# shared corrected and raw sets and every fit stay. --keepImages keeps them.
+prune_sets() {
+	((keepImages == 1)) && return 0
+	local cond tag nS ov d f n=0 kb=0 sz
+	while IFS=$'\t' read -r cond tag nS ov; do
+		[[ $cond == condition || -z $cond ]] && continue
+		if [[ ! -e $sweepDir/units/$cond.subjects ]] || (( $(count_todo "$cond" "$tag") > 0 )); then
+			log "Per-window image sets kept: unit $cond has subjects left to fit"; return 0
+		fi
+	done < "$sweepDir/plan.tsv"
+	for d in "$allSubjDir"/*/"$aseSubjDir/sweeps/$name"; do
+		[[ -d $d ]] || continue
+		for f in "$d"/ase_e*_proc_sw-"$name"-corr-w*.nii.gz; do
+			[[ -f $f && ! -L $f ]] || continue
+			sz=$(du -k "$f" 2>/dev/null | cut -f1); kb=$((kb + ${sz:-0})); n=$((n + 1))
+			rm -f "$f"
+		done
+		for f in "$d"/*; do [[ -L $f && ! -e $f ]] && rm -f "$f"; done
+	done
+	((n > 0)) && log "Deleted $n per-window image set file(s), $((kb / 1024)) MB (--keepImages keeps them)"
+	return 0
+}
+
 # write_manifest: manifest.tsv from the plan and the unit status files (written whole, then moved into
 # place: units running at the same time each write it at their end)
 write_manifest() {
@@ -525,6 +561,8 @@ if [[ -n $statusOf ]]; then
 		write_manifest
 		find_matlab || exit 1
 		run_collect || exit 1
+		name=$(kv "$sweepDir/sweep.env" name)
+		[[ -n $name ]] && prune_sets
 	fi
 	exit 0
 fi
@@ -675,6 +713,8 @@ for cond in "${unitList[@]}"; do
 	cfg=(); [[ -n $configFile ]] && cfg=(--config "$configFile")
 	[[ -n $matlabCompiled ]] && cfg+=(--matlabCompiled "$matlabCompiled" --matlabRuntime "$matlabRuntime")
 	[[ -z $matlabCompiled && $matlabBin != matlab ]] && cfg+=(--matlabBin "$matlabBin")
+	# sweeps do not keep the fitted data (aseSorted) unless asked: --saveSorted, or the condition sets it
+	case " ${args[*]-} " in *saveSorted*) ;; *) ((saveSorted == 1)) || cfg+=(--fit saveSorted=false) ;; esac
 	bash "$scriptDir/aseFit.sh" --allSubjDir "$allSubjDir" --dataList "$sweepRel/units/$cond.todo" \
 		--logPrefix "$sweepRel/logs/fitASE_failures_$cond" "${cfg[@]}" "${args[@]}" 2>&1 \
 		| tee -a "$unitLog" \
@@ -717,6 +757,6 @@ done
 # ---------- manifest ----------
 write_manifest
 log "Sweep $name finished: $nU unit(s), $nPartial with subjects left; manifest $sweepDir/manifest.tsv"
-((collect == 1)) && run_collect
+((collect == 1)) && run_collect && ((nPartial == 0)) && prune_sets
 ((nPartial > 0)) && exit 2
 exit 0

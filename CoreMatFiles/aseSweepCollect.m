@@ -315,7 +315,7 @@ function ctx = addZshimRegions(ctx, runs, isRef, qOver)
         FL = readBrainMap(fullfile(r.dir, 'ase_fit_results_zshimFracLow.nii'), ctx);
         if any(cellfun(@isempty, {G1, G2, E1, E2, FL})), continue, end
         % a joint-Gz run's edge maps come from the joint fit: use them only if no other run has maps
-        if isfile(fullfile(r.dir, 'ase_fit_results_GzJoint.nii')) && k ~= order(end), continue, end
+        if ~isempty(existingNifti(fullfile(r.dir, 'ase_fit_results_GzJoint.nii'))) && k ~= order(end), continue, end
         q = struct();  if isfield(r.cfgFit, 'quality'), q = r.cfgFit.quality; end
         f = fieldnames(qOver);  for j = 1:numel(f), q.(f{j}) = qOver.(f{j}); end
         get = @(n, d) qget(q, n, d);

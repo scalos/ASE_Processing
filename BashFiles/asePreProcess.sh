@@ -1589,6 +1589,14 @@ process_subject() {
 	stage_motion       || return 1   # 7
 	stage_segments     || return 1   # 8
 	stage_qualityMasks || return 1   # 9
+	stage_sidecars                   # descriptions for the viewer; never fails the subject
+	return 0
+}
+
+# sidecars of every NIfTI file and the session / motion_qc manifests, read by the FSLeyes viewer
+# (BashFiles/aseSidecars.py; docs/fsleyes.md). Files without a provenance record get one marked unknown.
+stage_sidecars() {
+	prov session "$subjBase" > /dev/null || echo "Warning: could not write the sidecars of $subjBase (the viewer shows less)" >&2
 	return 0
 }
 

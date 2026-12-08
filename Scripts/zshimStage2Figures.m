@@ -80,7 +80,7 @@ function d = runDir(sd, sweep, cond)
     d = fullfile(d(end).folder, d(end).name);
 end
 function V = rd(d, m)
-    V = double(niftiread(fullfile(d, ['ase_fit_results_' m '.nii'])));  V = V(:,:,:,1);
+    V = double(niftiread(existingNifti(fullfile(d, ['ase_fit_results_' m '.nii']))));  V = V(:,:,:,1);
 end
 function V = vol(v, A)
     V = nan(A.gridSize);  V(A.brainIdx) = v;

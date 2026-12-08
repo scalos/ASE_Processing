@@ -9,6 +9,7 @@ function runASEFromConfig(B0, hdr_File, sorted_ASE_Files, runOutDir, opts)
 %   opts.segFiles, opts.segLUTs : cell arrays of paths (may be empty)
 %   opts.qualityMaskFiles : cell array of quality masks on the ASE grid (may be empty)
 %   opts.frameUseFile : preprocessing's per-frame use file (motion exclusion; may be empty)
+%   opts.brainMaskFile : ASE-grid brain mask; aseSorted is written inside it (may be empty)
 %   opts.outPref  : full output prefix (path included)
 %
 % Config values: "Inf", "-Inf", "NaN" (strings) become numbers; null becomes [].
@@ -25,10 +26,11 @@ function runASEFromConfig(B0, hdr_File, sorted_ASE_Files, runOutDir, opts)
         opts.segLUTs = {}
         opts.qualityMaskFiles = {}
         opts.frameUseFile = ''
+        opts.brainMaskFile = ''
         opts.outPref = ''
     end
     assert(~isempty(opts.outPref), 'outPref must be provided.');
-    reserved = {'segFiles','segLUTs','qualityMaskFiles','frameUseFile','outPref'};
+    reserved = {'segFiles','segLUTs','qualityMaskFiles','frameUseFile','brainMaskFile','outPref'};
 
     % ---- read config ----
     fit = struct();
@@ -72,7 +74,7 @@ function runASEFromConfig(B0, hdr_File, sorted_ASE_Files, runOutDir, opts)
 
     % ---- build name-value list ----
     nv = {'segFiles', opts.segFiles, 'segLUTs', opts.segLUTs, 'qualityMaskFiles', opts.qualityMaskFiles, ...
-          'frameUseFile', opts.frameUseFile, 'outPref', opts.outPref};
+          'frameUseFile', opts.frameUseFile, 'brainMaskFile', opts.brainMaskFile, 'outPref', opts.outPref};
     for f = fieldnames(fit)'
         nv(end+1:end+2) = {f{1}, fit.(f{1})}; %#ok<AGROW>
     end
@@ -102,6 +104,7 @@ function writeResolved(runOutDir, B0, hdr_File, aseFiles, opts, fit)
                'segLUTs', {opts.segLUTs}, ...
                'qualityMaskFiles', {opts.qualityMaskFiles}, ...
                'frameUseFile', char(opts.frameUseFile), ...
+               'brainMaskFile', char(opts.brainMaskFile), ...
                'outPref', char(opts.outPref), ...
                'fit', encodeSpecial(fit));
     fid = fopen(fullfile(runOutDir,'config_resolved.json'), 'w');

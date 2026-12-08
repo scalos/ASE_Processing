@@ -1,0 +1,114 @@
+"""Per-file sidecars and directory manifests, as written by BashFiles/aseSidecars.py.
+
+The sidecar of <dir>/<name>.nii[.gz] is <dir>/provenance/<name>.json: the provenance record plus
+description, manifest, frames, display (and encoding for aseSorted). The viewer reads it and nothing
+else about the file's meaning: no rules based on file names live here.
+"""
+import json
+import os
+import re
+
+RECORD_DIR = "provenance"
+NIFTI_RE = re.compile(r"\.nii(\.gz)?$")
+
+
+def stem(path):
+    b = os.path.basename(path)
+    for ext in (".nii.gz", ".nii", ".gz"):
+        if b.endswith(ext):
+            return b[:-len(ext)]
+    return os.path.splitext(b)[0]
+
+
+def sidecar_path(path):
+    return os.path.join(os.path.dirname(os.path.abspath(path)), RECORD_DIR, stem(path) + ".json")
+
+
+def read_json(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def load(path):
+    """The sidecar of an image (dict), or {} if it has none."""
+    return read_json(sidecar_path(path)) or {}
+
+
+def manifest_path(path, sc=None):
+    """Absolute path of the directory manifest the file's sidecar names (None if it names none)."""
+    sc = load(path) if sc is None else sc
+    m = sc.get("manifest")
+    if not m:
+        return None
+    return os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(path)), m))
+
+
+def is_fit_manifest(man):
+    return isinstance(man, dict) and "taus_full" in man and "paths" in man
+
+
+class Frames(object):
+    """A sidecar frames table: fields, rows (one per volume), optional axis {field, unit}."""
+
+    def __init__(self, table):
+        self.fields = list(table.get("fields") or [])
+        self.rows = [list(r) for r in table.get("rows") or []]
+        self.axis = table.get("axis") or None
+
+    def __len__(self):
+        return len(self.rows)
+
+    def column(self, name):
+        if name not in self.fields:
+            return None
+        i = self.fields.index(name)
+        return [r[i] if i < len(r) else None for r in self.rows]
+
+    def row(self, k):
+        """{field: value} of volume k (None if out of range)."""
+        if k is None or k < 0 or k >= len(self.rows):
+            return None
+        return dict(zip(self.fields, self.rows[k]))
+
+    @property
+    def axis_field(self):
+        return (self.axis or {}).get("field")
+
+    @property
+    def axis_unit(self):
+        return (self.axis or {}).get("unit")
+
+
+def frames(sc):
+    t = sc.get("frames") if sc else None
+    return Frames(t) if t else None
+
+
+def resolve_nifti(path, base=None):
+    """A path as it exists here: relative to base, with .nii / .nii.gz / no extension (fit runs before
+    2026-12-08 stored paths without one), or the same file name inside base (a run copied elsewhere)."""
+    if not path:
+        return None
+    cands = [path if os.path.isabs(path) or base is None else os.path.join(base, path)]
+    if base:
+        cands.append(os.path.join(base, os.path.basename(path)))
+    for c in cands:
+        b = NIFTI_RE.sub("", c)
+        for x in (c, b + ".nii.gz", b + ".nii"):
+            if os.path.isfile(x):
+                return x
+    return None
+
+
+def resolve_file(path, base=None):
+    """Any file (CSV, ...) by its recorded path, or by its name inside base."""
+    if not path:
+        return None
+    for c in ([path] if os.path.isabs(path) else []) + ([os.path.join(base, path),
+                                                         os.path.join(base, os.path.basename(path))] if base else []):
+        if os.path.isfile(c):
+            return c
+    return None

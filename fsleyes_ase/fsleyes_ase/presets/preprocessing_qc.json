@@ -1,0 +1,13 @@
+{
+  "name": "Preprocessing QC",
+  "description": "Registration and segmentations: ASE base on the anatomy, the brain mask, segmentations in ASE space",
+  "files": [
+    {"pattern": "ase_e1_proc.nii.gz"},
+    {"pattern": "ase_brain_mask.nii.gz", "optional": true},
+    {"pattern": "anat_fs_aparc_aseg*_ase.nii.gz", "optional": true},
+    {"pattern": "anat_fs_xvent_mask*_ase.nii.gz", "optional": true},
+    {"pattern": "anat_fs_brain*.nii.gz", "under": true, "optional": true},
+    {"pattern": "ase_base_al.nii.gz", "optional": true}
+  ],
+  "panels": ["ASE file info", "ASE manifests"]
+}

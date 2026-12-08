@@ -94,6 +94,10 @@ Kept as tissue: lesions, white-matter hypointensities and other intensity abnorm
 | `minOverlapFrac` | 0.25 | minimum fraction of an ASE voxel inside a region for it to count as a member |
 | `writeOpts`, `overwriteOpts` | maps, coeffs, stats | what to write and what may be overwritten |
 | `writeRawMaps` | false | also write unclipped `_raw` maps |
+| `compressOutputs` | true | write the run's images as `.nii.gz` (added 2026-12-08; before, `.nii`) |
+| `saveSorted` | true | write `_aseSorted` (the data as fitted, for the FSLeyes plot) and, with ROI stats, `_roiMembership.csv.gz` (added 2026-12-08). About 65 MB per run as int16. `aseSweep.sh` turns it off unless `--saveSorted` or a condition sets it |
+| `sortedEncoding` | int16 | `int16`: scaled integers (slope in the header and the manifest), 0 = no value, only voxels in `brainMaskFile`; `single`: float32, NaN = no value |
+| `brainMaskFile` | `""` (`aseFit.sh`: the session's `brainMaskName`, `ase_brain_mask.nii.gz`) | voxels kept in `_aseSorted` with int16; empty = every voxel with a value |
 | `roiVoxelMedians` | true | the ROI table also gets the medians of the voxel maps (`OEF_med` …), even when no map is written (the voxel fits then run in memory); added 2026-12-03 |
 | `warnSegIssues`, `verbose` | true, true | |
 
