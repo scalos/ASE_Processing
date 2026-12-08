@@ -125,3 +125,14 @@ def open_session(frame, overlayList, displayCtx, session, preset_name, download=
                   % (len(ph), placeholders.human(total), ", ".join(os.path.basename(f) for f in ph)))
     load_files(overlayList, displayCtx, entries)
     open_panels(frame, p.get("panels") or [])
+    set_files_session(frame, session)
+
+
+def set_files_session(frame, session):
+    """Point the session-files panel at the session (it follows the selected overlay, and a preset may
+    load none)."""
+    from . import panels as P
+    for vp in frame.viewPanels:
+        fp = vp.getPanel(P.ASEFilesPanel) if hasattr(vp, "getPanel") else None
+        if fp is not None and fp.sessionDir() is None:
+            fp.setSession(session)

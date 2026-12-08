@@ -2,14 +2,16 @@
 # aseView.sh: view an ASE session or fit result.
 #
 # Usage: aseView.sh [options] <session | subject folder | fit run | file | manifest.json>
-#   Default: FSLeyes with the fsleyes_ase plugin (fsleyes-ase), "Fit review" preset: the newest fit's
-#   maps, the data as fitted and the 1D plot. Needs fsleyes_ase installed in FSLeyes' Python
-#   (see docs/fsleyes.md). A fit run folder or a file in one opens that run's files too.
+#   Default: FSLeyes with the fsleyes_ase plugin (fsleyes-ase), "Layout" preset: the views and panels,
+#   no volumes; load files from the ASE session files panel, or name a preset (--preset "Fit review").
+#   A fit run folder opens that run with "Fit review" (unless --preset); a file opens with it loaded.
+#   Needs fsleyes_ase installed in FSLeyes' Python (see docs/fsleyes.md).
 #   --matlab opens the old MATLAB ASE_Viewer instead: a directory is searched (recursively) for the
 #   newest *_manifest.json; MATLAB runs without the desktop and exits when the viewer window closes.
 #
 # Options:
-#   --preset <name>      FSLeyes load preset (default "Fit review"; --list-presets lists them)
+#   --preset <name>      FSLeyes load preset (default "Layout", or "Fit review" for a fit run folder;
+#                        --list-presets lists them)
 #   --list-presets       list the FSLeyes load presets (built-in and your own) and exit
 #   --download           download placeholder files the preset needs (asepull) instead of leaving them out
 #   --fsleyes <path>     FSLeyes executable (default: fsleyes on PATH, $FSLDIR/bin/fsleyes)
@@ -22,7 +24,7 @@ matdir="$(cd "$scriptDir/.." && pwd)"
 matlabBin=matlab
 target=""
 useMatlab=0
-preset="Fit review"
+preset=""
 download=0
 fsleyesBin=""
 listPresets=0
@@ -71,7 +73,8 @@ if [[ ! -e $target ]]; then echo "Error: not found: $target" >&2; exit 1; fi
 
 # ---- FSLeyes (default) ----
 if [[ $useMatlab -eq 0 ]]; then
-	args=("$target" --preset "$preset")
+	args=("$target")
+	[[ -n $preset ]] && args+=(--preset "$preset")
 	[[ $download -eq 1 ]] && args+=(--download)
 	[[ -n $fsleyesBin ]] && args+=(--fsleyes "$fsleyesBin")
 	# a manifest: open its fit run folder

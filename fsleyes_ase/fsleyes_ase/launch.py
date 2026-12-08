@@ -1,6 +1,6 @@
 """fsleyes-ase: open FSLeyes on an ASE session with a load preset and the plugin's panels.
 
-  fsleyes-ase <session | subject folder | file> [--preset "Fit review"] [--download] [--fsleyes PATH]
+  fsleyes-ase <session | subject folder | file> [--preset "Layout"] [--download] [--fsleyes PATH]
   fsleyes-ase --list-presets
 
 A file opens with the preset of its session, and is added if the preset does not include it. A fit run
@@ -18,7 +18,8 @@ import tempfile
 
 from . import presets, session
 
-DEFAULT_PRESET = "Fit review"
+DEFAULT_PRESET = "Layout"                 # no volumes; the session-files panel lists them
+RUN_PRESET = "Fit review"                 # the default for a fit run folder
 
 RUNSCRIPT = """\
 import json
@@ -40,16 +41,18 @@ def find_fsleyes(explicit=None):
     return None
 
 
-def build_command(target, preset=DEFAULT_PRESET, download=False, fsleyes=None, extra_args=()):
+def build_command(target, preset=None, download=False, fsleyes=None, extra_args=()):
     """(argv, runscript path) for FSLeyes on target. Raises ValueError for a target with no session."""
     target = os.path.abspath(os.path.expanduser(target))
     s = session.find_session(target)
     if not s:
         raise ValueError("no ASE session (ase_hdr.json) found at or around %s" % target)
-    presets.get(preset)                                   # KeyError for an unknown preset
     extra = [target] if os.path.isfile(target) else []
-    run = session.fit_run_of(target) if os.path.isfile(target) else (
-        target if session.fit_manifest(target) and os.path.basename(os.path.dirname(target)) == "fits" else None)
+    is_run = os.path.isdir(target) and session.fit_manifest(target) and os.path.basename(os.path.dirname(target)) == "fits"
+    run = session.fit_run_of(target) if os.path.isfile(target) else (target if is_run else None)
+    if not preset:
+        preset = RUN_PRESET if is_run else DEFAULT_PRESET
+    presets.get(preset)                                   # KeyError for an unknown preset
     exe = find_fsleyes(fsleyes)
     if not exe:
         raise ValueError("fsleyes not found (use --fsleyes, or source FSL's setup)")
@@ -63,7 +66,7 @@ def build_command(target, preset=DEFAULT_PRESET, download=False, fsleyes=None, e
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="fsleyes-ase", description=__doc__.split("\n\n")[0])
     ap.add_argument("target", nargs="?", help="session folder (session_ase), subject folder, or a file in one")
-    ap.add_argument("--preset", default=DEFAULT_PRESET, help='load preset (default "%(default)s")')
+    ap.add_argument("--preset", help='load preset (default "%s"; "%s" for a fit run folder)' % (DEFAULT_PRESET, RUN_PRESET))
     ap.add_argument("--download", action="store_true",
                     help="download files the preset needs that are placeholders (asepull) instead of leaving "
                          "them out")

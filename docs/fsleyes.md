@@ -18,9 +18,10 @@ $FSLDIR/bin/python -m pip install -e /path/to/ASE_Processing/fsleyes_ase
 ## Open a session
 
 ```bash
-bash BashFiles/aseView.sh <subject>                         # newest fit run, "Fit review" preset
-bash BashFiles/aseView.sh <subject>/session_ase/fits/<run>  # that run in place of the newest
-bash BashFiles/aseView.sh <file.nii.gz>                     # its session's preset, plus the file
+bash BashFiles/aseView.sh <subject>                         # views and panels, no volumes ("Layout")
+bash BashFiles/aseView.sh <subject> --preset "Fit review"   # newest fit run's maps and data
+bash BashFiles/aseView.sh <subject>/session_ase/fits/<run>  # that run, "Fit review"
+bash BashFiles/aseView.sh <file.nii.gz>                     # "Layout" with the file loaded
 bash BashFiles/aseView.sh <subject> --preset "Motion QC"
 bash BashFiles/aseView.sh <subject> --download              # fetch placeholders the preset needs (asepull)
 bash BashFiles/aseView.sh --list-presets                    # the presets, built-in and your own
@@ -61,7 +62,8 @@ A preset is a JSON file: the files to load (glob patterns relative to `session_a
 
 | preset | loads |
 |---|---|
-| Fit review (default) | newest fit's `_aseSorted`, R2′, vCBV, OEF, quality mask; `ase_base` underneath; plot, info, manifests |
+| Layout (default) | no volumes: ortho view, plot, info, manifests and session files (load from that list) |
+| Fit review (default for a fit run folder) | newest fit's `_aseSorted`, R2′, vCBV, OEF, quality mask; `ase_base` underneath; plot, info, manifests |
 | Preprocessing QC | `ase_e1_proc`, brain mask, segmentations on the ASE grid, the anatomy underneath, `ase_base_al` |
 | Motion QC | `ase_e1_proc`, `motion_qc/anchors_*`, `motion_qc/repdiff_*`; plot |
 | Z-shim | newest fit's R2′, Gz, z-shim fraction low, SNR, `_aseSorted`; plot |

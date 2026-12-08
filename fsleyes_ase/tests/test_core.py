@@ -276,7 +276,7 @@ class TestSessionPresets(unittest.TestCase):
 
     def test_all_builtins_parse(self):
         ps = presets.list_presets()
-        for n in ("Fit review", "Preprocessing QC", "Motion QC", "Z-shim"):
+        for n in ("Layout", "Fit review", "Preprocessing QC", "Motion QC", "Z-shim"):
             self.assertIn(n, ps)
 
     def test_save_and_load_user_preset(self):
@@ -353,7 +353,13 @@ class TestLaunch(unittest.TestCase):
             self.assertIn(self.s, txt)
             self.assertIn('"extra": []', txt)
             self.assertIn('"run": null', txt)
+            self.assertIn('"preset": "Layout"', txt)                      # default: no volumes
             compile(txt, script, "exec")
+        finally:
+            os.unlink(script)
+        cmd, script = launch.build_command(self.run, fsleyes="/bin/true")   # a fit run folder: Fit review
+        try:
+            self.assertIn('"preset": "Fit review"', open(script).read())
         finally:
             os.unlink(script)
         f = self.pref + "_R2.nii"
