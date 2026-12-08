@@ -121,11 +121,17 @@ def draw_fit_panel(ax, run, signal, BL, BS, readout, current=None, opts=None, ti
     pad = max(hi - lo, 1e-6) * 0.1
     ax.set_ylim(lo - pad, hi + pad)
     ax.set_xlim(np.nanmin(x), np.nanmax(x))
-    if opts.tcrit and np.isfinite(run.t_crit):
-        below, above = run.tcrit_buffer
-        ax.axvspan(max(0.0, run.t_crit - below), run.t_crit + above, color=(1, 0, 0), alpha=0.12,
-                   label="buffer window (-%g / +%g ms)" % (below, above), zorder=1)
-        ax.axvline(run.t_crit, color="k", lw=1, label="1.5x t_crit (%.1f ms)" % run.t_crit, zorder=1)
+    band = run.regime_band() if opts.tcrit else None
+    if band is not None:
+        lo, hi, source = band
+        if source == "tauRegimeEdges":             # edges set directly: t_crit played no part
+            ax.axvspan(lo, hi, color=(1, 0, 0), alpha=0.12, zorder=1,
+                       label="between regimes (short <= %g, long >= %g ms; tauRegimeEdges)" % (lo, hi))
+        else:
+            ax.axvspan(lo, hi, color=(1, 0, 0), alpha=0.12, zorder=1,
+                       label="buffer window (%g-%g ms)" % (lo, hi))
+            if np.isfinite(run.t_crit):
+                ax.axvline(run.t_crit, color="k", lw=1, label="1.5x t_crit (%.1f ms)" % run.t_crit, zorder=1)
     if current is not None and 0 <= current < len(x) and np.isfinite(x[current]):
         ax.axvline(x[current], color=CURRENT, lw=1.2,
                    label="frame %d (echo %d, %.1f ms)" % (current, run.echo[current], x[current]), zorder=1)

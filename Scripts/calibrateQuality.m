@@ -340,106 +340,6 @@ function out = calibrateQuality(rootDir, opts)
 end
 
 % ---------------------------------------------------------------------------------------------
-function R = loadRun(runDir)
-% Raw maps, quality diagnostics, bounds and quality options of one fit run (files looked up by
-% name in the run folder: the manifest's absolute paths may be from another machine).
-    cfg = jsondecode(fileread(fullfile(runDir, 'config_resolved.json')));
-    fit = cfg.fit;
-    R.q = qualityDefaults(fit.quality);
-    for nm = ["R2", "R2P", "vCBV", "OEF"]
-        R.physBds.(nm) = toNum(fit.("physBd_" + nm));
-    end
-    R.rawUsed = true;
-    R.imErrRaw = isfield(fit, 'normErr') && isequal(fit.normErr, false);
-    f = mapFile(runDir, "imErr");
-    if f ~= "", R.imErr = double(niftiread(f)); end
-    for nm = ["OEF", "R2P", "vCBV", "R2"]
-        f = mapFile(runDir, nm + "_raw");
-        if f == "", f = mapFile(runDir, nm); R.rawUsed = false; end
-        assert(f ~= "", 'Map %s not found in %s', nm, runDir);
-        R.raw.(nm) = double(niftiread(f));
-        if nm == "OEF", R.aseInfo = niftiinfo(f); end
-    end
-    R.qual = struct();
-    for nm = ["SNR", "Gz", "zshimEdge"]          % per echo -> 4th dimension
-        e = 1;  x = [];
-        while true
-            f = mapFile(runDir, sprintf('%s_e%d', nm, e));
-            if f == "", break; end
-            x = cat(4, x, double(niftiread(f)));  e = e + 1;
-        end
-        if ~isempty(x), R.qual.(nm) = x; end
-    end
-    for nm = ["csfFrac", "zshimFracLow", "vCBV_quad", "vCBV_z", "kZ", "R2P_e1", "R2P_e2", "R2P_Fstat"]
-        f = mapFile(runDir, nm);
-        if f ~= "", R.qual.(nm) = double(niftiread(f)); end
-    end
-end
-
-function f = mapFile(runDir, name)
-    d = dir(fullfile(runDir, "*_" + name + ".nii*"));
-    d = d(~startsWith({d.name}, '._'));
-    f = "";
-    if isscalar(d), f = string(fullfile(d.folder, d.name)); end
-end
-
-function x = toNum(x)
-% JSON bounds may hold "Inf" / "-Inf" strings (mixed arrays decode to cell)
-    if iscell(x)
-        x = cellfun(@(z) ifelse(ischar(z) || isstring(z), str2double(z), z), x);
-    end
-    x = double(x(:).');
-end
-
-function y = ifelse(c, a, b)
-    if c, y = a; else, y = b; end
-end
-
-function M = tissueMasks(segFile, aseInfo, csf)
-% Tissue masks on the ASE grid from the aparc+aseg labels (high-res grid in ASE space).
-    segInfo = niftiinfo(segFile);
-    seg = round(double(niftiread(segInfo)));
-    wm     = [2 41];
-    deepGM = [10 11 12 13 17 18 26 28 49 50 51 52 53 54 58 60];
-    csfLab = [4 5 14 15 24 31 43 44 63 72];
-    cls = zeros(size(seg));
-    cls(ismember(seg, wm)) = 1;
-    cls((seg >= 1000 & seg < 3000) | ismember(seg, [3 42])) = 2;
-    cls(ismember(seg, deepGM)) = 3;
-    cls(seg > 0 & cls == 0 & ~ismember(seg, csfLab)) = 4;     % other brain (cerebellum, stem, ...)
-    LUT = table((1:4).', ["WM"; "cortex"; "deepGM"; "otherBrain"], 'VariableNames', {'code', 'name'});
-    Mem = segToAseMembership(cls, LUT, segInfo, aseInfo, "minFrac", 0);
-    sz = aseInfo.ImageSize(1:3);
-    occ = reshape(full(Mem).', [sz 4]);
-    pureWM = double(occ(:,:,:,1) >= 0.9);
-    eroded = convn(pureWM, ones(3,3,3), 'same') >= 27 - 0.5;
-    M.cleanDeepWM = eroded & isfinite(csf) & csf <= 1e-6;
-    M.WM     = occ(:,:,:,1) >= 0.5;
-    M.cortex = occ(:,:,:,2) >= 0.5;
-    M.deepGM = occ(:,:,:,3) >= 0.5;
-    M.brain  = sum(occ, 4) >= 0.5;
-    % inferior third of the slices with brain (slice index grows towards superior when T(3,3) >= 0)
-    k = find(squeeze(any(any(M.brain, 1), 2)));
-    M.inferior = false(sz);
-    if ~isempty(k)
-        third = (max(k) - min(k) + 1) / 3;
-        zz = repmat(reshape(1:sz(3), 1, 1, []), sz(1), sz(2), 1);
-        if aseInfo.Transform.T(3,3) >= 0, inf3 = zz < min(k) + third; else, inf3 = zz > max(k) - third; end
-        M.inferior = M.brain & inf3;
-    end
-    % susceptibility and superior cortex (aparc: lh 1000 + index, rh 2000 + index)
-    susc = [9 14 12 6 33 7 16];        % inferiortemporal, medial / lateral orbitofrontal, entorhinal, temporalpole, fusiform, parahippocampal
-    sup  = [28 24 22 29 17 25];        % superiorfrontal, precentral, postcentral, superiorparietal, paracentral, precuneus
-    cls2 = zeros(size(seg));
-    cls2(ismember(seg, [1000 + susc, 2000 + susc])) = 1;
-    cls2(ismember(seg, [1000 + sup, 2000 + sup])) = 2;
-    LUT2 = table((1:2).', ["suscCortex"; "superiorCortex"], 'VariableNames', {'code', 'name'});
-    Mem2 = segToAseMembership(cls2, LUT2, segInfo, aseInfo, "minFrac", 0);
-    occ2 = reshape(full(Mem2).', [sz 2]);
-    M.suscCortex = occ2(:,:,:,1) >= 0.5;
-    M.superiorCortex = occ2(:,:,:,2) >= 0.5;
-end
-
 function S = voxelStats(R, veinRef)
 % The statistic each criterion thresholds (NaN where the diagnostic is missing).
     sz = size(R.raw.vCBV);  nanv = NaN(sz);
@@ -455,14 +355,6 @@ function S = voxelStats(R, veinRef)
     S.r2pF = g('R2P_Fstat');
     S.r2pRelDiff = abs(g('R2P_e1') - g('R2P_e2')) ./ abs(R.raw.R2P);
     if isfield(R, 'imErr') && R.imErrRaw, S.imErr = R.imErr; else, S.imErr = nanv; end
-end
-
-function f = pickSeg(sd, name)
-% the segmentation on the ASE grid: the given name, or for "auto" the fsrecon route's
-% anat_fs_aparc_aseg_ase, falling back to the afni route's anat_fs_aparc_aseg_al_ase
-    if name ~= "auto", f = fullfile(sd, name); return, end
-    f = fullfile(sd, "anat_fs_aparc_aseg_ase.nii.gz");
-    if ~isfile(f), f = fullfile(sd, "anat_fs_aparc_aseg_al_ase.nii.gz"); end
 end
 
 function x = getOr(s, f, d)

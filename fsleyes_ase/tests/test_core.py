@@ -309,6 +309,27 @@ class TestPlotting(unittest.TestCase):
         fig.savefig(os.path.join(self.tmp, "o.svg"))
         plt.close(fig)
 
+    def test_regime_band(self):
+        import matplotlib.pyplot as plt
+        self.assertEqual(self.fr.regime_band(), (17.0, 32.0, "t_crit"))       # t_crit 20 - 3 / + 12
+        mf = self.fr.manifest_file
+        with open(mf) as fh:
+            man = json.load(fh)
+        man["regimeEdges"] = [15, 30]
+        man["regimeEdgesSource"] = "tauRegimeEdges"
+        with open(mf, "w") as fh:
+            json.dump(man, fh)
+        fr = fitrun.FitRun(mf)
+        self.assertEqual(fr.regime_band(), (15.0, 30.0, "tauRegimeEdges"))
+        fig, ax = plt.subplots()
+        ijk = (3, 2, 1)
+        BL, BS = fr.coeffs(ijk)
+        plotting.draw_fit_panel(ax, fr, fr.signal(ijk), BL, BS, {})
+        labels = [h.get_label() for h in ax.get_legend().legend_handles]
+        self.assertTrue(any("tauRegimeEdges" in l for l in labels), labels)
+        self.assertFalse(any("t_crit" in l for l in labels), labels)          # t_crit not drawn: not used
+        plt.close(fig)
+
     def test_current_point_marked(self):
         import matplotlib.pyplot as plt
         fig, ax = plt.subplots()

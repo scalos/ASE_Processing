@@ -57,6 +57,9 @@ class FitRun(object):
         buf = _list(fo.get("tCrit_buffer"))
         buf = [_num(b) for b in buf] or [0.0]
         self.tcrit_buffer = (buf[0], buf[-1])               # [below above]; a scalar is symmetric
+        edges = [_num(x) for x in _list(m.get("regimeEdges"))]
+        self.regime_edges = tuple(edges) if len(edges) == 2 and all(np.isfinite(edges)) else None
+        self.regime_source = str(m.get("regimeEdgesSource") or ("t_crit" if self.regime_edges else ""))
         self.normErr = bool(fo.get("normErr", True))
         self.name = os.path.basename(self.dir)
         self._lock = threading.Lock()
@@ -71,6 +74,16 @@ class FitRun(object):
         self.shape = None
 
     # ---------------------------------------------------------------- files
+    def regime_band(self):
+        """(short max, long min, source) in ms: the edges the fit used (manifest regimeEdges, fits since
+        2026-12-08), else t_crit -/+ tCrit_buffer as the fit computed them; None without t_crit."""
+        if self.regime_edges is not None:
+            return self.regime_edges[0], self.regime_edges[1], self.regime_source
+        if not np.isfinite(self.t_crit):
+            return None
+        below, above = self.tcrit_buffer
+        return max(0.0, self.t_crit - below), self.t_crit + above, "t_crit"
+
     def file(self, key):
         return sidecar.resolve_nifti(self.paths.get(key), self.dir) if key in self.paths else None
 

@@ -1,0 +1,13 @@
+{
+  "name": "s2b-edges-odd",
+  "description": "Stage 2b (sensitivity, not a contest), 2026-12-07: how the regime boundaries move the fitted values. The boundaries are set directly (tauRegimeEdges = [L U] ms: short |tau| <= L, long |tau| >= U); every StO2_max / tCrit_buffer pair is a point of this plane, so one grid covers both (moving the window: the diagonal; each boundary: one axis). Odd values, 2 ms apart: L 7:2:23, U 25:2:41 (81 conditions); an even-valued sweep can fill in the rest. Reference [15, 31] = the current default (t_crit 18.0 ms, buffer [3, 12]) in 20 of 23 subjects (bch048, mdh206, mdh209: 14 / 30). U <= 41 keeps 4 echo-1 long frames (echo 2's tau starts at 32 ms). Production settings (dBCorr, quality mask on). Only the ROI tables are written.",
+  "analysis": "sensitivity",
+  "expectedSecPerSubject": 60,
+  "aseFitArgs": ["--segNames", "anat_fs_aparc_aseg,anat_fs_wmparc,anat_fs_bstem,anat_fs_wmgmbs",
+                 "--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt,%REPO%/calibration/luts/wmgmbs_lut.txt"],
+  "baseline": {"fit": {"writeOpts": ["stats"], "roiVoxelMedians": true, "tauRegimeEdges": [15, 31]}},
+  "axes": [
+    {"key": "tauRegimeEdges[1]", "name": "short", "values": [7, 9, 11, 13, 15, 17, 19, 21, 23]},
+    {"key": "tauRegimeEdges[2]", "name": "long",  "values": [25, 27, 29, 31, 33, 35, 37, 39, 41]}
+  ]
+}

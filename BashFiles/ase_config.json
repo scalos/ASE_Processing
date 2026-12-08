@@ -81,6 +81,7 @@
   "fit": {
     "tauRange": [],
     "tCrit_buffer": [3, 12],
+    "tauRegimeEdges": [],
     "averageReps": false,
     "dBCorr": true,
     "zshimZeroFrameInFit": false,
