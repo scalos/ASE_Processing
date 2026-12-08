@@ -386,5 +386,50 @@ class TestPrepSets(unittest.TestCase):
         self.assertIn("--prepSets needs --sweepDir", r.stderr)
 
 
+class TestPruneSets(TestUnitLock):
+    """--collect deletes the per-window corrected sets once no unit has subjects left (--keepImages keeps)."""
+
+    def setUp(self):
+        TestUnitLock.setUp(self)
+        d = os.path.join(self.root, "subjA", "session_ase", "sweeps", "sw")
+        os.makedirs(d)
+        self.d = d
+        for n in ("ase_e1_proc_sw-sw-corr-w60.nii.gz", "ase_e1_proc_sw-sw-corr.nii.gz",
+                  "ase_e1_proc_sw-sw-raw.nii.gz", "ase_frame_use_sw-sw-c1.1D"):
+            self.write(os.path.relpath(os.path.join(d, n), self.tmp), "x" * 2048)
+        os.symlink("ase_e1_proc_sw-sw-corr-w60.nii.gz", os.path.join(d, "ase_e1_proc_sw-sw-c1.nii.gz"))
+        os.symlink("ase_e1_proc_sw-sw-corr.nii.gz", os.path.join(d, "ase_e1_proc_sw-sw-c2.nii.gz"))
+
+    def collect(self, *extra):
+        return subprocess.run([BASH, os.path.join(self.tmp, "repo", "BashFiles", "aseSweep.sh"),
+                               "--status", self.sweep, "--collect",
+                               "--matlabCompiled", os.path.join(self.tmp, "bin"),
+                               "--matlabRuntime", os.path.join(self.tmp, "runtime")] + list(extra),
+                              capture_output=True, text=True, env=self.env)
+
+    def left(self):
+        return sorted(os.listdir(self.d))
+
+    def test_subjects_left_sets_kept(self):
+        r = self.collect()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Per-window image sets kept: unit c1 has subjects left", r.stdout)
+        self.assertIn("ase_e1_proc_sw-sw-corr-w60.nii.gz", self.left())
+
+    def test_all_done_window_sets_deleted(self):
+        self.assertEqual(self.run_unit().returncode, 0)
+        r = self.collect()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Deleted 1 per-window image set file(s)", r.stdout)
+        self.assertEqual(self.left(), ["ase_e1_proc_sw-sw-c2.nii.gz", "ase_e1_proc_sw-sw-corr.nii.gz",
+                                       "ase_e1_proc_sw-sw-raw.nii.gz", "ase_frame_use_sw-sw-c1.1D"])
+
+    def test_keep_images(self):
+        self.assertEqual(self.run_unit().returncode, 0)
+        r = self.collect("--keepImages")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("ase_e1_proc_sw-sw-corr-w60.nii.gz", self.left())
+        self.assertIn("ase_e1_proc_sw-sw-c1.nii.gz", self.left())
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

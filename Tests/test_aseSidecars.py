@@ -236,6 +236,45 @@ class TestFitRun(Base):
         self.assertIn("fits/20260101_000000_t", json.load(open(os.path.join(self.s, "manifest.json")))["fitRuns"])
 
 
+class TestCompress(TestFitRun):
+    def test_compress_old_run(self):
+        run, pref = self.make_run(compressed=False)
+        self.run_tool("fitrun", run)                                  # real records for the .nii files
+        before = json.load(open(os.path.join(run, "provenance", "ase_fit_results_OEF.json")))
+        raw = open(pref + "_OEF.nii", "rb").read()
+        # a downstream record with the OEF map as an input
+        self.run_tool("write", self.put("group/oef_mean.txt", b"m"), "--madeBy", "test", "--input",
+                      pref + "_OEF.nii")
+        dry = self.run_tool("compress", self.s, "--dryRun")
+        self.assertIn("would compress 3 file(s)", dry.stdout)
+        self.assertTrue(os.path.exists(pref + "_OEF.nii"))
+        out = self.run_tool("compress", self.s)
+        self.assertIn("compressed 3 file(s)", out.stdout)
+        self.assertFalse(os.path.exists(pref + "_OEF.nii"))
+        with gzip.open(pref + "_OEF.nii.gz", "rb") as fh:
+            self.assertEqual(fh.read(), raw)
+        man = json.load(open(pref + "_manifest.json"))
+        self.assertEqual(man["paths"]["OEF"], pref + "_OEF.nii.gz")
+        self.assertEqual(man["paths"]["aseSorted"], pref + "_aseSorted.nii.gz")
+        self.assertEqual(man["paths"]["ROI_Stats"], pref + "_ROI_Stats.csv")
+        after = json.load(open(os.path.join(run, "provenance", "ase_fit_results_OEF.json")))
+        self.assertEqual(after["file"], "ase_fit_results_OEF.nii.gz")
+        self.assertNotEqual(after["output"]["md5"], before["output"]["md5"])
+        self.assertTrue(self.run_tool("check", pref + "_OEF.nii.gz").stdout.startswith("current"))
+        self.assertTrue(self.run_tool("check", os.path.join(self.s, "group", "oef_mean.txt"))
+                        .stdout.startswith("current"))
+        again = self.run_tool("compress", self.s)
+        self.assertIn("compressed 0 file(s)", again.stdout)
+
+    def test_placeholders_skipped(self):
+        run, pref = self.make_run(compressed=False)
+        open(pref + "_OEF.nii", "wb").close()                        # 0-byte placeholder
+        out = self.run_tool("compress", run)
+        self.assertIn("compressed 2 file(s)", out.stdout)
+        self.assertTrue(os.path.exists(pref + "_OEF.nii"))
+
+
+
 class TestStorage(Base):
     def test_classes(self):
         self.put("ase_022.nii", b"r" * 100)

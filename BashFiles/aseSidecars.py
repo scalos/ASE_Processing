@@ -25,11 +25,16 @@ Commands (through aseProvenance.py):
                              (files that already have a real record keep it)
   storage <root> [--csv f]   bytes per file class (raw, processed, segmentations, QC, fit runs,
                              aseSorted, sweep image sets, other) per session and in total
+  compress <root> [--dryRun] gzip the .nii files of every fit run under root (a session, a subjects
+                             folder, or one run): each is checked against the original before the .nii
+                             is removed; the run's manifest paths and the provenance records that name a
+                             file follow it (MD5s updated only where they matched the old file)
 
 Python 3.6 or later, standard library only.
 """
 import datetime
 import glob
+import hashlib
 import gzip
 import json
 import os
@@ -551,6 +556,152 @@ def fit_runs(session):
     return sorted(d for d in glob.glob(os.path.join(session, "fits", "*")) if os.path.isdir(d))
 
 
+# ------------------------------------------------------------------ compress old fit runs
+def gzip_verified(src):
+    """src (.nii) -> src.gz, checked by decompressing; src removed. Returns (new path, old md5, new md5)."""
+    dst = src + ".gz"
+    tmp = dst + ".tmp_%d" % os.getpid()
+    old = prov.md5(src)
+    try:
+        with open(src, "rb") as fi, gzip.open(tmp, "wb", compresslevel=6) as fo:
+            for chunk in iter(lambda: fi.read(1 << 20), b""):
+                fo.write(chunk)
+        h = hashlib.md5()
+        with gzip.open(tmp, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        if h.hexdigest() != old:
+            raise IOError("decompressed copy of %s differs from it" % src)
+        st = os.stat(src)
+        os.utime(tmp, (st.st_atime, st.st_mtime))
+        os.replace(tmp, dst)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    os.remove(src)
+    return dst, old, prov.md5(dst)
+
+
+def _relink_value(v, base, moved):
+    """A manifest string naming a moved file (with .nii or no extension), rewritten to the .nii.gz."""
+    if not isinstance(v, str) or not v:
+        return v
+    p = v if os.path.isabs(v) else os.path.join(base, v)
+    p = os.path.normpath(p)
+    key = p if p.endswith(".nii") else p + ".nii"
+    if key in moved:
+        return (v[:-4] if v.endswith(".nii") else v) + ".nii.gz"
+    return v
+
+
+def _relink(x, base, moved):
+    if isinstance(x, dict):
+        return dict((k, _relink(v, base, moved)) for k, v in x.items())
+    if isinstance(x, list):
+        return [_relink(v, base, moved) for v in x]
+    return _relink_value(x, base, moved)
+
+
+def _fix_records(session, moved):
+    """Provenance records under session naming a moved file: file names follow; MD5s that matched the old
+    file become the new file's (a record that was stale stays stale)."""
+    n = 0
+    for dp, dn, fn in os.walk(session):
+        if os.path.basename(dp) != prov.RECORD_DIR:
+            continue
+        owner_dir = os.path.dirname(dp)
+        for f in fn:
+            if not f.endswith(".json"):
+                continue
+            rp = os.path.join(dp, f)
+            rec = _read_json(rp)
+            if not isinstance(rec, dict):
+                continue
+            changed = False
+            me = os.path.normpath(os.path.join(owner_dir, rec.get("file") or ""))
+            if me in moved:
+                new, old, newmd5 = moved[me]
+                rec["file"] = os.path.basename(new)
+                out = rec.get("output")
+                if isinstance(out, dict) and out.get("md5") == old:
+                    out["md5"] = newmd5
+                changed = True
+            for inp in rec.get("inputs") or []:
+                if not isinstance(inp, dict) or not inp.get("file"):
+                    continue
+                p = inp["file"] if os.path.isabs(inp["file"]) else os.path.join(owner_dir, inp["file"])
+                p = os.path.normpath(p)
+                if p in moved:
+                    new, old, newmd5 = moved[p]
+                    inp["file"] = inp["file"] + ".gz"
+                    if inp.get("md5") == old:
+                        inp["md5"] = newmd5
+                    changed = True
+            if changed:
+                tmp = rp + ".tmp"
+                with open(tmp, "w") as fh:
+                    json.dump(rec, fh, indent=2)
+                    fh.write("\n")
+                os.replace(tmp, rp)
+                n += 1
+    return n
+
+
+def compress_run(run, dry=False):
+    """gzip a fit run's .nii files; returns (files, bytes before, bytes after, moved {old: (new, md5, md5)})."""
+    moved, before, after = {}, 0, 0
+    for f in sorted(glob.glob(os.path.join(run, "*.nii"))):
+        if os.path.islink(f) or os.path.exists(f + ".gz"):
+            continue
+        sz = os.path.getsize(f)
+        if sz < 352:                                  # a placeholder (asesync) or an empty file
+            continue
+        before += sz
+        if dry:
+            moved[os.path.normpath(f)] = (f + ".gz", None, None)
+            continue
+        new, old, newmd5 = gzip_verified(f)
+        after += os.path.getsize(new)
+        moved[os.path.normpath(f)] = (new, old, newmd5)
+    if moved and not dry:
+        for m in glob.glob(os.path.join(run, "*_manifest.json")) + glob.glob(os.path.join(run, "config_resolved.json")):
+            data = _read_json(m)
+            if data is None:
+                continue
+            new = _relink(data, run, moved)
+            if new != data:
+                write_manifest(m, new)
+    return len(moved), before, after, moved
+
+
+def cmd_compress(a):
+    root = os.path.abspath(a.root)
+    if os.path.basename(os.path.dirname(root)) == "fits":
+        targets = [(os.path.dirname(os.path.dirname(root)), [root])]
+    else:
+        targets = [(s, fit_runs(s)) for s in sessions_under(root, a.aseSubjDir)]
+    tot_n, tot_b, tot_a = 0, 0, 0
+    for session, runs in targets:
+        moved_all = {}
+        for r in runs:
+            n, b, af, moved = compress_run(r, a.dryRun)
+            if n:
+                print("%s: %d file(s), %s%s" % (os.path.relpath(r, os.path.dirname(session)), n, human(b),
+                                                "" if a.dryRun else " -> %s" % human(af)))
+            tot_n, tot_b, tot_a = tot_n + n, tot_b + b, tot_a + af
+            moved_all.update(moved)
+        if moved_all and not a.dryRun:
+            k = _fix_records(session, moved_all)
+            if k and not a.quiet:
+                print("%s: %d provenance record(s) updated" % (session, k))
+    if a.dryRun:
+        print("would compress %d file(s), %s" % (tot_n, human(tot_b)))
+    else:
+        print("compressed %d file(s): %s -> %s" % (tot_n, human(tot_b), human(tot_a)))
+    return 0
+
+
 # ------------------------------------------------------------------ storage report
 STORAGE_CLASSES = ["raw", "processed", "segmentations", "anatomy", "qc", "fit maps", "aseSorted", "fit other",
                    "sweep image sets", "other"]
@@ -671,4 +822,10 @@ def add_commands(sub):
     st.add_argument("--aseSubjDir", default="session_ase")
     st.add_argument("--csv", help="also write the table (bytes) as CSV")
     st.set_defaults(func=do_storage)
+    c = sub.add_parser("compress", help="gzip the .nii files of old fit runs (checked; manifests and records follow)")
+    c.add_argument("root")
+    c.add_argument("--aseSubjDir", default="session_ase")
+    c.add_argument("--dryRun", action="store_true", help="list what would be compressed")
+    c.add_argument("--quiet", action="store_true")
+    c.set_defaults(func=cmd_compress)
 
