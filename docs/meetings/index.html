@@ -223,6 +223,17 @@ table{font-size:13px}
 </ul>
 </div>
 </div>
+<h3>Excluding flagged voxels brings the ROI fit and the voxel median together</h3>
+<p>Sweep <code>s3b-mask-onoff</code> (run 12/8): 23 subjects at the production settings, the quality mask on or off and nothing else changed. With the mask, the ROI fit uses the region-averaged signal of the kept voxels only, and the median is over the kept voxels.</p>
+<div class="tbl"><table>
+<thead><tr><th>Same 3,261–3,272 ROIs in both</th><th>Median |ROI fit − voxel median|, no mask → mask</th><th>Median bias (fit − median)</th><th>Correlation across ROIs</th></tr></thead>
+<tbody>
+<tr><td>OEF (points)</td><td>1.37 → <b>0.62</b></td><td>+1.15 → +0.22</td><td>0.67 → 0.94</td></tr>
+<tr><td>vCBV (points)</td><td>0.99 → <b>0.68</b></td><td>+0.49 → +0.50</td><td>0.79 → 0.94</td></tr>
+<tr><td>R2′ (s⁻¹)</td><td>0.39 → <b>0.28</b></td><td>+0.16 → +0.21</td><td>0.92 → 0.95</td></tr>
+</tbody></table></div>
+<p style="font-size:14px;color:var(--mute)">The 425–500 ROIs left with fewer than 20 kept voxels (not in the masked panel) are the worst without the mask: median OEF gap 3.0 points, vCBV 11 points. The improvement holds on the ROIs common to both.</p>
+<figure><img src="figures/quality/roi_fit_vs_median_mask.png" alt="Scatter of ROI fit against the median of the ROI's voxel fits for OEF, vCBV and R2 prime, without and with the quality mask, 23 subjects"><figcaption>One point per ROI and subject (ROIs with at least 20 voxels, kept voxels with the mask); the line is identity. Without the mask the ROI fit runs high for OEF (+1.2 points) and scatters widely; with it, the two agree closely for all three parameters. The horizontal row at vCBV 0 without the mask: ROI fits clipped at the bound. <code>Scripts/roiFitVsMedianFigure.m</code>.</figcaption></figure>
 </div>
 </section>
 
@@ -293,6 +304,7 @@ table{font-size:13px}
 </ul>
 </div>
 </div>
+<figure><img src="figures/quality/mask_vs_imerr_map_bch046.png" alt="Axial slices of bch046 showing voxels excluded by the quality mask only, by imErr below 30 only, and by both"><figcaption>bch046, both fits: where the filters agree and differ. Blue: excluded by the mask only; red: by imErr &lt; 30 only, along the bright cortical rim; amber: by both, the inferior and frontal susceptibility regions. Maps for every subject: <code>imErrCompare/maps/</code>; in FSLeyes as a label image with <code>calibration/luts/maskVsImErr.lut</code>. <code>Scripts/maskImErrMapFigure.m</code>.</figcaption></figure>
 <h3>Effect on OEF: median of the kept voxels, change from no filter (points)</h3>
 <div class="tbl"><table>
 <thead><tr><th></th><th>WM</th><th>Deep GM</th><th>Cortex</th><th>Superior cortex</th><th>Suscept. cortex</th><th>Inferior third</th><th>Brain</th></tr></thead>
