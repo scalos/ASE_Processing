@@ -172,6 +172,11 @@ class FitRun(object):
         return {k: (v if np.ndim(v) == 0 else np.nan) for k, v in r.items()}
 
     # ---------------------------------------------------------------- ROIs
+    @property
+    def mask_file(self):
+        """The brain mask aseSorted was written inside (None: written unmasked, or not recorded)."""
+        return (self.man.get("aseSorted") or {}).get("maskFile") or None
+
     def has_rois(self):
         return "roiMembership" in self.paths and "ROI_Stats" in self.paths
 

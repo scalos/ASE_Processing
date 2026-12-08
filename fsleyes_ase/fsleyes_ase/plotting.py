@@ -68,7 +68,8 @@ def readout_text(r, normErr=True, roi=False):
     return "\n".join(lines)
 
 
-def draw_fit_panel(ax, run, signal, BL, BS, readout, current=None, opts=None, title="", roi=False):
+def draw_fit_panel(ax, run, signal, BL, BS, readout, current=None, opts=None, title="", roi=False,
+                   empty_text="No valid points"):
     opts = opts or PlotOptions()
     p = Panel(title, "tau (dTE + TE_e - TE_1) [ms]", "log(S)")
     frames, x, y, group = fit_panel_data(run, signal, BL, BS)
@@ -77,7 +78,7 @@ def draw_fit_panel(ax, run, signal, BL, BS, readout, current=None, opts=None, ti
                          "echo": int(run.echo[i]), "used": bool(run.use[i])})
     used = np.isfinite(y) & (group != "excluded")
     if not np.any(used):
-        ax.text(0.5, 0.5, "No valid points", transform=ax.transAxes, ha="center", va="center", fontsize=14)
+        ax.text(0.5, 0.5, empty_text, transform=ax.transAxes, ha="center", va="center", fontsize=14 if "\n" not in empty_text else 11)
         ax.set_title(title, fontsize=9)
         p.readout = readout_text(readout, run.normErr, roi)
         return p

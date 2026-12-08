@@ -213,6 +213,19 @@ class TestPlotting(unittest.TestCase):
         self.assertEqual(p.curves, [])
         plt.close(fig)
 
+    def test_mask_file(self):
+        self.assertIsNone(self.fr.mask_file)
+        self.fr.man["aseSorted"] = {"encoding": "int16", "maskFile": "/x/ase_brain_mask.nii.gz"}
+        self.assertEqual(self.fr.mask_file, "/x/ase_brain_mask.nii.gz")
+
+    def test_no_points_text(self):
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots()
+        plotting.draw_fit_panel(ax, self.fr, np.full(10, np.nan), None, None, {}, title="x",
+                                empty_text="outside\nthe mask")
+        self.assertIn("outside\nthe mask", [t.get_text() for t in ax.texts])
+        plt.close(fig)
+
     def test_series(self):
         import matplotlib.pyplot as plt
         fig, ax = plt.subplots()

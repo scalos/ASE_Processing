@@ -17,7 +17,9 @@ Branch `claude/jolly-gates-yqlxvl`. Plan: the "ASE Viewer → FSLeyes Plugin Pla
 - Python: `python3 -m pytest Tests` → 75 passed, 46 skipped (asesync tests need gfind / rsync).
 - Plugin: `cd fsleyes_ase && python -m pytest tests` → 22 passed, including a GUI smoke test in FSLeyes 1.20 under xvfb on a synthetic session: preset loads, panels open, voxel and ROI plots, readout, Show region, frames row in the info panel.
 - MATLAB (R2025b, macOS, 2026-12-08): `runtests('Tests')` → 90 passed, including `test_fitViewerOutputs` (4).
-- **Not run:** a real fit; the plugin on real data, on a real display, on macOS.
+- Real fit (bch046, run `20261208_100720_test`, 2026-12-08): every expected output written; `_aseSorted` int16, 32 MB, exactly the 97,637 voxels of `ase_brain_mask`; maps `.nii.gz`; a provenance record per file. Read with `fitrun.FitRun`: 196 frames as in the manifest; in all 156 fitted regions the ROI signal from `_roiMembership` uses the fit's long frames (`nFrames_L` equal) and its mean residual against the ROI fit is ≈ 0 (max 6e-4 in log S); RMS 3% (median) off `RMS_L` because the ROI fit weights frames by z-shim F², which are not saved.
+- The fit's maps cover more voxels than the brain mask (bch046: 44k map voxels outside it); there the voxel plot says the voxel is outside the brain mask instead of "No valid points".
+- **Not yet checked:** the plugin on a real display on macOS (FSLeyes 1.18 here; tested headless in 1.20).
 
 ### To pick up on another machine
 

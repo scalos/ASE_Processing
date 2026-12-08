@@ -345,7 +345,11 @@ class ASEPlotView(viewpanel.ViewPanel):
             title = "%s  voxel %s" % (run.name, tuple(vox))
         if cur is not None and 0 <= cur < len(sig):
             ro["Signal"] = sig[cur]
-        p = plotting.draw_fit_panel(ax, run, sig, BL, BS, ro, current=cur, opts=opts, title=title, roi=roiMode)
+        empty = "No valid points"
+        if not roiMode and run.mask_file and not np.any(np.isfinite(sig)):
+            empty = "No data saved at this voxel:\noutside the brain mask (%s)" % os.path.basename(run.mask_file)
+        p = plotting.draw_fit_panel(ax, run, sig, BL, BS, ro, current=cur, opts=opts, title=title, roi=roiMode,
+                                    empty_text=empty)
         sigtxt = ""
         if cur is not None and 0 <= cur < len(sig):
             sigtxt = "Signal %.1f (frame %d)\n" % (sig[cur], cur) if np.isfinite(sig[cur]) else ""
