@@ -63,6 +63,7 @@ ul{margin:0 0 12px;padding-left:20px}
 li{margin-bottom:6px;max-width:72ch}
 figure{margin:18px 0 0;background:var(--panel);border:1px solid var(--rule);padding:12px}
 figure img{display:block;width:100%;height:auto;background:#fff}
+figure img.fitscreen{width:auto;max-width:100%;max-height:calc(100vh - 140px);margin:0 auto}
 figcaption{font-size:14px;color:var(--mute);margin-top:8px}
 .note{border-left:4px solid var(--brick);padding:4px 0 4px 14px;margin:16px 0}
 .qs{counter-reset:q;list-style:none;padding:0}
@@ -233,7 +234,7 @@ table{font-size:13px}
 <tr><td>R2′ (s⁻¹)</td><td>0.39 → <b>0.28</b></td><td>+0.16 → +0.21</td><td>0.92 → 0.95</td></tr>
 </tbody></table></div>
 <p style="font-size:14px;color:var(--mute)">The 425–500 ROIs left with fewer than 20 kept voxels (not in the masked panel) are the worst without the mask: median OEF gap 3.0 points, vCBV 11 points. The improvement holds on the ROIs common to both.</p>
-<figure><img src="figures/quality/roi_fit_vs_median_mask.png" alt="Scatter of ROI fit against the median of the ROI's voxel fits for OEF, vCBV and R2 prime, without and with the quality mask, 23 subjects"><figcaption>One point per ROI and subject (ROIs with at least 20 voxels, kept voxels with the mask); the line is identity. Without the mask the ROI fit runs high for OEF (+1.2 points) and scatters widely; with it, the two agree closely for all three parameters. The horizontal row at vCBV 0 without the mask: ROI fits clipped at the bound. <code>Scripts/roiFitVsMedianFigure.m</code>.</figcaption></figure>
+<figure><img class="fitscreen" src="figures/quality/roi_fit_vs_median_mask.png" alt="Scatter of ROI fit against the median of the ROI's voxel fits for OEF, vCBV and R2 prime, without and with the quality mask, 23 subjects"><figcaption>One point per ROI and subject (ROIs with at least 20 voxels, kept voxels with the mask); the line is identity. Without the mask the ROI fit runs high for OEF (+1.2 points) and scatters widely; with it, the two agree closely for all three parameters. The horizontal row at vCBV 0 without the mask: ROI fits clipped at the bound. <code>Scripts/roiFitVsMedianFigure.m</code>.</figcaption></figure>
 </div>
 </section>
 
