@@ -81,7 +81,7 @@ cd fsleyes_ase && python -m pytest tests          # unit tests on a synthetic se
 
 ## Decisions made during the build
 
-Made without input on 2026-12-08, to review:
+Made without input on 2026-12-08; all were reviewed at the 2026-12-08 check-in (all kept as below; raw series stay uncompressed). See [fsleyes-status.md](fsleyes-status.md#decisions-check-in-2026-12-08).
 
 | decision | alternative | why |
 |---|---|---|

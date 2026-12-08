@@ -28,14 +28,14 @@ Then, in MATLAB: `runtests('Tests/test_fitViewerOutputs.m')`; fit one subject (`
 
 Known quirk: under xvfb FSLeyes does not exit on Close (plain FSLeyes too, not the plugin); the GUI test ends with `os._exit`.
 
-## Questions for the check-in
+## Decisions (check-in 2026-12-08)
 
-1. **Raw series gzip.** `compress` does not touch `ase_<series>.nii`: `rawNii` (`ase_%SERIES%.nii`) is fixed in `asePreProcess.sh`, `aseSweep.sh` and `aseSweepMotionDecide.m`, and gzipped raw files would be reconverted from DICOM. Change `rawNii` to `.nii.gz` for new sessions and migrate old ones (records' input paths and MD5s rewritten after checking the data)? Or leave raw as is?
-2. **`_aseSorted` encoding:** int16 with a scale factor, brain mask only (≈ 65 MB per run). OK, or float32 (≈ 250 MB)?
-3. **Sweeps** don't save `_aseSorted` (`--saveSorted` to keep). OK?
-4. **Sweep cleanup** deletes per-window corrected sets after a successful `--collect` with no subjects left (`--keepImages` keeps them). Those fits then report as stale (missing input) in provenance. Acceptable, or keep the sets by default?
-5. **Colour maps:** `brain_colours_x_rain` in place of parula, `brain_colours_diverging_bwr` for signed maps, `hot` for QC. Preferences?
-6. **Fit review** shows `ase_base` (ASE grid) underneath, not the anatomy. Want the anatomy (`ase_base_al` / `anat_fs_brain`) instead, which resamples the maps?
-7. **ROI mode** starts on the region with the largest share of the cursor voxel. OK?
-8. **MATLAB viewer:** `aseView.sh` now defaults to FSLeyes, MATLAB behind `--matlab`. Retire `ASE_Viewer.m` once FSLeyes is checked on real data?
-9. **Other decisions** in the table in [fsleyes.md](fsleyes.md#decisions-made-during-the-build) (sidecars from one table, fit records written by `aseFit.sh`, "provenance unknown" records, runscript launcher): any to revisit?
+1. **Raw series gzip:** leave raw `ase_<series>.nii` as is; `compress` touches only old fit runs.
+2. **`_aseSorted` encoding:** int16 with a scale factor, brain mask only (kept).
+3. **Sweeps** don't save `_aseSorted`; `--saveSorted` to keep (kept).
+4. **Sweep cleanup:** delete per-window sets after a successful `--collect` by default; `--keepImages` keeps them; stale flags on those fits are accepted (kept).
+5. **Colour maps:** `brain_colours_x_rain` / `brain_colours_diverging_bwr` / `hot` (kept).
+6. **Fit review underlay:** `ase_base` on the ASE grid (kept).
+7. **ROI mode** starts on the region with the largest share at the cursor (kept).
+8. **MATLAB viewer:** retire `ASE_Viewer.m` and `--matlab` once FSLeyes has been checked on real data (and macOS).
+9. **Other build decisions** (sidecars from one table, fit records by `aseFit.sh`, "provenance unknown" records, runscript launcher): kept.
