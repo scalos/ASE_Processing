@@ -98,6 +98,74 @@ def make_session(root, int16=True):
     return s, run, pref, data, aff
 
 
+class TestQuality(unittest.TestCase):
+    """quality.py: bit names, rules, the bits at a voxel, counts, the per-bit masks."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="fsleyes_ase_q_")
+        self.s, self.run, self.pref, self.data, self.aff = make_session(self.tmp)
+        fl = np.zeros(SHAPE, np.int16)
+        fl[0, 0, 0] = (1 << 2) | (1 << 4)               # vcbvZ and csf
+        fl[1, 0, 0] = 1 << 4                            # csf
+        fl[3, 2, 1] = 1 << 2                            # vcbvZ, outside the brain mask below
+        nib.save(nib.Nifti1Image(fl, self.aff), self.pref + "_qualityFlags.nii.gz")
+        nib.save(nib.Nifti1Image(np.where(np.arange(24).reshape(SHAPE) == 0, 13.5, 1.0).astype(np.float32), self.aff),
+                 self.pref + "_vCBV_z.nii.gz")
+        bm = np.ones(SHAPE, np.uint8)
+        bm[3, 2, 1] = 0
+        nib.save(nib.Nifti1Image(bm, self.aff), os.path.join(self.s, "ase_brain_mask.nii.gz"))
+        mf = self.pref + "_manifest.json"
+        with open(mf) as fh:
+            man = json.load(fh)
+        man["paths"]["qualityFlags"] = self.pref + "_qualityFlags.nii.gz"
+        man["paths"]["vCBV_z"] = self.pref + "_vCBV_z.nii.gz"
+        man["fitOpts"]["quality"] = {"enabled": True, "useVcbvZ": True, "vcbvZ_max": 10.75, "useCSF": True,
+                                     "csf_max": 0.2, "vein_mode": "relative", "vein_relK": 4.53}
+        man["aseSorted"] = {"encoding": "int16", "maskFile": "/cluster/x/ase_brain_mask.nii.gz"}
+        self.man = man
+        self.mf = mf
+        self.save()
+
+    def save(self):
+        with open(self.mf, "w") as fh:
+            json.dump(self.man, fh)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_bits_from_settings(self):
+        from fsleyes_ase import quality
+        Q = quality.Quality(self.mf)
+        self.assertEqual(Q.bits, [(2, "vcbvZ"), (4, "csf")])
+        self.assertEqual(Q.label(2), "b2 vcbvZ: |vCBV_z| > 10.75")
+
+    def test_bits_from_manifest(self):
+        from fsleyes_ase import quality
+        self.man["qualityBits"] = [{"bit": 4, "name": "csf", "enabled": True}, {"bit": 5, "name": "vein", "enabled": False}]
+        self.man["qualityInfo"] = {"veinThreshold": 0.136}
+        self.save()
+        Q = quality.Quality(self.mf)
+        self.assertEqual(Q.bits, [(4, "csf")])
+        self.assertIn("= 0.136", Q.rule(5))
+
+    def test_at_voxel(self):
+        from fsleyes_ase import quality
+        Q = quality.Quality(self.mf)
+        rows = {b: (val, on) for b, _, val, on in Q.at((0, 0, 0))}
+        self.assertEqual(rows[2], ("vCBV_z 13.5", True))
+        self.assertTrue(rows[4][1])
+        self.assertFalse(any(on for _, _, _, on in Q.at((2, 1, 0))))
+
+    def test_counts_and_masks(self):
+        from fsleyes_ase import quality
+        Q, imgs = quality.bit_images(self.mf)
+        self.assertEqual(Q.counts(), (23, {2: 1, 4: 2}, 2))            # (3, 2, 1) is outside the mask
+        self.assertEqual(Q.inside_source, "brain mask")
+        self.assertEqual([b for _, _, b, _ in imgs], [None, 2, 4])
+        self.assertEqual(int(imgs[0][1].sum()), 2)
+        self.assertTrue(imgs[1][0].startswith("b2 vcbvZ: |vCBV_z| > 10.75 (4.3%)"))
+
+
 class TestFitRun(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="fsleyes_ase_")
@@ -276,7 +344,7 @@ class TestSessionPresets(unittest.TestCase):
 
     def test_all_builtins_parse(self):
         ps = presets.list_presets()
-        for n in ("Layout", "Fit review", "Preprocessing QC", "Motion QC", "Z-shim"):
+        for n in ("Layout", "Fit review", "Quality", "Preprocessing QC", "Motion QC", "Z-shim"):
             self.assertIn(n, ps)
 
     def test_save_and_load_user_preset(self):

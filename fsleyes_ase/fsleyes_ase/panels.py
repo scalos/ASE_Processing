@@ -18,7 +18,7 @@ import wx
 import fsleyes.controls.controlpanel as ctrlpanel
 import fsleyes.views.canvaspanel as canvaspanel
 
-from . import loader, placeholders, session, sidecar
+from . import loader, placeholders, quality, session, sidecar
 
 
 def _supported():
@@ -67,6 +67,69 @@ def _status_html(st):
                                                          ("<ul>%s</ul>" % items) if items else "")
 
 
+QUALITY_KEYS = ("qualityFlags", "qualityMask", "kZ", "vCBV_z", "csfFrac", "zshimFracLow", "SNR_e", "Gz_e",
+                "zshimEdge_e")
+_QUALITY = {}               # manifest file -> quality.Quality (cached: maps are read once)
+
+
+def _quality_for(ovl, sc):
+    """(Quality, bit or None, is a bit overlay) when the overlay is a quality file of a fit run (flags, mask,
+    a criterion's input map) or a bit overlay; else None."""
+    reg = quality.overlay_run(ovl)
+    if reg:
+        man, bit = reg
+    else:
+        key = sc.get("fitKey") or ""
+        if not any(key == k or key.startswith(k) for k in QUALITY_KEYS):
+            return None
+        path = getattr(ovl, "dataSource", None)
+        run = session.fit_run_of(path) if path else None
+        man = session.fit_manifest(run) if run else None
+        bit = None
+        if not man:
+            return None
+    if man not in _QUALITY:
+        _QUALITY[man] = quality.Quality(man)
+    Q = _QUALITY[man]
+    return (Q, bit, bool(reg)) if Q.has_flags() else None
+
+
+def quality_html(Q, ijk, bit=None):
+    """The quality bits at a voxel (each rule, the value tested, set or not) and the counts per bit."""
+    out = []
+    if ijk is not None:
+        rows = Q.at(ijk)
+        nset = sum(1 for r in rows if r[3])
+        head = "kept" if not nset else '<font color="#cf222e">excluded</font> by %d criteri%s' % (
+            nset, "on" if nset == 1 else "a")
+        try:
+            outside = not bool(Q.inside()[tuple(int(x) for x in ijk)])
+        except IndexError:
+            outside = True
+        if outside:
+            head += " <i>(outside the %s: not counted, not in the masks)</i>" % _esc(Q.inside_source)
+        cells = "".join(
+            '<tr><td>%s%s%s</td><td>%s</td><td>%s</td></tr>' % (
+                "<b>" if b == bit else "", _esc(lab), "</b>" if b == bit else "", _esc(val),
+                '<font color="#cf222e"><b>set</b></font>' if on else '<font color="#6e7781">-</font>')
+            for b, lab, val, on in rows)
+        out.append("<p><b>Quality at voxel %s</b>: %s</p><table border=0 cellpadding=1>%s</table>" % (
+            _esc(tuple(int(x) for x in ijk)), head, cells))
+        if not any(k.endswith("_raw") for k in Q.run.paths):
+            out.append("<p><font size=-1><i>Values from the clipped maps (this fit wrote no _raw maps, "
+                       "writeRawMaps); b0 and b5 tested the raw ones.</i></font></p>")
+    n, per, anyn = Q.counts()
+    if n:
+        names = dict(Q.bits)
+        cells = "".join("<tr><td>b%d %s</td><td align=right>%d</td><td align=right>%.1f%%</td></tr>" % (
+            b, _esc(names.get(b, "")), per.get(b, 0), 100.0 * per.get(b, 0) / n) for b, _ in Q.bits)
+        cells += "<tr><td><b>any bit</b></td><td align=right><b>%d</b></td><td align=right><b>%.1f%%</b></td></tr>" % (
+            anyn, 100.0 * anyn / n)
+        out.append("<p><b>Flagged</b> in the %s (%d voxels); bits overlap</p><table border=0 cellpadding=1>%s</table>"
+                   % (_esc(Q.inside_source), n, cells))
+    return "".join(out)
+
+
 class ASEInfoPanel(ctrlpanel.ControlPanel):
 
     @staticmethod
@@ -95,12 +158,19 @@ class ASEInfoPanel(ctrlpanel.ControlPanel):
         self.__check.Bind(wx.EVT_BUTTON, self.__onCheck)
         self.__name = "ASEInfoPanel_{}".format(id(self))
         self.__volOpts = None
+        self.__followCursor = False             # the page has a per-voxel part (quality bits)
         displayCtx.addListener("selectedOverlay", self.__name, self.__refresh)
+        displayCtx.addListener("location", self.__name, self.__onLocation)
         overlayList.addListener("overlays", self.__name, self.__refresh)
         self.__refresh()
 
+    def __onLocation(self, *a):
+        if self.__followCursor:
+            self.__refresh()
+
     def destroy(self):
         self.displayCtx.removeListener("selectedOverlay", self.__name)
+        self.displayCtx.removeListener("location", self.__name)
         self.overlayList.removeListener("overlays", self.__name)
         self.__unlistenVolume()
         ctrlpanel.ControlPanel.destroy(self)
@@ -134,11 +204,27 @@ class ASEInfoPanel(ctrlpanel.ControlPanel):
         path = getattr(ovl, "dataSource", None)
         sc = sidecar.load(path) if path else {}
         out = []
+        qa = None
+        try:
+            qa = _quality_for(ovl, sc)
+        except Exception:                              # noqa: BLE001: never break the panel
+            import logging
+            logging.getLogger(__name__).exception("quality section failed")
+        self.__followCursor = qa is not None
         out.append("<h4>%s</h4>" % _esc(sc.get("description") or ovl.name))
         if path:
             out.append("<p><font size=-1>%s</font></p>" % _esc(path))
-        if not sc:
+        if qa is not None and qa[2]:
+            out.append("<p><i>Made in memory from %s (voxels inside the %s).</i></p>" % (
+                _esc(os.path.basename(qa[0].run.file("qualityFlags") or "qualityFlags")), _esc(qa[0].inside_source)))
+        elif not sc:
             out.append("<p><i>No sidecar (run aseProvenance.py session / backfill on this session).</i></p>")
+        if qa is not None:
+            try:
+                ijk = opts.getVoxel() if opts is not None and hasattr(opts, "getVoxel") else None
+            except Exception:                          # noqa: BLE001
+                ijk = None
+            out.append(quality_html(qa[0], ijk, qa[1]))
         # header essentials
         try:
             shape = tuple(ovl.shape)

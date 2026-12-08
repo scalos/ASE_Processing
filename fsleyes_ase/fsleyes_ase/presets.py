@@ -9,6 +9,8 @@ Patterns are relative to the session folder (glob). "fits/latest" is the newest 
 "fits/latest:<tag>" the newest run tagged <tag>. Files load in the order listed, so the first one sets
 FSLeyes' display space: presets list an ASE-grid file first, which keeps the maps on their own grid.
 "under": true moves a file below the others after loading (an anatomy under the maps).
+"bits": true on a qualityFlags file adds one mask overlay per quality bit (and one for any bit), made in
+memory (quality.py). "display": {"visible": false} loads a file hidden (its eye toggle off).
 Built-in presets ship in fsleyes_ase/presets/; user presets are saved to ~/.config/ase_fsleyes/presets/.
 """
 import glob
@@ -79,11 +81,12 @@ def expand(pattern, session, run=None):
 
 
 class Entry(object):
-    def __init__(self, path, display=None, under=False, source=None):
+    def __init__(self, path, display=None, under=False, source=None, bits=False):
         self.path = path
         self.display = display or {}
         self.under = under
         self.source = source
+        self.bits = bits              # a qualityFlags file: also one mask overlay per quality bit
 
 
 def resolve(preset, session, run=None):
@@ -100,7 +103,8 @@ def resolve(preset, session, run=None):
             if full in seen:
                 continue
             seen.add(full)
-            entries.append(Entry(full, item.get("display"), bool(item.get("under")), item["pattern"]))
+            entries.append(Entry(full, item.get("display"), bool(item.get("under")), item["pattern"],
+                                 bool(item.get("bits"))))
     return entries, missing
 
 

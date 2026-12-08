@@ -14,11 +14,13 @@ CONTROL_NAMES = {"ASE file info": "ASEInfoPanel", "ASE manifests": "ASEManifestP
 
 
 def apply_display(displayCtx, ovl, d):
-    """Apply a display dict (overlayType, cmap, displayRange, lut, alpha); a setting FSLeyes refuses is
-    logged and skipped."""
+    """Apply a display dict (overlayType, cmap, displayRange, lut, alpha, visible, colour); a setting FSLeyes
+    refuses is logged and skipped."""
     if not d:
         return
     display = displayCtx.getDisplay(ovl)
+    if "visible" in d:
+        display.enabled = bool(d["visible"])
     t = d.get("overlayType")
     if t:
         try:
@@ -36,6 +38,11 @@ def apply_display(displayCtx, ovl, d):
                 setattr(opts, attr, d[key])
         except Exception as e:                    # noqa: BLE001
             log.warning("%s %s refused for %s: %s", key, d[key], ovl.name, e)
+    if "colour" in d and hasattr(opts, "colour"):
+        try:
+            opts.colour = tuple(float(x) for x in d["colour"])
+        except Exception as e:                    # noqa: BLE001
+            log.warning("colour refused for %s: %s", ovl.name, e)
     if "displayRange" in d and hasattr(opts, "displayRange"):
         try:
             opts.displayRange = tuple(float(x) for x in d["displayRange"])
@@ -69,12 +76,38 @@ def load_files(overlayList, displayCtx, entries):
         disp.update(e.display or {})
         apply_display(displayCtx, ovl, disp)
         out.append((ovl, e))
+        if e.bits:
+            add_quality_bits(overlayList, displayCtx, e.path)
     # files marked "under" go below the others (the first file loaded stays the display-space reference)
     for ovl, e in out:
         if e.under:
             overlayList.remove(ovl)
             overlayList.insert(0, ovl)
     return [o for o, _ in out]
+
+
+def add_quality_bits(overlayList, displayCtx, flags_path):
+    """One mask overlay per quality bit of the fit run qualityFlags_path belongs to, plus one for any bit
+    (shown, the others hidden), inside the brain mask. Made in memory: nothing is written."""
+    import fsl.data.image as fslimage
+    from . import quality, session
+    run = session.fit_run_of(flags_path)
+    man = session.fit_manifest(run) if run else None
+    if not man:
+        log.warning("no fit run manifest for %s: no quality bit overlays", flags_path)
+        return []
+    import nibabel as nib
+    affine = nib.load(flags_path).affine
+    Q, imgs = quality.bit_images(man)
+    made = []
+    for name, data, bit, colour in imgs:
+        ovl = fslimage.Image(data, xform=affine, name=name)
+        overlayList.append(ovl)
+        quality.register_overlay(ovl, man, bit)
+        apply_display(displayCtx, ovl, {"overlayType": "mask", "colour": colour, "alpha": 70,
+                                         "visible": bit is None})
+        made.append(ovl)
+    return made
 
 
 def show_plugins():

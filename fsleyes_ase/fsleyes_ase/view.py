@@ -23,7 +23,7 @@ from matplotlib.figure import Figure  # noqa: E402
 
 import fsleyes.views.viewpanel as viewpanel  # noqa: E402
 
-from . import fitrun, plotting, session, sidecar  # noqa: E402
+from . import fitrun, plotting, quality, session, sidecar  # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -213,6 +213,10 @@ class ASEPlotView(viewpanel.ViewPanel):
         return self.__runs[manifest]
 
     def __sourceFor(self, ovl):
+        reg = quality.overlay_run(ovl) if ovl is not None else None
+        if reg:                                    # a quality bit mask made in memory: its fit run
+            r = self.__run(reg[0])
+            return Source("fit", reg[0], r.name, "ms", run=r)
         path = getattr(ovl, "dataSource", None) if ovl is not None else None
         if not path:
             return None

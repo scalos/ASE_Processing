@@ -681,6 +681,13 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     manifest.fitOpts = opts;
     manifest.dBCorrQCWarnings = dBCorrQCWarnings;   % zshimQCCheck: weakened z-shim checks
     if ~isempty(sortedInfo), manifest.aseSorted = sortedInfo; end
+    if exist('qual','var') && isstruct(qual) && isfield(qual,'bitInfo')
+        % the quality bits for the viewer: names, enabled, flagged voxels (whole FOV), vein threshold
+        bi = qual.bitInfo;
+        manifest.qualityBits = struct('bit', num2cell(bi.Bit), 'name', bi.Name(:), ...
+            'enabled', num2cell(bi.Enabled), 'available', num2cell(bi.Available), 'nFlagged', num2cell(bi.nFlagged));
+        manifest.qualityInfo = qual.qInfo;
+    end
     if exist('roiNames','var'), manifest.roiNames = roiNames; end
     manifest.paths = resolvedPaths;
     manifestPath = sprintf("%s_manifest.json", opts.outPref);
