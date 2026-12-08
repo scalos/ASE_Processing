@@ -48,8 +48,11 @@ class TestGUI(unittest.TestCase):
                 self.assertNotIn(k, r, r.get(k))
             self.assertEqual(r["views"], ["OrthoPanel", "ASEPlotView"])
             self.assertIn("ASEInfoPanel", r["controls"])
-            self.assertEqual(r["vox"].split(",")[:3], ["([3", " 2", " 1]"])
+            import re
+            self.assertEqual(re.findall(r"-?\d+", r["vox"])[:3], ["3", "2", "1"])   # list or tuple by version
             self.assertTrue(r["readout"].startswith("Signal"))
+            self.assertEqual(r["zoom_kept"], [5.0, 25.0])                    # zoom kept on a cursor move
+            self.assertNotEqual(r["zoom_home"], [5.0, 25.0])                 # Home: autoscale again
             self.assertEqual(r["roi_regions"], ["GM (50%)", "WM (25%)"])
             self.assertIn("ROI GM", r["after_region"])
             self.assertIn("Volume 4 of 10", r["info_text"])

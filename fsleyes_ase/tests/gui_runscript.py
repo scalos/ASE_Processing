@@ -30,6 +30,12 @@ def step2(v):
         frame.SetSize((1400, 900))
         wx.Yield()
         shot(v, "voxel.png")
+        a = v._ASEPlotView__axes[0]; a.set_xlim(5, 25); v._ASEPlotView__onView()        # as after a toolbar zoom
+        ovl = displayCtx.getSelectedOverlay()
+        displayCtx.worldLocation.xyz = ovl.voxToWorldMat.dot([2, 2, 1, 1])[:3]; wx.Yield()
+        v._ASEPlotView__redraw(); res["zoom_kept"] = list(v._ASEPlotView__axes[0].get_xlim())
+        v._ASEPlotView__onView(None); res["zoom_home"] = list(v._ASEPlotView__axes[0].get_xlim())
+        displayCtx.worldLocation.xyz = ovl.voxToWorldMat.dot([3, 2, 1, 1])[:3]; wx.Yield()
         m = v._ASEPlotView__mode; m.SetSelection(1)
         evt = wx.CommandEvent(wx.wxEVT_CHOICE, m.GetId()); evt.SetEventObject(m); m.GetEventHandler().ProcessEvent(evt)
         wx.CallLater(1000, step3, v)

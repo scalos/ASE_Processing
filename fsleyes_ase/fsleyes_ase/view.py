@@ -18,7 +18,7 @@ import wx
 
 import matplotlib
 matplotlib.use("WXAgg")
-from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg  # noqa: E402
+from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg, NavigationToolbar2WxAgg  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
 import fsleyes.views.viewpanel as viewpanel  # noqa: E402
@@ -39,6 +39,37 @@ class Source(object):
         self.run = run
         self.overlay = overlay
         self.frames = frames
+
+
+class _PlotToolbar(NavigationToolbar2WxAgg):
+    """matplotlib's toolbar with Home, Back, Forward, Pan and Zoom only (figures are saved with the view's own
+    button). The view keeps a zoom across redraws (cursor moves): onView(None) after Home, onView() after any
+    change of the view limits."""
+    toolitems = [t for t in NavigationToolbar2WxAgg.toolitems
+                 if t[0] in ("Home", "Back", "Forward", None, "Pan", "Zoom")]
+
+    def __init__(self, canvas, onView):
+        self.__onView = onView
+        NavigationToolbar2WxAgg.__init__(self, canvas)
+
+    def home(self, *args):
+        self.__onView(None)
+
+    def back(self, *args):
+        NavigationToolbar2WxAgg.back(self, *args)
+        self.__onView()
+
+    def forward(self, *args):
+        NavigationToolbar2WxAgg.forward(self, *args)
+        self.__onView()
+
+    def release_zoom(self, event):
+        NavigationToolbar2WxAgg.release_zoom(self, event)
+        self.__onView()
+
+    def release_pan(self, event):
+        NavigationToolbar2WxAgg.release_pan(self, event)
+        self.__onView()
 
 
 class ASEPlotView(viewpanel.ViewPanel):
@@ -92,6 +123,9 @@ class ASEPlotView(viewpanel.ViewPanel):
 
         self.__fig = Figure(figsize=(6, 3), dpi=100)
         self.__canvas = FigureCanvasWxAgg(main, -1, self.__fig)
+        self.__zoom = None                         # [(xlim, ylim)] per panel while zoomed; None: autoscale
+        self.__toolbar = _PlotToolbar(self.__canvas, self.__onView)
+        self.__toolbar.Realize()
         self.__status = wx.StaticText(main, label="")
         self.__readout = wx.StaticText(main, label="")
         mono = wx.Font(wx.FontInfo(9).Family(wx.FONTFAMILY_TELETYPE))
@@ -100,7 +134,10 @@ class ASEPlotView(viewpanel.ViewPanel):
         mid.Add(self.__canvas, 1, wx.EXPAND)
         mid.Add(self.__readout, 0, wx.ALL, 6)
         ms = wx.BoxSizer(wx.VERTICAL)
-        ms.Add(bar, 0, wx.EXPAND)
+        top = wx.BoxSizer(wx.HORIZONTAL)           # controls, then the zoom toolbar, on one row
+        top.Add(bar, 0, wx.ALIGN_CENTER_VERTICAL)
+        top.Add(self.__toolbar, 1, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)
+        ms.Add(top, 0, wx.EXPAND)
         ms.Add(self.__status, 0, wx.EXPAND | wx.LEFT, 4)
         ms.Add(mid, 1, wx.EXPAND)
         main.SetSizer(ms)
@@ -210,8 +247,10 @@ class ASEPlotView(viewpanel.ViewPanel):
         return out
 
     def __overlayFor(self, path):
+        want = os.path.realpath(path)              # FSLeyes resolves links (macOS: /var -> /private/var)
         for ovl in self.overlayList:
-            if os.path.abspath(getattr(ovl, "dataSource", "") or "") == os.path.abspath(path):
+            src = getattr(ovl, "dataSource", "") or ""
+            if src and os.path.realpath(src) == want:
                 return ovl
         return None
 
@@ -295,6 +334,11 @@ class ASEPlotView(viewpanel.ViewPanel):
                 readouts.append(("%s\n" % s.label if len(drawable) > 1 else "") + ro)
         self.__status.SetLabel("  ".join(msgs))
         self.__readout.SetLabel("\n\n".join(readouts))
+        if self.__zoom is not None and len(self.__zoom) == len(self.__axes):
+            for ax, (xl, yl) in zip(self.__axes, self.__zoom):
+                ax.set_xlim(xl)
+                ax.set_ylim(yl)
+        self.__toolbar.update()                    # new axes: the toolbar's view history starts again
         try:
             self.__fig.tight_layout()               # fits the legend outside the axes (matplotlib >= 3.x)
         except Exception:                          # noqa: BLE001 (tight_layout can fail on tiny panels)
@@ -376,7 +420,17 @@ class ASEPlotView(viewpanel.ViewPanel):
     __regionData = []
 
     # ------------------------------------------------------------ interaction
+    def __onView(self, keep=True):
+        """The toolbar changed the view (keep the limits through later redraws) or went Home (autoscale)."""
+        if keep:
+            self.__zoom = [(ax.get_xlim(), ax.get_ylim()) for ax in self.__axes]
+        else:
+            self.__zoom = None
+            self.__redraw(keepRegions=True)
+
     def __onPick(self, ev):
+        if self.__toolbar.mode:                    # zoom or pan active: a click belongs to the toolbar
+            return
         for p, s in zip(self.__panels, self.__sources):
             fr = plotting.frame_of_pick(p, ev.artist, getattr(ev, "ind", []))
             if fr is None:

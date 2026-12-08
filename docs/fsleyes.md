@@ -41,6 +41,7 @@ Select any file of a fit run (a map, `_aseSorted`, …); the plot shows that run
 - **Voxel mode:** the signal (log scale, as `ASE_Viewer`) of the voxel under the cursor, per echo, coloured by regime (short / long / excluded), with the fitted short- and long-regime curves, the t_crit band and the readout (R2, R2′, vCBV, OEF, RMS, imErr).
 - **ROI mode:** the weighted mean signal of a region (the same weights the fit used, from `_roiMembership.csv.gz`) with the ROI fit from `_ROI_Stats.csv`. The region list holds the regions containing the cursor voxel, largest fraction first; **Show region** adds the region as an overlay.
 - The current volume of `_aseSorted` is marked. Clicking a point sets the volume slider to that frame; moving the slider moves the mark.
+- **Zoom:** the toolbar next to the controls (matplotlib's): Zoom (drag a rectangle), Pan, Back / Forward, Home. A zoom stays while the cursor moves to other voxels, until Home. While Zoom or Pan is on, a click on a point does not change the frame.
 - Checkboxes: excluded points, fits, t_crit band, legend; **Stack** gives one panel per loaded fit run (and per other 4D file with the same axis unit), top of the overlay list first.
 - **Save figure…** (PNG/PDF/SVG) and **Save CSV…** (the plotted points and curves).
 - Other 4D files (motion QC sets, raw series) are plotted against the frame axis their sidecar names (e.g. dTE in ms).
