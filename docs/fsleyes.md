@@ -40,7 +40,8 @@ Select any file of a fit run (a map, `_aseSorted`, …); the plot shows that run
 
 - **Voxel mode:** the signal (log scale, as `ASE_Viewer`) of the voxel under the cursor, per echo, coloured by regime (short / long / excluded), with the fitted short- and long-regime curves, the t_crit band and the readout (R2, R2′, vCBV, OEF, RMS, imErr).
 - **ROI mode:** the weighted mean signal of a region (the same weights the fit used, from `_roiMembership.csv.gz`) with the ROI fit from `_ROI_Stats.csv`. The region list holds the regions containing the cursor voxel, largest fraction first; **Show region** adds the region as an overlay.
-- The current volume of `_aseSorted` is marked. Clicking a point sets the volume slider to that frame; moving the slider moves the mark.
+- The current volume of `_aseSorted` is marked: a green vertical line and its point drawn larger in green (in its echo's marker shape). Clicking a point sets the volume slider to that frame; moving the slider moves the mark.
+- Points are drawn at 60% opacity with the black fit lines behind them (echo 1 solid, echo 2 dashed).
 - **Zoom:** the toolbar next to the controls (matplotlib's): Zoom (drag a rectangle), Pan, Back / Forward, Home. A zoom stays while the cursor moves to other voxels, until Home. While Zoom or Pan is on, a click on a point does not change the frame.
 - Checkboxes: excluded points, fits, t_crit band, legend; **Stack** gives one panel per loaded fit run (and per other 4D file with the same axis unit), top of the overlay list first.
 - **Save figure…** (PNG/PDF/SVG) and **Save CSV…** (the plotted points and curves).
@@ -101,7 +102,8 @@ Made without input on 2026-12-08; all were reviewed at the 2026-12-08 check-in (
 | Per-window sweep image sets deleted after a successful `--collect` with no subjects left (`--keepImages`) | keep | ≈ 0.5 GB per subject and window; rebuilt if needed. Fit sidecars then report them as a missing input (stale), which is accurate |
 | `compress` gzips only old fit runs, **not the raw series** (`ase_<series>.nii`) | also raw | `rawNii` (`ase_%SERIES%.nii`) is fixed in `asePreProcess.sh`, `aseSweep.sh` and `aseSweepMotionDecide.m`; gzipping raw files would make preprocessing reconvert them. Needs a decision: change `rawNii` to `.nii.gz` for new sessions and migrate old ones together |
 
-## Not tested here
+## Tested
 
-- The MATLAB side (`ASE_fitting` writing `_aseSorted` / `_roiMembership`, `writeAseSorted`, compressed outputs): no MATLAB in the build environment. Run `runtests('Tests/test_fitViewerOutputs.m')` and one real fit, then open it with `aseView.sh`.
-- The plugin was tested in FSLeyes 1.20 headless (xvfb) on a synthetic session, not on real data or a real display, and not on macOS.
+- MATLAB side: `Tests/test_fitViewerOutputs.m` and the rest of `Tests/` (R2025b), and a real fit (bch046, 2026-12-08) checked against its ROI table ([fsleyes-status.md](fsleyes-status.md)).
+- Plugin: `fsleyes_ase/tests` (unit tests and a GUI smoke test on a synthetic session) in FSLeyes 1.20 headless and 1.18 on macOS; real data (bch046) on macOS with the Fit review preset.
+- Not yet tried on real data: the Motion QC, Preprocessing QC and Z-shim presets, and Save ASE preset.

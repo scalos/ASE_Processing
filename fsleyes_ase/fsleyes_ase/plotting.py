@@ -129,6 +129,9 @@ def draw_fit_panel(ax, run, signal, BL, BS, readout, current=None, opts=None, ti
     if current is not None and 0 <= current < len(x) and np.isfinite(x[current]):
         ax.axvline(x[current], color=CURRENT, lw=1.2,
                    label="frame %d (echo %d, %.1f ms)" % (current, run.echo[current], x[current]), zorder=1)
+        if np.isfinite(y[current]):                # the current frame's own point, in the line's green
+            ax.scatter([x[current]], [y[current]], s=70, color=CURRENT, edgecolors="k", linewidths=1.0,
+                       marker=MARKERS[(int(run.echo[current]) - 1) % len(MARKERS)], zorder=5, label="_nolegend_")
     ax.set_xlabel(p.xlabel)
     ax.set_ylabel(p.ylabel)
     ax.set_title(title, fontsize=9)
@@ -157,6 +160,9 @@ def draw_series_panel(ax, x, y, excluded=None, current=None, title="", xlabel="f
         p.pickers[ax.scatter(x[m], y[m], s=22, color=EXCL, marker="x", picker=5, label="excluded", zorder=3)] = idx[m]
     if current is not None and 0 <= current < len(x):
         ax.axvline(x[current], color=CURRENT, lw=1.2, label="volume %d" % current)
+        if np.isfinite(y[current]):
+            ax.scatter([x[current]], [y[current]], s=60, color=CURRENT, edgecolors="k", linewidths=1.0,
+                       zorder=5, label="_nolegend_")
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
     ax.set_title(title, fontsize=9)

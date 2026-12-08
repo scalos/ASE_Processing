@@ -100,9 +100,9 @@ class ASEPlotView(viewpanel.ViewPanel):
 
         main = wx.Panel(self)
         bar = wx.Panel(main)
-        self.__mode = wx.Choice(bar, choices=["Voxel", "ROI"])
+        self.__mode = wx.Choice(bar, choices=["Voxel", "ROI"], size=(90, -1))   # macOS: too narrow by default
         self.__mode.SetSelection(0)
-        self.__region = wx.Choice(bar, choices=[])
+        self.__region = wx.Choice(bar, choices=[], size=(220, -1))
         self.__region.Enable(False)
         self.__cbEx = wx.CheckBox(bar, label="Excluded")
         self.__cbFit = wx.CheckBox(bar, label="Fits")

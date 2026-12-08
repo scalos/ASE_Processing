@@ -206,6 +206,18 @@ class TestPlotting(unittest.TestCase):
         fig.savefig(os.path.join(self.tmp, "o.svg"))
         plt.close(fig)
 
+    def test_current_point_marked(self):
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots()
+        ijk = (3, 2, 1)
+        BL, BS = self.fr.coeffs(ijk)
+        plotting.draw_fit_panel(ax, self.fr, self.fr.signal(ijk), BL, BS, {}, current=3)
+        top = [c for c in ax.collections if c.get_zorder() == 5]
+        self.assertEqual(len(top), 1)
+        self.assertEqual(tuple(top[0].get_facecolor()[0][:3]), plotting.CURRENT)
+        self.assertEqual(top[0].get_offsets().shape, (1, 2))
+        plt.close(fig)
+
     def test_no_points(self):
         import matplotlib.pyplot as plt
         fig, ax = plt.subplots()
