@@ -1,0 +1,14 @@
+{
+  "name": "s3b-mask-onoff",
+  "description": "2026-12-08: ROI fit against the ROI's voxel median, with and without the quality mask, at the production defaults (per-echo dBCorr, calibrated thresholds, t_crit regime rule). The two conditions differ only in quality.enabled: with it off, the dB correction and its F^2 weights stay, no voxel is excluded. For Scripts/roiFitVsMedianFigure.m (meeting 12/8). Only the ROI tables are written.",
+  "expectedSecPerSubject": 60,
+  "reference": "maskOn",
+  "common": "pairwise",
+  "aseFitArgs": ["--segNames", "anat_fs_aparc_aseg,anat_fs_wmparc,anat_fs_bstem,anat_fs_wmgmbs",
+                 "--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt,%REPO%/calibration/luts/wmgmbs_lut.txt"],
+  "baseline": {"fit": {"writeOpts": ["stats"], "roiVoxelMedians": true}},
+  "conditions": [
+    {"name": "maskOn",  "fit": {}},
+    {"name": "maskOff", "fit": {"quality": {"enabled": false}}}
+  ]
+}

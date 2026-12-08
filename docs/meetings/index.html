@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<!-- ASE check-in notes, one page for every meeting, newest first (docs/meetings/index.html).
+<!-- ASE check-in notes, one tab per meeting, newest first (docs/meetings/index.html).
      Figures load from docs/figures through the link docs/meetings/figures -> ../figures.
      New meeting: copy an <article class="mtg"> block to the top of <main>, give it id="m-YYYY-MM-DD",
-     and add a link to the meetings bar. Publishing: index.html plus each figure as figures/<path>. -->
+     and add its tab to the meetings bar (first in the bar = shown when the page opens). Each meeting shows
+     alone; a link to a section (#d1208-regime) opens that meeting's tab. Without script, all show in a row. Publishing: index.html plus each figure as figures/<path>. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -71,8 +72,9 @@ code{font-size:.92em;overflow-wrap:anywhere}
 footer{color:var(--mute);font-size:14px}
 .mbar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:baseline;padding:12px max(5vw,16px);background:var(--ink);color:var(--bg);font-size:14px}
 .mbar strong{font-size:15px}
-.mbar a{color:var(--bg);opacity:.75;text-decoration:none}
-.mbar a.cur{opacity:1;text-decoration:underline;text-underline-offset:4px}
+.mbar a{color:var(--bg);opacity:.75;text-decoration:none;padding:4px 12px;border-radius:4px}
+.mbar a:hover{opacity:1}
+.mbar a.cur{opacity:1;background:var(--bg);color:var(--ink);font-weight:700}
 .mtg+.mtg{border-top:6px solid var(--ink)}
 figure img{cursor:zoom-in}
 dialog.lb{padding:0;border:0;max-width:none;max-height:none;width:100vw;height:100dvh;background:rgba(10,9,8,.94);color:#eee}
@@ -186,7 +188,34 @@ table{font-size:13px}
 <div class="wrap">
 <h2>Mask vs imErr &lt; 30: the same budget, mostly the same voxels, for different reasons</h2>
 <p class="meta" style="margin-bottom:14px">Run 12/8 on the stage 3 fits (dB, 8 ms): production mask vs An Lab's filter, voxel by voxel, 18 calibration and validation subjects (mdh186 left out). <code>Scripts/compareMaskImErr.m</code>, output <code>sweeps/s3-quality-w8/calibration/20261207_vein_no186/imErrCompare</code>.</p>
-<p>The mask's criteria each name a cause: z-shim failure, inconsistency between repetitions, low SNR, CSF, veins, implausible values. imErr measures only how well the curve fits, as an RMS in raw signal units. An Lab's cut-off of 30 was set on data smoothed 3 × 3 in-plane before fitting, which lowers the RMS. Their fit also differs from ours: it includes the z-shim sinc term.</p>
+<p>The mask's criteria each name a cause: z-shim failure, inconsistency between repetitions, low SNR, CSF, veins, implausible values. imErr measures only how well the curve fits.</p>
+<h3>An Lab's filter, checked against their README and code</h3>
+<div class="two">
+<div>
+<ul>
+<li><b>The rule</b> (README, updated 2025-02-26): "when extracting the OEF value from an ROI, please use only the voxels where the fitting error is less than 30 (from the Error file)". With partial-volume correction, their <code>Error_wm</code>/<code>Error_gm</code>/<code>Error_combined</code> are used the same way, in voxels with tissue probability &gt; 0.5.</li>
+<li><b>The Error map</b> (<code>computeOEF_3e_WithoutDB_mc.m</code>) is the RMS residual of the full Bessel model with the fitted C, R2, λ and OEF, in image units, over every frame with zero z-moment, positive signal and no motion flag: both echoes and all τ. Our <code>imErr</code> (<code>normErr = false</code>) is the same quantity over the same frames. The one difference: ours keeps motion-flagged frames, which stage 1 doesn't flag anyway.</li>
+<li><b>No z-shim correction:</b> their code has a sinc term, but the driver passes dB = 0, so it's 1. Our noDB fit is the like-for-like comparison; the dB fit (shown above and below) computes imErr on z-shim-corrected data. Both show the same pattern.</li>
+<li><b>Smoothing before the fit:</b> a Gaussian with 10 mm FWHM, truncated to ±2 mm on a 1 mm grid within the brain mask. That's close to a 5 mm box: about 3 × 3 voxels in-plane and one slice through-plane at our 1.72 × 1.72 × 4.8 mm.</li>
+<li><b>They also write <code>Error_Norm</code></b> = Error ÷ the first spin echo's signal: essentially our imErr / S0. The README recommends the raw Error, not this one.</li>
+</ul>
+</div>
+<div>
+<h3>bch046: their Error against our imErr, same grid</h3>
+<div class="tbl"><table>
+<thead><tr><th></th><th>An Lab Error</th><th>Our imErr (noDB)</th></tr></thead>
+<tbody>
+<tr><td>Median, brain</td><td>13.9</td><td>19.5 (1.41×)</td></tr>
+<tr><td>Brain excluded at &lt; 30</td><td>21%</td><td>34%</td></tr>
+<tr><td>Excluded, dimmest → brightest tenth</td><td>15% → 29%</td><td>24% → 62%</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>Same quantity:</b> voxel by voxel r = 0.91 (log scale).</li>
+<li><b>30 is stricter on our unsmoothed data.</b> To exclude the share their filter does on bch046, our cut would be about 47.</li>
+<li><b>Their Error also rises with brightness</b>, less steeply: smoothing removes part of the noise, not the scaling with signal.</li>
+</ul>
+</div>
+</div>
 <div class="two">
 <div>
 <h3>Overlap (median % of each tissue)</h3>
@@ -475,6 +504,19 @@ table{font-size:13px}
 <div class="lbbar"><span id="lbcap"></span><button type="button" id="lbzoom">Actual size</button><button type="button" id="lbclose">Close</button></div>
 </dialog>
 <script>
+{
+  // tabs: one meeting at a time; the hash picks the meeting (or a section inside it)
+  const arts = [...document.querySelectorAll('article.mtg')], tabs = [...document.querySelectorAll('.mbar a')];
+  const show = (hash, scroll) => {
+    const el = hash && document.getElementById(hash);
+    const art = (el && el.closest('article.mtg')) || arts[0];
+    arts.forEach(a => { a.hidden = a !== art; });
+    tabs.forEach(t => t.classList.toggle('cur', t.getAttribute('href') === '#' + art.id));
+    if (el && el !== art) el.scrollIntoView(); else if (scroll) window.scrollTo(0, 0);
+  };
+  window.addEventListener('hashchange', () => show(location.hash.slice(1), true));
+  show(location.hash.slice(1), false);
+}
 {
   const dlg = document.getElementById('lb'), view = document.getElementById('lbv'), img = document.getElementById('lbimg');
   const cap = document.getElementById('lbcap'), zoom = document.getElementById('lbzoom');

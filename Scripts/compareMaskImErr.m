@@ -30,6 +30,9 @@ function out = compareMaskImErr(calibDir, opts)
 %   roiOEF.csv      median OEF of the voxels each filter keeps (none, mask, imErr30, relErr,
 %                   noiseErr, mask+imErr30), per tissue
 %   thresholds.csv  the cuts used;  summary.txt  medians over the calibration and validation subjects
+%   maps/<subject>_<run>_maskVsImErr.nii.gz  (writeMaps) per voxel of the brain: 1 kept by both, 2 excluded
+%                   by the mask only, 3 by imErr < 30 only, 4 by both; FSLeyes lookup table
+%                   calibration/luts/maskVsImErr.lut
     arguments
         calibDir {mustBeTextScalar}
         opts.rootDir string = ""             % subjects' parent folder, when subjects.csv's paths are from another machine
@@ -38,6 +41,7 @@ function out = compareMaskImErr(calibDir, opts)
         opts.quality struct = struct()
         opts.segName string = "auto"
         opts.outDir string = ""
+        opts.writeMaps (1,1) logical = true  % maps/<subject>_<run>_maskVsImErr.nii.gz per subject and run
         opts.verbose (1,1) logical = true
     end
     repo = fileparts(fileparts(mfilename('fullpath')));
@@ -99,6 +103,7 @@ function out = compareMaskImErr(calibDir, opts)
             x.S0rel = x.S0 / median(x.S0(isfinite(x.S0)));
             x.sigmaRel = x.sigma / median(x.sigma(isfinite(x.sigma)));
             x.flags = flags(b);
+            x.idx = find(b);  x.info = R.aseInfo;
             x.exMask = ~keep(b);
             x.metric.imErr30 = x.imErr;
             x.metric.relErr = x.imErr ./ x.S0;
@@ -141,6 +146,11 @@ function out = compareMaskImErr(calibDir, opts)
             x = V{i, t};
             if isempty(x), continue; end
             id = {subjT.subject(i), subjT.role(i), runTag(t)};
+            if opts.writeMaps                  % 1 kept by both, 2 mask only, 3 imErr < 30 only, 4 both; 0 outside the brain
+                eI = ~(x.metric.imErr30 < thr(t).imErr30);
+                cat = 1 + double(x.exMask & ~eI) + 2 * double(~x.exMask & eI) + 3 * double(x.exMask & eI);
+                writeCategoryMap(fullfile(opts.outDir, 'maps', subjT.subject(i) + "_" + runTag(t) + "_maskVsImErr"), x, cat);
+            end
             ex = struct();
             for fl = filters, ex.(fl) = ~(x.metric.(fl) < thr(t).(fl)); end
             for k = 1:numel(tissues)
@@ -210,6 +220,20 @@ function out = compareMaskImErr(calibDir, opts)
 end
 
 % ---------------------------------------------------------------------------------------------
+function writeCategoryMap(base, x, cat)
+% uint8 map on the fit's grid; FSLeyes: load with the lookup table calibration/luts/maskVsImErr.lut
+    d = fileparts(base);
+    if ~isfolder(d), mkdir(d); end
+    sz = x.info.ImageSize(1:3);
+    V = zeros(sz, 'uint8');  V(x.idx) = uint8(cat);
+    info = x.info;
+    info.ImageSize = sz;  info.PixelDimensions = info.PixelDimensions(1:3);
+    info.Datatype = 'uint8';  info.BitsPerPixel = 8;
+    info.Description = 'mask vs imErr<30: 1 kept both, 2 mask only, 3 imErr only, 4 both';
+    if isfield(info, 'MultiplicativeScaling'), info.MultiplicativeScaling = 1; info.AdditiveOffset = 0; end
+    niftiwrite(V, char(base), info, 'Compressed', true);
+end
+
 function y = med(x)
     x = x(isfinite(x));
     if isempty(x), y = NaN; else, y = median(x); end

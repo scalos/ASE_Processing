@@ -141,8 +141,8 @@ The diagnostic maps come from fits with quality enabled and every diagnostic (`w
 - **Healthy cohort** (ctrl + mdt), split into calibration and validation halves (`calibration/s3-split.tsv`), with leave-one-subject-out on top.
 
 **An's lab filter, for comparison.** Their README recommends using only voxels whose fitting error is below 30 in ROIs. Their `Error` map is the RMS residual of the full static-dephasing (Bessel) model, in raw signal units (`computeOEF_3e_WithoutDB_mc.m`). Our `imErr` is the same kind of quantity when `normErr = false` (`computeASEError.m`): Bessel-model RMS over the used frames, unnormalized. Stage 3 adds it as a comparison threshold set: `imErr < 30`, alone and next to the calibrated mask, reported with the same metrics. Differences to keep in mind:
-- their data are smoothed (3×3 in-plane) before fitting, which lowers the RMS, so 30 is stricter on our unsmoothed data;
-- their model includes the z-shim sinc factor, and their fitted parameters differ from ours.
+- their data are smoothed before fitting (Gaussian, 10 mm FWHM truncated to ±2 mm on a 1 mm grid within the brain mask: about a 5 mm box, 3 × 3 voxels in-plane and one slice), which lowers the RMS, so 30 is stricter on our unsmoothed data (bch046: their Error median 13.9, our noDB imErr 19.5; 21% vs 34% of the brain over 30; our cut-off for their share about 47);
+- their fit has no z-shim correction (the code's sinc term gets dB = 0), so our noDB fit is the like-for-like one; their Error excludes motion-flagged frames, ours keeps them (stage 1 flags none). Checked against their README and code 2026-12-08 (`AnLab_Code/ASE_AnLab_UT_updatedDCM`). They also write `Error_Norm` (Error / first spin echo), not used by their README.
 
 So it is a like-for-like rule, not identical numbers. On bch046, their own `Error` < 30 kept 88% of ROI voxels ([AnLab report](../AnLab_Comp/results/report.md)). The stage 3 diagnostic fit writes `imErr` unnormalized (`normErr = false`); the normalized version is the unnormalized one divided by the mean valid signal, so both are available.
 
