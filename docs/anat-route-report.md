@@ -191,8 +191,10 @@ What it buys:
 
 ```matlab
 addpath(genpath('CoreMatFiles'), genpath('Aux_Mat_Functions'), 'Scripts');
-S = compareAnatRoutes('testData/bch046_250816/session_ase', 'testData/bch046_250816/session_afni_nortc', ...
-    'testData/fsrecon/bch046_250816/mri/bch046_fs_nii', 'testData/GM_WM_long.txt', 'docs/figures/anat_route');
+S = compareAnatRoutes('mirror/ase/bch046_250816/session_ase', 'mirror/ase/bch046_250816/session_afni_nortc', ...
+    'mirror/ase/bch046_250816/fsrecon/mri/bch046_fs_nii', 'mirror/ase/GM_WM_long.txt', 'docs/figures/anat_route');
 ```
+
+The report itself ran on a local copy of bch046 from 2026-11-12 (removed 2026-12-08). The command above reads the same subject from the asesync mirror (pull it first: `asepull bch046_250816 preproc`, plus `session_afni_nortc` and `fsrecon/mri/bch046_fs_nii`), which holds the cluster's current, reprocessed data, so the numbers will differ slightly. The script only reads its inputs; its work folder is `workDir`.
 
 The FreeSurfer volumes were converted on the cluster with `mri_convert` (FreeSurfer 7.4.1); AFNI here is 26.2.01. Every number above is in `figures/anat_route/summary.txt`, with per-ROI tables in `roi_membership.csv` and `roi_values.csv`.

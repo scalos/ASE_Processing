@@ -72,7 +72,7 @@ Status: **implemented and merged (2026-11-30)**; `motionMode=anchors` is the def
 
 ## Feedback from the motion presentation (2026-12-01), built 2026-12-02
 
-Three requests from the meeting, built on branch `motion-feedback` and checked on a copy of bch046 (`testData`).
+Three requests from the meeting, built on branch `motion-feedback` and checked on a local copy of bch046.
 
 ### 1. Displacement after correction, in the report
 
@@ -116,7 +116,7 @@ New setting `baseSpinEcho`: the spin echo of repetition 1, 2, … or `middle` (t
 
 ## Evaluation on bch046 (2026-11-30)
 
-The test session was brought up to date first (`fsrecon` anatomy and registration, brain mask from `brainmask.mgz`, `motionMode=anchors`; the previous motion and registration files are kept in `testData/scratch/pre_motion_bch046/`). Its decision: **no correction** (0.238 voxels). Three versions of the same session, identical registration, fitted with the same settings (config defaults, stacked repetitions, quality mask and all diagnostics, ROI statistics):
+The test session was brought up to date first (`fsrecon` anatomy and registration, brain mask from `brainmask.mgz`, `motionMode=anchors`; the previous motion and registration files were kept in a local scratch copy, removed 2026-12-08). Its decision: **no correction** (0.238 voxels). Three versions of the same session, identical registration, fitted with the same settings (config defaults, stacked repetitions, quality mask and all diagnostics, ROI statistics):
 
 | | old: every frame (`echo1`) | anchors, corrected (`motionThreshLow=0`) | anchors, not corrected (default) |
 |---|---|---|---|

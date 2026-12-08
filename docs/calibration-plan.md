@@ -33,7 +33,7 @@ The cluster steps below (Phase 0 QC onwards) follow once this pass is done.
 2. Check the startup line says `AFNI: /usr/pubsw/packages/AFNI/26.0.10 ...`. If preprocessing was restarted without `--regenNifti`, conversion and motion correction are still from AFNI 18.0.22: decide whether to rerun them (section 6 log).
 3. Phase 0 QC: motion and a registration look per subject; fill in the QC table.
 4. Phase 1: the two diagnostic runs (`calDiag-dB`, `calDiag-noDB`), then check `fitASE_failures_*.txt`.
-5. Phase 2: export with the tar loop and copy to `testData/cohort/` here.
+5. Phase 2: export with the tar loop and copy here. *Superseded (2026-12): the cohort is read through the asesync mirror ([asesync.md](asesync.md)), and work runs on the cluster.*
 
 **Next, here, once the export arrives:**
 1. Choose the calibration / validation split from the QC table (healthy cohort, balanced by site, group and age).
@@ -135,7 +135,7 @@ tar -cf "$out" "${files[@]}" && ls -lh "$out"
 # GM_WM_long.txt lives outside this folder (segLUTs); add it separately.
 ```
 
-**Where it goes here:** `testData/cohort/` (gitignored), keeping the `<subj>/session_ase/...` layout so `aseFit.sh --allSubjDir testData/cohort` works unchanged. If 3 GB is too much for Dropbox to sync, use a folder outside Dropbox and point to it.
+**Where it goes here:** superseded (2026-12): the asesync mirror ([asesync.md](asesync.md)) keeps the cluster's `<subj>/session_ase/...` layout locally, and fits run on the cluster.
 
 ### Phase 3. Threshold calibration (here, from the exported diagnostic maps)
 

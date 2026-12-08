@@ -1,5 +1,7 @@
 # Voxel-quality mask: overnight work report
 
+> **Note (2026-12-08):** `<localTest>` stands for `testData/`, the git-ignored local test folder this report used. It was removed on 2026-12-08: data live on the cluster (read locally through the asesync mirror, [asesync.md](asesync.md)), and the paths below no longer exist.
+
 Branch: `quality-mask` · Started 2026-11-12 20:55 · Test subject: `bch046_250816`
 
 You asked me to work through the night without checking in, so I did **not** stop for approval at
@@ -38,7 +40,7 @@ rather than guessing silently.
 - **Git:** all work happens on the `quality-mask` branch. I never merge, rebase, push or force-push
   to main, never open-and-merge a PR, and never delete branches. Anything that would touch main
   waits for you. Each phase ends with one commit that names the phase.
-- **Data:** I use only the local subject in `testData/`, with no cluster access. Original data
+- **Data:** I use only the local subject in `<localTest>/`, with no cluster access. Original data
   (headers, processed volumes, earlier fit runs) is never overwritten or deleted. Every script
   runs against a scratch copy, with `--allSubjDir` pointed at that copy. I check what a script
   writes before running it (`--regenHdr` overwrites in place, and `aseFit.sh` writes fits and a
@@ -56,13 +58,13 @@ tree, so I used it as is. `git merge-base main quality-mask` = `d235598`.
 
 ### Scratch copy
 
-- I copied `testData/bch046_250816/session_ase/` without its `fits/` folder, plus `dcm.index.dat`,
-  the subject's `datalist_ase` row and `GM_WM_long.txt`, to `testData/scratch/qm/` (287 MB).
+- I copied `<localTest>/bch046_250816/session_ase/` without its `fits/` folder, plus `dcm.index.dat`,
+  the subject's `datalist_ase` row and `GM_WM_long.txt`, to `<localTest>/scratch/qm/` (287 MB).
   I didn't copy `raw_data/` or `session_afni_nortc/`: no stage I run needs them.
-- Every run uses `--allSubjDir testData/scratch/qm` and
-  `--segLUTs testData/scratch/qm/GM_WM_long.txt`. The config's `segLUTs` default is a `/autofs`
+- Every run uses `--allSubjDir <localTest>/scratch/qm` and
+  `--segLUTs <localTest>/scratch/qm/GM_WM_long.txt`. The config's `segLUTs` default is a `/autofs`
   cluster path, so it has to be overridden.
-- **Already present:** `testData/scratch/bch046_250816/` was there before I started (created about
+- **Already present:** `<localTest>/scratch/bch046_250816/` was there before I started (created about
   20:22–20:38, partial `session_ase`, no raw NIfTIs). I didn't create it, so I left it untouched.
   Decide whether to delete it.
 - Before any run, I recorded a size+mtime fingerprint of every original file (1104 files). I
@@ -70,8 +72,8 @@ tree, so I used it as is. `git merge-base main quality-mask` = `d235598`.
 
 ### Plan files
 
-The prompt says to read `testData/plan/` and several reasoning files. Only
-`testData/plans/Action plan.md` exists (the folder is `plans`, not `plan`). The reasoning docs
+The prompt says to read `<localTest>/plan/` and several reasoning files. Only
+`<localTest>/plans/Action plan.md` exists (the folder is `plans`, not `plan`). The reasoning docs
 (vCBV consistency, repetition noise, z-shim, R2′ echo check) **are not on disk**, so I worked from
 the action plan plus the code.
 
@@ -81,8 +83,8 @@ the action plan plus the code.
 
 **Command:**
 ```
-/usr/bin/time -l bash BashFiles/aseFit.sh --allSubjDir testData/scratch/qm \
-    --singleSubjID bch046_250816 --segLUTs $PWD/testData/scratch/qm/GM_WM_long.txt
+/usr/bin/time -l bash BashFiles/aseFit.sh --allSubjDir <localTest>/scratch/qm \
+    --singleSubjID bch046_250816 --segLUTs $PWD/<localTest>/scratch/qm/GM_WM_long.txt
 ```
 
 **Runtime and memory:**
@@ -128,7 +130,7 @@ the action plan plus the code.
    has different ROI values from today's baseline. It was presumably made by the code before
    commit `d235598`. I didn't investigate further.
 
-Kept: `testData/scratch/qm/bch046_250816/session_ase/fits/20261112_205823` (baseline).
+Kept: `<localTest>/scratch/qm/bch046_250816/session_ase/fits/20261112_205823` (baseline).
 Deleted: nothing.
 
 ---
@@ -148,7 +150,7 @@ Deleted: nothing.
 - The "error only when z-shim correction is enabled" check is enforced in `ASE_fitting.m` in
   Phase 3.
 
-**Ran:** `asePreProcess.sh --allSubjDir testData/scratch/qm --singleSubjID bch046_250816 --regenHdr`
+**Ran:** `asePreProcess.sh --allSubjDir <localTest>/scratch/qm --singleSubjID bch046_250816 --regenHdr`
 (scratch only). Before running, I checked that with the existing outputs present only the header
 stage runs. The log confirmed it ran only "Building header".
 
@@ -272,7 +274,7 @@ it is the input for later phases.
 
 **Brain-mask diagnostics.** These use a resampled FreeSurfer brain mask (fraction > 0.9,
 81,335 voxels) and aseg WM/GM, made with `3dAllineate` from the existing inverse matrix and kept
-in `testData/scratch/qm/diag/`.
+in `<localTest>/scratch/qm/diag/`.
 
 | | e1 | e2 |
 |---|---|---|
@@ -329,7 +331,7 @@ through-slice dephasing had been inflating R2′ and vCBV together.
    just informational.
 
 **Deleted from scratch:** the 2 Phase 3 fit folders and logs. Kept:
-`testData/scratch/qm/diag/` (resampled brain mask and aseg), which later diagnostics need. It
+`<localTest>/scratch/qm/diag/` (resampled brain mask and aseg), which later diagnostics need. It
 will be deleted at the end.
 
 ---
@@ -882,28 +884,28 @@ change.
   - The bit 7 placeholder was 20 µT/m.
   - `qualityMaskNames` uses `segSuffix` for its output name.
 - **Q8 — Housekeeping:**
-  - The plan's reasoning documents aren't in `testData/plans/`; only the action plan is.
-  - `testData/scratch/bch046_250816/` predates this session. I left it untouched. Delete it?
+  - The plan's reasoning documents aren't in `<localTest>/plans/`; only the action plan is.
+  - `<localTest>/scratch/bch046_250816/` predates this session. I left it untouched. Delete it?
 
 ## Final checks (2026-11-12 ~21:35)
 
 - **Branch:** `quality-mask`, one commit per phase (Phase 0–9). Nothing merged, pushed or
   rebased. `main` is untouched.
 - **Original data:** unchanged. The size+mtime fingerprint of all 1,104 files under
-  `testData/bch046_250816`, `datalist_ase`, `GM_WM_long.txt`, the old failure log and `plans/`
+  `<localTest>/bch046_250816`, `datalist_ase`, `GM_WM_long.txt`, the old failure log and `plans/`
   matches the pre-run snapshot. The md5 of `session_ase/*.json` and `*.gz` matches too.
-- **`testData/scratch/` contents:**
+- **`<localTest>/scratch/` contents:**
   - **`qm/`:** the scratch copy of the subject, which holds the regenerated header and the
     resampled `anat_fs_xvent_mask_al_ase.nii.gz`. Its `fits/` holds **only the Phase 0 baseline**
     (`20261112_205823`), plus `phase0_run.log`.
   - **`bch046_250816/`:** the pre-existing folder (Q8).
-  - Per the guardrails, the baseline stays until you sign off. Delete `testData/scratch/qm/`
+  - Per the guardrails, the baseline stays until you sign off. Delete `<localTest>/scratch/qm/`
     when you're done.
 - **Dropbox note:**
-  - `testData/` is inside Dropbox. Once, a deleted scratch fit folder reappeared, presumably
+  - `<localTest>/` is inside Dropbox. Once, a deleted scratch fit folder reappeared, presumably
     restored by sync; I deleted it again.
   - The Phase 9 cleanup happened about 21:34.
-  - If anything reappears under `testData/scratch/qm/bch046_250816/session_ase/fits/` besides
+  - If anything reappears under `<localTest>/scratch/qm/bch046_250816/session_ase/fits/` besides
     `20261112_205823`, it's safe to delete.
 - **Tools left outside the repo** (not committed):
   - `~/.claude/overnight_qm/` holds the diagnostic MATLAB scripts (`diag/`), the original-data
@@ -1346,9 +1348,9 @@ should hold better.
 ### Q8 — Housekeeping (2026-11-16)
 
 - **Reasoning documents:** none exist. The action plan is the only plan file.
-- **Deleted:** the pre-existing `testData/scratch/bch046_250816/` (approved).
+- **Deleted:** the pre-existing `<localTest>/scratch/bch046_250816/` (approved).
 - **Kept for the recalibration step:**
-  - `testData/scratch/qm/`: the scratch subject, the Phase 0 baseline and
+  - `<localTest>/scratch/qm/`: the scratch subject, the Phase 0 baseline and
     `diag/aseg_asegrid.nii.gz`.
   - `~/.claude/overnight_qm/`: the diagnostic scripts, including `run_fit.sh`.
 - **Branch:** `quality-mask` pushed to origin for a PR to `main`.
