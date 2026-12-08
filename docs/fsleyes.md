@@ -2,7 +2,7 @@
 
 `fsleyes_ase/` is a FSLeyes plugin. It shows the 1D ASE signal curve under the cursor next to the maps, describes every file, and loads sets of files with their display settings ("presets"). It replaces the MATLAB `ASE_Viewer` as the default viewer; `aseView.sh --matlab` still opens the old one.
 
-Plan and design: the "ASE Viewer → FSLeyes Plugin Plan" doc (claude.ai artifact). Built 2026-12-08.
+Plan and design: the "ASE Viewer → FSLeyes Plugin Plan" doc (claude.ai artifact). Built 2026-12-08; build status and open questions: [fsleyes-status.md](fsleyes-status.md).
 
 ## Install
 
