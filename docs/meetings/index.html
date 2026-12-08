@@ -203,16 +203,17 @@ table{font-size:13px}
 <div>
 <h3>bch046: their Error against our imErr, same grid</h3>
 <div class="tbl"><table>
-<thead><tr><th></th><th>An Lab Error</th><th>Our imErr (noDB)</th></tr></thead>
+<thead><tr><th>Excluded (% of brain)</th><th>Total</th><th>Dimmest tenth</th><th>Middle</th><th>Brightest</th></tr></thead>
 <tbody>
-<tr><td>Median, brain</td><td>13.9</td><td>19.5 (1.41×)</td></tr>
-<tr><td>Brain excluded at &lt; 30</td><td>21%</td><td>34%</td></tr>
-<tr><td>Excluded, dimmest → brightest tenth</td><td>15% → 29%</td><td>24% → 62%</td></tr>
+<tr><td>An Lab Error ≥ 30</td><td>27</td><td>42</td><td>21</td><td>31</td></tr>
+<tr><td>Our imErr ≥ 30</td><td>41</td><td>52</td><td>30</td><td>59</td></tr>
+<tr><td>Our imErr ≥ 53 (same total)</td><td>27</td><td>45</td><td>21</td><td>32</td></tr>
 </tbody></table></div>
+<p style="font-size:14px;color:var(--mute)">96,939 voxels in both brain masks; tenths of the spin-echo signal; no fit (11% of our voxels, mostly dim) counts as excluded.</p>
 <ul>
-<li><b>Same quantity:</b> voxel by voxel r = 0.91 (log scale).</li>
-<li><b>30 is stricter on our unsmoothed data.</b> To exclude the share their filter does on bch046, our cut would be about 47.</li>
-<li><b>Their Error also rises with brightness</b>, less steeply: smoothing removes part of the noise, not the scaling with signal.</li>
+<li><b>Same quantity:</b> voxel by voxel r = 0.91 (log scale), median 13.9 (theirs) vs 19.5 (ours) where both have a value.</li>
+<li><b>30 is stricter on our unsmoothed data:</b> to exclude their share, our cut would be about 53.</li>
+<li><b>At the same total, the two curves are the same.</b> Their Error has the same brightness dependence as ours; smoothing lowers the level, not the shape. The bias belongs to a raw-unit cut-off, theirs included.</li>
 </ul>
 </div>
 </div>
