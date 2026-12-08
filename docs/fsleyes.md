@@ -1,0 +1,106 @@
+# Viewing ASE data in FSLeyes (`fsleyes_ase`)
+
+`fsleyes_ase/` is a FSLeyes plugin. It shows the 1D ASE signal curve under the cursor next to the maps, describes every file, and loads sets of files with their display settings ("presets"). It replaces the MATLAB `ASE_Viewer` as the default viewer; `aseView.sh --matlab` still opens the old one.
+
+Plan and design: the "ASE Viewer → FSLeyes Plugin Plan" doc (claude.ai artifact). Built 2026-12-08.
+
+## Install
+
+FSLeyes comes with FSL. Install the plugin into FSLeyes' own Python, once per machine:
+
+```bash
+$FSLDIR/bin/python -m pip install -e /path/to/ASE_Processing/fsleyes_ase
+#   (older FSL: $FSLDIR/bin/fslpython -m pip install -e ...)
+```
+
+`-e` (editable) means a `git pull` updates the plugin; no reinstall is needed unless `pyproject.toml` changes. This also installs the `fsleyes-ase` command in `$FSLDIR/bin`. FSLeyes ≥ 1.0 is needed; it was developed against 1.20.
+
+## Open a session
+
+```bash
+bash BashFiles/aseView.sh <subject>                         # newest fit run, "Fit review" preset
+bash BashFiles/aseView.sh <subject>/session_ase/fits/<run>  # that run in place of the newest
+bash BashFiles/aseView.sh <file.nii.gz>                     # its session's preset, plus the file
+bash BashFiles/aseView.sh <subject> --preset "Motion QC"
+bash BashFiles/aseView.sh <subject> --download              # fetch placeholders the preset needs (asepull)
+fsleyes-ase --list-presets
+```
+
+`aseView.sh` calls `fsleyes-ase`, which starts FSLeyes with `--showAllPlugins` and a small runscript that loads the preset. Inside FSLeyes the plugin is also reachable without the launcher:
+
+- **View → ASE plot**
+- **Settings → (Ortho view) → ASE file info / ASE manifests / ASE session files**
+- **Tools → Load ASE preset… / Save ASE preset…**
+
+(FSLeyes hides third-party plugins unless started with `--showAllPlugins`, or until they are enabled once from **File → Load plugin**.)
+
+## The ASE plot
+
+Select any file of a fit run (a map, `_aseSorted`, …); the plot shows that run.
+
+- **Voxel mode:** the signal (log scale, as `ASE_Viewer`) of the voxel under the cursor, per echo, coloured by regime (short / long / excluded), with the fitted short- and long-regime curves, the t_crit band and the readout (R2, R2′, vCBV, OEF, RMS, imErr).
+- **ROI mode:** the weighted mean signal of a region (the same weights the fit used, from `_roiMembership.csv.gz`) with the ROI fit from `_ROI_Stats.csv`. The region list holds the regions containing the cursor voxel, largest fraction first; **Show region** adds the region as an overlay.
+- The current volume of `_aseSorted` is marked. Clicking a point sets the volume slider to that frame; moving the slider moves the mark.
+- Checkboxes: excluded points, fits, t_crit band, legend; **Stack** gives one panel per loaded fit run (and per other 4D file with the same axis unit), top of the overlay list first.
+- **Save figure…** (PNG/PDF/SVG) and **Save CSV…** (the plotted points and curves).
+- Other 4D files (motion QC sets, raw series) are plotted against the frame axis their sidecar names (e.g. dTE in ms).
+
+Fit runs made before 2026-12-08 have no `_aseSorted`; the plot then says so. Refit to get it (`saveSorted`, on by default).
+
+## Panels
+
+- **ASE file info:** the selected file's description, path, header essentials, storage encoding, the frames-table row of the current volume, and its provenance. **Check current / stale** runs `aseProvenance.py check` on it (reads every input, so it runs on request, in the background).
+- **ASE manifests:** the directory manifests of the loaded files (session, motion QC, fit run), each once, as collapsible trees.
+- **ASE session files:** every NIfTI of the session's top level, `motion_qc/` and each fit run, with descriptions. Files not downloaded from the cluster (asesync placeholders) are greyed, with their size; double-click loads a file, asking to download a placeholder first. **Open session…** and **Load preset…** buttons.
+
+## Presets
+
+A preset is a JSON file: the files to load (glob patterns relative to `session_ase/`), display overrides, and the panels to open. Built-in ones are in `fsleyes_ase/fsleyes_ase/presets/`:
+
+| preset | loads |
+|---|---|
+| Fit review (default) | newest fit's `_aseSorted`, R2′, vCBV, OEF, quality mask; `ase_base` underneath; plot, info, manifests |
+| Preprocessing QC | `ase_e1_proc`, brain mask, segmentations on the ASE grid, the anatomy underneath, `ase_base_al` |
+| Motion QC | `ase_e1_proc`, `motion_qc/anchors_*`, `motion_qc/repdiff_*`; plot |
+| Z-shim | newest fit's R2′, Gz, z-shim fraction low, SNR, `_aseSorted`; plot |
+
+`fits/latest/…` is the newest fit run; `fits/latest:<tag>/…` the newest run tagged `<tag>`. `"optional": true` lets a pattern match nothing; `"under": true` puts the file below the others. Files load in the order listed, and the first one sets FSLeyes' display space, so presets start with a file on the ASE grid.
+
+**Tools → Save ASE preset…** saves the open files (with their current colour maps and ranges) and panels as a user preset in `~/.config/ase_fsleyes/presets/` (`$ASE_FSLEYES_PRESETS` overrides). A file of the newest fit run is saved as `fits/latest/<name>`, so the preset follows new runs. A user preset with a built-in's name replaces it.
+
+## Placeholders
+
+On a machine that mirrors the cluster with asesync ([asesync.md](asesync.md)), files not yet downloaded are 0-byte placeholders. FSLeyes cannot open them, so the plugin skips them when loading a preset and says which. `--download` (or answering Yes in the dialogs) fetches them with `asepull` first, showing the total size.
+
+## Tests
+
+```bash
+cd fsleyes_ase && python -m pytest tests          # unit tests on a synthetic session
+                                                  # + a GUI smoke test when FSLeyes and xvfb-run (or a display) exist
+```
+
+## Decisions made during the build
+
+Made without input on 2026-12-08, to review:
+
+| decision | alternative | why |
+|---|---|---|
+| `_aseSorted` is int16 with a scale factor, only voxels in the brain mask (`sortedEncoding`, `brainMaskFile`); `single` available | float32 everywhere | About 4× smaller (≈ 65 MB vs ≈ 250 MB per run). Scale = max/32000, so the rounding error is < 0.002% of the brightest voxel, far below the noise |
+| Fit images written as `.nii.gz` by default (`compressOutputs`) | keep `.nii` | Maps compress 3–10×. All readers here (MATLAB `existingNifti`, sweep collection, the plugin) accept both |
+| ROI membership file holds the final fit weights (after quality, noise and z-shim weighting), not only the overlap fractions | fractions only | The plot's ROI curve then matches the fitted ROI curve exactly; written only with `saveSorted` |
+| Sweeps don't save `_aseSorted` (`aseSweep.sh --saveSorted` to keep) | save in every run | Hundreds of runs per sweep; the plot is rarely needed there |
+| Preprocessing sidecars come from one `aseProvenance.py session` call after stage 9, driven by a file-name table in `aseSidecars.py` | each stage writes its own description | One place to maintain; works the same for old sessions (backfill) |
+| Fit sidecars are written by `aseFit.sh` after MATLAB (`aseProvenance.py fitrun`) | written by MATLAB | MATLAB has no MD5; keeps one record writer |
+| Description-only records are marked `"provenance": "unknown"` and never make a downstream file stale | no record | Lets old sessions get descriptions without inventing provenance |
+| Colour maps: `brain_colours_x_rain` for maps (parula in `ASE_Viewer`), `brain_colours_diverging_bwr` for signed maps (Gz, z), `hot` for QC | viridis / parula | Those two are not built into FSLeyes; these are |
+| Fit review puts `ase_base` (ASE grid) under the maps | `ase_base_al` / anatomy | Keeps the display on the ASE grid, so maps are not resampled |
+| ROI mode picks the region with the largest fraction at the cursor voxel; others in the list | ask | One click fewer; the list shows the rest |
+| `aseView.sh` defaults to FSLeyes; the MATLAB viewer is behind `--matlab` | keep MATLAB default | The plan's goal; nothing removed |
+| Launcher uses a FSLeyes runscript (`-r`) | a saved FSLeyes layout | Layout strings are FSLeyes-internal and version-dependent |
+| Per-window sweep image sets deleted after a successful `--collect` with no subjects left (`--keepImages`) | keep | ≈ 0.5 GB per subject and window; rebuilt if needed. Fit sidecars then report them as a missing input (stale), which is accurate |
+| `compress` gzips only old fit runs, **not the raw series** (`ase_<series>.nii`) | also raw | `rawNii` (`ase_%SERIES%.nii`) is fixed in `asePreProcess.sh`, `aseSweep.sh` and `aseSweepMotionDecide.m`; gzipping raw files would make preprocessing reconvert them. Needs a decision: change `rawNii` to `.nii.gz` for new sessions and migrate old ones together |
+
+## Not tested here
+
+- The MATLAB side (`ASE_fitting` writing `_aseSorted` / `_roiMembership`, `writeAseSorted`, compressed outputs): no MATLAB in the build environment. Run `runtests('Tests/test_fitViewerOutputs.m')` and one real fit, then open it with `aseView.sh`.
+- The plugin was tested in FSLeyes 1.20 headless (xvfb) on a synthetic session, not on real data or a real display, and not on macOS.
