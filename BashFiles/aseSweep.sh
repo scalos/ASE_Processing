@@ -41,6 +41,7 @@ statusOf=""
 only=""
 dryRun=0
 collect=0
+saveSorted=0           # 1: sweep fits keep aseSorted (--saveSorted)
 configFile=""
 matlabBin=matlab
 matlabCompiled=""        # folder of a compiled build (aseCompile.sh): no MATLAB license used
@@ -80,6 +81,9 @@ Options:
   --matlabRuntime <dir>  MATLAB (or Runtime) root of that build's version
   --aseSubjDir <dir>     [$aseSubjDir]   (where finished runs are looked for)
   --fitsSubdir <dir>     [$fitsSubdir]
+  --saveSorted           Keep each fit's aseSorted (the data as fitted, for the viewer; about 65 MB per
+                         run). Default: not written in sweeps, unless a condition's fit overrides set
+                         saveSorted (e.g. "saveSorted": true in the spec)
   -h | --help
 EOF
 }
@@ -102,6 +106,7 @@ while [[ $# -gt 0 ]]; do
 		--matlabBin)   need_arg "$@"; matlabBin=$2;  shift 2 ;;
 		--aseSubjDir)  need_arg "$@"; aseSubjDir=$2; shift 2 ;;
 		--fitsSubdir)  need_arg "$@"; fitsSubdir=$2; shift 2 ;;
+		--saveSorted)  saveSorted=1; shift ;;
 		-h|--help)     usage; exit 0 ;;
 		*) echo "Unknown option: $1 (use --help)" >&2; exit 1 ;;
 	esac
@@ -675,6 +680,8 @@ for cond in "${unitList[@]}"; do
 	cfg=(); [[ -n $configFile ]] && cfg=(--config "$configFile")
 	[[ -n $matlabCompiled ]] && cfg+=(--matlabCompiled "$matlabCompiled" --matlabRuntime "$matlabRuntime")
 	[[ -z $matlabCompiled && $matlabBin != matlab ]] && cfg+=(--matlabBin "$matlabBin")
+	# sweeps do not keep the fitted data (aseSorted) unless asked: --saveSorted, or the condition sets it
+	case " ${args[*]-} " in *saveSorted*) ;; *) ((saveSorted == 1)) || cfg+=(--fit saveSorted=false) ;; esac
 	bash "$scriptDir/aseFit.sh" --allSubjDir "$allSubjDir" --dataList "$sweepRel/units/$cond.todo" \
 		--logPrefix "$sweepRel/logs/fitASE_failures_$cond" "${cfg[@]}" "${args[@]}" 2>&1 \
 		| tee -a "$unitLog" \

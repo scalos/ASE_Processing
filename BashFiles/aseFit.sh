@@ -23,6 +23,7 @@ segSuffix="_ase"
 segLUTs="/autofs/space/guasha_004/users/crbc/yen/ase/GM_WM_long.txt"
 qualityMaskNames=auto    # quality masks (before segSuffix); used only if present. auto: anat_fs_xvent_mask[_al]
 frameUseName=ase_frame_use.1D   # asePreProcess.sh per-frame use (motion exclusion); used if present
+brainMaskName=ase_brain_mask.nii.gz   # asePreProcess.sh brain mask: the fit's aseSorted is written inside it
 fitsSubdir=fits
 outPref=ase_fit_results
 matlabBin=matlab
@@ -75,6 +76,8 @@ Pipeline options (override the config; defaults in brackets):
                               qualityMaskFiles when present (used by fit.quality) [$qualityMaskNames]
   --frameUseName <file>       Per-frame use (0/1 per frame) in each subject's folder, from
                               preprocessing or a motion sweep; used if present [$frameUseName]
+  --brainMaskName <file>      Brain mask in each subject's folder; the saved fit data (aseSorted, for
+                              the viewer) is written inside it; used if present [$brainMaskName]
   --fitsSubdir <name>         [$fitsSubdir]
   --tag <label>               Label for this run: the run folder becomes <fitsSubdir>/<timestamp>_<label>.
                               Letters, digits, ".", "_" and "-" only. Select it later with
@@ -181,7 +184,7 @@ if [[ -n $configFile ]]; then
 		echo "Warning: no \"pipeline\" section found in $configFile (script defaults used)"
 	fi
 	for key in allSubjDir dataList nEchos aseSubjDir aseProcName hdrFileName anatSource segNames segSuffix \
-	           segLUTs qualityMaskNames frameUseName fitsSubdir outPref matlabBin matdir B0 matlabCompiled matlabRuntime; do
+	           segLUTs qualityMaskNames frameUseName brainMaskName fitsSubdir outPref matlabBin matdir B0 matlabCompiled matlabRuntime; do
 		if val=$(cfg_get "$pipeSec" "$key"); then printf -v "$key" '%s' "$val"; fi
 	done
 	echo "Using config: $configFile"
@@ -207,6 +210,7 @@ while [[ $# -gt 0 ]]; do
 		--segLUTs)        need_arg "$@"; segLUTs=$2;        shift 2 ;;
 		--qualityMaskNames) need_arg "$@"; qualityMaskNames=$2; shift 2 ;;
 		--frameUseName)   need_arg "$@"; frameUseName=$2;   shift 2 ;;
+		--brainMaskName)  need_arg "$@"; brainMaskName=$2;  shift 2 ;;
 		--fitsSubdir)     need_arg "$@"; fitsSubdir=$2;     shift 2 ;;
 		--tag)            need_arg "$@"; fitTag=$2;         shift 2 ;;
 		--outPref)        need_arg "$@"; outPref=$2;        shift 2 ;;
@@ -483,6 +487,10 @@ for x in "${subjlist[@]}"; do
 		((nEx > 0)) && warnMsg+="  - note: $nEx frame(s) excluded by preprocessing ($frameUseName)${nl}"
 	fi
 
+	# ---- brain mask for the saved fit data (aseSorted); optional ----
+	bmPath=""
+	[[ -n $brainMaskName && -e $subjBase/$brainMaskName ]] && bmPath="$subjBase/$brainMaskName"
+
 	if ((okay == 0)); then
 		record_fail "Skipping $x:${nl}${missingReasons}"
 		continue
@@ -510,7 +518,8 @@ for x in "${subjlist[@]}"; do
    \"hdrFile\": $(json_s "$hdrPth"), \"aseFiles\": $(json_arr "${aseArr[@]}"), \"runOutDir\": $(json_s "$runOutDir"),
    \"outPref\": $(json_s "$outPrefFull"), \"cfgFile\": $(json_s "$configFile"), \"overrides\": $(json_s "$overridesJson"),
    \"segFiles\": $(json_arr "${segJ[@]+"${segJ[@]}"}"), \"segLUTs\": $(json_arr "${lutList[@]+"${lutList[@]}"}"),
-   \"qualityMaskFiles\": $(json_arr "${qmJ[@]+"${qmJ[@]}"}"), \"frameUseFile\": $(json_s "$fuPath")}"
+   \"qualityMaskFiles\": $(json_arr "${qmJ[@]+"${qmJ[@]}"}"), \"frameUseFile\": $(json_s "$fuPath"),
+   \"brainMaskFile\": $(json_s "$bmPath")}"
 done
 cd "$allSubjDir" || exit 1
 
