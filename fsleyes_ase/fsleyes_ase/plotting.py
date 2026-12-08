@@ -7,6 +7,7 @@ a frame axis gets a plain panel (value against that axis, excluded frames marked
 """
 import csv
 
+import matplotlib.patheffects as patheffects
 import numpy as np
 
 from .fitrun import fit_curves
@@ -16,7 +17,11 @@ LONG = (0.5216, 0.0863, 0.8196)
 EXCL = (0.8667, 0.3294, 0.0)
 CURRENT = (0.2314, 0.6667, 0.1961)
 MARKERS = ["o", "s", "^", "D", "v", "p"]
-LINES = ["--", ":", "-.", "--", ":", "-."]
+LINES = ["-", "--", ":", "-.", "-", "--"]           # fit curves, one style per echo
+FIT_COLOR = "k"
+FIT_HALO = [patheffects.withStroke(linewidth=3.8, foreground="white")]
+FIT_ZORDER = 2                                      # 2: behind the points (3); 4: in front
+POINT_ALPHA = 0.6                                   # translucent: the fit lines show through
 
 
 class PlotOptions(object):
@@ -90,22 +95,26 @@ def draw_fit_panel(ax, run, signal, BL, BS, readout, current=None, opts=None, ti
         for g, col, lab in (("short", SHORT, "short regime"), ("long", LONG, "long regime")):
             m = inE & (group == g) & np.isfinite(y)
             if np.any(m):
-                art = ax.scatter(x[m], y[m], s=22, color=col, marker=mk, label=lab + sfx, picker=5, zorder=3)
+                art = ax.scatter(x[m], y[m], s=22, color=col, marker=mk, label=lab + sfx, picker=5, zorder=3,
+                                 alpha=POINT_ALPHA)
                 p.pickers[art] = frames[m]
         m = inE & (group == "excluded") & np.isfinite(y)
         if opts.excluded and np.any(m):
             art = ax.scatter(x[m], y[m], s=26, color=EXCL, marker="x", linewidths=1.5, label="excluded" + sfx,
-                             picker=5, zorder=3)
+                             picker=5, zorder=3, alpha=POINT_ALPHA)
             p.pickers[art] = frames[m]
         if opts.fits:
             TEe = run.TEs[np.argmax(inE)] / 1000.0
             yL, yS = fit_curves(BL, BS, run.nEchos, TEe)
-            for fn, g, col, lab in ((yL, "long", LONG, "long fit"), (yS, "short", SHORT, "short fit")):
+            shown = False                          # both regimes' fits look alike: one legend entry per echo
+            for fn, g, lab in ((yL, "long", "long fit"), (yS, "short", "short fit")):
                 m = inE & (group == g)
                 if fn is not None and np.any(m):
                     t = np.linspace(np.nanmin(x[m]), np.nanmax(x[m]), 100)
                     yy = fn(t)
-                    ax.plot(t, yy, ls, color=col, label=lab + sfx, zorder=2)
+                    ax.plot(t, yy, ls, color=FIT_COLOR, lw=1.8, zorder=FIT_ZORDER, path_effects=FIT_HALO,
+                            label="_nolegend_" if shown else "fit" + sfx)
+                    shown = True
                     p.curves.append((lab + sfx, t, yy))
     yv = y[used]
     lo, hi = np.nanmin(yv), np.nanmax(yv)
