@@ -67,6 +67,8 @@ def step3(v):
         wx.Yield()
         fp = ortho.getPanel(P.ASEFilesPanel)
         res["files_groups"] = [g for g, _ in fp.list_files(S)]
+        fp._ASEFilesPanel__session = None                  # as after a preset that loads nothing
+        loader.set_files_session(frame, S); res["files_session"] = fp.sessionDir
         shot(frame, "frame.png")
     except Exception:
         res["err3"] = traceback.format_exc()

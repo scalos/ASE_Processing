@@ -134,5 +134,5 @@ def set_files_session(frame, session):
     from . import panels as P
     for vp in frame.viewPanels:
         fp = vp.getPanel(P.ASEFilesPanel) if hasattr(vp, "getPanel") else None
-        if fp is not None and fp.sessionDir() is None:
+        if fp is not None and fp.sessionDir is None:
             fp.setSession(session)

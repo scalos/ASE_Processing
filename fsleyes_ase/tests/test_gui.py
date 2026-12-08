@@ -56,6 +56,7 @@ class TestGUI(unittest.TestCase):
             self.assertEqual(r["roi_regions"], ["GM (50%)", "WM (25%)"])
             self.assertIn("ROI GM", r["after_region"])
             self.assertIn("Volume 4 of 10", r["info_text"])
+            self.assertEqual(os.path.realpath(r["files_session"]), os.path.realpath(s))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
