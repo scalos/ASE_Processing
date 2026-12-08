@@ -1,0 +1,10 @@
+{
+  "name": "Motion QC",
+  "description": "Anchor frames and repetition differences (raw and corrected), and the processed echo 1",
+  "files": [
+    {"pattern": "ase_e1_proc.nii.gz"},
+    {"pattern": "motion_qc/anchors_*.nii*", "optional": true},
+    {"pattern": "motion_qc/repdiff_*.nii*", "optional": true}
+  ],
+  "panels": ["ASE plot", "ASE file info", "ASE manifests"]
+}

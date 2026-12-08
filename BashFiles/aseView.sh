@@ -1,26 +1,39 @@
 #!/bin/bash
-# aseView.sh: open ASE_Viewer on a fit result from the command line.
+# aseView.sh: view an ASE session or fit result.
 #
-# Usage: aseView.sh [options] <manifest.json | directory>
-#   A directory is searched (recursively) for the newest *_manifest.json, so you can pass
-#   a fit run folder, a subject's fits/ folder, or the subject's session folder.
-#   MATLAB runs without the desktop and exits when the viewer window is closed.
+# Usage: aseView.sh [options] <session | subject folder | fit run | file | manifest.json>
+#   Default: FSLeyes with the fsleyes_ase plugin (fsleyes-ase), "Fit review" preset: the newest fit's
+#   maps, the data as fitted and the 1D plot. Needs fsleyes_ase installed in FSLeyes' Python
+#   (see docs/fsleyes.md). A fit run folder or a file in one opens that run's files too.
+#   --matlab opens the old MATLAB ASE_Viewer instead: a directory is searched (recursively) for the
+#   newest *_manifest.json; MATLAB runs without the desktop and exits when the viewer window closes.
 #
 # Options:
+#   --preset <name>      FSLeyes load preset (default "Fit review"; fsleyes-ase --list-presets lists them)
+#   --download           download placeholder files the preset needs (asepull) instead of leaving them out
+#   --fsleyes <path>     FSLeyes executable (default: fsleyes on PATH, $FSLDIR/bin/fsleyes)
+#   --matlab             use the MATLAB ASE_Viewer
 #   --matlabBin <path>   MATLAB executable (default: matlab on PATH, else newest /Applications/MATLAB_R*.app)
 #   --matdir <path>      MATLAB code location (default: repo containing this script)
 #   -h|--help
-
 scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 matdir="$(cd "$scriptDir/.." && pwd)"
 matlabBin=matlab
 target=""
+useMatlab=0
+preset="Fit review"
+download=0
+fsleyesBin=""
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--matlabBin) [[ $# -ge 2 ]] || { echo "Error: --matlabBin requires an argument" >&2; exit 1; }; matlabBin=$2; shift 2 ;;
+		--preset)    [[ $# -ge 2 ]] || { echo "Error: --preset requires an argument" >&2; exit 1; };    preset=$2;    shift 2 ;;
+		--download)  download=1; shift ;;
+		--fsleyes)   [[ $# -ge 2 ]] || { echo "Error: --fsleyes requires an argument" >&2; exit 1; };   fsleyesBin=$2; shift 2 ;;
+		--matlab)    useMatlab=1; shift ;;
 		--matdir)    [[ $# -ge 2 ]] || { echo "Error: --matdir requires an argument" >&2; exit 1; };    matdir=$2;    shift 2 ;;
 		-h|--help)   usage; exit 0 ;;
 		-*)          echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
@@ -29,6 +42,32 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 if [[ -z $target ]]; then usage >&2; exit 1; fi
+if [[ ! -e $target ]]; then echo "Error: not found: $target" >&2; exit 1; fi
+
+# ---- FSLeyes (default) ----
+if [[ $useMatlab -eq 0 ]]; then
+	args=("$target" --preset "$preset")
+	[[ $download -eq 1 ]] && args+=(--download)
+	[[ -n $fsleyesBin ]] && args+=(--fsleyes "$fsleyesBin")
+	# a manifest: open its fit run folder
+	if [[ -f $target && $target == *_manifest.json ]]; then args[0]=$(dirname "$target"); fi
+	if command -v fsleyes-ase > /dev/null 2>&1; then
+		exec fsleyes-ase "${args[@]}"
+	fi
+	# fsleyes-ase is not on PATH: run the plugin with FSLeyes' own Python, if it has it
+	fsl=${fsleyesBin:-$(command -v fsleyes 2>/dev/null)}
+	[[ -z $fsl && -n $FSLDIR ]] && fsl=$FSLDIR/bin/fsleyes
+	py=""
+	for c in "$(dirname "$fsl")/python" "$FSLDIR/bin/python" "$FSLDIR/bin/fslpython"; do
+		[[ -x $c ]] && "$c" -c 'import fsleyes_ase' 2>/dev/null && { py=$c; break; }
+	done
+	if [[ -z $py ]]; then
+		echo "Error: fsleyes_ase is not installed in FSLeyes' Python (see docs/fsleyes.md), or use --matlab" >&2
+		exit 1
+	fi
+	[[ -n $fsl ]] && ! [[ " ${args[*]} " == *" --fsleyes "* ]] && args+=(--fsleyes "$fsl")
+	exec "$py" -m fsleyes_ase.launch "${args[@]}"
+fi
 
 # ---- resolve the manifest ----
 if [[ -d $target ]]; then
@@ -37,8 +76,6 @@ if [[ -d $target ]]; then
 	if [[ -z $manifest ]]; then echo "Error: no *_manifest.json found under $target" >&2; exit 1; fi
 elif [[ -f $target ]]; then
 	manifest=$target
-else
-	echo "Error: not found: $target" >&2; exit 1
 fi
 manifest="$(cd "$(dirname "$manifest")" && pwd)/$(basename "$manifest")"
 if [[ ! -d $matdir ]]; then echo "Error: matdir not found: $matdir" >&2; exit 1; fi

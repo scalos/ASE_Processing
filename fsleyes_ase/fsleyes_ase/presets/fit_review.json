@@ -1,0 +1,13 @@
+{
+  "name": "Fit review",
+  "description": "Newest fit run: R2', vCBV, OEF, quality mask and the data as fitted; the ASE base image underneath; 1D plot",
+  "files": [
+    {"pattern": "fits/latest/*_aseSorted.nii*"},
+    {"pattern": "fits/latest/*_R2P.nii*"},
+    {"pattern": "fits/latest/*_vCBV.nii*"},
+    {"pattern": "fits/latest/*_OEF.nii*"},
+    {"pattern": "fits/latest/*_qualityMask.nii*", "optional": true},
+    {"pattern": "ase_base.nii.gz", "under": true, "optional": true}
+  ],
+  "panels": ["ASE plot", "ASE file info", "ASE manifests"]
+}

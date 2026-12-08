@@ -1,0 +1,428 @@
+"""ASEPlotView: the 1D plot, docked in the FSLeyes window (View menu: "ASE plot").
+
+It follows the FSLeyes cursor and volume slider:
+  - the selected overlay decides what is plotted: a file of a fit run plots that run's aseSorted (log
+    signal against tau, regimes, fit curves, t_crit window, parameter readout); any other 4D file whose
+    sidecar names a frame axis plots its value per volume; anything else keeps the last plot;
+  - Stack: one panel per loaded file plotted the same way and sharing the frame axis unit (e.g. tau in
+    ms across fit runs), on a shared x-axis;
+  - clicking a point moves the volume slider of the plotted file to that frame;
+  - Voxel / ROI: ROI mode plots the region under the cursor (the fit's membership and ROI table).
+"""
+import logging
+import os
+import threading
+
+import numpy as np
+import wx
+
+import matplotlib
+matplotlib.use("WXAgg")
+from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg  # noqa: E402
+from matplotlib.figure import Figure  # noqa: E402
+
+import fsleyes.views.viewpanel as viewpanel  # noqa: E402
+
+from . import fitrun, plotting, session, sidecar  # noqa: E402
+
+log = logging.getLogger(__name__)
+
+
+class Source(object):
+    """Something the view can plot: a fit run (kind 'fit') or a 4D overlay with a frame axis ('series')."""
+
+    def __init__(self, kind, key, label, unit, run=None, overlay=None, frames=None):
+        self.kind = kind
+        self.key = key
+        self.label = label
+        self.unit = unit
+        self.run = run
+        self.overlay = overlay
+        self.frames = frames
+
+
+class ASEPlotView(viewpanel.ViewPanel):
+
+    @staticmethod
+    def title():
+        return "ASE plot"
+
+    @staticmethod
+    def defaultLocation():
+        return wx.BOTTOM, 0.35
+
+    @staticmethod
+    def controlOrder():
+        return []
+
+    def __init__(self, parent, overlayList, displayCtx, frame):
+        viewpanel.ViewPanel.__init__(self, parent, overlayList, displayCtx, frame)
+        self.__runs = {}            # manifest path -> FitRun
+        self.__primary = None       # Source last plotted
+        self.__panels = []          # plotting.Panel per axes
+        self.__axes = []
+        self.__sources = []
+        self.__volOpts = []         # opts we listen to for 'volume'
+        self.__regionIdx = None
+        self.__loading = set()
+        self.__name = "ASEPlotView_{}".format(id(self))
+
+        main = wx.Panel(self)
+        bar = wx.Panel(main)
+        self.__mode = wx.Choice(bar, choices=["Voxel", "ROI"])
+        self.__mode.SetSelection(0)
+        self.__region = wx.Choice(bar, choices=[])
+        self.__region.Enable(False)
+        self.__cbEx = wx.CheckBox(bar, label="Excluded")
+        self.__cbFit = wx.CheckBox(bar, label="Fits")
+        self.__cbT = wx.CheckBox(bar, label="t_crit")
+        self.__cbLeg = wx.CheckBox(bar, label="Legend")
+        self.__cbStack = wx.CheckBox(bar, label="Stack")
+        for cb in (self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg):
+            cb.SetValue(True)
+        self.__btnFig = wx.Button(bar, label="Save figure...")
+        self.__btnCsv = wx.Button(bar, label="Save CSV...")
+        self.__btnRoi = wx.Button(bar, label="Show region")
+        self.__btnRoi.Enable(False)
+        bs = wx.BoxSizer(wx.HORIZONTAL)
+        for w in (wx.StaticText(bar, label="Mode"), self.__mode, self.__region, self.__btnRoi, self.__cbEx,
+                  self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack, self.__btnFig, self.__btnCsv):
+            bs.Add(w, flag=wx.ALIGN_CENTER_VERTICAL | wx.ALL, border=2)
+        bar.SetSizer(bs)
+
+        self.__fig = Figure(figsize=(6, 3), dpi=100)
+        self.__canvas = FigureCanvasWxAgg(main, -1, self.__fig)
+        self.__status = wx.StaticText(main, label="")
+        self.__readout = wx.StaticText(main, label="")
+        mono = wx.Font(wx.FontInfo(9).Family(wx.FONTFAMILY_TELETYPE))
+        self.__readout.SetFont(mono)
+        mid = wx.BoxSizer(wx.HORIZONTAL)
+        mid.Add(self.__canvas, 1, wx.EXPAND)
+        mid.Add(self.__readout, 0, wx.ALL, 6)
+        ms = wx.BoxSizer(wx.VERTICAL)
+        ms.Add(bar, 0, wx.EXPAND)
+        ms.Add(self.__status, 0, wx.EXPAND | wx.LEFT, 4)
+        ms.Add(mid, 1, wx.EXPAND)
+        main.SetSizer(ms)
+        self.centrePanel = main
+
+        self.__mode.Bind(wx.EVT_CHOICE, lambda e: self.__redraw())
+        self.__region.Bind(wx.EVT_CHOICE, self.__onRegion)
+        for cb in (self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack):
+            cb.Bind(wx.EVT_CHECKBOX, lambda e: self.__redraw())
+        self.__btnFig.Bind(wx.EVT_BUTTON, self.__onSaveFigure)
+        self.__btnCsv.Bind(wx.EVT_BUTTON, self.__onSaveCsv)
+        self.__btnRoi.Bind(wx.EVT_BUTTON, self.__onShowRegion)
+        self.__canvas.mpl_connect("pick_event", self.__onPick)
+
+        displayCtx.addListener("location", self.__name, self.__onLocation)
+        displayCtx.addListener("selectedOverlay", self.__name, self.__onSelected)
+        overlayList.addListener("overlays", self.__name, self.__onOverlays)
+        self.__onOverlays()
+
+    def destroy(self):
+        self.displayCtx.removeListener("location", self.__name)
+        self.displayCtx.removeListener("selectedOverlay", self.__name)
+        self.overlayList.removeListener("overlays", self.__name)
+        self.__unlistenVolumes()
+        viewpanel.ViewPanel.destroy(self)
+
+    def getActions(self):
+        return []
+
+    # ------------------------------------------------------------ listeners
+    def __unlistenVolumes(self):
+        for o in self.__volOpts:
+            try:
+                o.removeListener("volume", self.__name)
+            except Exception:                     # noqa: BLE001 (opts may be destroyed)
+                pass
+        self.__volOpts = []
+
+    def __onOverlays(self, *a):
+        self.__unlistenVolumes()
+        for ovl in self.overlayList:
+            try:
+                opts = self.displayCtx.getOpts(ovl)
+            except Exception:                     # noqa: BLE001
+                continue
+            if hasattr(opts, "volume"):
+                opts.addListener("volume", self.__name, self.__onVolume, overwrite=True)
+                self.__volOpts.append(opts)
+        self.__onSelected()
+
+    def __onSelected(self, *a):
+        src = self.__sourceFor(self.displayCtx.getSelectedOverlay())
+        if src is not None:
+            self.__primary = src
+        self.__redraw()
+
+    def __onLocation(self, *a):
+        self.__redraw()
+
+    def __onVolume(self, *a):
+        self.__redraw()
+
+    def __onRegion(self, ev):
+        i = self.__region.GetSelection()
+        data = self.__regionData[i] if 0 <= i < len(self.__regionData) else None
+        self.__regionIdx = data[0] if data else None
+        self.__redraw(keepRegions=True)
+
+    # ------------------------------------------------------------ sources
+    def __run(self, manifest):
+        if manifest not in self.__runs:
+            self.__runs[manifest] = fitrun.FitRun(manifest)
+        return self.__runs[manifest]
+
+    def __sourceFor(self, ovl):
+        path = getattr(ovl, "dataSource", None) if ovl is not None else None
+        if not path:
+            return None
+        run_dir = session.fit_run_of(path)
+        if run_dir:
+            man = session.fit_manifest(run_dir)
+            if man:
+                r = self.__run(man)
+                return Source("fit", man, r.name, "ms", run=r)
+        sc = sidecar.load(path)
+        fr = sidecar.frames(sc)
+        if fr is not None and fr.axis_field and getattr(ovl, "ndim", 3) > 3:
+            return Source("series", path, ovl.name, fr.axis_unit, overlay=ovl, frames=fr)
+        return None
+
+    def __currentSources(self):
+        if self.__primary is None:
+            return []
+        if not self.__cbStack.GetValue():
+            return [self.__primary]
+        out, keys = [], set()
+        for ovl in reversed(list(self.overlayList)):           # top of the overlay list first
+            s = self.__sourceFor(ovl)
+            if s is None or s.key in keys or s.unit != self.__primary.unit:
+                continue
+            if s.kind == "fit" and not s.run.has_sorted():
+                continue
+            keys.add(s.key)
+            out.append(s)
+        if self.__primary.key not in keys:
+            out.insert(0, self.__primary)
+        return out
+
+    def __overlayFor(self, path):
+        for ovl in self.overlayList:
+            if os.path.abspath(getattr(ovl, "dataSource", "") or "") == os.path.abspath(path):
+                return ovl
+        return None
+
+    def __voxel(self, src):
+        """Voxel of the cursor on the source's grid, and the overlay holding its frames (or None)."""
+        if src.kind == "series":
+            opts = self.displayCtx.getOpts(src.overlay)
+            return opts.getVoxel(), src.overlay
+        ovl = self.__overlayFor(src.run.sorted_file) if src.run.sorted_file else None
+        if ovl is not None:
+            return self.displayCtx.getOpts(ovl).getVoxel(), ovl
+        return src.run.world_to_voxel(self.displayCtx.worldLocation), None
+
+    def __frame(self, ovl):
+        if ovl is None:
+            return None
+        opts = self.displayCtx.getOpts(ovl)
+        return getattr(opts, "volume", None)
+
+    # ------------------------------------------------------------ drawing
+    def __startLoad(self, run):
+        if run.manifest_file in self.__loading:
+            return
+        self.__loading.add(run.manifest_file)
+
+        def work():
+            err = None
+            try:
+                run.load()
+            except Exception as e:                 # noqa: BLE001: shown in the status line
+                err = e
+            wx.CallAfter(self.__loaded, run, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def __loaded(self, run, err):
+        self.__loading.discard(run.manifest_file)
+        if self.destroyed:
+            return
+        if err is not None:
+            self.__status.SetLabel(str(err))
+        self.__redraw()
+
+    def __redraw(self, keepRegions=False):
+        if self.destroyed:
+            return
+        sources = self.__currentSources()
+        self.__fig.clear()
+        self.__panels, self.__axes, self.__sources = [], [], []
+        msgs, readouts = [], []
+        roiMode = self.__mode.GetSelection() == 1
+        if not sources:
+            msgs.append("Select a file of a fit run, or a 4D file whose sidecar names its frame axis.")
+        drawable = []
+        for s in sources:
+            if s.kind == "fit":
+                if not s.run.has_sorted():
+                    msgs.append("%s has no aseSorted (fitted before 2026-12-08, or saveSorted off): no 1D plot."
+                                % s.run.name)
+                    continue
+                if not s.run.loaded:
+                    msgs.append("Loading %s ..." % os.path.basename(s.run.sorted_file))
+                    self.__startLoad(s.run)
+                    continue
+            drawable.append(s)
+        n = max(len(drawable), 1)
+        ax0 = None
+        for i, s in enumerate(drawable):
+            ax = self.__fig.add_subplot(n, 1, i + 1, sharex=ax0)
+            ax0 = ax0 or ax
+            try:
+                p, ro = self.__drawSource(ax, s, roiMode, i == 0, keepRegions, msgs)
+            except Exception as e:                 # noqa: BLE001: one bad file must not break the view
+                log.exception("plot failed")
+                ax.text(0.5, 0.5, "cannot plot: %s" % e, transform=ax.transAxes, ha="center")
+                p, ro = None, ""
+            if p is not None:
+                self.__panels.append(p)
+                self.__axes.append(ax)
+                self.__sources.append(s)
+            if ro:
+                readouts.append(("%s\n" % s.label if len(drawable) > 1 else "") + ro)
+        self.__status.SetLabel("  ".join(msgs))
+        self.__readout.SetLabel("\n\n".join(readouts))
+        try:
+            self.__fig.tight_layout(rect=(0, 0, 0.78 if self.__cbLeg.GetValue() else 1, 1))
+        except Exception:                          # noqa: BLE001 (tight_layout can fail on tiny panels)
+            pass
+        self.__canvas.draw_idle()
+        self.centrePanel.Layout()
+
+    def __drawSource(self, ax, s, roiMode, first, keepRegions, msgs):
+        opts = plotting.PlotOptions(self.__cbEx.GetValue(), self.__cbFit.GetValue(), self.__cbT.GetValue(),
+                                    self.__cbLeg.GetValue())
+        vox, ovl = self.__voxel(s)
+        cur = self.__frame(ovl)
+        if s.kind == "series":
+            if vox is None:
+                ax.text(0.5, 0.5, "cursor outside %s" % s.label, transform=ax.transAxes, ha="center")
+                return None, ""
+            y = np.asarray(s.overlay[tuple(vox) + (slice(None),)], float).ravel()
+            x = s.frames.column(s.frames.axis_field)
+            ex = s.frames.column("excluded")
+            if ex is None and s.frames.column("used") is not None:
+                ex = [not u for u in s.frames.column("used")]
+            p = plotting.draw_series_panel(ax, x, y, ex, cur, title="%s  voxel %s" % (s.label, tuple(vox)),
+                                           xlabel="%s [%s]" % (s.frames.axis_field, s.unit), opts=opts)
+            return p, ""
+        run = s.run
+        if vox is None:
+            ax.text(0.5, 0.5, "cursor outside the grid of %s" % run.name, transform=ax.transAxes, ha="center")
+            return None, ""
+        if roiMode and first:
+            self.__updateRegions(run, vox, keepRegions)
+        if roiMode:
+            if not run.has_rois():
+                msgs.append("%s has no ROI membership (fitted before 2026-12-08 or without stats)." % run.name)
+                return None, ""
+            if self.__regionIdx is None:
+                ax.text(0.5, 0.5, "no region at voxel %s" % (tuple(vox),), transform=ax.transAxes, ha="center")
+                return None, ""
+            names, _ = run.roi_table()
+            r = self.__regionIdx
+            sig = run.roi_signal(r)
+            BL, BS = run.roi_coeffs(r)
+            ro = run.roi_readout(r)
+            title = "%s  ROI %s" % (run.name, names[r] if r < len(names) else r + 1)
+        else:
+            sig = run.signal(vox)
+            BL, BS = run.coeffs(vox)
+            ro = run.readout(vox)
+            title = "%s  voxel %s" % (run.name, tuple(vox))
+        if cur is not None and 0 <= cur < len(sig):
+            ro["Signal"] = sig[cur]
+        p = plotting.draw_fit_panel(ax, run, sig, BL, BS, ro, current=cur, opts=opts, title=title, roi=roiMode)
+        sigtxt = ""
+        if cur is not None and 0 <= cur < len(sig):
+            sigtxt = "Signal %.1f (frame %d)\n" % (sig[cur], cur) if np.isfinite(sig[cur]) else ""
+        return p, sigtxt + p.readout
+
+    def __updateRegions(self, run, vox, keep):
+        if keep:
+            return
+        regs = run.regions_at(vox) if run.has_rois() else []
+        self.__regionData = regs
+        prev = self.__regionIdx
+        self.__region.SetItems(["%s (%.0f%%)" % (n, 100 * f) for _, n, f in regs])
+        self.__region.Enable(bool(regs))
+        self.__btnRoi.Enable(bool(regs))
+        idx = [r for r, _, _ in regs]
+        if prev in idx:
+            self.__region.SetSelection(idx.index(prev))
+        elif regs:
+            self.__region.SetSelection(0)
+            self.__regionIdx = idx[0]
+        else:
+            self.__regionIdx = None
+
+    __regionData = []
+
+    # ------------------------------------------------------------ interaction
+    def __onPick(self, ev):
+        for p, s in zip(self.__panels, self.__sources):
+            fr = plotting.frame_of_pick(p, ev.artist, getattr(ev, "ind", []))
+            if fr is None:
+                continue
+            ovl = s.overlay if s.kind == "series" else (
+                self.__overlayFor(s.run.sorted_file) if s.run.sorted_file else None)
+            if ovl is None:
+                self.__status.SetLabel("frame %d: load %s to follow it in the view" % (
+                    fr, os.path.basename(s.run.sorted_file or "")))
+                return
+            opts = self.displayCtx.getOpts(ovl)
+            opts.volume = fr
+            return
+
+    def __onSaveFigure(self, ev):
+        with wx.FileDialog(self, "Save figure", wildcard="PNG (*.png)|*.png|SVG (*.svg)|*.svg|PDF (*.pdf)|*.pdf",
+                           style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            path = dlg.GetPath()
+        self.__fig.savefig(path, dpi=200, bbox_inches="tight")
+
+    def __onSaveCsv(self, ev):
+        if not self.__panels:
+            return
+        with wx.FileDialog(self, "Save points and curves", wildcard="CSV (*.csv)|*.csv",
+                           style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            path = dlg.GetPath()
+        plotting.export_csv(path, self.__panels)
+
+    def __onShowRegion(self, ev):
+        """Add the selected region as a mask overlay (its member voxels; weight 0 members shown at half)."""
+        src = self.__primary
+        if src is None or src.kind != "fit" or self.__regionIdx is None:
+            return
+        import fsl.data.image as fslimage
+        run = src.run
+        vox, frac, w = run.roi_voxels(self.__regionIdx)
+        img = np.zeros(run.shape, np.float32)
+        img[vox[:, 0], vox[:, 1], vox[:, 2]] = np.where(w > 0, 1.0, 0.5)
+        names, _ = run.roi_table()
+        name = "ROI %s" % (names[self.__regionIdx] if self.__regionIdx < len(names) else self.__regionIdx + 1)
+        ovl = fslimage.Image(img, xform=run.affine, name=name)
+        self.overlayList.append(ovl)
+        disp = self.displayCtx.getDisplay(ovl)
+        disp.overlayType = "volume"
+        opts = self.displayCtx.getOpts(ovl)
+        opts.cmap = "red"
+        opts.displayRange = (0, 1)
+        opts.clippingRange = (0.25, 1.1)
+        disp.alpha = 60
