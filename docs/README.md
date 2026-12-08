@@ -7,6 +7,7 @@
 | [outputs.md](outputs.md) | every file written by preprocessing, a fit run, painting and group statistics, including the ROI table columns |
 | [slurm.md](slurm.md) | running preprocessing, fitting and calibration sweeps on the MLSC SLURM cluster (`aseSubmit.sh`): one job per subject (sweeps: per condition), run folders, settings, timing |
 | [asesync.md](asesync.md) | the local mirror of the cluster data (`asesync`, `asepull`, `asestatus`, `asefree`): setup, commands, settings; design in [asesync-cluster-mirror-plan.md](asesync-cluster-mirror-plan.md) |
+| [fsleyes-viewer-plan.md](fsleyes-viewer-plan.md) | status of the FSLeyes viewer plan (replacing `ASE_Viewer`): decisions, storage estimates, next steps |
 | [decisions.md](decisions.md) | method decisions (what changed, when, and why) and open questions |
 | [anat-route-report.md](anat-route-report.md) | proposal with evidence: take the anatomy from the FreeSurfer recon instead of the BOLD pipeline's `session_afni_nortc` (one-subject comparison, figures, decisions needed) |
 | [calibration-sweep-plan.md](calibration-sweep-plan.md) | the cohort calibration (planning): sweeping motion, z-shim and quality settings in three stages, metrics, sweep tooling, cleanup, compute |
