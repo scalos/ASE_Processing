@@ -384,6 +384,29 @@ table{font-size:13px}
 <p>The comparison therefore answers both questions. The mask is defensible against the field's filter: same total, 79% overlap, and the main difference is a brightness artifact of imErr. If we want an error criterion as well, imErr / S0 is the form that fits the mask's design.</p>
 </div>
 </div>
+<h3>Mask vs imErr / S0: where they disagree (added 12/9)</h3>
+<p class="meta" style="margin-bottom:14px">Same 12/8 output (<code>imErrCompare</code>: categories.csv, overlap.csv, roiOEF.csv), dB fit, median over the 18 calibration and validation subjects. imErr / S0 is cut at 0.0276, where it excludes the same 39% of the brain as imErr &lt; 30: matched to that budget, not calibrated.</p>
+<div class="tbl"><table>
+<thead><tr><th>Brain</th><th>Share</th><th>Signal vs brain median</th><th>OEF</th><th>imErr</th><th>imErr / σ</th><th>Main mask bits</th></tr></thead>
+<tbody>
+<tr><td>Kept by both</td><td>54.5%</td><td>0.98×</td><td>0.240</td><td>12.0</td><td>1.24</td><td>none</td></tr>
+<tr><td>Mask only</td><td>7.3%</td><td>1.14×</td><td>0.238</td><td>18.0</td><td>1.51</td><td>quadSign 30%, csf 27%, implausible 16%, zshimEcho 15%</td></tr>
+<tr><td>imErr / S0 only</td><td>6.4%</td><td>1.07×</td><td>0.174</td><td>37.7</td><td>1.81</td><td>none, by definition</td></tr>
+<tr><td>Excluded by both</td><td>30.9%</td><td>0.97×</td><td>0.158</td><td>89.5</td><td>6.07</td><td>implausible 60%, zshimEcho 50%, zshimEdge 44%</td></tr>
+</tbody></table></div>
+<div class="tbl"><table>
+<thead><tr><th>OEF change from no filter (points)</th><th>WM</th><th>Deep GM</th><th>Cortex</th><th>Superior cortex</th><th>Suscept. cortex</th><th>Inferior third</th><th>Brain</th></tr></thead>
+<tbody>
+<tr><td>Mask</td><td>+0.53</td><td>+0.75</td><td>+1.12</td><td>+0.43</td><td>+2.62</td><td>+2.60</td><td>+0.93</td></tr>
+<tr><td>imErr / S0</td><td>+0.68</td><td>+1.33</td><td>+1.89</td><td>+1.12</td><td>+4.59</td><td>+2.90</td><td>+1.32</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>The brightness artifact is gone:</b> the voxels only imErr / S0 excludes are of ordinary brightness (1.07×, against 1.55× for raw imErr). The filters disagree on 13.7% of the brain, against 16.8% for raw imErr.</li>
+<li><b>The disagreeing voxels differ in fit and OEF.</b> imErr / S0-only voxels fit somewhat worse relative to their noise (1.81 σ, kept 1.24) and have low OEF (0.174), with no named problem. Mask-only voxels fit reasonably and have normal OEF (0.238), and are excluded for named reasons (curvature sign, CSF).</li>
+<li><b>So imErr / S0 raises OEF more than the mask in every tissue</b> (brain +1.32 vs +0.93 points): it removes low-OEF voxels the mask keeps.</li>
+<li><b>Beyond the mask</b>, at this cut, it would add 6.4% of the brain (about 44% excluded in total) and 0.6–2.1 points of clean deep WM per validation subject (median 0.9). A cut calibrated at p99 of clean deep WM would be looser.</li>
+<li><b>Open:</b> are those low-OEF voxels bad fits that pull OEF down (then imErr / S0 catches what the mask misses), or real low-OEF tissue that fits slightly worse (then an error filter selects by OEF)? Calibrating imErr / S0 and checking whether it brings ROI fits and voxel medians closer would tell. Both run on the stage 3 fits, no refit.</li>
+</ul>
 </div>
 </section>
 
