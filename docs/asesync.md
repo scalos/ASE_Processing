@@ -203,6 +203,26 @@ aselocal status | refresh | reset | clean
 
 Anything worth keeping goes to the cluster or into a git-tracked folder, not here. (This replaces `testData/`, removed 2026-12-08.)
 
+## Planned: a standalone mirroring tool (not started)
+
+Agreed 2026-12-09, to be done after the `cleanup` branch is merged. The mirroring core moves into its own public repo, as a general one-way placeholder mirror of any Linux host over ssh, so it can also serve the 47T and 94T scanners. ASE_Code then uses it as a dependency.
+
+**What moves and what stays.** About three quarters of `asesync.py` is already generic and moves: placeholders and their attributes, the `.asesync/` bookkeeping, listing and reconciling, `pull`, `free`, `status`, `--prune`/`--exact`, links, globs, the lock, the git-ignore check, the config machinery and `speedtest`. The ASE-specific parts don't move:
+
+- **Shortcuts are dropped** (`latest [tag]`, `--maps`, `--sweep`, `preproc`, `--all`), with the settings that only serve them (`subjects_dir` and bare subject names, `ase_subdir`, `fits_subdir`, `preproc_set`). The usual way of working is to browse the placeholders and pull files by path, which needs none of them. If "newest folder matching a pattern" is ever missed, a generic `--newest` on pulls covers it.
+- **`aselocal` stays in ASE_Code.** Its generic step (clone a subset of a mirror into a disposable working copy) could become a core command; rewriting `ase_config.json`, trimming `datalist_ase` and running pipeline scripts stay here as a thin layer on the package's API.
+
+**Design changes in the new repo:**
+
+- **One config per mirror** instead of one per user. Each mirror holds its own settings (host, remote root, includes), and commands find them by walking up from the path given, as git finds its repo. Several mirrors (this cluster, 47T, 94T) then work side by side with no profile flags. Per-user settings (rsync path, defaults) stay in `~/.config`. A transfer cap belongs to a network and host, so `speedtest --write` writes it into the mirror's config.
+- **Generic defaults.** A public repo carries no lab specifics: no host names, cluster paths or user names in defaults, docs or tests. Each mirror's config supplies them; the ASE settings live in ASE_Code (or its setup notes).
+- **Packaging:** standard library only, as now; installable with `pip`/`pipx` with the commands as entry points, replacing `install.sh`. Commands get a neutral name.
+- **Existing mirrors carry over:** keep the `.asesync/` file formats and the `user.asesync` attribute (or migrate them once), so `mirror/` isn't downloaded again.
+
+**Requirements to state in the new repo:** the remote needs ssh key login, rsync 3.x and GNU `find` (listings use `find -printf`); the local side is macOS (extended attributes, Finder tags, APFS clones). For scanner consoles: keep `include` narrow and a `--bwlimit` cap so listings and pulls don't load the console during acquisitions, and agree on use with whoever runs the scanners. The tool never writes to the remote.
+
+**Follow-up in ASE_Code once it exists:** depend on the package, reduce `BashFiles/asesync/` to the `aselocal` layer, move this mirror's settings into its own config, and update `CLAUDE.md` and this page.
+
 ## For Claude
 
 Search tools skip git-ignored files by default, so the mirror doesn't flood searches. Any mirror path can still be opened directly. Before reading a file under `mirror/`, check whether it is a placeholder (0 bytes, `xattr -p user.asesync` succeeds), and if so run `asepull <path>`. Local builds and tests run in the aselocal working copy (`aselocal run ...`), never in `mirror/` or the repo; delete test outputs you made, and keep nothing there.
