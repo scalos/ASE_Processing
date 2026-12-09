@@ -1485,19 +1485,16 @@ def cmd_speedtest(m: Mirror, a) -> int:
                 last = st
 
     if last["verdict"] == "ok":
-        cap, why = None, f"no throttle up to {rates[-1]:g} MiB/s: no cap needed"
-    elif last["verdict"] == "limited" and best is None:
-        cap, why = None, (f"the connection carries about {last['tail']:.1f} MiB/s and was not throttled: "
-                          "no cap needed")
-    elif last["verdict"] == "limited":
-        cap, why = None, (f"not throttled; the connection tops out near {last['tail']:.1f} MiB/s: "
-                          "no cap needed")
+        cap, why = None, f"every rate up to {rates[-1]:g} MiB/s held: no cap needed"
     elif best is None:
-        print(f"Throttled even at {rates[0]:g} MiB/s: try lower --rates, e.g. '0.25 0.5'.")
-        cool()
+        print(f"Inconclusive: even {rates[0]:g} MiB/s was not held ({last['tail']:.2f} MiB/s at the end, "
+              f"{last['verdict']}); config left as is. Try lower --rates, e.g. '0.25 0.5', or another time.")
+        if last["verdict"] == "throttled":
+            cool()
         return 1
     else:
-        cap, why = best, f"throttled above {best:g} MiB/s: cap at {best:g} MiB/s"
+        what = "throttled" if last["verdict"] == "throttled" else f"not held (reached {last['tail']:.2f})"
+        cap, why = best, f"{best:g} MiB/s held, {last['rate']:g} MiB/s {what}: cap at {best:g} MiB/s"
     new = with_bwlimit(cfg["rsync_extra"], cap)
     print(f"Result: {why}. rsync_extra={new}")
     if a.write:
@@ -1556,7 +1553,7 @@ def main(argv: list[str]) -> int:
                                    "rates. Some networks throttle a fast transfer to a crawl after a burst; "
                                    "a cap just under the throttle (rsync_extra=--bwlimit=...) keeps pulls "
                                    "steady. Run it on each new network; --write sets the result.")
-    s.add_argument("--rates", default="1 2 4 8 16 32", help="MiB/s to try, rising (default: '1 2 4 8 16 32')")
+    s.add_argument("--rates", default="0.5 1 2 4 8 16 32", help="MiB/s to try, rising (default: '0.5 1 2 4 8 16 32')")
     s.add_argument("--seconds", type=float, default=30, help="seconds at each rate (default 30)")
     s.add_argument("--cooldown", type=float, default=150,
                    help="seconds to wait after a throttle before going on (default 150)")
