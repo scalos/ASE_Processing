@@ -58,7 +58,8 @@ class Base(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def config(self, **extra):
-        opts = dict(host="fakehost", remote_root=self.remote, local_root=self.local,
+        opts = dict(A.DEFAULTS)                          # every setting, as install.sh writes it
+        opts.update(host="fakehost", remote_root=self.remote, local_root=self.local,
                     ssh_cmd=self.ssh, rsync=RSYNC, remote_rsync=RSYNC, remote_find=GFIND,
                     include="", subjects_dir="")
         opts.update(extra)
@@ -641,6 +642,38 @@ LOCALSCRIPT = os.path.join(CODE, "aselocal.py")
 
 
 @unittest.skipUnless(GFIND and RSYNC, "needs GNU find (gfind) and rsync 3.x")
+class TestConfig(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.cfg = os.path.join(self.tmp, "sub", "config")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def keys(self):
+        with open(self.cfg) as f:
+            return [l.split("=")[0].strip() for l in f if "=" in l and not l.lstrip().startswith("#")]
+
+    def test_new_config_has_every_setting(self):
+        A.update_config(self.cfg, "/m")
+        self.assertEqual(sorted(self.keys()), sorted(A.DEFAULTS))
+        self.assertIn("local_root=/m ", open(self.cfg).read())
+
+    def test_existing_config_keeps_values_and_gains_missing(self):
+        os.makedirs(os.path.dirname(self.cfg))
+        with open(self.cfg, "w") as f:
+            f.write("host=other   # mine\nlocal_root=/mine\n# rsync_extra=--bwlimit=1m\n")
+        added = A.update_config(self.cfg, "/m")
+        self.assertNotIn("host", added)
+        self.assertIn("rsync_extra", added)
+        txt = open(self.cfg).read()
+        self.assertIn("host=other   # mine", txt)
+        self.assertIn("local_root=/mine", txt)
+        self.assertNotIn("# rsync_extra", txt)                 # replaced in place, not duplicated
+        self.assertEqual(sorted(self.keys()), sorted(A.DEFAULTS))
+        self.assertEqual(A.update_config(self.cfg, "/m"), [])  # a second run changes nothing
+
+
 class TestLocal(Base):
     """aselocal: the test subject is downloaded into the mirror, and the working copy is rebuilt from it
     with clones; runs write only to the working copy."""

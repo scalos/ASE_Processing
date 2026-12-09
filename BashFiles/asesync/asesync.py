@@ -46,27 +46,39 @@ GRAY_TAG = plistlib.dumps(["Gray\n1"], fmt=plistlib.FMT_BINARY)
 DEFAULT_SPEED = 10e6        # bytes/s, used until a pull has been measured
 RUN_RE = re.compile(r"^(\d{8}_\d{6})(?:_(.+))?$")   # fits/<timestamp>[_<tag>]
 
-DEFAULTS = {
-    "host": "guasha",
-    "remote_root": "/autofs/space/guasha_004/users/crbc/yen",
-    "include": "ase o2co2_ase",    # top-level folders of remote_root to mirror; empty: all of it
-    "subjects_dir": "ase",         # where subject folders live; also the folder a bare path is read in
-    "remote_aliases": "",          # other spellings of remote_root accepted in pasted cluster paths
-    "local_root": "",
-    "ssh_cmd": "ssh",
-    "rsync": "",                   # empty: Homebrew rsync, then rsync on PATH (must be 3.x)
-    "rsync_extra": "",             # extra rsync options, e.g. --bwlimit=20m
-    "remote_rsync": "rsync",
-    "remote_find": "find",         # must be GNU find (-printf)
-    "auto_pull_types": "json csv tsv txt 1D png log md mat",
-    "auto_pull_max_mb": "5",
-    "preproc_set": "ase_base_al.nii.gz anat_fs_brain.nii.gz ase_brain_mask.nii.gz motion_report.png",
-    "ase_subdir": "session_ase",
-    "fits_subdir": "fits",
-    "local_work_root": "~/ase_local",    # aselocal: disposable working copy of the test subjects
-    "local_subjects": "bch046_250816",   # aselocal: test subjects (space-separated)
-    "local_skip": "session_ase/fits",    # aselocal: subject subfolders not copied
-}
+# Every setting, its default and its comment: the one list. install.sh (through `asesync.py config`)
+# writes all of them into the user's config, so the config shows and sets every value in one place.
+SETTINGS = [
+    ("Cluster", [
+        ("host", "guasha", "ssh alias from ~/.ssh/config"),
+        ("remote_root", "/autofs/space/guasha_004/users/crbc/yen", "cluster data root"),
+        ("include", "ase o2co2_ase", "folders of remote_root to mirror (ase links into o2co2_ase); empty: all"),
+        ("subjects_dir", "ase", "subject folders; a bare path like bch046 means ase/bch046"),
+        ("remote_aliases", "", "other spellings of remote_root accepted in pasted paths"),
+        ("ase_subdir", "session_ase", "a subject's ASE session folder"),
+        ("fits_subdir", "fits", "fit runs inside ase_subdir"),
+    ]),
+    ("Mirror", [
+        ("local_root", "", "the mirror; must be git-ignored (install.sh sets <repo>/mirror)"),
+        ("auto_pull_types", "json csv tsv txt 1D png log md mat", "downloaded by asesync when under the cap"),
+        ("auto_pull_max_mb", "5", "size cap for auto_pull_types"),
+        ("preproc_set", "ase_base_al.nii.gz anat_fs_brain.nii.gz ase_brain_mask.nii.gz motion_report.png",
+         "files of asepull <subject> preproc"),
+    ]),
+    ("Transfer", [
+        ("ssh_cmd", "ssh", "ssh command"),
+        ("rsync", "", "empty: Homebrew rsync, then rsync on PATH (must be 3.x)"),
+        ("rsync_extra", "", "extra rsync options, e.g. --bwlimit=20m"),
+        ("remote_rsync", "rsync", "rsync on the cluster"),
+        ("remote_find", "find", "find on the cluster; must be GNU find (-printf)"),
+    ]),
+    ("aselocal: disposable working copy of test subjects (docs/asesync.md, Local working copy)", [
+        ("local_work_root", "~/ase_local", "outside the mirror and any git repo; ASE_LOCAL overrides"),
+        ("local_subjects", "bch046_250816", "test subjects (space-separated)"),
+        ("local_skip", "session_ase/fits", "subject subfolders not copied"),
+    ]),
+]
+DEFAULTS = {k: v for _, items in SETTINGS for k, v, _ in items}
 
 
 class AseError(Exception):
@@ -250,7 +262,7 @@ def load_config() -> dict:
     path = config_path()
     if not os.path.exists(path):
         raise AseError(f"no config at {path}: run BashFiles/asesync/install.sh, or see docs/asesync.md")
-    cfg = dict(DEFAULTS)
+    cfg, seen = dict(DEFAULTS), set()
     with open(path) as f:
         for n, line in enumerate(f, 1):
             line = re.sub(r"(^|\s)#.*$", "", line).strip()
@@ -262,11 +274,67 @@ def load_config() -> dict:
             if k not in DEFAULTS:
                 raise AseError(f"{path}:{n}: unknown setting '{k}' (known: {', '.join(DEFAULTS)})")
             cfg[k] = v
+            seen.add(k)
+    missing = [k for k in DEFAULTS if k not in seen]
+    if missing:
+        print(f"asesync: {path} lacks {', '.join(missing)} (defaults used): run BashFiles/asesync/install.sh "
+              "to add them", file=sys.stderr)
     if not cfg["local_root"]:
         raise AseError(f"{path}: local_root is not set")
     cfg["local_root"] = os.path.realpath(os.path.expanduser(cfg["local_root"]))
     cfg["remote_root"] = cfg["remote_root"].rstrip("/") or "/"
     return cfg
+
+
+def config_line(k: str, v: str, note: str) -> str:
+    return f"{k}={v}".ljust(54) + f" # {note}\n"
+
+
+def update_config(path: str, local_root: str) -> list[str]:
+    """Write the config with every setting, or add the settings an existing one lacks: a commented-out
+    line (# key=...) is replaced in place, the rest are appended under their section. Values already
+    set are kept. Returns the keys added."""
+    defaults = dict(DEFAULTS, local_root=local_root)
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        out = ["# asesync settings (docs/asesync.md). Lines are key=value; # starts a comment.\n",
+               "# Every setting is listed; BashFiles/asesync/install.sh adds any a newer version brings.\n"]
+        for title, items in SETTINGS:
+            out.append(f"\n# {title}\n")
+            out += [config_line(k, defaults[k], note) for k, _, note in items]
+        with open(path, "w") as f:
+            f.writelines(out)
+        return list(DEFAULTS)
+    with open(path) as f:
+        lines = f.readlines()
+    seen = set()
+    for line in lines:
+        m = re.match(r"\s*([A-Za-z_]\w*)\s*=", line)
+        if m:
+            seen.add(m.group(1))
+    added = []
+    for title, items in SETTINGS:
+        appended = []
+        for k, _, note in items:
+            if k in seen:
+                continue
+            new = config_line(k, defaults[k], note)
+            idx = next((i for i, l in enumerate(lines) if re.match(rf"\s*#\s*{k}\s*=", l)), None)
+            if idx is None:
+                appended.append(new)
+            else:
+                lines[idx] = new
+            added.append(k)
+        if appended:
+            if lines and not lines[-1].endswith("\n"):
+                lines[-1] += "\n"
+            lines += [f"\n# {title}\n"] + appended
+    if added:
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            f.writelines(lines)
+        os.replace(tmp, path)
+    return added
 
 
 def find_rsync(cfg: dict) -> str:
@@ -1334,7 +1402,20 @@ def main(argv: list[str]) -> int:
     s = sub.add_parser("free", prog="asefree", help="turn downloaded files back into placeholders")
     s.add_argument("paths", nargs="+")
     s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("config", help="write the config, or add the settings it lacks (install.sh runs this)")
+    s.add_argument("--local-root", required=True, help="mirror location written for a new config")
     a = p.parse_args(argv)
+    if a.cmd == "config":
+        path = config_path()
+        existed = os.path.exists(path)
+        added = update_config(path, os.path.expanduser(a.local_root))
+        if not existed:
+            print(f"Wrote {path} (every setting, defaults)")
+        elif added:
+            print(f"Added to {path}: {', '.join(added)} (defaults; change them there)")
+        else:
+            print(f"Config has every setting, left as is: {path}")
+        return 0
     try:
         cfg = load_config()
         m = Mirror(cfg, dry=getattr(a, "dry_run", False))

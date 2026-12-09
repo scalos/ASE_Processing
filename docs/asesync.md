@@ -120,7 +120,7 @@ asefree --dry-run 'bch*/session_ase/fits/*_sw-*'
 
 ## Settings
 
-`~/.config/asesync/config`, written by the installer; lines are `key=value`.
+`~/.config/asesync/config`; lines are `key=value`. It lists every setting with its value, so it is the one place to see and change them. `install.sh` writes it with all the defaults; run on an existing config, it keeps your values and adds any setting the config lacks (a commented-out `# key=...` line becomes the setting in place), so re-run it after an update. The list and defaults live in `SETTINGS` in `asesync.py`. A config that lacks a setting still works (the default is used) but every command says which are missing.
 
 | key | default | meaning |
 | --- | --- | --- |
@@ -138,6 +138,9 @@ asefree --dry-run 'bch*/session_ase/fits/*_sw-*'
 | `rsync` | first rsync 3.x found | local rsync |
 | `rsync_extra` | | extra rsync options, e.g. `--bwlimit=20m` |
 | `remote_rsync`, `remote_find` | `rsync`, `find` | cluster programs (`find` must be GNU find) |
+| `local_work_root` | `~/ase_local` | aselocal working copy; outside the mirror and any git repo (`ASE_LOCAL` overrides) |
+| `local_subjects` | `bch046_250816` | aselocal test subjects (space-separated) |
+| `local_skip` | `session_ase/fits` | subject subfolders aselocal does not copy |
 
 Login to guasha uses your ssh key, with no Duo or password prompt. If that changes, ssh connection sharing lets one login cover every command for a few hours:
 
@@ -184,7 +187,7 @@ aselocal status | refresh | reset | clean
 - **The working copy** (`local_work_root`, default `~/ase_local`; `ASE_LOCAL` overrides) has the cluster's layout and is rebuilt from the mirror for each run with APFS clones: as fast as links and no extra disk space, but a write changes only the clone, never the mirror. So each run starts clean and the previous run's outputs are discarded; nothing there is kept. Its `datalist_ase` lists only the test subjects.
 - **Pipeline settings:** scripts get `--config <root>/ase_config.local.json`, which is `BashFiles/ase_config.json` with the cluster root replaced by the working copy's root (`allSubjDir`, `segLUTs`). Pass your own `--config` to override.
 - **Safety:** the working copy must be outside the mirror and outside any git repo, and `aselocal` only deletes a folder it made (marked by its `.aselocal` file). It is outside Dropbox by default, so sync can't interfere with runs.
-- **Settings** (asesync config): `local_work_root`, `local_subjects` (space-separated; default `bch046_250816`), `local_skip` (subject subfolders not copied; default `session_ase/fits`).
+- **Settings** (asesync config, see Settings): `local_work_root`, `local_subjects`, `local_skip`.
 - **Example sweeps** `calibration/sweeps/example*-local.json` are the local smoke tests of the sweep machinery.
 
 Anything worth keeping goes to the cluster or into a git-tracked folder, not here. (This replaces `testData/`, removed 2026-12-08.)
