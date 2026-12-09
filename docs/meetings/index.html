@@ -132,7 +132,7 @@ table{font-size:13px}
 </header>
 
 <nav class="scroll" aria-label="Sections">
-<a href="#d1209-decisions">Decisions</a><a href="#d1209-regime">Regime boundaries</a><a href="#d1209-bits">Quality bits</a><a href="#d1209-imerr">Mask vs imErr</a><a href="#d1209-bright">Brightness</a><a href="#d1209-questions">Questions to raise</a><a href="#d1209-next">Next and tooling</a>
+<a href="#d1209-decisions">Decisions</a><a href="#d1209-regime">Regime boundaries</a><a href="#d1209-calib">Calibration</a><a href="#d1209-bits">Quality bits</a><a href="#d1209-imerr">Mask vs imErr</a><a href="#d1209-bright">Brightness</a><a href="#d1209-questions">Questions to raise</a><a href="#d1209-next">Next and tooling</a>
 </nav>
 
 <section class="band panel" id="d1209-decisions">
@@ -184,7 +184,56 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band panel" id="d1209-bits">
+<section class="band panel" id="d1209-calib">
+<div class="wrap">
+<h2>How the thresholds were calibrated: two groups of healthy subjects, a pooled p99, checked by leaving one out</h2>
+<p class="meta" style="margin-bottom:14px">Stage 3 at 8 ms (sweep <code>s3-quality-w8</code>, run 12/7), noDB and dB fits. Split <code>calibration/s3-split.tsv</code> (made 12/4, mdh186 moved out 12/7); computed by <code>Scripts/calibrateQuality.m</code>; output <code>sweeps/s3-quality-w8/calibration/20261207_vein_no186</code> (summary.txt, thresholds.csv, flagRates.csv).</p>
+<div class="two">
+<div>
+<h3>The groups</h3>
+<ul>
+<li><b>Only healthy subjects set thresholds:</b> the 19 controls and mdt subjects of the cohort. The other 4 (AD mdh199, ipv mdh206 and mdh209, covid bch001) are reported but never used.</li>
+<li><b>Split rule, balanced by group, site and age:</b> the healthy subjects are divided into four strata (ctrl-bch, ctrl-mdh, mdt-bch, mdt-mdh). Within each, subjects are sorted by age and alternately assigned to calibration and validation. The starting role switches after each stratum with an odd count.</li>
+<li><b>mdh186 moved out of validation on 12/7:</b> it was acquired with another protocol (TE 93.2 / 125.2 ms instead of 61.2 / 93.2, 10 z-shim frames instead of 8). The thresholds didn't change; it is in neither group.</li>
+</ul>
+<div class="tbl"><table>
+<thead><tr><th>Group</th><th>Subjects</th><th>ctrl / mdt</th><th>bch / mdh</th><th>Age</th></tr></thead>
+<tbody>
+<tr><td>Calibration (10): sets the thresholds</td><td>bch006, bch015, bch018, bch040, bch044, bch045, mdh196, mdh197, mdh200, mdh202</td><td>6 / 4</td><td>6 / 4</td><td>20–80, mean 49</td></tr>
+<tr><td>Validation (8): checks them</td><td>bch014, bch017, bch019, bch039, bch046, bch048, mdh198, mdh205</td><td>4 / 4</td><td>6 / 2</td><td>20–69, mean 42</td></tr>
+<tr><td>Not used for thresholds (5)</td><td>mdh186 (protocol), mdh199 (AD), mdh206, mdh209 (ipv), bch001 (covid)</td><td></td><td></td><td></td></tr>
+</tbody></table></div>
+</div>
+<div>
+<h3>How a threshold is computed</h3>
+<ol>
+<li><b>Reference tissue: clean deep WM.</b> Cerebral WM with occupancy ≥ 0.9 on the ASE grid, eroded by a 3 × 3 × 3 cube, with no CSF: tissue whose voxels should be kept.</li>
+<li><b>Pooled p99.</b> Each criterion's statistic is taken in the clean deep WM of all 10 calibration subjects, pooled into one set of voxels (p1 for SNR, where low values are bad). The threshold is its 99th percentile, so each criterion alone excludes about 1% of the calibration subjects' clean WM. Production uses the dB fit's values.</li>
+<li><b>Leave-one-subject-out check.</b> The pooled p99 is recomputed 10 times, each time leaving one calibration subject out. The range shows whether any one subject drives the threshold. This is a check only; it doesn't set the value. Each subject's own p99 is listed too, to show the spread between subjects.</li>
+<li><b>Validation.</b> The thresholds are applied to the 8 validation subjects. Target: every validation subject loses under 10% of its clean deep WM to all bits combined. Met with the dB fit: median 6.1%, maximum 9.3%. With noDB: median 5.1%, maximum 10.5% (bch019).</li>
+<li><b>p95 for comparison.</b> Computed alongside but rejected: median 13.4%, with 6 of 8 validation subjects over 10%.</li>
+</ol>
+</div>
+</div>
+<h3>Thresholds and their stability (dB fit, calibration group)</h3>
+<div class="tbl"><table>
+<thead><tr><th>Criterion</th><th>Pooled p99</th><th>Each subject's p99: min / median / max</th><th>Leave-one-out range</th><th>Used</th></tr></thead>
+<tbody>
+<tr><td>vcbvZ (bit 2)</td><td>10.75</td><td>5.52 / 10.3 / 13.8</td><td>10.34–11.17</td><td>Calibrated</td></tr>
+<tr><td>vein, × median tissue vCBV (bit 5)</td><td>4.53</td><td>1.65 / 3.45 / 7.22</td><td>3.66–4.89</td><td>Calibrated</td></tr>
+<tr><td>zshimEcho, µT/m (bit 7)</td><td>9.05</td><td>5.55 / 8.45 / 77.1</td><td>8.57–9.48</td><td>Calibrated</td></tr>
+<tr><td>quadSign, k / SE(k) (bit 1)</td><td>0.87</td><td>−0.37 / 0.50 / 2.96</td><td>0.63–0.97</td><td>Default 2 kept (a significance level)</td></tr>
+<tr><td>zshimFrac (bit 8)</td><td>0.12</td><td>0 / 0.04 / 0.75</td><td>0.02–0.29</td><td>Default 0.3 kept (unstable)</td></tr>
+<tr><td>lowSNR, p1 (bit 3)</td><td>33.1</td><td>23.4 / 43.9 / 60.1</td><td>31.3–39.5</td><td>Default 10 kept (an SNR floor)</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>Pooling makes the thresholds robust even though subjects differ.</b> One calibration subject's own zshimEcho p99 is 77 µT/m, yet leaving any one subject out moves the pooled value by only about 5%. vcbvZ moves by at most 4%, vein by −19% / +8%.</li>
+<li><b>The kept defaults are looser than their clean-WM p99:</b> quadSign 2 vs 0.87, zshimFrac 0.3 vs 0.12, SNR floor 10 vs 33. Each removes ≤ 1.1% of clean deep WM.</li>
+</ul>
+</div>
+</section>
+
+<section class="band" id="d1209-bits">
 <div class="wrap">
 <h2>The quality bits: what each one tests, where its threshold comes from, and what it removes</h2>
 <p class="meta" style="margin-bottom:14px">Production settings (<code>ase_config.json</code>, decided 12/7). A voxel is excluded when any enabled bit is set. Flag rates: stage 3 at 8 ms, dB fit, median over the 8 validation subjects, % of each tissue; one voxel can carry several bits.</p>
@@ -237,7 +286,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band" id="d1209-imerr">
+<section class="band panel" id="d1209-imerr">
 <div class="wrap">
 <h2>Mask vs imErr &lt; 30: the same budget, mostly the same voxels, for different reasons</h2>
 <p class="meta" style="margin-bottom:14px">Run 12/8 on the stage 3 fits (dB, 8 ms): production mask vs An Lab's filter, voxel by voxel, 18 calibration and validation subjects (mdh186 left out). <code>Scripts/compareMaskImErr.m</code>, output <code>sweeps/s3-quality-w8/calibration/20261207_vein_no186/imErrCompare</code>.</p>
@@ -317,7 +366,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band panel" id="d1209-bright">
+<section class="band" id="d1209-bright">
 <div class="wrap">
 <h2>imErr's cut-off follows brightness; normalized by the signal, it matches the mask</h2>
 <div class="two">
@@ -338,7 +387,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band" id="d1209-questions">
+<section class="band panel" id="d1209-questions">
 <div class="wrap">
 <h2>Four questions to raise</h2>
 <ol class="qs">
@@ -350,7 +399,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band panel" id="d1209-next">
+<section class="band" id="d1209-next">
 <div class="wrap two">
 <div>
 <h2>Next</h2>
