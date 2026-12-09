@@ -111,7 +111,7 @@ table{font-size:13px}
 <div class="wrap">
 <h1>Defaults set; the regime boundaries and the error filter to decide</h1>
 <p class="lede">Since 12/4, every calibration stage up to the quality mask is decided. The anchor window is back at 8 ms, per-echo z-shim correction and the quality mask are on, and the thresholds are calibrated. Two things are open. First, the regime boundaries: the start of the long regime (U) moves OEF by about 0.2 points per ms, and the current t_crit rule ties U to StO2_max. Second, how our quality mask compares with An Lab's <code>imErr &lt; 30</code>. Both exclude about 38% of the brain and mostly agree on which voxels, but imErr's cut-off follows signal brightness. Normalized by the signal, it agrees with the mask decile for decile.</p>
-<div class="meta">ASE calibration sweeps, o2co2 ASE cohort (23 subjects) · changes and decisions 12/4–12/8 · branches <code>regime-edges</code>, <code>mask-vs-imerr</code></div>
+<div class="meta">ASE calibration sweeps, o2co2 ASE cohort (23 subjects) · changes and decisions 12/4–12/8 · merged to main 12/8 (PR #26)</div>
 
 <div class="route" aria-label="Calibration stages">
 <div class="st"><i class="dot"></i><div class="tag">Decided 12/3</div><b>1 · Motion handling</b><span>Correct all, exclude nothing</span></div>
@@ -355,18 +355,20 @@ table{font-size:13px}
 <div>
 <h2>Next</h2>
 <ul>
-<li>Set the boundary default and merge <code>regime-edges</code>, then <code>mask-vs-imerr</code>.</li>
+<li>Set the boundary default: a config and docs change on <code>regime-edges</code> (the sweep work is already on main, PR #26).</li>
 <li>If wanted: calibrate an imErr / S0 bit (stage 3 fits are kept; no refit).</li>
-<li>Refit the cohort at the final defaults.</li>
+<li>Refit the cohort at the final defaults. It waits only on the boundary decision, and on the imErr / S0 bit if we add one.</li>
 <li>Prune old sweep image sets; retire the MATLAB viewer once FSLeyes has seen more use.</li>
 </ul>
 </div>
 <div>
 <h3>Tooling since 12/4</h3>
 <ul>
-<li><b>FSLeyes viewer</b> (PR #24): each voxel's or region's ASE curve with its fit next to the maps; file descriptions and provenance; presets, including one that decodes the quality bits per voxel.</li>
+<li><b>FSLeyes viewer</b> (PR #24, fix #25): each voxel's or region's ASE curve with its fit next to the maps; file descriptions and provenance; presets, including one that decodes the quality bits per voxel. A fit opened before all its files are downloaded no longer reloads endlessly.</li>
 <li><b>Provenance</b> checks work in the local mirror; fit outputs are compressed.</li>
 <li><b>Regime edges</b> can be set directly (<code>tauRegimeEdges</code>); the fit records the edges it used.</li>
+<li><b>Local test runs</b> (in progress, branch <code>cleanup</code>): one test subject (bch046) kept on the laptop, matched to the cluster, so builds are tested locally; real runs and analysis stay on the cluster. Replaces the old local test folder.</li>
+<li><b>Transfers from the cluster</b>: the hospital Wi-Fi throttles transfers into Martinos to about 80 kB/s after a burst; capped transfers (about 1 MB/s) run steadily for about an hour. Copying data to the laptop is slow there; the cluster itself is unaffected.</li>
 </ul>
 <footer>Sources: docs/decisions.md, docs/calibration-sweep-plan.md, docs/calibration-metrics.md; figures in docs/figures/regime and docs/figures/quality.</footer>
 </div>
