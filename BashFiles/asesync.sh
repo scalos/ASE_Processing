@@ -25,7 +25,7 @@ case "$(basename "$0")" in
 	asestatus) cmd=status ;;
 	asefree)   cmd=free ;;
 	*)         cmd=sync
-	           case "$1" in sync|pull|status|free) cmd=$1; shift ;; esac ;;
+	           case "$1" in sync|pull|status|free|speedtest) cmd=$1; shift ;; esac ;;
 esac
 
 exec python3 "$scriptDir/asesync/asesync.py" "$cmd" "$@"

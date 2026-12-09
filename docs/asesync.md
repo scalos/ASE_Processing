@@ -142,6 +142,17 @@ asefree --dry-run 'bch*/session_ase/fits/*_sw-*'
 | `local_subjects` | `bch046_250816` | aselocal test subjects (space-separated) |
 | `local_skip` | `session_ase/fits` | subject subfolders aselocal does not copy |
 
+### Throttled networks: `asesync speedtest`
+
+Some networks throttle a fast transfer into Martinos: on the MGB Wi-Fi (2026-12-09), a download at several MB/s ran for about 40 MB, then all traffic between the laptop and every Martinos host (guasha, mlsc) fell to about 80 kB/s, uploads included, while the internet stayed fast. The throttle released after about 2 minutes of quiet. A transfer capped at 1 MiB/s (`rsync_extra=--bwlimit=1m`) ran steadily, about 12 times faster than uncapped.
+
+```bash
+asesync speedtest            # find the highest rate that is not throttled (a few minutes)
+asesync speedtest --write    # and put it in the config (rsync_extra=--bwlimit=...)
+```
+
+Run it on each new network (a cable, home VPN, another Wi-Fi). It pulls zeros over ssh (nothing is written) at 1, 2, 4, 8, 16, 32 MiB/s, 30 s each, and stops at the first rate that collapses (throttled: under 30% of the target at the end of the step) or that the connection can't reach (limited). After a throttle it waits 150 s, tries the midpoint between the last good rate and the throttled one, and waits again before finishing, so the next pull starts unthrottled. The result: a cap at the highest good rate, or no cap if nothing throttled (with `--write`, any `--bwlimit` is then removed). `--rates`, `--seconds` and `--cooldown` change the protocol. It takes the mirror lock, so it refuses to run while a pull is running (the pull would skew the numbers).
+
 Login to guasha uses your ssh key, with no Duo or password prompt. If that changes, ssh connection sharing lets one login cover every command for a few hours:
 
 ```

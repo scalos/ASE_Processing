@@ -7,6 +7,7 @@ Commands (run through BashFiles/asesync.sh, installed as asesync, asepull, asest
   pull   <path or glob>... | shortcuts   download files or folders
   status [path] [--stale] [--list KIND]  what is placeholder, downloaded, stale, orphaned
   free   <path>... [--dry-run]           turn downloaded files back into placeholders
+  speedtest [--write]                    find the highest transfer rate the network allows unthrottled
 
 Every cluster file has a local copy under the same relative path: a 0-byte placeholder (gray
 Finder tag, extended attribute user.asesync = "<size>\t<mtime>", the cluster's modification time)
@@ -1365,6 +1366,153 @@ def cmd_free(m: Mirror, a) -> int:
     return 1 if (edited or orphan) else 0
 
 
+# ---------------------------------------------------------------- speedtest
+
+MIB = 1024 * 1024          # rsync's --bwlimit=<n>m is MiB/s
+
+
+def set_config_value(path: str, key: str, value: str) -> None:
+    """Set one setting in the config file, keeping its line's comment (appended if absent)."""
+    with open(path) as f:
+        lines = f.readlines()
+    for i, line in enumerate(lines):
+        m = re.match(rf"(\s*{key}\s*=)([^#\n]*?)(\s*#.*)?$", line.rstrip("\n"))
+        if m:
+            note = (m.group(3) or "").strip()
+            lines[i] = (f"{key}={value}".ljust(54) + f" {note}\n") if note else f"{key}={value}\n"
+            break
+    else:
+        lines.append(f"{key}={value}\n")
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.writelines(lines)
+    os.replace(tmp, path)
+
+
+def with_bwlimit(extra: str, rate: float | None) -> str:
+    """rsync_extra with its --bwlimit replaced by rate (MiB/s), or removed (None)."""
+    opts = [o for o in shlex.split(extra) if not o.startswith("--bwlimit")]
+    if rate:
+        opts.append(f"--bwlimit={rate:g}m")
+    return " ".join(shlex.quote(o) for o in opts)
+
+
+def speed_step(cfg: dict, rate: float, seconds: float) -> dict:
+    """Pull zeros from the cluster over ssh for `seconds`, paced to `rate` MiB/s (reading slower than
+    the sender makes TCP slow it down, as rsync --bwlimit does). The ssh login is not timed. Returns
+    the rate reached over the whole step and over its last third, where a throttle shows."""
+    import select
+    target = rate * MIB
+    ssh = shlex.split(cfg["ssh_cmd"])
+    if os.path.basename(ssh[0]) == "ssh":
+        ssh = ssh + ["-o", "Compression=no", "-o", "BatchMode=yes"]
+    n = int(target * seconds * 1.5) + MIB
+    p = subprocess.Popen(ssh + [cfg["host"], f"head -c {n} /dev/zero"], stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, bufsize=0)
+    fd = p.stdout.fileno()
+    try:
+        r, _, _ = select.select([fd], [], [], 60)
+        first = os.read(fd, 65536) if r else b""
+        if not first:
+            raise AseError(f"no data from {cfg['host']} within 60 s (ssh login or network)")
+        t0, got, marks = time.time(), len(first), []
+        tail_from, tail_got = t0 + seconds * 2 / 3, None
+        while True:
+            now = time.time()
+            if now >= t0 + seconds:
+                break
+            if tail_got is None and now >= tail_from:
+                tail_got = (now, got)
+            ahead = got - target * (now - t0)
+            if ahead > 0:
+                time.sleep(min(ahead / target, 0.05))
+                continue
+            r, _, _ = select.select([fd], [], [], 0.5)
+            if r:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                got += len(chunk)
+        end = time.time()
+    finally:
+        p.kill()
+        p.wait()
+    if tail_got is None:
+        tail_got = (t0, 0)
+    tail = (got - tail_got[1]) / max(end - tail_got[0], 1e-3) / MIB
+    return {"rate": rate, "overall": got / max(end - t0, 1e-3) / MIB, "tail": tail, "mb": got / MIB}
+
+
+def verdict(step: dict) -> str:
+    """ok: the rate was held; throttled: it collapsed (< 30% of the target at the end);
+    limited: steady below the target, so the connection itself is the limit."""
+    if step["tail"] >= 0.8 * step["rate"]:
+        return "ok"
+    return "throttled" if step["tail"] < 0.3 * step["rate"] else "limited"
+
+
+def cmd_speedtest(m: Mirror, a) -> int:
+    cfg = m.cfg
+    rates = sorted(float(x) for x in a.rates.split())
+    print(f"Speed test to {cfg['host']}: {a.seconds:g} s at each rate ({', '.join(f'{r:g}' for r in rates)} MiB/s), "
+          "stopping at the first that is throttled or limited.")
+
+    def run(rate: float) -> dict:
+        st = speed_step(cfg, rate, a.seconds)
+        st["verdict"] = verdict(st)
+        print(f"  {rate:5g} MiB/s: {st['overall']:6.2f} MiB/s overall, {st['tail']:6.2f} at the end "
+              f"({st['mb']:.0f} MiB)  {st['verdict']}", flush=True)
+        return st
+
+    def cool() -> None:
+        print(f"  throttled: waiting {a.cooldown:g} s for the throttle to release", flush=True)
+        time.sleep(a.cooldown)
+
+    best, last = None, None
+    for r in rates:
+        last = run(r)
+        if last["verdict"] != "ok":
+            break
+        best = r
+    if last["verdict"] == "throttled" and best is not None:
+        mid = round((best + last["rate"]) / 2, 1)
+        if best < mid < last["rate"]:
+            cool()
+            st = run(mid)
+            if st["verdict"] == "ok":
+                best = mid
+            elif st["verdict"] == "throttled":
+                last = st
+
+    if last["verdict"] == "ok":
+        cap, why = None, f"no throttle up to {rates[-1]:g} MiB/s: no cap needed"
+    elif last["verdict"] == "limited" and best is None:
+        cap, why = None, (f"the connection carries about {last['tail']:.1f} MiB/s and was not throttled: "
+                          "no cap needed")
+    elif last["verdict"] == "limited":
+        cap, why = None, (f"not throttled; the connection tops out near {last['tail']:.1f} MiB/s: "
+                          "no cap needed")
+    elif best is None:
+        print(f"Throttled even at {rates[0]:g} MiB/s: try lower --rates, e.g. '0.25 0.5'.")
+        cool()
+        return 1
+    else:
+        cap, why = best, f"throttled above {best:g} MiB/s: cap at {best:g} MiB/s"
+    new = with_bwlimit(cfg["rsync_extra"], cap)
+    print(f"Result: {why}. rsync_extra={new}")
+    if a.write:
+        if new != cfg["rsync_extra"]:
+            set_config_value(config_path(), "rsync_extra", new)
+            print(f"Written to {config_path()}")
+        else:
+            print("The config already has this value.")
+    else:
+        print("Run with --write to put it in the config.")
+    if last["verdict"] == "throttled":
+        cool()
+    return 0
+
+
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(prog="asesync", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1402,6 +1550,17 @@ def main(argv: list[str]) -> int:
     s = sub.add_parser("free", prog="asefree", help="turn downloaded files back into placeholders")
     s.add_argument("paths", nargs="+")
     s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("speedtest", prog="asesync speedtest",
+                       help="find the highest transfer rate the network allows unthrottled",
+                       description="Pull test data (zeros, nothing is written) from the cluster at rising "
+                                   "rates. Some networks throttle a fast transfer to a crawl after a burst; "
+                                   "a cap just under the throttle (rsync_extra=--bwlimit=...) keeps pulls "
+                                   "steady. Run it on each new network; --write sets the result.")
+    s.add_argument("--rates", default="1 2 4 8 16 32", help="MiB/s to try, rising (default: '1 2 4 8 16 32')")
+    s.add_argument("--seconds", type=float, default=30, help="seconds at each rate (default 30)")
+    s.add_argument("--cooldown", type=float, default=150,
+                   help="seconds to wait after a throttle before going on (default 150)")
+    s.add_argument("--write", action="store_true", help="set rsync_extra's --bwlimit in the config")
     s = sub.add_parser("config", help="write the config, or add the settings it lacks (install.sh runs this)")
     s.add_argument("--local-root", required=True, help="mirror location written for a new config")
     a = p.parse_args(argv)
@@ -1420,7 +1579,8 @@ def main(argv: list[str]) -> int:
         cfg = load_config()
         m = Mirror(cfg, dry=getattr(a, "dry_run", False))
         m.open(lock=a.cmd != "status")
-        return {"sync": cmd_sync, "pull": cmd_pull, "status": cmd_status, "free": cmd_free}[a.cmd](m, a)
+        return {"sync": cmd_sync, "pull": cmd_pull, "status": cmd_status, "free": cmd_free,
+                "speedtest": cmd_speedtest}[a.cmd](m, a)
     except AseError as ex:
         print(f"asesync: {ex}", file=sys.stderr)
         return 2

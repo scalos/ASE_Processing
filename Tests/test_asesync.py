@@ -674,6 +674,41 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(A.update_config(self.cfg, "/m"), [])  # a second run changes nothing
 
 
+class TestSpeedtestUnits(unittest.TestCase):
+    def test_verdict(self):
+        self.assertEqual(A.verdict({"rate": 4, "tail": 3.9}), "ok")
+        self.assertEqual(A.verdict({"rate": 4, "tail": 0.08}), "throttled")
+        self.assertEqual(A.verdict({"rate": 4, "tail": 2.5}), "limited")
+
+    def test_with_bwlimit(self):
+        self.assertEqual(A.with_bwlimit("", 2), "--bwlimit=2m")
+        self.assertEqual(A.with_bwlimit("--bwlimit=1m -v", 1.5), "-v --bwlimit=1.5m")
+        self.assertEqual(A.with_bwlimit("--bwlimit=1m", None), "")
+
+    def test_set_config_value_keeps_comment(self):
+        d = tempfile.mkdtemp()
+        try:
+            cfg = os.path.join(d, "config")
+            A.update_config(cfg, "/m")
+            A.set_config_value(cfg, "rsync_extra", "--bwlimit=2m")
+            with open(cfg) as f:
+                txt = f.read()
+            self.assertIn("rsync_extra=--bwlimit=2m", txt)
+            self.assertIn("# extra rsync options", txt)
+            self.assertEqual(txt.count("rsync_extra="), 1)
+        finally:
+            shutil.rmtree(d)
+
+
+class TestSpeedtest(Base):
+    def test_local_link_is_never_throttled(self):
+        r = self.run_cmd("speedtest", "--rates", "1 2", "--seconds", "1.5", "--write")
+        self.assertIn("no cap needed", r.stdout)
+        self.assertRegex(r.stdout, r"2 MiB/s: +[12]\.\d+ MiB/s overall")      # paced, not unlimited
+        with open(self.cfg) as f:
+            self.assertNotIn("--bwlimit", f.read())
+
+
 class TestLocal(Base):
     """aselocal: the test subject is downloaded into the mirror, and the working copy is rebuilt from it
     with clones; runs write only to the working copy."""
