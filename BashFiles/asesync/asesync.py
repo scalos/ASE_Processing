@@ -26,6 +26,7 @@ import ctypes
 import ctypes.util
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import plistlib
@@ -706,11 +707,14 @@ class Mirror:
         return bool(e and s and e[0] == "f" and e[1] == s[0] and isec(e[2]) == isec(s[1]))
 
     def edited(self, rel: str) -> bool:
-        """A downloaded file whose size or time differs from the record: changed locally."""
+        """A downloaded file whose size or time differs from the record: changed locally. A
+        placeholder there is not an edit: the download was lost (Dropbox put the placeholder back)."""
         s = self.state[rel]
         try:
             st = os.lstat(self.path(rel))
         except FileNotFoundError:
+            return False
+        if is_placeholder(self.path(rel)):
             return False
         return st.st_size != s[0] or int(st.st_mtime) != isec(s[1])
 
@@ -739,6 +743,25 @@ class Mirror:
             return DEFAULT_SPEED, False
         return sum(b for b, _ in rows) / max(1e-3, sum(sec for _, sec in rows)), True
 
+    def tmp_dir(self) -> str:
+        """rsync's temp folder: outside the mirror, so a sync client (Dropbox) never sees a file
+        until it is moved into place whole; on the mirror's disk, so that move is a rename.
+        Dropbox uploaded temp files in .asesync/tmp and undid the rename, deleting the download."""
+        if sys.platform == "darwin":
+            base = os.path.expanduser("~/Library/Caches/asesync")
+        else:
+            base = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
+                                "asesync")
+        base = os.environ.get("ASESYNC_TMP") or base
+        tag = hashlib.sha1(os.path.realpath(self.root).encode()).hexdigest()[:12]
+        try:
+            os.makedirs(base, exist_ok=True)
+            if os.stat(base).st_dev == os.stat(self.root).st_dev:
+                return os.path.join(base, tag, "tmp")
+        except OSError:
+            pass
+        return os.path.join(self.meta, "tmp")    # other disk: a copy would not be atomic
+
     def pull(self, rels: list[str], force: bool = False, quiet: bool = False) -> dict:
         """Download files (relative paths of index files) with rsync."""
         res = {"current": 0, "edited": [], "conflicts": [], "done": [], "failed": [], "interrupted": False}
@@ -748,7 +771,7 @@ class Mirror:
             if rel in self.state and os.path.lexists(L):
                 if self.edited(rel):
                     (todo if force else res["edited"]).append(rel)
-                elif self.matches(rel):
+                elif self.matches(rel) and not is_placeholder(L):
                     res["current"] += 1
                 else:
                     todo.append(rel)
@@ -772,7 +795,8 @@ class Mirror:
         if total > free - 200e6:
             raise AseError(f"not enough disk space: {human(total)} needed, {human(free)} free")
 
-        tmp = os.path.join(self.meta, "tmp")
+        shutil.rmtree(os.path.join(self.meta, "tmp"), ignore_errors=True)   # older versions' temp
+        tmp = self.tmp_dir()
         shutil.rmtree(tmp, ignore_errors=True)
         os.makedirs(tmp)
         for rel in todo:

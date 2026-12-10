@@ -170,7 +170,7 @@ These are built in and cannot be configured.
 2. **Your files stay unless you ask.** `asesync` removes only placeholders, links and empty folders it made. Downloaded files gone from the cluster are kept as orphaned. Only `--prune` and `--exact` delete local files, after listing them and asking.
 3. **No overwriting local edits.** A downloaded file whose size or time differs from the record is skipped by `asepull` unless `--force` is given, and refused by `asefree`.
 4. **Git-ignored location required.** If `local_root` is inside a git repo but not ignored, every command stops. The repo ignores `/mirror/`.
-5. **No half files.** rsync writes into `.asesync/tmp` and moves a file into place only when complete. Files are recorded only after they arrive whole.
+5. **No half files.** rsync writes into a temp folder outside the mirror (`~/Library/Caches/asesync/<id>/tmp` on a Mac, `~/.cache/asesync` on Linux; `ASESYNC_TMP` overrides; `.asesync/tmp` only if that is on another disk) and moves a file into place only when complete. The temp folder must not be inside Dropbox: Dropbox uploads the temp file and then undoes rsync's move, so the download vanishes from its path about 30 s later. Files are recorded only after they arrive whole.
 6. **One run at a time.** A lock stops two commands from changing the mirror at once (`asestatus` only reads, so it does not wait).
 
 If the remote root or an included folder is missing (e.g. the file system is not mounted), `asesync` stops without changing anything. If a listing reports errors (e.g. an unreadable folder), nothing is removed in that run.
@@ -221,7 +221,7 @@ Agreed 2026-12-09, to be done after the `cleanup` branch is merged. The mirrorin
   1. *Cap per network.* Caps are stored per network, keyed by the router's address and the interface (the Wi-Fi name needs location permission on recent macOS). On an unknown network, `speedtest` runs before the first large pull (or asks); a known network reuses its cap. `speedtest` can always be rerun by hand.
   2. *Monitor.* Read rsync's progress; a speed under about 30% of the cap for about 30 s counts as a drop. The window matters: runs of small files legitimately go at 40–60% of the cap.
   3. *Confirm.* Stop rsync and send a 2 MB probe. Slow: throttled, so probe every ~45 s until one is fast, then resume. Fast: not the throttle (e.g. an rsync left stalled by a Wi-Fi drop, also seen 2026-12-09), so resume at once.
-  4. *Resume.* Rerun the pull; completed files are recorded and skipped. Keep partial files (`--partial-dir` in `.asesync/tmp`) so a large file continues instead of restarting.
+  4. *Resume.* Rerun the pull; completed files are recorded and skipped. Keep partial files (`--partial-dir` in the temp folder) so a large file continues instead of restarting.
   5. *Limits and log.* Give up after a set number of trips or when no probe succeeds within a maximum wait (e.g. 15 min), saying so; finished files are kept. Log each trip (time, data since the last resume, time to release), which over time shows per network whether the limit counts data or active time. Optionally lower the cap a step if trips recur.
   6. *Scope.* Built into pulls, on by default, with a flag to turn it off.
 - **Existing mirrors carry over:** keep the `.asesync/` file formats and the `user.asesync` attribute (or migrate them once), so `mirror/` isn't downloaded again.

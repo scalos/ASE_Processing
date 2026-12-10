@@ -77,7 +77,7 @@ class Base(unittest.TestCase):
         return p
 
     def run_cmd(self, cmd, *args, rc=0, cwd=None):
-        env = dict(os.environ, ASESYNC_CONFIG=self.cfg)
+        env = dict(os.environ, ASESYNC_CONFIG=self.cfg, ASESYNC_TMP=os.path.join(self.tmp, "cache"))
         r = subprocess.run([sys.executable, SCRIPT, cmd, *args], capture_output=True, text=True,
                            env=env, cwd=cwd or self.tmp)
         if rc is not None:
@@ -294,6 +294,16 @@ class TestPull(Base):
         r = self.run_cmd("status")
         self.assertRegex(r.stdout, r"stale\s+0")
 
+    def test_placeholder_back_at_downloaded_path(self):
+        self.put("S1/m.nii", b"cluster")                  # Dropbox undid a download: the
+        self.run_cmd("pull", "S1/m.nii")                  # record says downloaded, the file
+        mtime = str(os.path.getmtime(self.L("S1/m.nii")))  # is a placeholder again
+        os.unlink(self.L("S1/m.nii"))
+        A.make_placeholder(self.L("S1/m.nii"), 7, mtime)
+        r = self.run_cmd("pull", "S1/m.nii")
+        self.assertNotIn("Changed locally", r.stdout)
+        self.assertDownloaded("S1/m.nii")
+
     def test_local_edit_not_overwritten(self):
         self.put("S1/m.nii", b"cluster")
         self.run_cmd("pull", "S1/m.nii")
@@ -312,7 +322,7 @@ class TestPull(Base):
         self.put("S1/big.nii", os.urandom(3_000_000))
         self.run_cmd("sync")
         self.config(rsync_extra="--bwlimit=200")          # 200 kB/s: ~15 s
-        env = dict(os.environ, ASESYNC_CONFIG=self.cfg)
+        env = dict(os.environ, ASESYNC_CONFIG=self.cfg, ASESYNC_TMP=os.path.join(self.tmp, "cache"))
         p = subprocess.Popen([sys.executable, SCRIPT, "pull", "S1/big.nii"], env=env,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              start_new_session=True)
@@ -325,6 +335,8 @@ class TestPull(Base):
         leftovers = [n for n in os.listdir(self.L("S1")) if n != "big.nii"]
         self.assertEqual(leftovers, [])
         self.assertFalse(os.path.exists(os.path.join(self.local, ".asesync", "tmp")))
+        cache = [f for _, _, fs in os.walk(os.path.join(self.tmp, "cache")) for f in fs]
+        self.assertEqual(cache, [])                       # temp folder outside the mirror, emptied
         self.config()
         self.run_cmd("pull", "S1/big.nii")                # resumes
         self.assertDownloaded("S1/big.nii")
@@ -362,7 +374,7 @@ class TestPull(Base):
         os.makedirs(bindir)
         os.symlink(os.path.join(REPO, "BashFiles", "asesync.sh"), os.path.join(bindir, "asepull"))
         self.put("S1/a.nii", b"a")
-        env = dict(os.environ, ASESYNC_CONFIG=self.cfg)
+        env = dict(os.environ, ASESYNC_CONFIG=self.cfg, ASESYNC_TMP=os.path.join(self.tmp, "cache"))
         r = subprocess.run([os.path.join(bindir, "asepull"), "S1/a.nii"], env=env,
                            capture_output=True, text=True, cwd=self.tmp)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -731,7 +743,7 @@ class TestLocal(Base):
                     'echo changed >> "$root/S1/session_ase/a.nii"\necho "args: $*"\n')
 
     def aselocal(self, *args, rc=0):
-        env = dict(os.environ, ASESYNC_CONFIG=self.cfg)
+        env = dict(os.environ, ASESYNC_CONFIG=self.cfg, ASESYNC_TMP=os.path.join(self.tmp, "cache"))
         env.pop("ASE_LOCAL", None)
         r = subprocess.run([sys.executable, LOCALSCRIPT, *args], capture_output=True, text=True,
                            env=env, cwd=self.tmp)
