@@ -71,8 +71,9 @@ class TestGUIGroup(unittest.TestCase):
             bg = os.path.join(tmp, "brain.nii.gz")
             nib.save(nib.Nifti1Image(np.random.rand(*test_regions.GSHAPE).astype(np.float32), test_regions.GAFF), bg)
             g = test_regions.make_group(tmp, background=bg)
-            nib.save(nib.Nifti1Image(np.full(test_regions.GSHAPE, 0.01, np.float32), test_regions.GAFF),
-                     os.path.join(g, "painted_OEF_age_p.nii.gz"))
+            pv = np.full(test_regions.GSHAPE, 0.01, np.float32)
+            pv[0, 0, 0] = np.nan                                         # outside the painted regions
+            nib.save(nib.Nifti1Image(pv, test_regions.GAFF), os.path.join(g, "painted_OEF_age_p.nii.gz"))
             s, run, pref, data, aff = test_core.make_session(os.path.join(tmp, "s"))
             here = os.path.dirname(os.path.abspath(__file__))
             out = os.path.join(os.environ.get("ASE_GUI_OUT") or tmp, "res_group.json")
@@ -90,6 +91,7 @@ class TestGUIGroup(unittest.TestCase):
             self.assertEqual(r["visible"], ["brain", "painted_OEF_age_t"])
             self.assertEqual(r["clip"], "painted_OEF_age_p")
             self.assertEqual(r["clipRange"], [0.0, 0.05])
+            self.assertEqual(r["clip_nan"], 0)                             # NaN would pass the clipping
             self.assertEqual(r["clipRange_after"], [0.0, 0.05])            # kept when outlines are added
             self.assertEqual(r["regions_type"], "label")
             self.assertEqual(r["regions_lut"], "painted_regions.lut")

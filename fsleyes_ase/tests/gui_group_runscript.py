@@ -28,6 +28,7 @@ def step1():
         if t:
             ci = displayCtx.getOpts(t[0]).clipImage
             res["clip"] = ci.name if ci is not None else None
+            res["clip_nan"] = int(np.isnan(ci[:]).sum()) if ci is not None else None
             res["clipRange"] = list(displayCtx.getOpts(t[0]).clippingRange)
         reg = [o for o in overlayList if o.name == "painted_regions"]
         if reg:

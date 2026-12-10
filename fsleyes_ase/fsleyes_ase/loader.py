@@ -85,6 +85,7 @@ def apply_display(displayCtx, ovl, d, overlayList=None):
         if clip is None:
             log.warning("clip image %s not loaded: %s shown unclipped", d["clipImage"], ovl.name)
         else:
+            _nan_outside_clip(clip, d.get("clippingRange"))
             _set(opts, "clipImage", clip, ovl)
             if "clippingRange" in d:
                 rng = tuple(float(x) for x in d["clippingRange"])
@@ -92,6 +93,29 @@ def apply_display(displayCtx, ovl, d, overlayList=None):
                 _keep_clipping(overlayList, opts, ovl, rng)
     elif "clippingRange" in d:
         _set(opts, "clippingRange", tuple(float(x) for x in d["clippingRange"]), ovl)
+
+
+def _nan_outside_clip(clip, rng):
+    """FSLeyes keeps a voxel whose clip-image value is NaN (both range tests fail), so outside the painted
+    regions (NaN in a painted map) the clipped map was drawn everywhere, at its NaN colour (yellow on macOS).
+    Set the clip image's NaN, in memory only, to a value the clipping range excludes: its largest value if
+    that is above the range (1 or near it for a p-map), else just above the range."""
+    import numpy as np
+    try:
+        data = clip[:]
+        bad = np.isnan(data)
+        if not bad.any():
+            return
+        hi = float(rng[1]) if rng else float(np.nanmax(data))
+        top = float(np.nanmax(data)) if (~bad).any() else hi
+        fill = top if top > hi else hi + max(abs(hi), 1.0)
+        data = np.array(data, copy=True)
+        data[bad] = fill
+        clip[:] = data
+        log.info("clip image %s: %d NaN voxels set to %g (in memory) so they are clipped", clip.name,
+                 int(bad.sum()), fill)
+    except Exception as e:                        # noqa: BLE001
+        log.warning("clip image %s: NaN voxels left as they are: %s", clip.name, e)
 
 
 _CLIP = []                  # [(opts, overlay, range)] whose clipping range by a clip image is kept
