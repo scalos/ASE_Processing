@@ -194,12 +194,25 @@ def load_files(overlayList, displayCtx, entries):
             add_quality_bits(overlayList, displayCtx, e.path)
     for ovl, clip in later:
         apply_display(displayCtx, ovl, clip, overlayList)
-    # files marked "under" go below the others (the first file loaded stays the display-space reference)
+    # files marked "under" go below the others, in the display order, as FSLeyes' overlay list panel moves
+    # them: taking one out of the overlay list and putting it back made FSLeyes rebuild its display while
+    # the first build was pending, once views were open ("Error initialising the display", Load preset).
     for ovl, e in out:
         if e.under:
-            overlayList.remove(ovl)
-            overlayList.insert(0, ovl)
+            _to_bottom(overlayList, displayCtx, ovl)
     return [o for o, _ in out]
+
+
+def _to_bottom(overlayList, displayCtx, ovl):
+    """Draw ovl below every other overlay (displayCtx.overlayOrder: bottom first)."""
+    try:
+        idx = overlayList.index(ovl)
+        order = displayCtx.overlayOrder
+        pos = list(order).index(idx)
+        if pos != 0:
+            order.move(pos, 0)
+    except Exception as e:                        # noqa: BLE001
+        log.warning("could not move %s below the others: %s", ovl.name, e)
 
 
 def add_quality_bits(overlayList, displayCtx, flags_path):

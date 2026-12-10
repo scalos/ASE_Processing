@@ -44,9 +44,11 @@ class TestGUI(unittest.TestCase):
             env = dict(os.environ, ASE_S=s, ASE_OUT=out)
             subprocess.run(cmd, env=env, timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             r = json.load(open(out))
-            for k in ("err1", "err2", "err3"):
+            for k in ("err1", "err2", "err3", "err4"):
                 self.assertNotIn(k, r, r.get(k))
             self.assertEqual(r["views"], ["OrthoPanel", "ASEPlotView"])
+            self.assertNotIn("log_errors", r, r.get("log_errors"))           # also after reloading the preset
+            self.assertEqual(r["drawn_bottom_first"][0], "ase_base")         # "under", without remove/insert
             self.assertIn("ASEInfoPanel", r["controls"])
             import re
             self.assertEqual(re.findall(r"-?\d+", r["vox"])[:3], ["3", "2", "1"])   # list or tuple by version

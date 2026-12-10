@@ -151,9 +151,10 @@ class SavePresetAction(base.Action):
             if dlg.ShowModal() != wx.ID_OK or not dlg.GetValue().strip():
                 return
             name = dlg.GetValue().strip()
-        # bottom of the overlay list first, as presets load in order (first = bottom)
+        # bottom of the display order first (as drawn, also after reordering in the overlay list panel),
+        # as presets load in order (first = bottom)
         files, displays = [], {}
-        for o in self.overlayList:
+        for o in self.displayCtx.getOrderedOverlays():
             p = getattr(o, "dataSource", None)
             if not p:
                 continue

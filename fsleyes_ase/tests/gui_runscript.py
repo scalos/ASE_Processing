@@ -6,6 +6,10 @@ from fsleyes_ase.view import ASEPlotView
 from fsleyes_ase import panels as P
 S = os.environ["ASE_S"]; OUT = os.environ["ASE_OUT"]
 res = {}
+import logging
+class _Errors(logging.Handler):            # FSLeyes logs display errors (e.g. a display built twice), not raises
+    def emit(self, record): res.setdefault("log_errors", []).append(record.getMessage()[:300])
+_h = _Errors(level=logging.ERROR); logging.getLogger().addHandler(_h); logging.getLogger("fsleyes").addHandler(_h)
 loader.open_session(frame, overlayList, displayCtx, S, "Fit review")
 res["overlays"] = [o.name for o in overlayList]
 def step1():
@@ -70,8 +74,19 @@ def step3(v):
         fp._ASEFilesPanel__session = None                  # as after a preset that loads nothing
         loader.set_files_session(frame, S); res["files_session"] = fp.sessionDir
         shot(frame, "frame.png")
+        # the preset again, into the open views (Load preset…): "under" files go to the bottom without errors
+        loader.load_files(overlayList, displayCtx, __import__("fsleyes_ase.presets", fromlist=["x"]).resolve(
+            __import__("fsleyes_ase.presets", fromlist=["x"]).get("Fit review"), S)[0])
+        wx.CallLater(2000, step4)
+        return
     except Exception:
         res["err3"] = traceback.format_exc()
+    finish()
+def step4():
+    try:
+        res["drawn_bottom_first"] = [o.name for o in displayCtx.getOrderedOverlays()]
+    except Exception:
+        res["err4"] = traceback.format_exc()
     finish()
 def shot(w, name):
     sz = w.GetClientSize(); dc = wx.ClientDC(w); bmp = wx.Bitmap(sz.width, sz.height)
