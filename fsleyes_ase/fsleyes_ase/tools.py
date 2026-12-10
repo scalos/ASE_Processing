@@ -31,7 +31,7 @@ class PresetDialog(wx.Dialog):
         self.choice = wx.Choice(self, choices=names)
         self.desc = wx.StaticText(self, label="", size=(420, 60))
         from .rundialog import RunList
-        self.runLabel = wx.StaticText(self, label="Fit run (this preset shows one; choose it):")
+        self.runLabel = wx.StaticText(self, label="Fit run (this preset requires one; choose from below):")
         self.runs = RunList(self, session.find_session(sessionDir) if sessionDir else None)
         if names:
             self.choice.SetSelection(0)

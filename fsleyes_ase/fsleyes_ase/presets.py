@@ -35,8 +35,12 @@ def _slug(name):
     return re.sub(r"[^A-Za-z0-9._-]+", "_", name.strip()).strip("_").lower() or "preset"
 
 
+FIRST = "Layout"            # the initial setup: listed first
+
+
 def list_presets():
-    """{name: preset dict}, built-ins first; a user preset with a built-in's name replaces it."""
+    """{name: preset dict}, Layout first, then built-ins, then user presets; a user preset with a
+    built-in's name replaces it."""
     out = {}
     for d, origin in ((BUILTIN_DIR, "built-in"), (USER_DIR, "user")):
         for f in sorted(glob.glob(os.path.join(d, "*.json"))):
@@ -48,6 +52,8 @@ def list_presets():
             p["_file"] = f
             p["_origin"] = origin
             out[p.get("name") or os.path.splitext(os.path.basename(f))[0]] = p
+    if FIRST in out:
+        out = dict([(FIRST, out[FIRST])] + [(k, v) for k, v in out.items() if k != FIRST])
     return out
 
 

@@ -404,6 +404,7 @@ class TestSessionPresets(unittest.TestCase):
         ps = presets.list_presets()
         for n in ("Layout", "Fit review", "Quality", "Preprocessing QC", "Motion QC", "Z-shim"):
             self.assertIn(n, ps)
+        self.assertEqual(list(ps)[0], "Layout")                          # first in the Load preset list
         self.assertEqual([n for n in ("Layout", "Fit review", "Quality", "Preprocessing QC", "Motion QC", "Z-shim")
                           if presets.needs_run(ps[n])], ["Fit review", "Quality", "Z-shim"])
         self.assertTrue(presets.needs_run({"files": ["fits/latest:x/*_OEF.nii"]}))   # old saved presets ask too
