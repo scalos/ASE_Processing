@@ -18,7 +18,8 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
         opts.tauRange = []; %ms
         opts.tCrit_buffer = [3 12]; %ms; [below above] t_crit (scalar = symmetric). Above > below because
                                     %   the long regime is reached late when true t_c > assumed (StO2_max); see docs Q3
-        opts.tauRegimeEdges = []    %ms; [L U]: short regime |tau| <= L, long regime |tau| >= U, set directly.
+        opts.tauRegimeEdges = []    %ms; [L U]: short regime |tau| <= L, long regime |tau| >= U, set directly
+                                    %   (an override for comparisons, e.g. An Lab's [15 30]; default: t_crit rule).
                                     %   Overrides StO2_max and tCrit_buffer for the regime split (both only place
                                     %   these two edges). An Lab's fixed split is [15 30]. [] = from t_crit.
         opts.averageReps = false %whether to average repetitions before fitting 
@@ -47,14 +48,15 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
         opts.minOverlapFrac = 0.25 %fraction ase voxel must overlap with region to be added to that ROI
         opts.warnSegIssues = true;
         opts.qualityMaskFiles = {} %tissue-fraction masks on the ASE grid (e.g. brain minus
-                                   %ventricles); CSF fraction = 1 - fraction (see quality.useCSF)
+                                   %ventricles); (CSF) fraction = 1 - fraction (see quality.useCSF)
         
         % Fitting constants:
         opts.Hct = 0.42
         opts.Hct_correction = 0.85;
         opts.dChi_0 = 0.18*1e-6;   % sus. diff. between oxy and deoxy blood
-        opts.StO2_max = 0.60        % max expected StO2 (sets t_crit only). REVISIT: 0.6 is a typical, not a
-                                    %   maximal, venous Y; see docs/quality-mask-report.md (Q3, StO2_max)
+        opts.StO2_max = 0.60        % max expected StO2 (sets t_crit only). Decided 2026-12-09: the t_crit
+                                    %   rule at 0.6 with tCrit_buffer [3 12] (docs/decisions.md); 0.6 is a
+                                    %   typical, not a maximal, venous Y (quality-mask-report.md, Q3)
 
         % Write options:
         opts.outPref = './ase_fitting_results'
@@ -203,7 +205,8 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     nFrames = numel(frameSrc);
     templateHdr = niftiinfo(ase_files{1});
 
-    %% CSF fraction from the quality masks (only when quality features are in use)
+    %% (CSF) fraction from the quality masks (only when quality features are in use): the share of
+    %% each voxel that is not brain tissue by FreeSurfer labels: mostly CSF, also vessels, choroid plexus, exterior
     qual = struct();
     anyQuality = q.enabled || q.repNoise || q.zshimEstimate || q.fitExtensions;
     if ~iscell(opts.qualityMaskFiles); opts.qualityMaskFiles = {opts.qualityMaskFiles}; end
@@ -217,7 +220,7 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
             csf = max(csf, 1 - frac);                       % several masks: worst case
         end
         qual.csfFrac = csf;
-        if v; fprintf('Loaded %d quality mask(s); CSF fraction > %.2f in %.1f%% of voxels\n', ...
+        if v; fprintf('Loaded %d quality mask(s); (CSF) fraction > %.2f in %.1f%% of voxels\n', ...
                 numel(opts.qualityMaskFiles), q.csf_max, 100*mean(csf(:) > q.csf_max)); end
     end
 
@@ -503,6 +506,16 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
             end
         end
 
+        %% full-model fitting error (imErr), before the quality mask: bit 10 uses imErr / S0
+        C = exp(B_short(:,:,:,1)); %amplitude
+        [imErr,~,meanSig] = computeASEError(ase_sorted,taus_full,TEs_full,rawMaps.R2,rawMaps.R2P,rawMaps.vCBV,C,"normalize",false);
+        if isfield(qual,'S0') && ~isempty(qual.S0)
+            % unnormalized RMS misfit / echo 1's spin-echo signal (repetition mean): misfit per unit
+            % signal, free of imErr's brightness dependence (docs/pipeline.md, quality bits)
+            qual.imErrS0 = imErr ./ qual.S0(:,:,:,1);
+        end
+        if opts.normErr, imErr = imErr ./ meanSig; end      % as computeASEError's "normalize"
+
         %% voxel quality mask (uses raw, unclamped maps)
         if q.enabled
             [qual.keep, qual.flags, qual.bitInfo, qual.qInfo] = computeVoxelQuality(rawMaps, qual, physBds, q);
@@ -516,9 +529,6 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
                 disp(qual.bitInfo);
             end
         end
-
-        C = exp(B_short(:,:,:,1)); %amplitude
-        [imErr,~] = computeASEError(ase_sorted,taus_full,TEs_full,rawMaps.R2,rawMaps.R2P,rawMaps.vCBV,C,"normalize",opts.normErr);
 
         maps = applyPhysBounds(rawMaps, physBds, opts.physBdClipVal);
         
@@ -704,7 +714,7 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     if exist('qual','var') && isstruct(qual) && isfield(qual,'bitInfo')
         % the quality bits for the viewer: names, enabled, flagged voxels (whole FOV), vein threshold
         bi = qual.bitInfo;
-        manifest.qualityBits = struct('bit', num2cell(bi.Bit), 'name', bi.Name(:), ...
+        manifest.qualityBits = struct('bit', num2cell(bi.Bit), 'name', bi.Name(:), 'label', bi.Label(:), ...
             'enabled', num2cell(bi.Enabled), 'available', num2cell(bi.Available), 'nFlagged', num2cell(bi.nFlagged));
         manifest.qualityInfo = qual.qInfo;
     end
@@ -769,7 +779,7 @@ function resolvedPaths = writeQualityMaps(qual, templateHdr, outPref, nEchos, ov
                 'verbose',v, 'overwrite',overwrite, 'mapName',key, 'compressed',compressed);
         end
     end
-    single = {'qualityMask','qualityFlags','csfFrac','GzJoint','zshimFracLow','vCBV_quad','vCBV_SE','vCBVquad_SE','vCBV_z','kZ','R2P_e1','R2P_e2','R2P_Fstat'};
+    single = {'qualityMask','qualityFlags','csfFrac','imErrS0','GzJoint','zshimFracLow','vCBV_quad','vCBV_SE','vCBVquad_SE','vCBV_z','kZ','R2P_e1','R2P_e2','R2P_Fstat'};
     for i = 1:numel(single)
         nm = single{i};
         if ~isfield(qual,nm) || isempty(qual.(nm)), continue; end

@@ -176,11 +176,11 @@ SESSION_RULES = [
     (r"anat_fs_T1(_al)?$", lambda m, s: ("FreeSurfer T1", GREY, None)),
     (r"anat_fs_brain(_al)?$", lambda m, s: ("registration target: T1 x step(aseg), unifized", GREY, None)),
     (r"anat_fs_brainmask(_al)?$", lambda m, s: ("FreeSurfer skull-stripped brain (brainmask.mgz)", GREY, None)),
-    (r"anat_fs_xvent_mask(_al)?$", lambda m, s: ("tissue mask: aparc+aseg > 0 without ventricles, CSF, choroid plexus",
+    (r"anat_fs_xvent_mask(_al)?$", lambda m, s: ("tissue mask: aparc+aseg > 0 without non-tissue labels (CSF, ventricles, choroid plexus, vessels, exterior)",
                                                  MASK, None)),
     (r"anat_fs_tissueFrac(_al)?$", lambda m, s: ("SynthSeg tissue fraction", MASK, None)),
-    (r"anat_fs_xvent_mask(_al)?_ase$", lambda m, s: ("tissue fraction on the ASE grid (CSF criterion of the "
-                                                     "quality mask)", MASK, None)),
+    (r"anat_fs_xvent_mask(_al)?_ase$", lambda m, s: ("tissue fraction on the ASE grid ((CSF) criterion of the "
+                                                     "quality mask, bit 4)", MASK, None)),
     (r"anat_fs_(aparc_aseg|wmparc|bstem|aseg|wmgmbs)(_al)?_ase$",
      lambda m, s: ("%s segmentation in ASE space (1 mm grid; ROI membership is sampled from it)"
                    % SEG_NAMES[m.group(1)], LABEL, None)),
@@ -371,7 +371,8 @@ FIT_MAPS = {
     "qualityMask": ("voxel quality mask: 1 = kept, 0 = excluded", MASK),
     "qualityFlags": ("voxel quality flags: bit b set = criterion b failed (computeVoxelQuality)",
                      disp("hsv", (0, 1023))),
-    "csfFrac": ("CSF fraction (1 - tissue fraction)", MASK),
+    "imErrS0": ("imErr / S0: unnormalized full-model RMS misfit / echo-1 spin-echo signal (quality bit 10)", MASK),
+    "csfFrac": ("(CSF) fraction: share of the voxel that is not brain tissue by FreeSurfer labels: mostly CSF, also vessels, choroid plexus, exterior (1 - tissue fraction)", MASK),
     "GzJoint": ("through-slice gradient Gz, joint fit of all echoes (uT/m; used for the correction)",
                 disp(DIVERGING, (-100, 100))),
     "zshimFracLow": ("fraction of used long frames with F < zshim_Fmin", disp(HOT, (0, 1))),

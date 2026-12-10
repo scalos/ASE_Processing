@@ -251,7 +251,7 @@ function S = compareAnatRoutes(sessDir, afniDir, fsDir, lutFile, outDir, opts)
     end
     figDice(RO, mainB, C, fullfile(outDir, 'anat3_roi_dice.png'));
 
-    %% ---------- 4. CSF fraction (quality bit 4) ----------
+    %% ---------- 4. (CSF) fraction (quality bit 4) ----------
     note('== 4. Tissue fraction on the ASE grid (CSF = 1 - xvent) ==');
     afni('3dAllineate -1Dmatrix_apply %s -source %s -master %s -final linear -prefix A_xvent_ase.nii.gz', I.MaseInv, I.A_xvent, I.ase_base);
     afni('3dcalc -a %s -expr "step(a)-step(equals(a,4)+equals(a,5)+equals(a,43)+equals(a,44)+equals(a,14)+equals(a,15))" -prefix fs_xvent.nii.gz', I.fs_aparc);

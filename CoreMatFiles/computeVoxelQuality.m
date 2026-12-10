@@ -4,13 +4,15 @@ function [keep, flags, bitInfo, info] = computeVoxelQuality(rawMaps, qual, physB
 %   rawMaps : struct with raw (unclamped) voxel maps R2, R2P, vCBV, OEF (X x Y x Z)
 %   qual    : struct of quality diagnostics (any subset of):
 %               SNR (X x Y x Z x nEchos), csfFrac, Gz (x nEchos), zshimEdge (x nEchos),
-%               zshimFracLow, vCBV_quad, vCBV_z, kZ (k/SE_k), R2P_pval
+%               zshimFracLow, vCBV_quad, vCBV_z, kZ (k/SE_k), R2P_pval, imErrS0
 %   physBds : struct with [lo hi] bounds per map (fields R2, R2P, vCBV, OEF)
 %   q       : resolved quality options (qualityDefaults)
 %
 %   keep    : logical X x Y x Z, true where no enabled criterion is set
 %   flags   : uint16 X x Y x Z bitmask; bit b (0-based) = criterion b (see bitTable below)
-%   bitInfo : table with Bit, Name, Enabled, Available, nFlagged
+%   bitInfo : table with Bit, Name, Label, Enabled, Available, nFlagged. Name is the key (manifest,
+%             ROI table columns fracExcl_b<k>_<name>); Label is what displays show, e.g. bit 4
+%             'csf' is labelled '(CSF)': not brain tissue by FreeSurfer labels: mostly CSF, also vessels, choroid plexus, exterior.
 %   info    : struct with the vein reference (veinRef: median tissue vCBV, veinThreshold,
 %             veinRefN: voxels in the reference); NaN when not computed
 %
@@ -72,7 +74,8 @@ function [keep, flags, bitInfo, info] = computeVoxelQuality(rawMaps, qual, physB
     % (no noise estimate, e.g. one repetition: SNR is all NaN -> criterion unavailable)
     enabled(4) = q.useSNR;  avail(4) = has('SNR') && any(isfinite(qual.SNR(:)));
     if enabled(4) && avail(4), setBit(3, min(qual.SNR,[],4) < q.snr_min); end
-    % bit 4: CSF partial volume
+    % bit 4, labelled "(CSF)": the voxel's fraction that is not brain tissue by FreeSurfer labels: mostly CSF, also vessels, choroid plexus, exterior
+    % (1 - tissue mask); key name 'csf'
     enabled(5) = q.useCSF;  avail(5) = has('csfFrac');
     if enabled(5) && avail(5), setBit(4, qual.csfFrac > q.csf_max); end
     % bit 5: high vCBV ("vein": raw intercept vCBV outliers, large veins among them), absolute or relative to the subject's tissue vCBV
@@ -114,17 +117,31 @@ function [keep, flags, bitInfo, info] = computeVoxelQuality(rawMaps, qual, physB
     enabled(10) = q.useR2PEcho;  avail(10) = has('R2P_pval');
     if enabled(10) && avail(10), setBit(9, qual.R2P_pval < q.r2pEcho_pMax); end
 
+    % bit 10: full-model misfit per unit signal (unnormalized imErr / echo-1 spin-echo signal S0)
+    enabled(11) = q.useImErrS0;  avail(11) = has('imErrS0');
+    if enabled(11) && avail(11)
+        assert(isfinite(q.imErrS0_max), 'quality.imErrS0_max must be a number when useImErrS0 is on.');
+        setBit(10, qual.imErrS0 > q.imErrS0_max);
+    end
+
     missing = find(enabled & ~avail);
     for i = missing(:)'
         warning('computeVoxelQuality:missingInput', ...
             'Quality criterion bit %d (%s) is enabled but its input is unavailable; skipped.', i-1, names{i});
     end
     keep = flags == 0;
-    bitInfo = table((0:nBits-1).', names(:), enabled, avail, nFlag, ...
-        'VariableNames', {'Bit','Name','Enabled','Available','nFlagged'});
+    bitInfo = table((0:nBits-1).', names(:), bitLabels(names), enabled, avail, nFlag, ...
+        'VariableNames', {'Bit','Name','Label','Enabled','Available','nFlagged'});
 end
 
 function names = bitTable()
     names = {'implausible','quadSign','vcbvZ','lowSNR','csf','vein', ...
-             'zshimEdge','zshimEcho','zshimFrac','r2pEcho'};
+             'zshimEdge','zshimEcho','zshimFrac','r2pEcho','imErrS0'};
+end
+
+function labels = bitLabels(names)
+    % display labels: the name, except bit 4 ("(CSF)": its fraction is non-tissue, not only CSF)
+    labels = names(:);
+    labels(strcmp(labels, 'csf')) = {'(CSF)'};
+    labels(strcmp(labels, 'imErrS0')) = {'imErr/S0'};
 end

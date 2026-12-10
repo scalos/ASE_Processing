@@ -35,8 +35,13 @@ function R = loadRun(runDir)
         if f == "", break; end
         R.sigma = cat(4, R.sigma, double(niftiread(f)));  e = e + 1;
     end
-    for nm = ["csfFrac", "zshimFracLow", "vCBV_quad", "vCBV_z", "kZ", "R2P_e1", "R2P_e2", "R2P_Fstat"]
+    for nm = ["csfFrac", "imErrS0", "zshimFracLow", "vCBV_quad", "vCBV_z", "kZ", "R2P_e1", "R2P_e2", "R2P_Fstat"]
         f = mapFile(runDir, nm);
         if f ~= "", R.qual.(nm) = double(niftiread(f)); end
+    end
+    % imErr / S0 (bit 10) for runs fitted before it was written: unnormalized imErr / echo 1's
+    % spin-echo signal (S0 = SNR_e1 x sigma_e1), as the fit computes it
+    if ~isfield(R.qual, 'imErrS0') && R.imErrRaw && isfield(R, 'imErr') && isfield(R.qual, 'SNR') && ~isempty(R.sigma)
+        R.qual.imErrS0 = R.imErr ./ (R.qual.SNR(:,:,:,1) .* R.sigma(:,:,:,1));
     end
 end

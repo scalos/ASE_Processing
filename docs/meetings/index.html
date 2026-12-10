@@ -111,7 +111,7 @@ table{font-size:13px}
 <div class="wrap">
 <h1>Defaults set; the regime boundaries and the error filter to decide</h1>
 <p class="lede">Since 12/4, every calibration stage up to the quality mask is decided. The anchor window is back at 8 ms, per-echo z-shim correction and the quality mask are on, and the thresholds are calibrated. Two things are open. First, the regime boundaries: the start of the long regime (U) moves OEF by about 0.2 points per ms, and the current t_crit rule ties U to StO2_max. Second, how our quality mask compares with An Lab's <code>imErr &lt; 30</code>. Both exclude about 38% of the brain and mostly agree on which voxels, but imErr's cut-off follows signal brightness. Normalized by the signal, it agrees with the mask decile for decile.</p>
-<div class="meta">ASE calibration sweeps, o2co2 ASE cohort (23 subjects) · changes and decisions 12/4–12/8 · branches <code>regime-edges</code>, <code>mask-vs-imerr</code></div>
+<div class="meta">ASE calibration sweeps, o2co2 ASE cohort (23 subjects) · changes and decisions 12/4–12/8 · merged to main 12/8 (PR #26)</div>
 
 <div class="route" aria-label="Calibration stages">
 <div class="st"><i class="dot"></i><div class="tag">Decided 12/3</div><b>1 · Motion handling</b><span>Correct all, exclude nothing</span></div>
@@ -132,7 +132,7 @@ table{font-size:13px}
 </header>
 
 <nav class="scroll" aria-label="Sections">
-<a href="#d1209-decisions">Decisions</a><a href="#d1209-regime">Regime boundaries</a><a href="#d1209-bits">Quality bits</a><a href="#d1209-imerr">Mask vs imErr</a><a href="#d1209-bright">Brightness</a><a href="#d1209-questions">Questions to raise</a><a href="#d1209-next">Next and tooling</a>
+<a href="#d1209-decisions">Decisions</a><a href="#d1209-regime">Regime boundaries</a><a href="#d1209-calib">Calibration</a><a href="#d1209-bits">Quality bits</a><a href="#d1209-imerr">Mask vs imErr</a><a href="#d1209-bright">Brightness</a><a href="#d1209-questions">Questions to raise</a><a href="#d1209-next">Next and tooling</a>
 </nav>
 
 <section class="band panel" id="d1209-decisions">
@@ -184,7 +184,56 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band panel" id="d1209-bits">
+<section class="band panel" id="d1209-calib">
+<div class="wrap">
+<h2>How the thresholds were calibrated: two groups of healthy subjects, a pooled p99, checked by leaving one out</h2>
+<p class="meta" style="margin-bottom:14px">Stage 3 at 8 ms (sweep <code>s3-quality-w8</code>, run 12/7), noDB and dB fits. Split <code>calibration/s3-split.tsv</code> (made 12/4, mdh186 moved out 12/7); computed by <code>Scripts/calibrateQuality.m</code>; output <code>sweeps/s3-quality-w8/calibration/20261207_vein_no186</code> (summary.txt, thresholds.csv, flagRates.csv).</p>
+<div class="two">
+<div>
+<h3>The groups</h3>
+<ul>
+<li><b>Only healthy subjects set thresholds:</b> the 19 controls and mdt subjects of the cohort. The other 4 (AD mdh199, ipv mdh206 and mdh209, covid bch001) are reported but never used.</li>
+<li><b>Split rule, balanced by group, site and age:</b> the healthy subjects are divided into four strata (ctrl-bch, ctrl-mdh, mdt-bch, mdt-mdh). Within each, subjects are sorted by age and alternately assigned to calibration and validation. The starting role switches after each stratum with an odd count.</li>
+<li><b>mdh186 moved out of validation on 12/7:</b> it was acquired with another protocol (TE 93.2 / 125.2 ms instead of 61.2 / 93.2, 10 z-shim frames instead of 8). The thresholds didn't change; it is in neither group.</li>
+</ul>
+<div class="tbl"><table>
+<thead><tr><th>Group</th><th>Subjects</th><th>ctrl / mdt</th><th>bch / mdh</th><th>Age</th></tr></thead>
+<tbody>
+<tr><td>Calibration (10): sets the thresholds</td><td>bch006, bch015, bch018, bch040, bch044, bch045, mdh196, mdh197, mdh200, mdh202</td><td>6 / 4</td><td>6 / 4</td><td>20–80, mean 49</td></tr>
+<tr><td>Validation (8): checks them</td><td>bch014, bch017, bch019, bch039, bch046, bch048, mdh198, mdh205</td><td>4 / 4</td><td>6 / 2</td><td>20–69, mean 42</td></tr>
+<tr><td>Not used for thresholds (5)</td><td>mdh186 (protocol), mdh199 (AD), mdh206, mdh209 (ipv), bch001 (covid)</td><td></td><td></td><td></td></tr>
+</tbody></table></div>
+</div>
+<div>
+<h3>How a threshold is computed</h3>
+<ol>
+<li><b>Reference tissue: clean deep WM.</b> Cerebral WM with occupancy ≥ 0.9 on the ASE grid, eroded by a 3 × 3 × 3 cube, with no CSF: tissue whose voxels should be kept.</li>
+<li><b>Pooled p99.</b> Each criterion's statistic is taken in the clean deep WM of all 10 calibration subjects, pooled into one set of voxels (p1 for SNR, where low values are bad). The threshold is its 99th percentile, so each criterion alone excludes about 1% of the calibration subjects' clean WM. Production uses the dB fit's values.</li>
+<li><b>Leave-one-subject-out check.</b> The pooled p99 is recomputed 10 times, each time leaving one calibration subject out. The range shows whether any one subject drives the threshold. This is a check only; it doesn't set the value. Each subject's own p99 is listed too, to show the spread between subjects.</li>
+<li><b>Validation.</b> The thresholds are applied to the 8 validation subjects. Target: every validation subject loses under 10% of its clean deep WM to all bits combined. Met with the dB fit: median 6.1%, maximum 9.3%. With noDB: median 5.1%, maximum 10.5% (bch019).</li>
+<li><b>p95 for comparison.</b> Computed alongside but rejected: median 13.4%, with 6 of 8 validation subjects over 10%.</li>
+</ol>
+</div>
+</div>
+<h3>Thresholds and their stability (dB fit, calibration group)</h3>
+<div class="tbl"><table>
+<thead><tr><th>Criterion</th><th>Pooled p99</th><th>Each subject's p99: min / median / max</th><th>Leave-one-out range</th><th>Used</th></tr></thead>
+<tbody>
+<tr><td>vcbvZ (bit 2)</td><td>10.75</td><td>5.52 / 10.3 / 13.8</td><td>10.34–11.17</td><td>Calibrated</td></tr>
+<tr><td>vein, × median tissue vCBV (bit 5)</td><td>4.53</td><td>1.65 / 3.45 / 7.22</td><td>3.66–4.89</td><td>Calibrated</td></tr>
+<tr><td>zshimEcho, µT/m (bit 7)</td><td>9.05</td><td>5.55 / 8.45 / 77.1</td><td>8.57–9.48</td><td>Calibrated</td></tr>
+<tr><td>quadSign, k / SE(k) (bit 1)</td><td>0.87</td><td>−0.37 / 0.50 / 2.96</td><td>0.63–0.97</td><td>Default 2 kept (a significance level)</td></tr>
+<tr><td>zshimFrac (bit 8)</td><td>0.12</td><td>0 / 0.04 / 0.75</td><td>0.02–0.29</td><td>Default 0.3 kept (unstable)</td></tr>
+<tr><td>lowSNR, p1 (bit 3)</td><td>33.1</td><td>23.4 / 43.9 / 60.1</td><td>31.3–39.5</td><td>Default 10 kept (an SNR floor)</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>Pooling makes the thresholds robust even though subjects differ.</b> One calibration subject's own zshimEcho p99 is 77 µT/m, yet leaving any one subject out moves the pooled value by only about 5%. vcbvZ moves by at most 4%, vein by −19% / +8%.</li>
+<li><b>The kept defaults are looser than their clean-WM p99:</b> quadSign 2 vs 0.87, zshimFrac 0.3 vs 0.12, SNR floor 10 vs 33. Each removes ≤ 1.1% of clean deep WM.</li>
+</ul>
+</div>
+</section>
+
+<section class="band" id="d1209-bits">
 <div class="wrap">
 <h2>The quality bits: what each one tests, where its threshold comes from, and what it removes</h2>
 <p class="meta" style="margin-bottom:14px">Production settings (<code>ase_config.json</code>, decided 12/7). A voxel is excluded when any enabled bit is set. Flag rates: stage 3 at 8 ms, dB fit, median over the 8 validation subjects, % of each tissue; one voxel can carry several bits.</p>
@@ -237,7 +286,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band" id="d1209-imerr">
+<section class="band panel" id="d1209-imerr">
 <div class="wrap">
 <h2>Mask vs imErr &lt; 30: the same budget, mostly the same voxels, for different reasons</h2>
 <p class="meta" style="margin-bottom:14px">Run 12/8 on the stage 3 fits (dB, 8 ms): production mask vs An Lab's filter, voxel by voxel, 18 calibration and validation subjects (mdh186 left out). <code>Scripts/compareMaskImErr.m</code>, output <code>sweeps/s3-quality-w8/calibration/20261207_vein_no186/imErrCompare</code>.</p>
@@ -317,7 +366,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band panel" id="d1209-bright">
+<section class="band" id="d1209-bright">
 <div class="wrap">
 <h2>imErr's cut-off follows brightness; normalized by the signal, it matches the mask</h2>
 <div class="two">
@@ -335,10 +384,33 @@ table{font-size:13px}
 <p>The comparison therefore answers both questions. The mask is defensible against the field's filter: same total, 79% overlap, and the main difference is a brightness artifact of imErr. If we want an error criterion as well, imErr / S0 is the form that fits the mask's design.</p>
 </div>
 </div>
+<h3>Mask vs imErr / S0: where they disagree (added 12/9)</h3>
+<p class="meta" style="margin-bottom:14px">Same 12/8 output (<code>imErrCompare</code>: categories.csv, overlap.csv, roiOEF.csv), dB fit, median over the 18 calibration and validation subjects. imErr / S0 is cut at 0.0276, where it excludes the same 39% of the brain as imErr &lt; 30: matched to that budget, not calibrated.</p>
+<div class="tbl"><table>
+<thead><tr><th>Brain</th><th>Share</th><th>Signal vs brain median</th><th>OEF</th><th>imErr</th><th>imErr / σ</th><th>Main mask bits</th></tr></thead>
+<tbody>
+<tr><td>Kept by both</td><td>54.5%</td><td>0.98×</td><td>0.240</td><td>12.0</td><td>1.24</td><td>none</td></tr>
+<tr><td>Mask only</td><td>7.3%</td><td>1.14×</td><td>0.238</td><td>18.0</td><td>1.51</td><td>quadSign 30%, csf 27%, implausible 16%, zshimEcho 15%</td></tr>
+<tr><td>imErr / S0 only</td><td>6.4%</td><td>1.07×</td><td>0.174</td><td>37.7</td><td>1.81</td><td>none, by definition</td></tr>
+<tr><td>Excluded by both</td><td>30.9%</td><td>0.97×</td><td>0.158</td><td>89.5</td><td>6.07</td><td>implausible 60%, zshimEcho 50%, zshimEdge 44%</td></tr>
+</tbody></table></div>
+<div class="tbl"><table>
+<thead><tr><th>OEF change from no filter (points)</th><th>WM</th><th>Deep GM</th><th>Cortex</th><th>Superior cortex</th><th>Suscept. cortex</th><th>Inferior third</th><th>Brain</th></tr></thead>
+<tbody>
+<tr><td>Mask</td><td>+0.53</td><td>+0.75</td><td>+1.12</td><td>+0.43</td><td>+2.62</td><td>+2.60</td><td>+0.93</td></tr>
+<tr><td>imErr / S0</td><td>+0.68</td><td>+1.33</td><td>+1.89</td><td>+1.12</td><td>+4.59</td><td>+2.90</td><td>+1.32</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>The brightness artifact is gone:</b> the voxels only imErr / S0 excludes are of ordinary brightness (1.07×, against 1.55× for raw imErr). The filters disagree on 13.7% of the brain, against 16.8% for raw imErr.</li>
+<li><b>The disagreeing voxels differ in fit and OEF.</b> imErr / S0-only voxels fit somewhat worse relative to their noise (1.81 σ, kept 1.24) and have low OEF (0.174), with no named problem. Mask-only voxels fit reasonably and have normal OEF (0.238), and are excluded for named reasons (curvature sign, CSF).</li>
+<li><b>So imErr / S0 raises OEF more than the mask in every tissue</b> (brain +1.32 vs +0.93 points): it removes low-OEF voxels the mask keeps.</li>
+<li><b>Beyond the mask</b>, at this cut, it would add 6.4% of the brain (about 44% excluded in total) and 0.6–2.1 points of clean deep WM per validation subject (median 0.9). A cut calibrated at p99 of clean deep WM would be looser.</li>
+<li><b>Open:</b> are those low-OEF voxels bad fits that pull OEF down (then imErr / S0 catches what the mask misses), or real low-OEF tissue that fits slightly worse (then an error filter selects by OEF)? Calibrating imErr / S0 and checking whether it brings ROI fits and voxel medians closer would tell. Both run on the stage 3 fits, no refit.</li>
+</ul>
 </div>
 </section>
 
-<section class="band" id="d1209-questions">
+<section class="band panel" id="d1209-questions">
 <div class="wrap">
 <h2>Four questions to raise</h2>
 <ol class="qs">
@@ -350,23 +422,25 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band panel" id="d1209-next">
+<section class="band" id="d1209-next">
 <div class="wrap two">
 <div>
 <h2>Next</h2>
 <ul>
-<li>Set the boundary default and merge <code>regime-edges</code>, then <code>mask-vs-imerr</code>.</li>
+<li>Set the boundary default: a config and docs change on <code>regime-edges</code> (the sweep work is already on main, PR #26).</li>
 <li>If wanted: calibrate an imErr / S0 bit (stage 3 fits are kept; no refit).</li>
-<li>Refit the cohort at the final defaults.</li>
+<li>Refit the cohort at the final defaults. It waits only on the boundary decision, and on the imErr / S0 bit if we add one.</li>
 <li>Prune old sweep image sets; retire the MATLAB viewer once FSLeyes has seen more use.</li>
 </ul>
 </div>
 <div>
 <h3>Tooling since 12/4</h3>
 <ul>
-<li><b>FSLeyes viewer</b> (PR #24): each voxel's or region's ASE curve with its fit next to the maps; file descriptions and provenance; presets, including one that decodes the quality bits per voxel.</li>
+<li><b>FSLeyes viewer</b> (PR #24, fix #25): each voxel's or region's ASE curve with its fit next to the maps; file descriptions and provenance; presets, including one that decodes the quality bits per voxel. A fit opened before all its files are downloaded no longer reloads endlessly.</li>
 <li><b>Provenance</b> checks work in the local mirror; fit outputs are compressed.</li>
 <li><b>Regime edges</b> can be set directly (<code>tauRegimeEdges</code>); the fit records the edges it used.</li>
+<li><b>Local test runs</b> (in progress, branch <code>cleanup</code>): one test subject (bch046) kept on the laptop, matched to the cluster, so builds are tested locally; real runs and analysis stay on the cluster. Replaces the old local test folder.</li>
+<li><b>Transfers from the cluster</b>: the hospital Wi-Fi throttles transfers into Martinos to about 80 kB/s after a burst; capped transfers (about 1 MB/s) run steadily for about an hour. Copying data to the laptop is slow there; the cluster itself is unaffected.</li>
 </ul>
 <footer>Sources: docs/decisions.md, docs/calibration-sweep-plan.md, docs/calibration-metrics.md; figures in docs/figures/regime and docs/figures/quality.</footer>
 </div>

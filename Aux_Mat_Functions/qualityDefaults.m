@@ -43,7 +43,7 @@ function q = qualityDefaults(q)
     d.vcbvZ_max        = 10.75;   %   p99 of clean deep WM, dB fit, stage 3 at 8 ms (2026-12-07; noDB: 9.56)
     d.useSNR           = true;    % bit 3: SNR < snr_min
     d.snr_min          = 10;      %   to calibrate
-    d.useCSF           = true;    % bit 4: CSF fraction > csf_max (needs qualityMaskFiles)
+    d.useCSF           = true;    % bit 4 "(CSF)": non-tissue fraction > csf_max (needs qualityMaskFiles)
     d.csf_max          = 0.2;
     d.useVein          = true;    % bit 5: high-vCBV voxels ("vein"; mostly artifact-inflated vCBV, some large veins)
     d.vein_mode        = "relative";  % "relative": vCBV > vein_relK x median tissue vCBV
@@ -61,6 +61,11 @@ function q = qualityDefaults(q)
     d.useR2PEcho       = false;   % bit 9: per-echo R2' F-test p < r2pEcho_pMax (off: flags a systematic
                                   %   echo-1 vs echo-2 R2' difference, not bad voxels; see report Q3)
     d.r2pEcho_pMax     = 0.01;    %   to calibrate
+    d.useImErrS0       = false;   % bit 10: full-model misfit per unit signal, imErr / S0 > imErrS0_max
+                                  %   (unnormalized imErr / echo-1 spin-echo signal; needs repNoise)
+    d.imErrS0_max      = 0.061;   %   p99 of clean deep WM, dB fit, stage 3 at 8 ms (2026-12-10; noDB 0.054).
+                                  %   Off: at this threshold ~96% of what it flags is already in the mask
+                                  %   (adds 0.5 points of brain; decisions.md 2026-12-10)
 
     fn = fieldnames(q);
     unknown = setdiff(fn, fieldnames(d));

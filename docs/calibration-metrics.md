@@ -168,7 +168,7 @@ The between-subject spread of OEF is never used to choose a setting (OEF may dif
 ## 6. Stage 3: quality-threshold calibration (`Scripts/calibrateQuality.m`)
 Run on one diagnostic fit per subject (every quality diagnostic, `writeRawMaps = true`, `normErr = false`); nothing is refitted: thresholds are applied to the saved maps with `computeVoxelQuality` itself.
 
-**Tissues** (from the aparc+aseg occupancy on the ASE grid): `cleanDeepWM` (cerebral WM occupancy ≥ 0.9, eroded by a 3 × 3 × 3 cube, CSF fraction 0), `WM`, `cortex`, `deepGM`, `brain` (occupancy ≥ 0.5); since 2026-12-04 also `inferior` (brain voxels in the lowest third of the slices with brain), `suscCortex` (aparc inferior temporal, medial / lateral orbitofrontal, entorhinal, temporal pole, fusiform, parahippocampal) and `superiorCortex` (superior frontal, pre- / postcentral, superior parietal, paracentral, precuneus), occupancy ≥ 0.5. Only clean deep WM sets thresholds; the others show where flags fall.
+**Tissues** (from the aparc+aseg occupancy on the ASE grid): `cleanDeepWM` (cerebral WM occupancy ≥ 0.9, eroded by a 3 × 3 × 3 cube, (CSF) fraction 0), `WM`, `cortex`, `deepGM`, `brain` (occupancy ≥ 0.5); since 2026-12-04 also `inferior` (brain voxels in the lowest third of the slices with brain), `suscCortex` (aparc inferior temporal, medial / lateral orbitofrontal, entorhinal, temporal pole, fusiform, parahippocampal) and `superiorCortex` (superior frontal, pre- / postcentral, superior parietal, paracentral, precuneus), occupancy ≥ 0.5. Only clean deep WM sets thresholds; the others show where flags fall.
 
 **Statistics** (one per criterion, per voxel; `distributions.csv` gives n, mean and percentiles p1–p99 per subject, run and tissue):
 
@@ -179,9 +179,10 @@ Run on one diagnostic fit per subject (every quality diagnostic, `writeRawMaps =
 | `kZ` | quadSign (1) | z-score of the short-regime curvature (positive = the wrong sign) |
 | `snrMin` | lowSNR (3) | lowest SNR over the echoes (repetition noise) |
 | `veinRatio` | vein (5) | raw vCBV / the subject's tissue-median vCBV |
-| `csf` | csf (4) | CSF fraction |
+| `csf` | (CSF) (4) | (CSF) fraction (not brain tissue) |
 | `zshimFrac` | zshimFrac (8) | fraction of long frames attenuated below `zshim_Fmin` |
 | `r2pF`, `r2pRelDiff` | r2pEcho (9) | F statistic and relative difference of the per-echo R2′ |
+| `imErrS0` | imErr/S0 (10) | unnormalized imErr / echo-1 spin-echo signal (from `_imErrS0`, or imErr / (SNR_e1 × σ_e1) for runs fitted with `normErr` false before it was written) |
 | `imErr` | An's lab filter | unnormalized Bessel-model RMS fitting error (raw signal units) |
 
 **Thresholds** (`thresholds.csv`, one row per criterion and percentile: `targetPct` 99 and `comparePcts`, default 95; column `setPct`): per criterion, the p99 of the statistic in clean deep WM (p1 for SNR), pooled over the calibration subjects (`splitFile` or `calibSubjects`; stage 3: `calibration/s3-split.tsv`) (so about 1% of tissue that should be kept is excluded by each criterion alone), with the per-subject minimum / median / maximum and CV, and the leave-one-subject-out range.
