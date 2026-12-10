@@ -1,6 +1,6 @@
 {
   "name": "example-motion",
-  "description": "Motion sweep check on testData (bch046): no correction, correct all, An's-lab rule, and forced tight limits that exclude frames. High-motion rule off (3 voxels).",
+  "description": "Motion sweep check on the aselocal working copy (bch046; aselocal run aseSweep.sh --spec <this file>): no correction, correct all, An's-lab rule, and forced tight limits that exclude frames. High-motion rule off (3 voxels).",
   "subjects": ["bch046_250816"],
   "expectedSecPerSubject": 40,
   "aseFitArgs": ["--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt"],

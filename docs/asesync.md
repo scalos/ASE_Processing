@@ -120,7 +120,7 @@ asefree --dry-run 'bch*/session_ase/fits/*_sw-*'
 
 ## Settings
 
-`~/.config/asesync/config`, written by the installer; lines are `key=value`.
+`~/.config/asesync/config`; lines are `key=value`. It lists every setting with its value, so it is the one place to see and change them. `install.sh` writes it with all the defaults; run on an existing config, it keeps your values and adds any setting the config lacks (a commented-out `# key=...` line becomes the setting in place), so re-run it after an update. The list and defaults live in `SETTINGS` in `asesync.py`. A config that lacks a setting still works (the default is used) but every command says which are missing.
 
 | key | default | meaning |
 | --- | --- | --- |
@@ -138,6 +138,20 @@ asefree --dry-run 'bch*/session_ase/fits/*_sw-*'
 | `rsync` | first rsync 3.x found | local rsync |
 | `rsync_extra` | | extra rsync options, e.g. `--bwlimit=20m` |
 | `remote_rsync`, `remote_find` | `rsync`, `find` | cluster programs (`find` must be GNU find) |
+| `local_work_root` | `~/ase_local` | aselocal working copy; outside the mirror and any git repo (`ASE_LOCAL` overrides) |
+| `local_subjects` | `bch046_250816` | aselocal test subjects (space-separated) |
+| `local_skip` | `session_ase/fits` | subject subfolders aselocal does not copy |
+
+### Throttled networks: `asesync speedtest`
+
+Some networks throttle a fast transfer into Martinos: on the MGB Wi-Fi (2026-12-09), a download at several MB/s ran for about 40 MB, then all traffic between the laptop and every Martinos host (guasha, mlsc) fell to about 80 kB/s, uploads included, while the internet stayed fast. The throttle released after about 2 minutes of quiet. A transfer capped at 1 MiB/s (`rsync_extra=--bwlimit=1m`) ran steadily, about 12 times faster than uncapped.
+
+```bash
+asesync speedtest            # find the highest rate that is not throttled (a few minutes)
+asesync speedtest --write    # and put it in the config (rsync_extra=--bwlimit=...)
+```
+
+Run it on each new network (a cable, home VPN, another Wi-Fi). It pulls zeros over ssh (nothing is written) at 0.5, 1, 2, 4, 8, 16, 32 MiB/s, 30 s each, and stops at the first rate not held (at least 80% of the target over the last third of the step): throttled if it collapsed below 30%, limited if the connection simply didn't reach it. After a throttle it waits 150 s, tries the midpoint between the last good rate and the throttled one, and waits again before finishing, so the next pull starts unthrottled. The result: a cap at the highest rate held, or no cap only if every rate was held (with `--write`, any `--bwlimit` is then removed). If even the first rate is not held the result is inconclusive and the config is left alone. `--rates`, `--seconds` and `--cooldown` change the protocol. It takes the mirror lock, so it refuses to run while a pull is running (the pull would skew the numbers).
 
 Login to guasha uses your ssh key, with no Duo or password prompt. If that changes, ssh connection sharing lets one login cover every command for a few hours:
 
@@ -156,7 +170,7 @@ These are built in and cannot be configured.
 2. **Your files stay unless you ask.** `asesync` removes only placeholders, links and empty folders it made. Downloaded files gone from the cluster are kept as orphaned. Only `--prune` and `--exact` delete local files, after listing them and asking.
 3. **No overwriting local edits.** A downloaded file whose size or time differs from the record is skipped by `asepull` unless `--force` is given, and refused by `asefree`.
 4. **Git-ignored location required.** If `local_root` is inside a git repo but not ignored, every command stops. The repo ignores `/mirror/`.
-5. **No half files.** rsync writes into `.asesync/tmp` and moves a file into place only when complete. Files are recorded only after they arrive whole.
+5. **No half files.** rsync writes into a temp folder outside the mirror (`~/Library/Caches/asesync/<id>/tmp` on a Mac, `~/.cache/asesync` on Linux; `ASESYNC_TMP` overrides; `.asesync/tmp` only if that is on another disk) and moves a file into place only when complete. The temp folder must not be inside Dropbox: Dropbox uploads the temp file and then undoes rsync's move, so the download vanishes from its path about 30 s later. Files are recorded only after they arrive whole.
 6. **One run at a time.** A lock stops two commands from changing the mirror at once (`asestatus` only reads, so it does not wait).
 
 If the remote root or an included folder is missing (e.g. the file system is not mounted), `asesync` stops without changing anything. If a listing reports errors (e.g. an unreadable folder), nothing is removed in that run.
@@ -165,6 +179,57 @@ If the remote root or an included folder is missing (e.g. the file system is not
 
 The mirror is inside `ASE_Code`, so Dropbox syncs it. Pulled files upload to Dropbox, and other computers linked to this Dropbox, including collaborators' if they share `ASE_Code`, receive the mirror too, unless they set `mirror/` to online-only. Run `asesync` from one Mac only: the bookkeeping in `.asesync/` belongs to the Mac that runs it. On other computers, placeholders are plain empty files.
 
+## Local working copy: aselocal
+
+For building and quick tests on the laptop, one test subject (bch046) is kept downloaded and a disposable copy of it is rebuilt for every run. Real runs and formal analysis always go through the cluster.
+
+```bash
+aselocal setup                                   # once: download the test subject into the mirror (bch046: 3.5 GB, ~15 min)
+aselocal run aseFit.sh --singleSubjID bch046_250816 --tag local-x [...]
+aselocal run asePreProcess.sh --singleSubjID bch046_250816 [...]
+aselocal run --keep aseFit.sh ...                # don't rebuild: fit on the outputs of the previous run
+aselocal run aseSweep.sh --spec calibration/sweeps/example-local.json
+aselocal path                                    # the copy's subjects folder, for MATLAB tests (--allSubjDir)
+aselocal status | refresh | reset | clean
+```
+
+- **Downloads live in the mirror.** `setup` pulls the test subject's whole tree except `session_ase/fits` (the session, raw DICOMs, `session_afni_nortc` and `fsrecon` through their links into `o2co2_ase`), plus `datalist_ase`, `GM_WM_long.txt` and `cov_table_ase`. The mirror stays the one local store of cluster data.
+- **Checked against the cluster before every run.** `run` lists the subject on the cluster and re-downloads what changed (and any placeholder). If the cluster can't be reached it says so and uses the mirror as it is; it refuses if a needed file was never downloaded. `--offline` skips the check.
+- **The working copy** (`local_work_root`, default `~/ase_local`; `ASE_LOCAL` overrides) has the cluster's layout and is rebuilt from the mirror for each run with APFS clones: as fast as links and no extra disk space, but a write changes only the clone, never the mirror. So each run starts clean and the previous run's outputs are discarded; nothing there is kept. Its `datalist_ase` lists only the test subjects.
+- **Pipeline settings:** scripts get `--config <root>/ase_config.local.json`, which is `BashFiles/ase_config.json` with the cluster root replaced by the working copy's root (`allSubjDir`, `segLUTs`). Pass your own `--config` to override.
+- **Safety:** the working copy must be outside the mirror and outside any git repo, and `aselocal` only deletes a folder it made (marked by its `.aselocal` file). It is outside Dropbox by default, so sync can't interfere with runs.
+- **Settings** (asesync config, see Settings): `local_work_root`, `local_subjects`, `local_skip`.
+- **Example sweeps** `calibration/sweeps/example*-local.json` are the local smoke tests of the sweep machinery.
+
+Anything worth keeping goes to the cluster or into a git-tracked folder, not here. (This replaces `testData/`, removed 2026-12-08.)
+
+## Planned: a standalone mirroring tool (not started)
+
+Agreed 2026-12-09, to be done after the `cleanup` branch is merged. The mirroring core moves into its own public repo, as a general one-way placeholder mirror of any Linux host over ssh, so it can also serve the 47T and 94T scanners. ASE_Code then uses it as a dependency.
+
+**What moves and what stays.** About three quarters of `asesync.py` is already generic and moves: placeholders and their attributes, the `.asesync/` bookkeeping, listing and reconciling, `pull`, `free`, `status`, `--prune`/`--exact`, links, globs, the lock, the git-ignore check, the config machinery and `speedtest`. The ASE-specific parts don't move:
+
+- **Shortcuts are dropped** (`latest [tag]`, `--maps`, `--sweep`, `preproc`, `--all`), with the settings that only serve them (`subjects_dir` and bare subject names, `ase_subdir`, `fits_subdir`, `preproc_set`). The usual way of working is to browse the placeholders and pull files by path, which needs none of them. If "newest folder matching a pattern" is ever missed, a generic `--newest` on pulls covers it.
+- **`aselocal` stays in ASE_Code.** Its generic step (clone a subset of a mirror into a disposable working copy) could become a core command; rewriting `ase_config.json`, trimming `datalist_ase` and running pipeline scripts stay here as a thin layer on the package's API.
+
+**Design changes in the new repo:**
+
+- **One config per mirror** instead of one per user. Each mirror holds its own settings (host, remote root, includes), and commands find them by walking up from the path given, as git finds its repo. Several mirrors (this cluster, 47T, 94T) then work side by side with no profile flags. Per-user settings (rsync path, defaults) stay in `~/.config`. A transfer cap belongs to a network and host, so `speedtest --write` writes it into the mirror's config.
+- **Generic defaults.** A public repo carries no lab specifics: no host names, cluster paths or user names in defaults, docs or tests. Each mirror's config supplies them; the ASE settings live in ASE_Code (or its setup notes).
+- **Packaging:** standard library only, as now; installable with `pip`/`pipx` with the commands as entry points, replacing `install.sh`. Commands get a neutral name.
+- **Throttle-aware pulls.** A cap alone only delays the MGB Wi-Fi throttle: at 1 MiB/s it still tripped after about 1.4 GB / 38 min of near-continuous transfer, and it released after about 3 minutes idle, as after a burst (2026-12-09). So every pull (and `aselocal setup`) watches itself and waits the throttle out:
+  1. *Cap per network.* Caps are stored per network, keyed by the router's address and the interface (the Wi-Fi name needs location permission on recent macOS). On an unknown network, `speedtest` runs before the first large pull (or asks); a known network reuses its cap. `speedtest` can always be rerun by hand.
+  2. *Monitor.* Read rsync's progress; a speed under about 30% of the cap for about 30 s counts as a drop. The window matters: runs of small files legitimately go at 40–60% of the cap.
+  3. *Confirm.* Stop rsync and send a 2 MB probe. Slow: throttled, so probe every ~45 s until one is fast, then resume. Fast: not the throttle (e.g. an rsync left stalled by a Wi-Fi drop, also seen 2026-12-09), so resume at once.
+  4. *Resume.* Rerun the pull; completed files are recorded and skipped. Keep partial files (`--partial-dir` in the temp folder) so a large file continues instead of restarting.
+  5. *Limits and log.* Give up after a set number of trips or when no probe succeeds within a maximum wait (e.g. 15 min), saying so; finished files are kept. Log each trip (time, data since the last resume, time to release), which over time shows per network whether the limit counts data or active time. Optionally lower the cap a step if trips recur.
+  6. *Scope.* Built into pulls, on by default, with a flag to turn it off.
+- **Existing mirrors carry over:** keep the `.asesync/` file formats and the `user.asesync` attribute (or migrate them once), so `mirror/` isn't downloaded again.
+
+**Requirements to state in the new repo:** the remote needs ssh key login, rsync 3.x and GNU `find` (listings use `find -printf`); the local side is macOS (extended attributes, Finder tags, APFS clones). For scanner consoles: keep `include` narrow and a `--bwlimit` cap so listings and pulls don't load the console during acquisitions, and agree on use with whoever runs the scanners. The tool never writes to the remote.
+
+**Follow-up in ASE_Code once it exists:** depend on the package, reduce `BashFiles/asesync/` to the `aselocal` layer, move this mirror's settings into its own config, and update `CLAUDE.md` and this page.
+
 ## For Claude
 
-Search tools skip git-ignored files by default, so the mirror doesn't flood searches. Any mirror path can still be opened directly. Before reading a file under `mirror/`, check whether it is a placeholder (0 bytes, `xattr -p user.asesync` succeeds), and if so run `asepull <path>`.
+Search tools skip git-ignored files by default, so the mirror doesn't flood searches. Any mirror path can still be opened directly. Before reading a file under `mirror/`, check whether it is a placeholder (0 bytes, `xattr -p user.asesync` succeeds), and if so run `asepull <path>`. Local builds and tests run in the aselocal working copy (`aselocal run ...`), never in `mirror/` or the repo; delete test outputs you made, and keep nothing there.

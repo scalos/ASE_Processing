@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CODE = os.path.join(REPO, "BashFiles", "asesync")
@@ -58,7 +59,8 @@ class Base(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def config(self, **extra):
-        opts = dict(host="fakehost", remote_root=self.remote, local_root=self.local,
+        opts = dict(A.DEFAULTS)                          # every setting, as install.sh writes it
+        opts.update(host="fakehost", remote_root=self.remote, local_root=self.local,
                     ssh_cmd=self.ssh, rsync=RSYNC, remote_rsync=RSYNC, remote_find=GFIND,
                     include="", subjects_dir="")
         opts.update(extra)
@@ -76,7 +78,7 @@ class Base(unittest.TestCase):
         return p
 
     def run_cmd(self, cmd, *args, rc=0, cwd=None):
-        env = dict(os.environ, ASESYNC_CONFIG=self.cfg)
+        env = dict(os.environ, ASESYNC_CONFIG=self.cfg, ASESYNC_TMP=os.path.join(self.tmp, "cache"))
         r = subprocess.run([sys.executable, SCRIPT, cmd, *args], capture_output=True, text=True,
                            env=env, cwd=cwd or self.tmp)
         if rc is not None:
@@ -206,6 +208,21 @@ class TestSync(Base):
         self.run_cmd("pull", "S1/a.nii", "--force")
         self.assertDownloaded("S1/a.nii")
 
+    def test_pull_adopts_identical_unrecorded_file(self):
+        self.put("S1/a.nii", b"same")                     # e.g. downloaded by a killed pull
+        self.run_cmd("sync")
+        os.unlink(self.L("S1/a.nii"))
+        shutil.copy2(os.path.join(self.remote, "S1/a.nii"), self.L("S1/a.nii"))
+        r = self.run_cmd("pull", "S1/a.nii")
+        self.assertNotIn("did not make", r.stdout)
+        self.assertDownloaded("S1/a.nii")
+        with unittest.mock.patch.dict(os.environ, ASESYNC_CONFIG=self.cfg):
+            m = A.Mirror(A.load_config())                # pull without a fresh listing (aselocal)
+        m.load()
+        del m.state["S1/a.nii"]
+        res = m.pull(["S1/a.nii"], quiet=True)
+        self.assertEqual((res["adopted"], res["conflicts"]), (1, []))
+
     def test_identical_existing_file_is_adopted(self):
         os.makedirs(self.L("S1"))
         self.put("S1/a.nii", b"same")
@@ -293,6 +310,16 @@ class TestPull(Base):
         r = self.run_cmd("status")
         self.assertRegex(r.stdout, r"stale\s+0")
 
+    def test_placeholder_back_at_downloaded_path(self):
+        self.put("S1/m.nii", b"cluster")                  # Dropbox undid a download: the
+        self.run_cmd("pull", "S1/m.nii")                  # record says downloaded, the file
+        mtime = str(os.path.getmtime(self.L("S1/m.nii")))  # is a placeholder again
+        os.unlink(self.L("S1/m.nii"))
+        A.make_placeholder(self.L("S1/m.nii"), 7, mtime)
+        r = self.run_cmd("pull", "S1/m.nii")
+        self.assertNotIn("Changed locally", r.stdout)
+        self.assertDownloaded("S1/m.nii")
+
     def test_local_edit_not_overwritten(self):
         self.put("S1/m.nii", b"cluster")
         self.run_cmd("pull", "S1/m.nii")
@@ -311,7 +338,7 @@ class TestPull(Base):
         self.put("S1/big.nii", os.urandom(3_000_000))
         self.run_cmd("sync")
         self.config(rsync_extra="--bwlimit=200")          # 200 kB/s: ~15 s
-        env = dict(os.environ, ASESYNC_CONFIG=self.cfg)
+        env = dict(os.environ, ASESYNC_CONFIG=self.cfg, ASESYNC_TMP=os.path.join(self.tmp, "cache"))
         p = subprocess.Popen([sys.executable, SCRIPT, "pull", "S1/big.nii"], env=env,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              start_new_session=True)
@@ -324,6 +351,8 @@ class TestPull(Base):
         leftovers = [n for n in os.listdir(self.L("S1")) if n != "big.nii"]
         self.assertEqual(leftovers, [])
         self.assertFalse(os.path.exists(os.path.join(self.local, ".asesync", "tmp")))
+        cache = [f for _, _, fs in os.walk(os.path.join(self.tmp, "cache")) for f in fs]
+        self.assertEqual(cache, [])                       # temp folder outside the mirror, emptied
         self.config()
         self.run_cmd("pull", "S1/big.nii")                # resumes
         self.assertDownloaded("S1/big.nii")
@@ -361,7 +390,7 @@ class TestPull(Base):
         os.makedirs(bindir)
         os.symlink(os.path.join(REPO, "BashFiles", "asesync.sh"), os.path.join(bindir, "asepull"))
         self.put("S1/a.nii", b"a")
-        env = dict(os.environ, ASESYNC_CONFIG=self.cfg)
+        env = dict(os.environ, ASESYNC_CONFIG=self.cfg, ASESYNC_TMP=os.path.join(self.tmp, "cache"))
         r = subprocess.run([os.path.join(bindir, "asepull"), "S1/a.nii"], env=env,
                            capture_output=True, text=True, cwd=self.tmp)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -635,6 +664,178 @@ class TestUnits(unittest.TestCase):
     def test_escape_roundtrip(self):
         for s in ("plain", "tab\there", "new\nline", "back\\slash\\t"):
             self.assertEqual(A.unesc(A.esc(s)), s)
+
+
+LOCALSCRIPT = os.path.join(CODE, "aselocal.py")
+
+
+@unittest.skipUnless(GFIND and RSYNC, "needs GNU find (gfind) and rsync 3.x")
+class TestConfig(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.cfg = os.path.join(self.tmp, "sub", "config")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def keys(self):
+        with open(self.cfg) as f:
+            return [l.split("=")[0].strip() for l in f if "=" in l and not l.lstrip().startswith("#")]
+
+    def test_new_config_has_every_setting(self):
+        A.update_config(self.cfg, "/m")
+        self.assertEqual(sorted(self.keys()), sorted(A.DEFAULTS))
+        self.assertIn("local_root=/m ", open(self.cfg).read())
+
+    def test_existing_config_keeps_values_and_gains_missing(self):
+        os.makedirs(os.path.dirname(self.cfg))
+        with open(self.cfg, "w") as f:
+            f.write("host=other   # mine\nlocal_root=/mine\n# rsync_extra=--bwlimit=1m\n")
+        added = A.update_config(self.cfg, "/m")
+        self.assertNotIn("host", added)
+        self.assertIn("rsync_extra", added)
+        txt = open(self.cfg).read()
+        self.assertIn("host=other   # mine", txt)
+        self.assertIn("local_root=/mine", txt)
+        self.assertNotIn("# rsync_extra", txt)                 # replaced in place, not duplicated
+        self.assertEqual(sorted(self.keys()), sorted(A.DEFAULTS))
+        self.assertEqual(A.update_config(self.cfg, "/m"), [])  # a second run changes nothing
+
+
+class TestSpeedtestUnits(unittest.TestCase):
+    def test_verdict(self):
+        self.assertEqual(A.verdict({"rate": 4, "tail": 3.9}), "ok")
+        self.assertEqual(A.verdict({"rate": 4, "tail": 0.08}), "throttled")
+        self.assertEqual(A.verdict({"rate": 4, "tail": 2.5}), "limited")
+
+    def test_with_bwlimit(self):
+        self.assertEqual(A.with_bwlimit("", 2), "--bwlimit=2m")
+        self.assertEqual(A.with_bwlimit("--bwlimit=1m -v", 1.5), "-v --bwlimit=1.5m")
+        self.assertEqual(A.with_bwlimit("--bwlimit=1m", None), "")
+
+    def test_set_config_value_keeps_comment(self):
+        d = tempfile.mkdtemp()
+        try:
+            cfg = os.path.join(d, "config")
+            A.update_config(cfg, "/m")
+            A.set_config_value(cfg, "rsync_extra", "--bwlimit=2m")
+            with open(cfg) as f:
+                txt = f.read()
+            self.assertIn("rsync_extra=--bwlimit=2m", txt)
+            self.assertIn("# extra rsync options", txt)
+            self.assertEqual(txt.count("rsync_extra="), 1)
+        finally:
+            shutil.rmtree(d)
+
+
+class TestSpeedtest(Base):
+    def test_local_link_is_never_throttled(self):
+        r = self.run_cmd("speedtest", "--rates", "1 2", "--seconds", "1.5", "--write")
+        self.assertIn("no cap needed", r.stdout)
+        self.assertRegex(r.stdout, r"2 MiB/s: +[12]\.\d+ MiB/s overall")      # paced, not unlimited
+        with open(self.cfg) as f:
+            self.assertNotIn("--bwlimit", f.read())
+
+
+class TestLocal(Base):
+    """aselocal: the test subject is downloaded into the mirror, and the working copy is rebuilt from it
+    with clones; runs write only to the working copy."""
+
+    def setUp(self):
+        super().setUp()
+        self.work = os.path.join(self.tmp, "work")
+        self.config(local_work_root=self.work, local_subjects="S1")
+        self.put("S1/session_ase/a.nii", b"a" * 3000)
+        self.put("S1/session_ase/provenance/a.json", b"{}")
+        self.put("S1/session_ase/fits/20261201_000000_old/OEF.nii", b"f" * 4000)
+        self.put("other/S1/mri/aseg.mgz", b"g" * 2000)                 # like o2co2_ase/fsrecon
+        os.symlink("../other/S1", os.path.join(self.remote, "S1/fsrecon"))
+        self.put("S2/session_ase/a.nii", b"z")
+        self.put("datalist_ase", b"#subj ase\nS1 ase_022\nS2 ase_030\n")
+        self.put("GM_WM_long.txt", b"lut")
+        self.script = os.path.join(self.tmp, "fake.sh")
+        with open(self.script, "w") as f:                               # writes outputs and an input
+            f.write('#!/bin/bash\nroot=$(dirname "$2")\necho out > "$root/S1/session_ase/out.txt"\n'
+                    'echo changed >> "$root/S1/session_ase/a.nii"\necho "args: $*"\n')
+
+    def aselocal(self, *args, rc=0):
+        env = dict(os.environ, ASESYNC_CONFIG=self.cfg, ASESYNC_TMP=os.path.join(self.tmp, "cache"))
+        env.pop("ASE_LOCAL", None)
+        r = subprocess.run([sys.executable, LOCALSCRIPT, *args], capture_output=True, text=True,
+                           env=env, cwd=self.tmp)
+        if rc is not None:
+            self.assertEqual(r.returncode, rc, f"aselocal {args}\nstdout:\n{r.stdout}\nstderr:\n{r.stderr}")
+        return r
+
+    def W(self, rel):
+        return os.path.join(self.work, rel)
+
+    def test_setup_downloads_subject_without_fits(self):
+        r = self.aselocal("setup")
+        self.assertDownloaded("S1/session_ase/a.nii")
+        self.assertDownloaded("other/S1/mri/aseg.mgz")                 # followed through the link
+        self.assertDownloaded("datalist_ase")
+        self.run_cmd("sync")
+        self.assertPlaceholder("S1/session_ase/fits/20261201_000000_old/OEF.nii", 4000)
+        self.assertPlaceholder("S2/session_ase/a.nii", 1)
+        self.assertIn("files", r.stdout)
+
+    def test_run_writes_only_to_the_working_copy(self):
+        self.aselocal("setup")
+        r = self.aselocal("run", self.script, "--singleSubjID", "S1")
+        self.assertIn("--config " + self.W("ase_config.local.json") + " --singleSubjID S1", r.stdout)
+        self.assertEqual(self.read("S1/session_ase/a.nii"), b"a" * 3000)        # mirror untouched
+        self.assertEqual(self.read("S1/session_ase/a.nii", self.work), b"a" * 3000 + b"changed\n")
+        self.assertTrue(os.path.exists(self.W("S1/session_ase/out.txt")))
+        self.assertFalse(os.path.exists(self.L("S1/session_ase/out.txt")))
+        self.assertFalse(os.path.exists(self.W("S1/session_ase/fits")))          # skipped
+        self.assertFalse(os.path.exists(self.W("S2")))                            # not a test subject
+        self.assertEqual(os.readlink(self.W("S1/fsrecon")), "../other/S1")       # link kept relative
+        self.assertEqual(self.read("S1/fsrecon/mri/aseg.mgz", self.work), b"g" * 2000)
+        self.assertIsNone(A.getx(self.W("S1/session_ase/a.nii"), A.XATTR))
+        with open(self.W("datalist_ase")) as f:                                  # only the test subject
+            self.assertEqual(f.read(), "#subj ase\nS1 ase_022\n")
+        self.aselocal("run", self.script)                                            # fresh copy again
+        self.assertEqual(self.read("S1/session_ase/a.nii", self.work), b"a" * 3000 + b"changed\n")
+
+    def test_keep_chains_runs(self):
+        self.aselocal("setup")
+        self.aselocal("run", self.script)
+        self.aselocal("run", "--keep", self.script)
+        self.assertEqual(self.read("S1/session_ase/a.nii", self.work), b"a" * 3000 + b"changed\nchanged\n")
+        self.aselocal("reset")
+        self.assertEqual(self.read("S1/session_ase/a.nii", self.work), b"a" * 3000)
+
+    def test_run_refreshes_from_the_cluster(self):
+        self.aselocal("setup")
+        self.put("S1/session_ase/a.nii", b"new", mtime=T0 + 100)
+        self.aselocal("run", self.script)
+        self.assertEqual(self.read("S1/session_ase/a.nii"), b"new")
+        self.assertEqual(self.read("S1/session_ase/a.nii", self.work), b"new" + b"changed\n")
+
+    def test_offline_with_placeholders_refuses(self):
+        self.run_cmd("sync")                                   # placeholders only, nothing downloaded
+        r = self.aselocal("run", "--offline", self.script, rc=1)
+        self.assertIn("placeholders", r.stderr)
+
+    def test_root_safety(self):
+        self.config(local_work_root=os.path.join(self.local, "w"), local_subjects="S1")
+        self.assertIn("overlaps the mirror", self.aselocal("reset", rc=2).stderr)
+        foreign = os.path.join(self.tmp, "foreign")
+        os.makedirs(foreign)
+        with open(os.path.join(foreign, "keep.txt"), "w") as f:
+            f.write("mine")
+        self.config(local_work_root=foreign, local_subjects="S1")
+        self.assertIn("was not made by aselocal", self.aselocal("reset", rc=2).stderr)
+        self.assertTrue(os.path.exists(os.path.join(foreign, "keep.txt")))
+
+    def test_path_and_clean(self):
+        self.aselocal("setup")
+        self.aselocal("reset")
+        self.assertEqual(self.aselocal("path").stdout.strip(), self.work)
+        self.aselocal("clean")
+        self.assertFalse(os.path.exists(self.work))
+        self.assertDownloaded("S1/session_ase/a.nii")                  # the mirror keeps the downloads
 
 
 if __name__ == "__main__":

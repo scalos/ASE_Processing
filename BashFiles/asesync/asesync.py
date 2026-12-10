@@ -7,6 +7,7 @@ Commands (run through BashFiles/asesync.sh, installed as asesync, asepull, asest
   pull   <path or glob>... | shortcuts   download files or folders
   status [path] [--stale] [--list KIND]  what is placeholder, downloaded, stale, orphaned
   free   <path>... [--dry-run]           turn downloaded files back into placeholders
+  speedtest [--write]                    find the highest transfer rate the network allows unthrottled
 
 Every cluster file has a local copy under the same relative path: a 0-byte placeholder (gray
 Finder tag, extended attribute user.asesync = "<size>\t<mtime>", the cluster's modification time)
@@ -25,6 +26,7 @@ import ctypes
 import ctypes.util
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import plistlib
@@ -46,24 +48,39 @@ GRAY_TAG = plistlib.dumps(["Gray\n1"], fmt=plistlib.FMT_BINARY)
 DEFAULT_SPEED = 10e6        # bytes/s, used until a pull has been measured
 RUN_RE = re.compile(r"^(\d{8}_\d{6})(?:_(.+))?$")   # fits/<timestamp>[_<tag>]
 
-DEFAULTS = {
-    "host": "guasha",
-    "remote_root": "/autofs/space/guasha_004/users/crbc/yen",
-    "include": "ase o2co2_ase",    # top-level folders of remote_root to mirror; empty: all of it
-    "subjects_dir": "ase",         # where subject folders live; also the folder a bare path is read in
-    "remote_aliases": "",          # other spellings of remote_root accepted in pasted cluster paths
-    "local_root": "",
-    "ssh_cmd": "ssh",
-    "rsync": "",                   # empty: Homebrew rsync, then rsync on PATH (must be 3.x)
-    "rsync_extra": "",             # extra rsync options, e.g. --bwlimit=20m
-    "remote_rsync": "rsync",
-    "remote_find": "find",         # must be GNU find (-printf)
-    "auto_pull_types": "json csv tsv txt 1D png log md mat",
-    "auto_pull_max_mb": "5",
-    "preproc_set": "ase_base_al.nii.gz anat_fs_brain.nii.gz ase_brain_mask.nii.gz motion_report.png",
-    "ase_subdir": "session_ase",
-    "fits_subdir": "fits",
-}
+# Every setting, its default and its comment: the one list. install.sh (through `asesync.py config`)
+# writes all of them into the user's config, so the config shows and sets every value in one place.
+SETTINGS = [
+    ("Cluster", [
+        ("host", "guasha", "ssh alias from ~/.ssh/config"),
+        ("remote_root", "/autofs/space/guasha_004/users/crbc/yen", "cluster data root"),
+        ("include", "ase o2co2_ase", "folders of remote_root to mirror (ase links into o2co2_ase); empty: all"),
+        ("subjects_dir", "ase", "subject folders; a bare path like bch046 means ase/bch046"),
+        ("remote_aliases", "", "other spellings of remote_root accepted in pasted paths"),
+        ("ase_subdir", "session_ase", "a subject's ASE session folder"),
+        ("fits_subdir", "fits", "fit runs inside ase_subdir"),
+    ]),
+    ("Mirror", [
+        ("local_root", "", "the mirror; must be git-ignored (install.sh sets <repo>/mirror)"),
+        ("auto_pull_types", "json csv tsv txt 1D png log md mat", "downloaded by asesync when under the cap"),
+        ("auto_pull_max_mb", "5", "size cap for auto_pull_types"),
+        ("preproc_set", "ase_base_al.nii.gz anat_fs_brain.nii.gz ase_brain_mask.nii.gz motion_report.png",
+         "files of asepull <subject> preproc"),
+    ]),
+    ("Transfer", [
+        ("ssh_cmd", "ssh", "ssh command"),
+        ("rsync", "", "empty: Homebrew rsync, then rsync on PATH (must be 3.x)"),
+        ("rsync_extra", "", "extra rsync options, e.g. --bwlimit=20m"),
+        ("remote_rsync", "rsync", "rsync on the cluster"),
+        ("remote_find", "find", "find on the cluster; must be GNU find (-printf)"),
+    ]),
+    ("aselocal: disposable working copy of test subjects (docs/asesync.md, Local working copy)", [
+        ("local_work_root", "~/ase_local", "outside the mirror and any git repo; ASE_LOCAL overrides"),
+        ("local_subjects", "bch046_250816", "test subjects (space-separated)"),
+        ("local_skip", "session_ase/fits", "subject subfolders not copied"),
+    ]),
+]
+DEFAULTS = {k: v for _, items in SETTINGS for k, v, _ in items}
 
 
 class AseError(Exception):
@@ -247,7 +264,7 @@ def load_config() -> dict:
     path = config_path()
     if not os.path.exists(path):
         raise AseError(f"no config at {path}: run BashFiles/asesync/install.sh, or see docs/asesync.md")
-    cfg = dict(DEFAULTS)
+    cfg, seen = dict(DEFAULTS), set()
     with open(path) as f:
         for n, line in enumerate(f, 1):
             line = re.sub(r"(^|\s)#.*$", "", line).strip()
@@ -259,11 +276,67 @@ def load_config() -> dict:
             if k not in DEFAULTS:
                 raise AseError(f"{path}:{n}: unknown setting '{k}' (known: {', '.join(DEFAULTS)})")
             cfg[k] = v
+            seen.add(k)
+    missing = [k for k in DEFAULTS if k not in seen]
+    if missing:
+        print(f"asesync: {path} lacks {', '.join(missing)} (defaults used): run BashFiles/asesync/install.sh "
+              "to add them", file=sys.stderr)
     if not cfg["local_root"]:
         raise AseError(f"{path}: local_root is not set")
     cfg["local_root"] = os.path.realpath(os.path.expanduser(cfg["local_root"]))
     cfg["remote_root"] = cfg["remote_root"].rstrip("/") or "/"
     return cfg
+
+
+def config_line(k: str, v: str, note: str) -> str:
+    return f"{k}={v}".ljust(54) + f" # {note}\n"
+
+
+def update_config(path: str, local_root: str) -> list[str]:
+    """Write the config with every setting, or add the settings an existing one lacks: a commented-out
+    line (# key=...) is replaced in place, the rest are appended under their section. Values already
+    set are kept. Returns the keys added."""
+    defaults = dict(DEFAULTS, local_root=local_root)
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        out = ["# asesync settings (docs/asesync.md). Lines are key=value; # starts a comment.\n",
+               "# Every setting is listed; BashFiles/asesync/install.sh adds any a newer version brings.\n"]
+        for title, items in SETTINGS:
+            out.append(f"\n# {title}\n")
+            out += [config_line(k, defaults[k], note) for k, _, note in items]
+        with open(path, "w") as f:
+            f.writelines(out)
+        return list(DEFAULTS)
+    with open(path) as f:
+        lines = f.readlines()
+    seen = set()
+    for line in lines:
+        m = re.match(r"\s*([A-Za-z_]\w*)\s*=", line)
+        if m:
+            seen.add(m.group(1))
+    added = []
+    for title, items in SETTINGS:
+        appended = []
+        for k, _, note in items:
+            if k in seen:
+                continue
+            new = config_line(k, defaults[k], note)
+            idx = next((i for i, l in enumerate(lines) if re.match(rf"\s*#\s*{k}\s*=", l)), None)
+            if idx is None:
+                appended.append(new)
+            else:
+                lines[idx] = new
+            added.append(k)
+        if appended:
+            if lines and not lines[-1].endswith("\n"):
+                lines[-1] += "\n"
+            lines += [f"\n# {title}\n"] + appended
+    if added:
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            f.writelines(lines)
+        os.replace(tmp, path)
+    return added
 
 
 def find_rsync(cfg: dict) -> str:
@@ -633,12 +706,21 @@ class Mirror:
         e, s = self.index.get(rel), self.state.get(rel)
         return bool(e and s and e[0] == "f" and e[1] == s[0] and isec(e[2]) == isec(s[1]))
 
+    def same_as_index(self, rel: str) -> bool:
+        """The local file has the cluster's size and time (index entry)."""
+        e = self.index[rel]
+        st = os.lstat(self.path(rel))
+        return e[0] == "f" and st.st_size == e[1] and int(st.st_mtime) == isec(e[2])
+
     def edited(self, rel: str) -> bool:
-        """A downloaded file whose size or time differs from the record: changed locally."""
+        """A downloaded file whose size or time differs from the record: changed locally. A
+        placeholder there is not an edit: the download was lost (Dropbox put the placeholder back)."""
         s = self.state[rel]
         try:
             st = os.lstat(self.path(rel))
         except FileNotFoundError:
+            return False
+        if is_placeholder(self.path(rel)):
             return False
         return st.st_size != s[0] or int(st.st_mtime) != isec(s[1])
 
@@ -667,21 +749,45 @@ class Mirror:
             return DEFAULT_SPEED, False
         return sum(b for b, _ in rows) / max(1e-3, sum(sec for _, sec in rows)), True
 
+    def tmp_dir(self) -> str:
+        """rsync's temp folder: outside the mirror, so a sync client (Dropbox) never sees a file
+        until it is moved into place whole; on the mirror's disk, so that move is a rename.
+        Dropbox uploaded temp files in .asesync/tmp and undid the rename, deleting the download."""
+        if sys.platform == "darwin":
+            base = os.path.expanduser("~/Library/Caches/asesync")
+        else:
+            base = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
+                                "asesync")
+        base = os.environ.get("ASESYNC_TMP") or base
+        tag = hashlib.sha1(os.path.realpath(self.root).encode()).hexdigest()[:12]
+        try:
+            os.makedirs(base, exist_ok=True)
+            if os.stat(base).st_dev == os.stat(self.root).st_dev:
+                return os.path.join(base, tag, "tmp")
+        except OSError:
+            pass
+        return os.path.join(self.meta, "tmp")    # other disk: a copy would not be atomic
+
     def pull(self, rels: list[str], force: bool = False, quiet: bool = False) -> dict:
         """Download files (relative paths of index files) with rsync."""
-        res = {"current": 0, "edited": [], "conflicts": [], "done": [], "failed": [], "interrupted": False}
+        res = {"current": 0, "adopted": 0, "edited": [], "conflicts": [], "done": [], "failed": [],
+               "interrupted": False}
         todo = []
         for rel in dict.fromkeys(rels):
             L = self.path(rel)
             if rel in self.state and os.path.lexists(L):
                 if self.edited(rel):
                     (todo if force else res["edited"]).append(rel)
-                elif self.matches(rel):
+                elif self.matches(rel) and not is_placeholder(L):
                     res["current"] += 1
                 else:
                     todo.append(rel)
             elif not os.path.lexists(L) or is_placeholder(L):
                 todo.append(rel)
+            elif os.path.isfile(L) and not os.path.islink(L) and self.same_as_index(rel):
+                unmark(L)                       # same size and time as the cluster (as sync does):
+                self.state[rel] = self.index[rel][1:3]   # adopt it, e.g. a download not recorded
+                res["adopted"] += 1             # because the pull was killed
             elif os.path.isfile(L) and not os.path.islink(L) and force:
                 todo.append(rel)
             else:
@@ -700,7 +806,8 @@ class Mirror:
         if total > free - 200e6:
             raise AseError(f"not enough disk space: {human(total)} needed, {human(free)} free")
 
-        tmp = os.path.join(self.meta, "tmp")
+        shutil.rmtree(os.path.join(self.meta, "tmp"), ignore_errors=True)   # older versions' temp
+        tmp = self.tmp_dir()
         shutil.rmtree(tmp, ignore_errors=True)
         os.makedirs(tmp)
         for rel in todo:
@@ -777,6 +884,8 @@ def show_list(title: str, items: list[str], limit: int = 20, hint: str = "") -> 
 def report_pull(m: Mirror, res: dict) -> None:
     if res["current"]:
         print(f"{res['current']} already current")
+    if res["adopted"]:
+        print(f"{res['adopted']} existing files adopted as downloaded (same size and time as the cluster)")
     show_list("Changed locally, not overwritten (use --force to replace)", res["edited"])
     show_list("Local files asesync did not make, not overwritten (use --force to replace)", res["conflicts"])
     if res.get("rc") is None:
@@ -1294,6 +1403,150 @@ def cmd_free(m: Mirror, a) -> int:
     return 1 if (edited or orphan) else 0
 
 
+# ---------------------------------------------------------------- speedtest
+
+MIB = 1024 * 1024          # rsync's --bwlimit=<n>m is MiB/s
+
+
+def set_config_value(path: str, key: str, value: str) -> None:
+    """Set one setting in the config file, keeping its line's comment (appended if absent)."""
+    with open(path) as f:
+        lines = f.readlines()
+    for i, line in enumerate(lines):
+        m = re.match(rf"(\s*{key}\s*=)([^#\n]*?)(\s*#.*)?$", line.rstrip("\n"))
+        if m:
+            note = (m.group(3) or "").strip()
+            lines[i] = (f"{key}={value}".ljust(54) + f" {note}\n") if note else f"{key}={value}\n"
+            break
+    else:
+        lines.append(f"{key}={value}\n")
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.writelines(lines)
+    os.replace(tmp, path)
+
+
+def with_bwlimit(extra: str, rate: float | None) -> str:
+    """rsync_extra with its --bwlimit replaced by rate (MiB/s), or removed (None)."""
+    opts = [o for o in shlex.split(extra) if not o.startswith("--bwlimit")]
+    if rate:
+        opts.append(f"--bwlimit={rate:g}m")
+    return " ".join(shlex.quote(o) for o in opts)
+
+
+def speed_step(cfg: dict, rate: float, seconds: float) -> dict:
+    """Pull zeros from the cluster over ssh for `seconds`, paced to `rate` MiB/s (reading slower than
+    the sender makes TCP slow it down, as rsync --bwlimit does). The ssh login is not timed. Returns
+    the rate reached over the whole step and over its last third, where a throttle shows."""
+    import select
+    target = rate * MIB
+    ssh = shlex.split(cfg["ssh_cmd"])
+    if os.path.basename(ssh[0]) == "ssh":
+        ssh = ssh + ["-o", "Compression=no", "-o", "BatchMode=yes"]
+    n = int(target * seconds * 1.5) + MIB
+    p = subprocess.Popen(ssh + [cfg["host"], f"head -c {n} /dev/zero"], stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, bufsize=0)
+    fd = p.stdout.fileno()
+    try:
+        r, _, _ = select.select([fd], [], [], 60)
+        first = os.read(fd, 65536) if r else b""
+        if not first:
+            raise AseError(f"no data from {cfg['host']} within 60 s (ssh login or network)")
+        t0, got, marks = time.time(), len(first), []
+        tail_from, tail_got = t0 + seconds * 2 / 3, None
+        while True:
+            now = time.time()
+            if now >= t0 + seconds:
+                break
+            if tail_got is None and now >= tail_from:
+                tail_got = (now, got)
+            ahead = got - target * (now - t0)
+            if ahead > 0:
+                time.sleep(min(ahead / target, 0.05))
+                continue
+            r, _, _ = select.select([fd], [], [], 0.5)
+            if r:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                got += len(chunk)
+        end = time.time()
+    finally:
+        p.kill()
+        p.wait()
+    if tail_got is None:
+        tail_got = (t0, 0)
+    tail = (got - tail_got[1]) / max(end - tail_got[0], 1e-3) / MIB
+    return {"rate": rate, "overall": got / max(end - t0, 1e-3) / MIB, "tail": tail, "mb": got / MIB}
+
+
+def verdict(step: dict) -> str:
+    """ok: the rate was held; throttled: it collapsed (< 30% of the target at the end);
+    limited: steady below the target, so the connection itself is the limit."""
+    if step["tail"] >= 0.8 * step["rate"]:
+        return "ok"
+    return "throttled" if step["tail"] < 0.3 * step["rate"] else "limited"
+
+
+def cmd_speedtest(m: Mirror, a) -> int:
+    cfg = m.cfg
+    rates = sorted(float(x) for x in a.rates.split())
+    print(f"Speed test to {cfg['host']}: {a.seconds:g} s at each rate ({', '.join(f'{r:g}' for r in rates)} MiB/s), "
+          "stopping at the first that is throttled or limited.")
+
+    def run(rate: float) -> dict:
+        st = speed_step(cfg, rate, a.seconds)
+        st["verdict"] = verdict(st)
+        print(f"  {rate:5g} MiB/s: {st['overall']:6.2f} MiB/s overall, {st['tail']:6.2f} at the end "
+              f"({st['mb']:.0f} MiB)  {st['verdict']}", flush=True)
+        return st
+
+    def cool() -> None:
+        print(f"  throttled: waiting {a.cooldown:g} s for the throttle to release", flush=True)
+        time.sleep(a.cooldown)
+
+    best, last = None, None
+    for r in rates:
+        last = run(r)
+        if last["verdict"] != "ok":
+            break
+        best = r
+    if last["verdict"] == "throttled" and best is not None:
+        mid = round((best + last["rate"]) / 2, 1)
+        if best < mid < last["rate"]:
+            cool()
+            st = run(mid)
+            if st["verdict"] == "ok":
+                best = mid
+            elif st["verdict"] == "throttled":
+                last = st
+
+    if last["verdict"] == "ok":
+        cap, why = None, f"every rate up to {rates[-1]:g} MiB/s held: no cap needed"
+    elif best is None:
+        print(f"Inconclusive: even {rates[0]:g} MiB/s was not held ({last['tail']:.2f} MiB/s at the end, "
+              f"{last['verdict']}); config left as is. Try lower --rates, e.g. '0.25 0.5', or another time.")
+        if last["verdict"] == "throttled":
+            cool()
+        return 1
+    else:
+        what = "throttled" if last["verdict"] == "throttled" else f"not held (reached {last['tail']:.2f})"
+        cap, why = best, f"{best:g} MiB/s held, {last['rate']:g} MiB/s {what}: cap at {best:g} MiB/s"
+    new = with_bwlimit(cfg["rsync_extra"], cap)
+    print(f"Result: {why}. rsync_extra={new}")
+    if a.write:
+        if new != cfg["rsync_extra"]:
+            set_config_value(config_path(), "rsync_extra", new)
+            print(f"Written to {config_path()}")
+        else:
+            print("The config already has this value.")
+    else:
+        print("Run with --write to put it in the config.")
+    if last["verdict"] == "throttled":
+        cool()
+    return 0
+
+
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(prog="asesync", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1331,12 +1584,37 @@ def main(argv: list[str]) -> int:
     s = sub.add_parser("free", prog="asefree", help="turn downloaded files back into placeholders")
     s.add_argument("paths", nargs="+")
     s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("speedtest", prog="asesync speedtest",
+                       help="find the highest transfer rate the network allows unthrottled",
+                       description="Pull test data (zeros, nothing is written) from the cluster at rising "
+                                   "rates. Some networks throttle a fast transfer to a crawl after a burst; "
+                                   "a cap just under the throttle (rsync_extra=--bwlimit=...) keeps pulls "
+                                   "steady. Run it on each new network; --write sets the result.")
+    s.add_argument("--rates", default="0.5 1 2 4 8 16 32", help="MiB/s to try, rising (default: '0.5 1 2 4 8 16 32')")
+    s.add_argument("--seconds", type=float, default=30, help="seconds at each rate (default 30)")
+    s.add_argument("--cooldown", type=float, default=150,
+                   help="seconds to wait after a throttle before going on (default 150)")
+    s.add_argument("--write", action="store_true", help="set rsync_extra's --bwlimit in the config")
+    s = sub.add_parser("config", help="write the config, or add the settings it lacks (install.sh runs this)")
+    s.add_argument("--local-root", required=True, help="mirror location written for a new config")
     a = p.parse_args(argv)
+    if a.cmd == "config":
+        path = config_path()
+        existed = os.path.exists(path)
+        added = update_config(path, os.path.expanduser(a.local_root))
+        if not existed:
+            print(f"Wrote {path} (every setting, defaults)")
+        elif added:
+            print(f"Added to {path}: {', '.join(added)} (defaults; change them there)")
+        else:
+            print(f"Config has every setting, left as is: {path}")
+        return 0
     try:
         cfg = load_config()
         m = Mirror(cfg, dry=getattr(a, "dry_run", False))
         m.open(lock=a.cmd != "status")
-        return {"sync": cmd_sync, "pull": cmd_pull, "status": cmd_status, "free": cmd_free}[a.cmd](m, a)
+        return {"sync": cmd_sync, "pull": cmd_pull, "status": cmd_status, "free": cmd_free,
+                "speedtest": cmd_speedtest}[a.cmd](m, a)
     except AseError as ex:
         print(f"asesync: {ex}", file=sys.stderr)
         return 2
