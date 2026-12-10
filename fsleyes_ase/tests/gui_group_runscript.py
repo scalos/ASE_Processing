@@ -73,6 +73,13 @@ def step2():
         res["gplot_term"] = v._ASEPlotView__gTerm.GetStringSelection()
         res["gplot_readout"] = v._ASEPlotView__readout.GetLabel()
         res["gplot_points"] = len(v._ASEPlotView__gPanel.points["value"]) if v._ASEPlotView__gPanel else None
+        res["gplot_run_btn"] = v._ASEPlotView__gRun.IsShown()
+        res["gplot_adj_age"] = v._ASEPlotView__gAdj.IsShown()
+        v._ASEPlotView__gTerm.SetSelection(1); v._ASEPlotView__onGroupChoice(); wx.Yield()   # sex_2
+        res["gplot_adj_sex"] = v._ASEPlotView__gAdj.IsShown()
+        res["gplot_sex_lines"] = sorted(v._ASEPlotView__gPanel.lines)
+        res["gplot_set_run"] = v.setGroupRun(G)
+        v._ASEPlotView__gTerm.SetSelection(0); v._ASEPlotView__onGroupChoice(); wx.Yield()
         # the plot's region choice moves the panel's selection too
         names = list(v._ASEPlotView__region.GetItems())
         want = [n for n in names if n != res["gplot_region"]][0]

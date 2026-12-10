@@ -127,9 +127,15 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__btnRoi.Enable(False)
         self.__gStat = wx.Choice(bar, choices=[], size=(110, -1))
         self.__gTerm = wx.Choice(bar, choices=[], size=(90, -1))
+        self.__gAdj = wx.CheckBox(bar, label="Adjusted")
+        self.__gAdj.SetValue(True)
+        self.__gAdj.SetToolTip("Categorical term: values adjusted to the mean of the model's continuous terms "
+                               "(age); off: raw values")
+        self.__gRun = wx.Button(bar, label="Group run...")
+        self.__gRun.SetToolTip("The group statistics run the plot (and the regions panel's comparison) uses")
         bs = wx.BoxSizer(wx.HORIZONTAL)
         for w in (wx.StaticText(bar, label="Mode"), self.__mode, self.__region, self.__gStat, self.__gTerm,
-                  self.__btnRoi, self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack,
+                  self.__gAdj, self.__gRun, self.__btnRoi, self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack,
                   self.__btnFig, self.__btnCsv):
             bs.Add(w, flag=wx.ALIGN_CENTER_VERTICAL | wx.ALL, border=2)
         bar.SetSizer(bs)
@@ -160,6 +166,8 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__mode.Bind(wx.EVT_CHOICE, lambda e: self.__onMode())
         self.__gStat.Bind(wx.EVT_CHOICE, lambda e: self.__onGroupChoice(stat=True))
         self.__gTerm.Bind(wx.EVT_CHOICE, lambda e: self.__onGroupChoice())
+        self.__gAdj.Bind(wx.EVT_CHECKBOX, lambda e: self.__redraw())
+        self.__gRun.Bind(wx.EVT_BUTTON, self.__onGroupRun)
         self.__region.Bind(wx.EVT_CHOICE, self.__onRegion)
         for cb in (self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack):
             cb.Bind(wx.EVT_CHECKBOX, lambda e: self.__redraw())
@@ -576,6 +584,8 @@ class ASEPlotView(viewpanel.ViewPanel):
             w.Show(not group)
         self.__gStat.Show(group)
         self.__gTerm.Show(group)
+        self.__gRun.Show(group)
+        self.__gAdj.Show(group and self.__termIsCategorical())
         if not group:
             self.__region.SetItems([])
             self.__region.Enable(False)
@@ -583,16 +593,15 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.centrePanel.Layout()
 
     def __groupRun(self):
-        """The group statistics run of group mode: the selected overlay's, else any loaded overlay's, else
-        the one the regions panel compares a subject with."""
-        cands = [self.displayCtx.getSelectedOverlay()] + list(self.overlayList)
-        g = None
-        for o in cands:
-            p = getattr(o, "dataSource", None) if o is not None else None
-            g = regions.find_group_dir(p) if p else None
-            if g:
-                break
-        g = g or regions.compare_group()
+        """The group statistics run of group mode: the session's group run (regions.compare_group: the last
+        one opened, or chosen with a Group run... button), else that of a loaded overlay."""
+        g = regions.compare_group()
+        if not g:
+            for o in [self.displayCtx.getSelectedOverlay()] + list(self.overlayList):
+                p = getattr(o, "dataSource", None) if o is not None else None
+                g = regions.find_group_dir(p) if p else None
+                if g:
+                    break
         if not g:
             return None
         if g not in self.__groups:
@@ -623,6 +632,34 @@ class ASEPlotView(viewpanel.ViewPanel):
     __wantStat = None
     __wantTerm = None
     __syncing = False
+
+    def __termIsCategorical(self):
+        g = self.__groupRun() if self.__mode.GetSelection() == MODE_GROUP else None
+        t = self.__gTerm.GetStringSelection().split(" ")[0]
+        k = groupplot.term_kind(t, g.covariates()) if (g is not None and t) else None
+        return bool(k and k[0] == "categorical")
+
+    def __onGroupRun(self, ev):
+        start = regions.compare_group() or ""
+        with wx.DirDialog(self, "Group statistics run (group_stats/<run>)", defaultPath=start) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            path = dlg.GetPath()
+        self.setGroupRun(path)
+
+    def setGroupRun(self, path):
+        """Use this group statistics run (also for the regions panel's comparison)."""
+        if not regions.find_group_dir(path):
+            wx.MessageBox("No group statistics run (group_ROI_Stats.csv) in %s." % path, "ASE plot")
+            return False
+        from .regionpanel import ASERegionsPanel
+        for vp in self.frame.viewPanels:
+            p = vp.getPanel(ASERegionsPanel) if hasattr(vp, "getPanel") else None
+            if p is not None:
+                p.setCompare(path)
+        regions.set_compare_group(path)
+        self.__redraw()
+        return True
 
     def __onGroupChoice(self, stat=False):
         if stat:
@@ -698,10 +735,13 @@ class ASEPlotView(viewpanel.ViewPanel):
             if pts is None:
                 msg = "%s has no %s (per-subject values): rerun aseGroupStats.sh" % (g.name, regions.GROUP_LONG)
             self.__gPanel = groupplot.draw(ax, pts, g.nice[i], st, tm, terms, g.covariates(), row,
-                                           highlight=self.__subject, legend=self.__cbLeg.GetValue())
+                                           highlight=self.__subject, legend=self.__cbLeg.GetValue(),
+                                           adjust=self.__gAdj.GetValue())
         except Exception as e:                     # noqa: BLE001
             log.exception("group plot failed")
             ax.text(0.5, 0.5, "cannot plot: %s" % e, transform=ax.transAxes, ha="center")
+        self.__gAdj.Show(self.__termIsCategorical())
+        self.__bar.Layout()
         self.__finishGroup(msg or "Group run %s" % g.name, self.__gPanel.readout if self.__gPanel else "")
 
     def __finishGroup(self, status, readout):

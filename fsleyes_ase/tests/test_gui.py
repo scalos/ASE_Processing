@@ -122,6 +122,11 @@ class TestGUIGroup(unittest.TestCase):
             self.assertEqual(r["gplot_region"], "L caudal anterior cingulate")
             self.assertEqual((r["gplot_stat"], r["gplot_term"]), ("OEF", "age (per decade)"))
             self.assertEqual(r["gplot_points"], 8)
+            self.assertTrue(r["gplot_run_btn"])
+            self.assertFalse(r["gplot_adj_age"])                               # Adjusted: categorical terms only
+            self.assertTrue(r["gplot_adj_sex"])
+            self.assertIn("adjusted mean", r["gplot_sex_lines"])
+            self.assertTrue(r["gplot_set_run"])
             self.assertIn("age: p", r["gplot_readout"])
             self.assertEqual(r["gplot_to_panel"][0], r["gplot_to_panel"][1])   # plot -> panel in step
             self.assertTrue(r["subj_compare"].endswith(os.path.basename(g)))   # the group run opened earlier

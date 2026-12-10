@@ -277,7 +277,7 @@ class TestGroupPresetAndLaunch(unittest.TestCase):
             gp = gpl.draw(ax, pts, "L putamen", "OEF", term, ["age", "sex_2"], g.covariates(),
                           {"n": 8}, highlight="bch003_1")
             self.assertIn("bch003_1", gp.readout)
-            self.assertIn("model", gp.lines)
+            self.assertIn("model" if term == "age" else "adjusted mean", gp.lines)
             a, idx = gp.artists[0]
             self.assertEqual(gpl.pick(gp, a, [0]), int(idx[0]))
             plt.close(fig)
@@ -289,6 +289,44 @@ class TestGroupPresetAndLaunch(unittest.TestCase):
         with open(f) as fh:
             self.assertEqual(len(fh.read().strip().splitlines()), 1 + 8 + 50 + 50)
         plt.close(fig)
+
+    def test_categorical_levels(self):
+        """Any categorical term: level means of the age-adjusted values are the model's estimates; raw values
+        give the raw means; text levels and three levels work."""
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from fsleyes_ase import groupplot as gpl
+        g = regions.GroupRun(self.g)
+        pts = g.points("Left-Putamen", "OEF")
+        terms, cov = ["age", "sex_2"], g.covariates()
+        fig, ax = plt.subplots()
+        gp = gpl.draw(ax, pts, "L putamen", "OEF", "sex_2", terms, cov)
+        b = gpl.fit(pts, terms, cov)
+        for j, lev in enumerate(("1", "2")):
+            est = gpl.predict(b, pts, terms, cov, gpl.level_at("sex", lev, terms, cov))[0]
+            self.assertAlmostEqual(gp.lines["adjusted mean"][1][j], est)
+            self.assertLess(gp.lines["adjusted mean_ci_low"][1][j], est)
+        self.assertIn("(adjusted to mean age)", ax.get_ylabel())
+        fig2, ax2 = plt.subplots()
+        gp = gpl.draw(ax2, pts, "L putamen", "OEF", "sex_2", terms, cov, adjust=False)
+        self.assertAlmostEqual(gp.lines["raw mean"][1][0], float(np.mean(pts["value"][pts["sex"] == 1])))
+        self.assertIn("(raw)", ax2.get_ylabel())
+        # a text column with three levels: group = a / b / c (terms group_b, group_c)
+        n = len(pts["value"])
+        p3 = dict(pts)
+        p3["group"] = np.array(["a", "b", "c"] * 3, dtype=object)[:n]
+        cov3, terms3 = cov + ["group"], ["age", "group_b", "group_c"]
+        self.assertEqual(gpl.levels_of(p3["group"]), ["a", "b", "c"])
+        fig3, ax3 = plt.subplots()
+        gp = gpl.draw(ax3, p3, "L putamen", "OEF", "group_b", terms3, cov3)
+        b3 = gpl.fit(p3, terms3, cov3)
+        for j, lev in enumerate(("a", "b", "c")):
+            est = gpl.predict(b3, p3, terms3, cov3, gpl.level_at("group", lev, terms3, cov3))[0]
+            self.assertAlmostEqual(gp.lines["adjusted mean"][1][j], est)
+        self.assertEqual([t.get_text() for t in ax3.get_xticklabels()], ["group a", "group b", "group c"])
+        for f in (fig, fig2, fig3):
+            plt.close(f)
 
     def test_compare_by_name(self):
         g = regions.GroupRun(self.g)

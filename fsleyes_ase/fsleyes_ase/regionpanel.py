@@ -465,10 +465,13 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         self.__cmpLabel.SetLabel("Group results: %s" % g.name if g else "Group results: none chosen")
 
     def setCompare(self, path):
+        """Use this group run for the comparison (and the ASE plot's group mode): one per FSLeyes session."""
         regions.set_compare_group(path)
         self.__showCompare()
         self.Layout()
         self.__details()
+        for v in self.__plots():
+            v.setGroupSelection()                   # redraws its group mode on the new run
 
     def __onCompare(self, ev):
         start = regions.compare_group() or ""
