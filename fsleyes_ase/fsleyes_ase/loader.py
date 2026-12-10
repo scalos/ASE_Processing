@@ -159,6 +159,13 @@ def _overlay_by_path(overlayList, path):
     return None
 
 
+def clear_overlays(overlayList):
+    """Remove every overlay (Load preset… replaces what is open; files on disk are untouched, overlays made
+    in memory such as quality bit masks and kept region outlines are dropped)."""
+    _CLIP.clear()
+    overlayList.clear()
+
+
 def load_files(overlayList, displayCtx, entries):
     """Load preset entries (or plain paths) in order; returns the overlays. Placeholders and empty files
     are skipped (download them first)."""

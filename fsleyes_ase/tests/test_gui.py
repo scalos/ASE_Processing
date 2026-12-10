@@ -49,6 +49,7 @@ class TestGUI(unittest.TestCase):
             self.assertEqual(r["views"], ["OrthoPanel", "ASEPlotView"])
             self.assertNotIn("log_errors", r, r.get("log_errors"))           # also after reloading the preset
             self.assertEqual(r["drawn_bottom_first"][0], "ase_base")         # "under", without remove/insert
+            self.assertEqual(r["after_reload"], len(r["overlays"]))         # Load preset replaces, no duplicates
             self.assertIn("ASEInfoPanel", r["controls"])
             import re
             self.assertEqual(re.findall(r"-?\d+", r["vox"])[:3], ["3", "2", "1"])   # list or tuple by version

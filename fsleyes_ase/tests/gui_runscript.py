@@ -74,7 +74,10 @@ def step3(v):
         fp._ASEFilesPanel__session = None                  # as after a preset that loads nothing
         loader.set_files_session(frame, S); res["files_session"] = fp.sessionDir
         shot(frame, "frame.png")
-        # the preset again, into the open views (Load preset…): "under" files go to the bottom without errors
+        # the preset again, into the open views (Load preset…: clears, then loads): "under" files go to the
+        # bottom without errors, nothing left over from before
+        res["before_reload"] = len(overlayList)
+        loader.clear_overlays(overlayList)
         loader.load_files(overlayList, displayCtx, __import__("fsleyes_ase.presets", fromlist=["x"]).resolve(
             __import__("fsleyes_ase.presets", fromlist=["x"]).get("Fit review"), S)[0])
         wx.CallLater(2000, step4)
@@ -85,6 +88,7 @@ def step3(v):
 def step4():
     try:
         res["drawn_bottom_first"] = [o.name for o in displayCtx.getOrderedOverlays()]
+        res["after_reload"] = len(overlayList)
     except Exception:
         res["err4"] = traceback.format_exc()
     finish()

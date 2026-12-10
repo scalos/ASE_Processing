@@ -78,6 +78,7 @@ def run_preset_dialog(parent, overlayList, displayCtx, frame, sessionDir=None):
         if still:
             msgs.append("Left out (not downloaded): " + ", ".join(os.path.basename(e.path) for e in still))
         loader.show_plugins()
+        loader.clear_overlays(overlayList)       # a preset replaces what is open
         loader.load_files(overlayList, displayCtx, entries)
         loader.open_panels(frame, p.get("panels") or [])
         if msgs:
