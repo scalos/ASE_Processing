@@ -36,6 +36,7 @@ def step1():
             res["regions_lut"] = displayCtx.getOpts(reg[0]).lut.name
         ortho, p = panel()
         res["panel"] = p is not None
+        loader.open_panels(frame, ["ASE plot"]); wx.Yield()        # the plot follows the panel (group mode)
         displayCtx.selectOverlay(t[0] if t else overlayList[-1]); wx.Yield()
         res["label"] = p._ASERegionsPanel__label.GetLabel()
         lc = p._ASERegionsPanel__list
@@ -58,9 +59,25 @@ def step1():
         res["err1"] = traceback.format_exc(); finish()
 
 
+def plotview():
+    return [x for x in frame.viewPanels if isinstance(x, ASEPlotView)][0]
+
+
 def step2():
     try:
         ortho, p = panel()
+        v = plotview()
+        res["gplot_mode"] = v._ASEPlotView__mode.GetSelection()
+        res["gplot_region"] = v._ASEPlotView__region.GetStringSelection()
+        res["gplot_stat"] = v._ASEPlotView__gStat.GetStringSelection()
+        res["gplot_term"] = v._ASEPlotView__gTerm.GetStringSelection()
+        res["gplot_readout"] = v._ASEPlotView__readout.GetLabel()
+        res["gplot_points"] = len(v._ASEPlotView__gPanel.points["value"]) if v._ASEPlotView__gPanel else None
+        # the plot's region choice moves the panel's selection too
+        names = list(v._ASEPlotView__region.GetItems())
+        want = [n for n in names if n != res["gplot_region"]][0]
+        v._ASEPlotView__region.SetSelection(names.index(want)); v._ASEPlotView__onRegion(None); wx.Yield()
+        res["gplot_to_panel"] = (want, p.source.nice[p._ASERegionsPanel__sel])
         shot(frame, "group.png")
         # a click elsewhere: the region there becomes the selection (the outline moves; still one outline)
         src = p.source
@@ -79,6 +96,9 @@ def step2():
         if t:
             res["clipRange_after"] = list(displayCtx.getOpts(t[0]).clippingRange)
         if RUN:
+            v = plotview()
+            res["gplot_mode_end"] = v._ASEPlotView__mode.GetSelection()
+            v._ASEPlotView__mode.SetSelection(0); v._ASEPlotView__onMode(); wx.Yield()   # user: back to Voxel
             import glob
             f = sorted(glob.glob(os.path.join(RUN, "*_OEF.nii*")))[0]
             loader.load_files(overlayList, displayCtx, [f])

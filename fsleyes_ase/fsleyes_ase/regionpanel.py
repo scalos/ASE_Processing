@@ -96,7 +96,7 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         self.__filter.Bind(wx.EVT_TEXT, lambda e: self.__populate())
         self.__filter.Bind(wx.EVT_SEARCHCTRL_CANCEL_BTN, lambda e: self.__filter.SetValue(""))
         self.__stat.Bind(wx.EVT_CHOICE, self.__onStat)
-        self.__term.Bind(wx.EVT_CHOICE, lambda e: self.__populate())
+        self.__term.Bind(wx.EVT_CHOICE, lambda e: (self.__populate(), self.__toPlot(None)))
         self.__list.Bind(wx.EVT_LIST_ITEM_SELECTED, self.__onItem)
         self.__list.Bind(wx.EVT_LIST_COL_CLICK, self.__onCol)
         self.__keep.Bind(wx.EVT_BUTTON, self.__onKeep)
@@ -234,6 +234,7 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         if keep in self.__termKeys:
             self.__term.SetSelection(self.__termKeys.index(keep))
         self.__populate()
+        self.__toPlot(None)
 
     def __populate(self):
         if self.destroyed:
@@ -316,6 +317,7 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
             return
         self.__sel = i
         self.__details()
+        self.__toPlot(i)
         try:
             painted = src.kind == "subject" or (src.manifest and src.has_regions() and src.painted(i))
             if not painted:
@@ -363,6 +365,47 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
             return
         self.select(i, move=False)
         self.__selectRow(i)
+
+    def __plots(self):
+        from .view import ASEPlotView
+        return [vp for vp in self.viewPanel.frame.viewPanels if isinstance(vp, ASEPlotView)]
+
+    def __toPlot(self, i):
+        """The ASE plot's group mode follows this panel: region (by name), and in a group run its summary and
+        term (choosing a group region switches the plot to group mode)."""
+        src = self.__src
+        if src is None:
+            return
+        region = src.names[i] if i is not None else None
+        stat = self.__stat.GetStringSelection() if src.kind == "group" else None
+        term = self.__termKey() if src.kind == "group" else None
+        for v in self.__plots():
+            v.setGroupSelection(region, stat or None, term or None, switch=src.kind == "group" and i is not None)
+
+    def followPlot(self, group_dir, region, stat, term):
+        """The ASE plot's group mode changed region, summary or term: show the same here."""
+        src = self.__src
+        if src is None or self.__following:
+            return
+        self.__following = True
+        try:
+            if src.kind == "group" and os.path.abspath(src.dir) == os.path.abspath(group_dir):
+                stats = list(self.__stat.GetItems())
+                if stat in stats and stat != self.__stat.GetStringSelection():
+                    self.__stat.SetSelection(stats.index(stat))
+                    self.__fillTerms()
+                if term in self.__termKeys and term != self.__termKey():
+                    self.__term.SetSelection(self.__termKeys.index(term))
+                self.__populate()
+            if region in src.names:
+                i = src.names.index(region)
+                if i != self.__sel:
+                    self.select(i, move=True)
+                    self.__selectRow(i)
+        finally:
+            self.__following = False
+
+    __following = False
 
     def __plotRegion(self, src, i, ijk):
         from .view import ASEPlotView

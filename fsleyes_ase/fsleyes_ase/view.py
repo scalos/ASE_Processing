@@ -7,7 +7,10 @@ It follows the FSLeyes cursor and volume slider:
   - Stack: one panel per loaded file plotted the same way and sharing the frame axis unit (e.g. tau in
     ms across fit runs), on a shared x-axis;
   - clicking a point moves the volume slider of the plotted file to that frame;
-  - Voxel / ROI: ROI mode plots the region under the cursor (the fit's membership and ROI table).
+  - Voxel / ROI: ROI mode plots the region under the cursor (the fit's membership and ROI table);
+  - Group: each subject's value of a region in a group statistics run against the chosen model term
+    (groupplot.py): the group run loaded, else the one the regions panel compares a subject with; the region
+    and summary/term follow the ASE regions panel; the subject last plotted (or clicked) is highlighted.
 """
 import logging
 import os
@@ -23,7 +26,9 @@ from matplotlib.figure import Figure  # noqa: E402
 
 import fsleyes.views.viewpanel as viewpanel  # noqa: E402
 
-from . import fitrun, placeholders, plotting, quality, session, sidecar  # noqa: E402
+from . import fitrun, groupplot, placeholders, plotting, quality, regions, session, sidecar  # noqa: E402
+
+MODE_VOXEL, MODE_ROI, MODE_GROUP = 0, 1, 2
 
 log = logging.getLogger(__name__)
 
@@ -97,11 +102,15 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__regionIdx = None
         self.__wantRegion = None    # (manifest, region, voxel) asked for by the regions panel
         self.__loading = set()
+        self.__groups = {}          # group run folder -> GroupRun
+        self.__gRegion = None       # group mode: region (raw name)
+        self.__subject = None       # group mode: the highlighted subject
+        self.__gPanel = None
         self.__name = "ASEPlotView_{}".format(id(self))
 
         main = wx.Panel(self)
         bar = wx.Panel(main)
-        self.__mode = wx.Choice(bar, choices=["Voxel", "ROI"], size=(90, -1))   # macOS: too narrow by default
+        self.__mode = wx.Choice(bar, choices=["Voxel", "ROI", "Group"], size=(90, -1))   # macOS: too narrow
         self.__mode.SetSelection(0)
         self.__region = wx.Choice(bar, choices=[], size=(220, -1))
         self.__region.Enable(False)
@@ -116,9 +125,12 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__btnCsv = wx.Button(bar, label="Save CSV...")
         self.__btnRoi = wx.Button(bar, label="Show region")
         self.__btnRoi.Enable(False)
+        self.__gStat = wx.Choice(bar, choices=[], size=(110, -1))
+        self.__gTerm = wx.Choice(bar, choices=[], size=(90, -1))
         bs = wx.BoxSizer(wx.HORIZONTAL)
-        for w in (wx.StaticText(bar, label="Mode"), self.__mode, self.__region, self.__btnRoi, self.__cbEx,
-                  self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack, self.__btnFig, self.__btnCsv):
+        for w in (wx.StaticText(bar, label="Mode"), self.__mode, self.__region, self.__gStat, self.__gTerm,
+                  self.__btnRoi, self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack,
+                  self.__btnFig, self.__btnCsv):
             bs.Add(w, flag=wx.ALIGN_CENTER_VERTICAL | wx.ALL, border=2)
         bar.SetSizer(bs)
 
@@ -144,7 +156,10 @@ class ASEPlotView(viewpanel.ViewPanel):
         main.SetSizer(ms)
         self.centrePanel = main
 
-        self.__mode.Bind(wx.EVT_CHOICE, lambda e: self.__redraw())
+        self.__bar = bar
+        self.__mode.Bind(wx.EVT_CHOICE, lambda e: self.__onMode())
+        self.__gStat.Bind(wx.EVT_CHOICE, lambda e: self.__onGroupChoice(stat=True))
+        self.__gTerm.Bind(wx.EVT_CHOICE, lambda e: self.__onGroupChoice())
         self.__region.Bind(wx.EVT_CHOICE, self.__onRegion)
         for cb in (self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack):
             cb.Bind(wx.EVT_CHECKBOX, lambda e: self.__redraw())
@@ -156,6 +171,7 @@ class ASEPlotView(viewpanel.ViewPanel):
         displayCtx.addListener("location", self.__name, self.__onLocation)
         displayCtx.addListener("selectedOverlay", self.__name, self.__onSelected)
         overlayList.addListener("overlays", self.__name, self.__onOverlays)
+        self.__showControls()
         self.__onOverlays()
 
     def destroy(self):
@@ -193,6 +209,10 @@ class ASEPlotView(viewpanel.ViewPanel):
         src = self.__sourceFor(self.displayCtx.getSelectedOverlay())
         if src is not None:
             self.__primary = src
+            if src.kind == "fit":
+                subj = _subject_of(src.run.manifest_file)
+                if subj:
+                    self.__subject = subj          # highlighted in group mode
         self.__redraw()
 
     def __onLocation(self, *a):
@@ -202,6 +222,14 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__redraw()
 
     def __onRegion(self, ev):
+        if self.__mode.GetSelection() == MODE_GROUP:
+            g = self.__groupRun()
+            i = self.__region.GetSelection()
+            if g is not None and 0 <= i < len(g.names):
+                self.__gRegion = g.names[i]
+                self.__notifyPanel()
+            self.__redraw()
+            return
         i = self.__region.GetSelection()
         data = self.__regionData[i] if 0 <= i < len(self.__regionData) else None
         self.__regionIdx = data[0] if data else None
@@ -300,6 +328,9 @@ class ASEPlotView(viewpanel.ViewPanel):
 
     def __redraw(self, keepRegions=False):
         if self.destroyed:
+            return
+        if self.__mode.GetSelection() == MODE_GROUP:
+            self.__drawGroup()
             return
         sources = self.__currentSources()
         self.__fig.clear()
@@ -416,7 +447,9 @@ class ASEPlotView(viewpanel.ViewPanel):
     def showRegion(self, manifest_file, region, voxel):
         """ROI mode on a region of a fit run (the regions panel): applied when the cursor is at voxel, a member
         of the region the panel moves the cursor to (and at the next redraw if it is there already)."""
-        self.__mode.SetSelection(1)
+        if self.__mode.GetSelection() == MODE_VOXEL:     # Group mode stays: it follows the region by name
+            self.__mode.SetSelection(MODE_ROI)
+            self.__showControls()
         self.__wantRegion = (os.path.abspath(manifest_file), int(region), tuple(int(x) for x in voxel))
         wx.CallAfter(self.__redraw)
 
@@ -456,6 +489,18 @@ class ASEPlotView(viewpanel.ViewPanel):
     def __onPick(self, ev):
         if self.__toolbar.mode:                    # zoom or pan active: a click belongs to the toolbar
             return
+        if self.__mode.GetSelection() == MODE_GROUP:
+            gp = self.__gPanel
+            i = groupplot.pick(gp, ev.artist, getattr(ev, "ind", [])) if gp is not None else None
+            if i is not None:
+                pts = gp.points
+                self.__subject = str(pts["subject"][i])
+                self.__status.SetLabel("%s: %s %s" % (self.__subject, self.__gStat.GetStringSelection(),
+                                                       groupplot._fmt(pts["value"][i])) +
+                                       "".join(", %s %s" % (c, groupplot._fmt(pts[c][i]))
+                                               for c in ("age", "sex", "nVox") if c in pts))
+                wx.CallAfter(self.__redraw)
+            return
         for p, s in zip(self.__panels, self.__sources):
             fr = plotting.frame_of_pick(p, ev.artist, getattr(ev, "ind", []))
             if fr is None:
@@ -479,6 +524,16 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__fig.savefig(path, dpi=200, bbox_inches="tight")
 
     def __onSaveCsv(self, ev):
+        if self.__mode.GetSelection() == MODE_GROUP:
+            if self.__gPanel is None or self.__gPanel.points is None:
+                return
+            with wx.FileDialog(self, "Save subjects' values", wildcard="CSV (*.csv)|*.csv",
+                               style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT) as dlg:
+                if dlg.ShowModal() != wx.ID_OK:
+                    return
+                path = dlg.GetPath()
+            groupplot.export_csv(path, self.__gPanel, self.__gRegion, self.__gStat.GetStringSelection())
+            return
         if not self.__panels:
             return
         with wx.FileDialog(self, "Save points and curves", wildcard="CSV (*.csv)|*.csv",
@@ -509,3 +564,163 @@ class ASEPlotView(viewpanel.ViewPanel):
         opts.displayRange = (0, 1)
         opts.clippingRange = (0.25, 1.1)
         disp.alpha = 60
+
+    # ------------------------------------------------------------ group mode
+    def __onMode(self):
+        self.__showControls()
+        self.__redraw()
+
+    def __showControls(self):
+        group = self.__mode.GetSelection() == MODE_GROUP
+        for w in (self.__btnRoi, self.__cbEx, self.__cbFit, self.__cbT, self.__cbStack):
+            w.Show(not group)
+        self.__gStat.Show(group)
+        self.__gTerm.Show(group)
+        if not group:
+            self.__region.SetItems([])
+            self.__region.Enable(False)
+        self.__bar.Layout()
+        self.centrePanel.Layout()
+
+    def __groupRun(self):
+        """The group statistics run of group mode: the selected overlay's, else any loaded overlay's, else
+        the one the regions panel compares a subject with."""
+        cands = [self.displayCtx.getSelectedOverlay()] + list(self.overlayList)
+        g = None
+        for o in cands:
+            p = getattr(o, "dataSource", None) if o is not None else None
+            g = regions.find_group_dir(p) if p else None
+            if g:
+                break
+        g = g or regions.compare_group()
+        if not g:
+            return None
+        if g not in self.__groups:
+            try:
+                self.__groups[g] = regions.GroupRun(g)
+            except Exception as e:                   # noqa: BLE001
+                log.warning("group run %s: %s", g, e)
+                return None
+        return self.__groups[g]
+
+    def groupRun(self):
+        return self.__groupRun()
+
+    def setGroupSelection(self, region=None, stat=None, term=None, switch=False):
+        """From the regions panel: region (raw name), summary and term; switch: change to group mode."""
+        if region is not None:
+            self.__gRegion = region
+        if stat is not None:
+            self.__wantStat = stat
+        if term is not None:
+            self.__wantTerm = term
+        if switch and self.__mode.GetSelection() != MODE_GROUP:
+            self.__mode.SetSelection(MODE_GROUP)
+            self.__showControls()
+        if self.__mode.GetSelection() == MODE_GROUP:
+            wx.CallAfter(self.__redraw)
+
+    __wantStat = None
+    __wantTerm = None
+    __syncing = False
+
+    def __onGroupChoice(self, stat=False):
+        if stat:
+            self.__wantStat = self.__gStat.GetStringSelection()
+            self.__wantTerm = self.__gTerm.GetStringSelection().split(" ")[0] or None
+        else:
+            self.__wantTerm = self.__gTerm.GetStringSelection().split(" ")[0] or None
+        self.__notifyPanel()
+        self.__redraw()
+
+    def __notifyPanel(self):
+        """Keep the regions panel in step (its summary, term and region) when it shows the same group run."""
+        if self.__syncing:
+            return
+        from .regionpanel import ASERegionsPanel
+        g = self.__groupRun()
+        for vp in self.frame.viewPanels:
+            p = vp.getPanel(ASERegionsPanel) if hasattr(vp, "getPanel") else None
+            if p is not None and g is not None:
+                p.followPlot(g.dir, self.__gRegion, self.__wantStat, self.__wantTerm)
+
+    def __drawGroup(self):
+        self.__fig.clear()
+        self.__panels, self.__axes, self.__sources = [], [], []
+        self.__gPanel = None
+        g = self.__groupRun()
+        ax = self.__fig.add_subplot(1, 1, 1)
+        msg = ""
+        if g is None:
+            ax.text(0.5, 0.5, "No group statistics run: open one (Load preset), or choose one in the ASE regions\n"
+                    "panel (Group run...) to see where a subject sits in the group.", transform=ax.transAxes,
+                    ha="center", va="center")
+            ax.set_axis_off()
+            self.__finishGroup("", "")
+            return
+        stats = g.summaries()
+        if list(self.__gStat.GetItems()) != stats:
+            self.__gStat.SetItems(stats)
+        st = self.__wantStat if self.__wantStat in stats else (self.__gStat.GetStringSelection() or
+                                                                (stats[0] if stats else ""))
+        if st in stats:
+            self.__gStat.SetSelection(stats.index(st))
+        terms = g.terms(st) if st else []
+        labels = [t + (" (per decade)" if g.per_decade(t) else "") for t in terms]
+        if list(self.__gTerm.GetItems()) != labels:
+            self.__gTerm.SetItems(labels)
+        tm = self.__wantTerm if self.__wantTerm in terms else (terms[0] if terms else None)
+        if tm in terms:
+            self.__gTerm.SetSelection(terms.index(tm))
+        # region list: every region of the group run
+        nice = list(g.nice)
+        if list(self.__region.GetItems()) != nice:
+            self.__region.SetItems(nice)
+        self.__region.Enable(True)
+        if self.__gRegion not in g.names:
+            ax.text(0.5, 0.5, "Choose a region (here, in the ASE regions panel, or click in the image).",
+                    transform=ax.transAxes, ha="center", va="center")
+            ax.set_axis_off()
+            self.__finishGroup("Group run %s" % g.name, "")
+            return
+        i = g.names.index(self.__gRegion)
+        self.__region.SetSelection(i)
+        try:
+            pts = g.points(self.__gRegion, st)
+            row = {}
+            for lab, key in (("n", st + "_n"), ("adjusted mean", st + "_adjMean")):
+                row[lab] = g.col(key)[i]
+            for t in terms:
+                f = 10.0 if g.per_decade(t) else 1.0
+                row["%s: beta%s" % (t, " /decade" if g.per_decade(t) else "")] = g.col("%s_%s_beta" % (st, t))[i] * f
+                row["%s: p" % t] = g.col("%s_%s_p" % (st, t))[i]
+                row["%s: q" % t] = g.col("%s_%s_q" % (st, t))[i]
+            if pts is None:
+                msg = "%s has no %s (per-subject values): rerun aseGroupStats.sh" % (g.name, regions.GROUP_LONG)
+            self.__gPanel = groupplot.draw(ax, pts, g.nice[i], st, tm, terms, g.covariates(), row,
+                                           highlight=self.__subject, legend=self.__cbLeg.GetValue())
+        except Exception as e:                     # noqa: BLE001
+            log.exception("group plot failed")
+            ax.text(0.5, 0.5, "cannot plot: %s" % e, transform=ax.transAxes, ha="center")
+        self.__finishGroup(msg or "Group run %s" % g.name, self.__gPanel.readout if self.__gPanel else "")
+
+    def __finishGroup(self, status, readout):
+        self.__status.SetLabel(status)
+        self.__readout.SetLabel(readout)
+        self.__toolbar.update()
+        try:
+            self.__fig.tight_layout()
+        except Exception:                          # noqa: BLE001
+            pass
+        self.__canvas.draw_idle()
+        self.centrePanel.Layout()
+
+
+def _subject_of(path):
+    """Subject name of a fit run file (the folder holding session_ase), as group tables name subjects."""
+    s = session.session_root(path)
+    if not s:
+        return None
+    s = os.path.abspath(s)
+    return os.path.basename(os.path.dirname(s)) if os.path.basename(s) == "session_ase" else os.path.basename(s)
+

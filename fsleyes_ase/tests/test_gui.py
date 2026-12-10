@@ -118,6 +118,12 @@ class TestGUIGroup(unittest.TestCase):
             self.assertEqual(r["plot_mode"], 1)
             self.assertEqual(r["plot_region"], "GM (100%)")
             self.assertIn("age: beta per decade", r["details"])
+            self.assertEqual(r["gplot_mode"], 2)                              # choosing a group region: Group
+            self.assertEqual(r["gplot_region"], "L caudal anterior cingulate")
+            self.assertEqual((r["gplot_stat"], r["gplot_term"]), ("OEF", "age (per decade)"))
+            self.assertEqual(r["gplot_points"], 8)
+            self.assertIn("age: p", r["gplot_readout"])
+            self.assertEqual(r["gplot_to_panel"][0], r["gplot_to_panel"][1])   # plot -> panel in step
             self.assertTrue(r["subj_compare"].endswith(os.path.basename(g)))   # the group run opened earlier
             self.assertTrue(r["subj_compare_shown"])
             self.assertIn("region not in the group table", r["subj_details"])   # GM is not a group region

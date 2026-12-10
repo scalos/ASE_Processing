@@ -17,6 +17,7 @@ from . import placeholders, quality
 
 GROUP_TABLE = "group_ROI_Stats.csv"
 PAINT_MANIFEST = "painted_manifest.json"
+GROUP_LONG = "group_ROI_long.csv"        # one row per subject, region and summary (aseGroupStats.sh)
 
 # ------------------------------------------------------------------ names
 _PARTS = sorted("""caudal rostral anterior posterior isthmus cingulate superior inferior middle frontal temporal
@@ -255,6 +256,51 @@ class GroupRun(object):
         t, p, q = (self.col("%s_%s_%s" % (stat, term, x)) for x in ("t", "p", "q"))
         return [dict(i=i, name=self.names[i], nice=self.nice[i], n=n[i], beta=b[i], t=t[i], p=p[i], q=q[i])
                 for i in range(len(self.names))]
+
+    def points(self, region, stat):
+        """Each subject's value of a region and summary, from group_ROI_long.csv: a dict of arrays (subject,
+        value, nVox, and every covariate column: age, sex, ...), finite values only; None without the file."""
+        if self._long is None:
+            self._long = self._read_long()
+        if not self._long:
+            return None
+        rows = self._long["by"].get((region, stat), [])
+        cols = self._long["cols"]
+        out = {c: [] for c in cols}
+        for r in rows:
+            for c in cols:
+                out[c].append(r[c])
+        num = {}
+        for c, v in out.items():
+            try:
+                num[c] = np.array([float(x) if x not in ("", "NaN", "nan") else np.nan for x in v])
+            except ValueError:
+                num[c] = np.array(v, dtype=object)
+        ok = np.isfinite(num["value"]) if "value" in num else np.zeros(0, bool)
+        return {c: v[ok] for c, v in num.items()}
+
+    _long = None
+
+    def covariates(self):
+        """Covariate columns of group_ROI_long.csv (age, sex, ...)."""
+        if self._long is None:
+            self._long = self._read_long()
+        return [c for c in (self._long or {}).get("cols", []) if c not in ("subject", "roi", "stat", "value", "nVox")]
+
+    def _read_long(self):
+        import csv
+        f = os.path.join(self.dir, GROUP_LONG)
+        if placeholders.is_placeholder(f):
+            placeholders.pull([f])                   # about 1 MB: each subject's value per region
+        if not os.path.isfile(f):
+            return {}
+        by = {}
+        with open(f, newline="") as fh:
+            rd = csv.DictReader(fh)
+            cols = [c for c in rd.fieldnames if c not in ("roi", "stat")]
+            for r in rd:
+                by.setdefault((r["roi"], r["stat"]), []).append(r)
+        return {"cols": cols, "by": by}
 
     def index_of(self, name):
         """Row of a region by its raw name (as in a subject's ROI table), or None."""

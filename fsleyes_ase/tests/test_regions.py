@@ -49,6 +49,16 @@ def make_group(root, painted=True, background=None):
                 else:
                     vals.append("%g" % (0.25 + k))
             f.write(name + "," + ",".join(vals) + "\n")
+    # each subject's values (group_ROI_long.csv): 8 subjects at two sites, OEF falling with age
+    subj = [("bch001_1", 20, 2), ("bch002_1", 30, 1), ("bch003_1", 40, 2), ("bch004_1", 50, 1),
+            ("bch005_1", 25, 2), ("mdh001_1", 70, 1), ("mdh002_1", 75, 2), ("mdh003_1", 80, 1)]
+    with open(os.path.join(g, "group_ROI_long.csv"), "w") as f:
+        f.write("subject,roi,stat,value,nVox,age,sex\n")
+        for name in rows:
+            for st in ("OEF", "OEF_med"):
+                for k, (s, age, sex) in enumerate(subj):
+                    v = 0.32 - 0.001 * age + 0.004 * (sex == 2) + 0.002 * ((k * 7) % 5 - 2)
+                    f.write("%s,%s,%s,%g,%d,%d,%d\n" % (s, name, st, v, 100 + k, age, sex))
     if painted:
         R = np.zeros(GSHAPE, np.int32)
         R[0:2] = 1002
@@ -245,6 +255,40 @@ class TestGroupPresetAndLaunch(unittest.TestCase):
             pull.reset_mock()
             loader._fetch_or_skip(entries, False, "x")
             pull.assert_not_called()
+
+    def test_group_points_and_plot(self):
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from fsleyes_ase import groupplot as gpl
+        g = regions.GroupRun(self.g)
+        self.assertEqual(g.covariates(), ["age", "sex"])
+        pts = g.points("Left-Putamen", "OEF")
+        self.assertEqual(len(pts["value"]), 8)
+        self.assertEqual(gpl.term_kind("age", ["age", "sex"]), ("continuous", "age"))
+        self.assertEqual(gpl.term_kind("sex_2", ["age", "sex"]), ("categorical", "sex", "2"))
+        b = gpl.fit(pts, ["age", "sex_2"], g.covariates())
+        X = np.column_stack([np.ones(8), pts["age"], pts["sex"] == 2])          # the same least squares
+        ref = np.linalg.lstsq(X, pts["value"], rcond=None)[0]
+        np.testing.assert_allclose([b["(intercept)"], b["age"], b["sex_2"]], ref)
+        self.assertEqual(gpl.site_of("mdh001_1"), "mdh")
+        for term in ("age", "sex_2"):
+            fig, ax = plt.subplots()
+            gp = gpl.draw(ax, pts, "L putamen", "OEF", term, ["age", "sex_2"], g.covariates(),
+                          {"n": 8}, highlight="bch003_1")
+            self.assertIn("bch003_1", gp.readout)
+            self.assertIn("model", gp.lines)
+            a, idx = gp.artists[0]
+            self.assertEqual(gpl.pick(gp, a, [0]), int(idx[0]))
+            plt.close(fig)
+        fig, ax = plt.subplots()
+        gp = gpl.draw(ax, pts, "L putamen", "OEF", "age", ["age", "sex_2"], g.covariates())
+        self.assertIn("model_bch", gp.lines)                                   # 5 bch subjects: the site line
+        f = os.path.join(self.tmp, "pts.csv")
+        gpl.export_csv(f, gp, "Left-Putamen", "OEF")
+        with open(f) as fh:
+            self.assertEqual(len(fh.read().strip().splitlines()), 1 + 8 + 50 + 50)
+        plt.close(fig)
 
     def test_compare_by_name(self):
         g = regions.GroupRun(self.g)
