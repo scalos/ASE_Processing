@@ -1,8 +1,8 @@
 # Viewing ASE data in FSLeyes (`fsleyes_ase`)
 
-`fsleyes_ase/` is a FSLeyes plugin. It shows the 1D ASE signal curve under the cursor next to the maps, describes every file, and loads sets of files with their display settings ("presets"). It replaces the MATLAB `ASE_Viewer` as the default viewer; `aseView.sh --matlab` still opens the old one.
+`fsleyes_ase/` is a FSLeyes plugin. It shows the 1D ASE signal curve under the cursor next to the maps, describes every file, and loads sets of files with their display settings ("presets"). It also opens painted group statistics runs: the maps on the MDH template, a searchable list of regions with their statistics, and each subject's values of a region in the plot (since 2026-12-10). It replaces the MATLAB `ASE_Viewer` as the default viewer; `aseView.sh --matlab` still opens the old one.
 
-Plan and design: the "ASE Viewer → FSLeyes Plugin Plan" doc (claude.ai artifact). Built and checked on real data 2026-12-08: decisions and validation at the end of this page.
+Plan and design: the "ASE Viewer → FSLeyes Plugin Plan" doc (claude.ai artifact). Built and checked on real data 2026-12-08; group statistics, the regions panel and the group plot added 2026-12-10: decisions and validation at the end of this page.
 
 ## Install
 
@@ -32,14 +32,14 @@ bash BashFiles/aseView.sh <allSubjDir>/group_stats/<run>    # a painted group st
 `aseView.sh` calls `fsleyes-ase` (or, when that is not on PATH, the plugin in FSLeyes' own Python: `$FSLDIR/bin/fsleyes-ase`), which starts FSLeyes with `--showAllPlugins` and a small runscript that loads the preset. Inside FSLeyes the plugin is also reachable without the launcher:
 
 - **View → ASE plot**
-- **Settings → (Ortho view) → ASE file info / ASE manifests / ASE session files**
+- **Settings → (Ortho view) → ASE file info / ASE manifests / ASE session files / ASE regions**
 - **Tools → Load ASE preset… / Save ASE preset…**
 
 (FSLeyes hides third-party plugins unless started with `--showAllPlugins`, or until they are enabled once from **File → Load plugin**.)
 
 ## The ASE plot
 
-Select any file of a fit run (a map, `_aseSorted`, …); the plot shows that run.
+Select any file of a fit run (a map, `_aseSorted`, …); the plot shows that run. Three modes: Voxel, ROI, and Group (a group statistics run's subjects for one region).
 
 - **Voxel mode:** the signal (log scale, as `ASE_Viewer`) of the voxel under the cursor, per echo, coloured by regime (short / long / excluded), with the fitted short- and long-regime curves, the band between the regimes (the edges the fit used: `regimeEdges` in the manifest, so `tauRegimeEdges` when set, else t_crit with `tCrit_buffer` and the 1.5x t_crit line) and the readout (R2, R2′, vCBV, OEF, RMS, imErr).
 - **ROI mode:** the weighted mean signal of a region (the same weights the fit used, from `_roiMembership.csv.gz`) with the ROI fit from `_ROI_Stats.csv`. The region list holds the regions containing the cursor voxel, largest fraction first; **Show region** adds the region as an overlay.
@@ -95,7 +95,7 @@ On a machine that mirrors the cluster with asesync ([asesync.md](asesync.md)), f
 cd fsleyes_ase && $FSLDIR/bin/python -m unittest tests.test_core tests.test_regions tests.test_gui
 ```
 
-`test_core`: unit tests on a synthetic session (fit run reading, plot, presets, quality bits, launcher). `test_regions`: region names and search, group runs (summaries, terms, rows, details, the painted region image, the background found in the mirror), a fit run's per-bit shares, the group preset and launcher. `test_gui` also runs the Group statistics preset and the regions panel on a synthetic group run (clipping by p kept when overlays are added, filter, outline, cursor, click, Keep, a fit run's region in the ASE plot). `test_gui`: a smoke test in FSLeyes on the same session (Fit review preset, panels, voxel and ROI plots, readout, zoom kept and Home, Show region, frames row, session-files panel). It runs under `xvfb-run` on Linux; on macOS set `DISPLAY=:0` (a window opens briefly) and give `ASE_GUI_OUT` an existing folder for its screenshots. Under xvfb FSLeyes does not exit on Close (plain FSLeyes too), so the test ends with `os._exit`.
+`test_core`: unit tests on a synthetic session (fit run reading, plot, presets and the chosen fit run, quality bits, launcher and `--run`). `test_regions`: region names and search, group runs (summaries, terms, rows, details, the painted region image, the background found in the mirror, per-subject values), a fit run's per-bit shares, the comparison by region name, the group plot (fit equals least squares, categorical terms: adjusted means equal the model's estimates, text and three-level columns, picking, CSV), the group preset and launcher. `test_gui`: FSLeyes on the same session: Fit review (panels, voxel and ROI plots, readout, zoom kept and Home, Show region, frames row, session-files panel), the preset loaded again into open views (no display errors, nothing left over), the fit run dialog (nothing preselected, OK disabled until a run is chosen); and on a synthetic group run: the Group statistics preset (clipping by p, NaN p-values), the regions panel (filter, outline, cursor, click, Keep), the plot's Group mode in step with the panel, a subject's region in the ASE plot with the group's results, and the Load preset dialog for both kinds of folder. It runs under `xvfb-run` on Linux; on macOS set `DISPLAY=:0` (a window opens briefly) and give `ASE_GUI_OUT` an existing folder for its screenshots. Under xvfb FSLeyes does not exit on Close (plain FSLeyes too), so the test ends with `os._exit`.
 
 The MATLAB side is tested by `Tests/test_fitViewerOutputs.m` (`_aseSorted` int16 / single, ROI membership file, compressed maps); the provenance mirror check by `Tests/test_aseProvenance.py`.
 
@@ -129,3 +129,22 @@ Made during the build without input, then reviewed with the user at the check-in
 - **A real fit** (bch046, run `20261208_100720_test`): every expected output written; `_aseSorted` int16, 32 MB, exactly the 97,637 voxels of `ase_brain_mask`; maps `.nii.gz`; a provenance record per file. Read with `fitrun.FitRun`: 196 frames as in the manifest; in all 156 fitted regions the ROI signal from `_roiMembership` uses the fit's long frames (`nFrames_L` equal) and its mean residual against the ROI fit is ≈ 0 (max 6e-4 in log S); the RMS differs from `RMS_L` by 3% (median) because the ROI fit weights frames by z-shim F², which are not saved. The fit's maps cover more voxels than the brain mask (bch046: 44k outside it); there the voxel plot says the voxel is outside the brain mask.
 - **On macOS** (FSLeyes 1.18), bch046: Layout, Fit review and Quality presets, plot (zoom, current frame, ROI mode), panels, provenance check in the mirror.
 - **Not yet tried on real data:** the Motion QC, Preprocessing QC and Z-shim presets; Save ASE preset.
+
+## Group statistics and regions (2026-12-10)
+
+Decisions:
+
+- **One mode on screen at a time.** Group maps are on the MDH template, a subject's on its own ASE grid, with no registration between them in the viewer, so they are never shown together. Load preset (which accepts a session or a group statistics run) clears what is open, so one FSLeyes session switches between them; the two are linked by region name instead (a subject's region details show the group's results; the plot's Group mode circles the subject).
+- **t-maps** are shown where the uncorrected p < 0.05 (the painted p-map as FSLeyes clip image); the regions panel lists q (FDR) too, and marks q < 0.05 in bold.
+- **No default fit run.** Presets that load fit files show the run the user names (fit run folder, `--run`, or the run list); nothing picks the newest. Fit maps carry the run's tag in their overlay names.
+- **The session's group run** (the plot's Group mode and the regions panel's comparison) is the last one opened, or the one chosen with a Group run… button; the plot never picks one by itself.
+- **The group plot** is a mode of the ASE plot, not a separate view. Categorical terms are general (any covariate, text or numeric levels, two or more); values adjusted to the mean of the continuous terms by default (their level means are then the model's estimates), raw on request; boxes and 95% CIs show the spread.
+
+Validation (finalQuality group run `20261210_131325_finalQuality`, 18 subjects; bch046):
+
+- Painting writes the region image, its LUT, the p-maps and `painted_manifest.json`; repainted on the cluster from this branch. Left-Hippocampus, Midbrain, Pons and Medulla_Oblongata are dropped (the two templates overlap or disagree) and greyed in the panel.
+- The per-bit shares the panel computes match the ROI table's `fracExcl_b<k>` exactly; all 163 of bch046's regions match the group table by name.
+- The plot's model line refits the table's model: age and sex β equal the table's in every region checked; in the categorical view the level means equal the model's estimates (to 1e-13 in every region and summary).
+- Fixed while testing: t-maps drawn over the whole field of view (NaN p-values pass FSLeyes' clipping; the loader sets them to 1 in memory); the regions LUT not downloaded with `--download`; "Error initialising display" when a preset was loaded into open views (overlays are reordered in the display order now).
+- Rendering checked by reading pixels of FSLeyes' offscreen canvas (window screenshots are black under the test harness on macOS); the user checked the group view and Fit review by eye.
+
