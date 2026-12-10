@@ -328,13 +328,13 @@ def open_session(frame, overlayList, displayCtx, session, preset_name, download=
     set_files_session(frame, session)
 
 
-def set_files_session(frame, session):
+def set_files_session(frame, session, force=False):
     """Point the session-files panel at the session (it follows the selected overlay, and a preset may
-    load none)."""
+    load none); force: also when it shows another session (Load preset switched sessions)."""
     from . import panels as P
     for vp in frame.viewPanels:
         fp = vp.getPanel(P.ASEFilesPanel) if hasattr(vp, "getPanel") else None
-        if fp is not None and fp.sessionDir is None:
+        if fp is not None and (force or fp.sessionDir is None):
             fp.setSession(session)
 
 
@@ -377,6 +377,7 @@ def open_group(frame, overlayList, displayCtx, group_dir, preset_name, download=
     _fetch_or_skip(entries, download, os.path.basename(group_dir), also=[g.file("regions") or ""])
     load_files(overlayList, displayCtx, entries)
     open_panels(frame, p.get("panels") or [])
+    regions.set_compare_group(group_dir)          # a subject's regions then show this run's results
 
 
 def group_tokens(g):

@@ -186,6 +186,18 @@ def _isnum(x):
 
 
 # ------------------------------------------------------------------ group run
+_COMPARE = {"dir": None}     # the group run whose results a subject's region details show (per FSLeyes session)
+
+
+def set_compare_group(path):
+    """Use this group statistics run for a subject's region details (None: none)."""
+    _COMPARE["dir"] = find_group_dir(path) if path else None
+
+
+def compare_group():
+    return _COMPARE["dir"]
+
+
 class GroupRun(object):
     """A group statistics run: its table, the painted maps and region image, and their manifest."""
 
@@ -243,6 +255,21 @@ class GroupRun(object):
         t, p, q = (self.col("%s_%s_%s" % (stat, term, x)) for x in ("t", "p", "q"))
         return [dict(i=i, name=self.names[i], nice=self.nice[i], n=n[i], beta=b[i], t=t[i], p=p[i], q=q[i])
                 for i in range(len(self.names))]
+
+    def index_of(self, name):
+        """Row of a region by its raw name (as in a subject's ROI table), or None."""
+        try:
+            return self.names.index(name)
+        except ValueError:
+            return None
+
+    def brief(self, i):
+        """(summaries, lines) as details, without mean, SD, SE and t: for a subject's region details."""
+        stats, lines = self.details(i)
+        skip = ("mean", "SD")
+        return stats, [(lab, v) for lab, v in lines
+                       if lab not in skip and not lab.endswith(": SE") and not lab.endswith(": SE per decade")
+                       and not lab.endswith(": t")]
 
     def details(self, i):
         """(summaries, [(label, [value per summary])]) for one region: n, mean, SD, adjusted mean, then

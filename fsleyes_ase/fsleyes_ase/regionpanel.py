@@ -58,6 +58,10 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         self.__html.SetMinSize((-1, 200))
         self.__keep = wx.Button(self, label="Keep outline")
         self.__copy = wx.Button(self, label="Copy details")
+        self.__cmpLabel = wx.StaticText(self, label="")
+        self.__cmpBtn = wx.Button(self, label="Group run...")
+        self.__cmpBtn.SetToolTip("The group statistics run whose results (for the same region) the details "
+                                 "show next to this subject's values")
         self.__count = wx.StaticText(self, label="")
         cs = wx.BoxSizer(wx.HORIZONTAL)
         cs.Add(self.__stat, 0, wx.ALL, 2)
@@ -70,6 +74,10 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         s.Add(self.__label, 0, wx.ALL, 3)
         s.Add(self.__filter, 0, wx.EXPAND | wx.ALL, 2)
         s.Add(cs, 0, wx.EXPAND)
+        self.__cmpSizer = wx.BoxSizer(wx.HORIZONTAL)
+        self.__cmpSizer.Add(self.__cmpLabel, 1, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 4)
+        self.__cmpSizer.Add(self.__cmpBtn, 0, wx.ALL, 2)
+        s.Add(self.__cmpSizer, 0, wx.EXPAND)
         s.Add(self.__list, 1, wx.EXPAND)
         s.Add(self.__html, 1, wx.EXPAND)
         s.Add(bs, 0)
@@ -93,6 +101,7 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         self.__list.Bind(wx.EVT_LIST_COL_CLICK, self.__onCol)
         self.__keep.Bind(wx.EVT_BUTTON, self.__onKeep)
         self.__copy.Bind(wx.EVT_BUTTON, self.__onCopy)
+        self.__cmpBtn.Bind(wx.EVT_BUTTON, self.__onCompare)
 
         self.__name = "ASERegionsPanel_{}".format(id(self))
         displayCtx.addListener("selectedOverlay", self.__name, self.__onSelected)
@@ -158,6 +167,8 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
             self.__label.SetLabel("Fit run %s" % src.name)
         self.__stat.Show(src.kind == "group")
         self.__term.Show(src.kind == "group")
+        self.__cmpSizer.ShowItems(src.kind == "subject")
+        self.__showCompare()
         self.Layout()
         self.__populate()
 
@@ -392,6 +403,41 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
             self.__outline = None
 
     # ------------------------------------------------------------ details
+    # ------------------------------------------------------------ group results for a subject
+    def compareGroup(self):
+        """GroupRun whose results a subject's details show, or None."""
+        g = regions.compare_group()
+        if not g:
+            return None
+        if g not in self.__sources:
+            try:
+                self.__sources[g] = regions.GroupRun(g)
+            except Exception as e:                   # noqa: BLE001
+                log.warning("group run %s: %s", g, e)
+                return None
+        return self.__sources[g]
+
+    def __showCompare(self):
+        g = self.compareGroup()
+        self.__cmpLabel.SetLabel("Group results: %s" % g.name if g else "Group results: none chosen")
+
+    def setCompare(self, path):
+        regions.set_compare_group(path)
+        self.__showCompare()
+        self.Layout()
+        self.__details()
+
+    def __onCompare(self, ev):
+        start = regions.compare_group() or ""
+        with wx.DirDialog(self, "Group statistics run (group_stats/<run>)", defaultPath=start) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            path = dlg.GetPath()
+        if not regions.find_group_dir(path):
+            wx.MessageBox("No group statistics run (group_ROI_Stats.csv) in %s." % path, "ASE regions")
+            return
+        self.setCompare(path)
+
     def details_lines(self):
         """[(label, [cells])] and a title for the selected region (also what Copy copies)."""
         src, i = self.__src, self.__sel
@@ -411,6 +457,15 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         for bit, lab, f, o in src.bit_shares(i):
             pc = lambda x: "-" if not np.isfinite(x) else "%.1f" % (100 * x)
             out.append((lab, [pc(f), pc(o)]))
+        g = self.compareGroup()
+        if g is not None:
+            gi = g.index_of(src.names[i])
+            if gi is None:
+                out.append(("group %s" % g.name, ["region not in the group table"]))
+            else:
+                stats, lines = g.brief(gi)
+                out.append(("group %s" % g.name, [st.replace("_med", " median") for st in stats]))
+                out += [(lab, [regions.fmt(v) for v in vals]) for lab, vals in lines]
         return title, out
 
     def __details(self):
@@ -428,10 +483,14 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
             if not lab:
                 rows.append("<tr><td></td>%s</tr>" % "".join("<td><b>%s</b></td>" % _esc(c) for c in cells))
                 continue
+            if lab.startswith("group "):                       # a subject's region: the group run's results
+                rows.append("<tr><td colspan='7'><br><b>%s</b></td></tr>" % _esc("Group run " + lab[6:]))
+                rows.append("<tr><td></td>%s</tr>" % "".join("<td><b>%s</b></td>" % _esc(c) for c in cells))
+                continue
             tds = []
             for c in cells:
                 txt = _esc(c)
-                if src.kind == "group" and (lab.endswith(": p") or lab.endswith(": q")):
+                if lab.endswith(": p") or lab.endswith(": q"):
                     try:
                         if float(c) < 0.05:
                             txt = "<b>%s</b>" % txt

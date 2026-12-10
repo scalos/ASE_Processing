@@ -118,6 +118,17 @@ class TestGUIGroup(unittest.TestCase):
             self.assertEqual(r["plot_mode"], 1)
             self.assertEqual(r["plot_region"], "GM (100%)")
             self.assertIn("age: beta per decade", r["details"])
+            self.assertTrue(r["subj_compare"].endswith(os.path.basename(g)))   # the group run opened earlier
+            self.assertTrue(r["subj_compare_shown"])
+            self.assertIn("region not in the group table", r["subj_details"])   # GM is not a group region
+            self.assertEqual(r["dlg_group"], {"kind": "group", "presets": ["Group statistics"], "runs_shown": False,
+                                              "ok": True})
+            self.assertEqual(r["dlg_session_presets"][0], "Layout")
+            self.assertNotIn("Group statistics", r["dlg_session_presets"])
+            self.assertEqual(r["dlg_layout"], {"runs_shown": False, "ok": True})
+            self.assertEqual(r["dlg_fit"], {"runs_shown": True, "ok": False})     # run list only when needed
+            self.assertTrue(r["dlg_fit_ok_after"])
+            self.assertEqual(r["dlg_fit_run"], run)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

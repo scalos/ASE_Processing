@@ -246,6 +246,25 @@ class TestGroupPresetAndLaunch(unittest.TestCase):
             loader._fetch_or_skip(entries, False, "x")
             pull.assert_not_called()
 
+    def test_compare_by_name(self):
+        g = regions.GroupRun(self.g)
+        i = g.index_of("ctx-lh-caudalanteriorcingulate")
+        self.assertEqual(i, g.names.index("ctx-lh-caudalanteriorcingulate"))
+        self.assertIsNone(g.index_of("nope"))
+        stats, lines = g.brief(i)
+        labs = [l for l, _ in lines]
+        self.assertIn("adjusted mean", labs)
+        self.assertIn("age: beta per decade", labs)
+        self.assertIn("age: p", labs)
+        self.assertFalse([l for l in labs if l in ("mean", "SD") or l.endswith(": t") or ": SE" in l])
+        regions.set_compare_group(os.path.join(self.g, "group_ROI_Stats.csv"))
+        self.assertEqual(regions.compare_group(), self.g)
+        regions.set_compare_group(None)
+        self.assertIsNone(regions.compare_group())
+        from fsleyes_ase import tools
+        self.assertEqual(tools.folder_kind(self.g), ("group", self.g))
+        self.assertEqual(tools.folder_kind(os.path.dirname(self.g)), (None, None))
+
     def test_group_preset_refused_for_session(self):
         from fsleyes_ase import launch
         s, _, _, _, _ = test_core.make_session(os.path.join(self.tmp, "s"))

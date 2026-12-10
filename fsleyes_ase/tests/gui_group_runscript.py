@@ -114,8 +114,27 @@ def step4():
         res["plot_mode"] = v._ASEPlotView__mode.GetSelection()
         res["plot_region"] = v._ASEPlotView__region.GetStringSelection()
         res["plot_status"] = v._ASEPlotView__status.GetLabel()
-        res["subj_details"] = p._ASERegionsPanel__html.ToText()[:1200]
+        res["subj_details"] = p._ASERegionsPanel__html.ToText()[:3000]
+        res["subj_compare"] = p._ASERegionsPanel__cmpLabel.GetLabel()
+        res["subj_compare_shown"] = p._ASERegionsPanel__cmpBtn.IsShown()
         shot(frame, "subject.png")
+        # Load preset dialog: group folder -> group presets, no run list; session -> run list only when needed
+        from fsleyes_ase.tools import PresetDialog
+        from fsleyes_ase import session as _s
+        d = PresetDialog(frame, G)
+        names = lambda: [d.choice.GetString(k) for k in range(d.choice.GetCount())]
+        res["dlg_group"] = dict(kind=d.kind, presets=names(), runs_shown=d.runs.IsShown(), ok=d.ok.IsEnabled())
+        d.setFolder(_s.session_root(RUN)); wx.Yield()
+        res["dlg_session_presets"] = names()
+        def pick(n):
+            d.choice.SetSelection(names().index(n)); d._PresetDialog__onChoice(); wx.Yield()
+            return dict(runs_shown=d.runs.IsShown(), ok=d.ok.IsEnabled())
+        res["dlg_layout"] = pick("Layout")
+        res["dlg_fit"] = pick("Fit review")
+        d.runs.select_run(RUN); wx.Yield()
+        res["dlg_fit_ok_after"] = d.ok.IsEnabled()
+        res["dlg_fit_run"] = d.runDir
+        d.Destroy()
     except Exception:
         res["err4"] = traceback.format_exc()
     finish()
