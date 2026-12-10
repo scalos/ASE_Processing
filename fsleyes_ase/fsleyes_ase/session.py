@@ -1,7 +1,6 @@
 """Finding the session folder and its fit runs, on any folder laid out like session_ase (the cluster,
 a local session, or the asesync mirror)."""
 import glob
-import json
 import re
 import os
 
@@ -55,43 +54,12 @@ def run_tag(run):
 
 
 def run_info(run):
-    """{name, path, date, tag, settings}: what tells a fit run apart, for the run lists (settings from the
-    fit manifest: dB correction, quality mask and enabled bits, regime edges, code version)."""
+    """{name, path, date, tag} of a fit run folder, for the run lists."""
     name = os.path.basename(os.path.normpath(run))
     m = RUN_NAME.match(name)
     date = ("%s-%s-%s %s:%s" % (m.group(1)[:4], m.group(1)[4:6], m.group(1)[6:], m.group(2)[:2], m.group(2)[2:4])
             if m else "")
-    out = {"name": name, "path": run, "date": date, "tag": run_tag(run), "settings": ""}
-    mf = fit_manifest(run)
-    if not mf:
-        out["settings"] = "no manifest"
-        return out
-    try:
-        with open(mf) as fh:
-            man = json.load(fh)
-    except (OSError, ValueError):
-        out["settings"] = "manifest unreadable"
-        return out
-    fo = man.get("fitOpts") or {}
-    bits = []
-    if "dBCorr" in fo:
-        bits.append("dB " + ("on" if fo.get("dBCorr") else "off"))
-    q = fo.get("quality") or {}
-    if isinstance(q, dict) and "enabled" in q:
-        on = [b.get("name") for b in (man.get("qualityBits") or []) if isinstance(b, dict) and b.get("enabled")]
-        bits.append("quality " + ("on" if q.get("enabled") else "off") + (" (%d bits)" % len(on) if on else ""))
-    if man.get("regimeEdgesSource"):
-        bits.append("edges " + str(man["regimeEdgesSource"]))
-    for f in sorted(glob.glob(os.path.join(run, "provenance", "*.json")))[:1]:
-        try:
-            with open(f) as fh:
-                code = json.load(fh).get("code")
-            if code and str(code).lower() != "unknown":
-                bits.append("code " + str(code))
-        except (OSError, ValueError, AttributeError):
-            pass
-    out["settings"] = ", ".join(bits)
-    return out
+    return {"name": name, "path": run, "date": date, "tag": run_tag(run)}
 
 
 def find_run(session, spec):

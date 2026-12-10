@@ -1,6 +1,6 @@
 {
   "name": "Layout",
-  "description": "No volumes: the ortho view, the ASE plot and the panels, with the session's files listed to load from",
+  "description": "Initial setup (the default when a session is opened): sets up the workspace (ortho view, ASE plot, file info, manifests and session files panels) and loads no images. Then load a preset, or double-click files in the session files panel",
   "files": [],
   "panels": ["ASE plot", "ASE file info", "ASE manifests", "ASE session files"]
 }

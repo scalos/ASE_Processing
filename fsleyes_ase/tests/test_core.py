@@ -419,7 +419,7 @@ class TestSessionPresets(unittest.TestCase):
         self.assertEqual(session.run_tag("/x/fits/20261210_123300"), "20261210_123300")
         info = session.run_info(self.run)
         self.assertEqual(info["tag"], session.run_tag(self.run))
-        self.assertIsInstance(info["settings"], str)
+        self.assertEqual(info["date"], "2026-01-02 00:00")
         from fsleyes_ase import loader
         self.assertEqual(loader.fit_display_name(self.pref + "_OEF.nii"), "OEF [%s]" % session.run_tag(self.run))
         self.assertIsNone(loader.fit_display_name(os.path.join(self.s, "ase_base.nii.gz")))

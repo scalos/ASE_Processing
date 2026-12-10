@@ -8,12 +8,12 @@ from . import session as sess
 
 
 class RunList(wx.ListCtrl):
-    """The fit runs of a session (newest first): date, tag, settings that tell runs apart."""
+    """The fit runs of a session (newest first): date and tag."""
 
-    COLS = (("Date", 120), ("Tag", 200), ("Settings", 330))
+    COLS = (("Date", 130), ("Tag", 300))
 
     def __init__(self, parent, session=None):
-        wx.ListCtrl.__init__(self, parent, style=wx.LC_REPORT | wx.LC_SINGLE_SEL, size=(660, 150))
+        wx.ListCtrl.__init__(self, parent, style=wx.LC_REPORT | wx.LC_SINGLE_SEL, size=(450, 150))
         for i, (name, w) in enumerate(self.COLS):
             self.InsertColumn(i, name, width=w)
         self.runs = []
@@ -29,7 +29,6 @@ class RunList(wx.ListCtrl):
             info = sess.run_info(r)
             self.InsertItem(i, info["date"] or info["name"])
             self.SetItem(i, 1, info["tag"])
-            self.SetItem(i, 2, info["settings"])
             self.runs.append(r)
 
     def selected_run(self):
