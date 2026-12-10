@@ -771,6 +771,7 @@ classdef ASE_Viewer<handle
                 'sigma_e2',    '$\sigma$ e2', 'Repetition noise, echo 2',                1, hot(256),    [],       [0,0.6,1];
                 'SNR_e1',      'SNR e1',       'SNR (spin-echo signal / $\sigma$), echo 1', 1, parula(256), [0,200], [0,0,0];
                 'SNR_e2',      'SNR e2',       'SNR (spin-echo signal / $\sigma$), echo 2', 1, parula(256), [0,200], [0,0,0];
+                'imErrS0',     'imErr/S0',     'Misfit per unit signal (imErr / S$_0$, echo 1)', 1, hot(256), [0,0.1], [0,0.6,1];
                 'csfFrac',     '(CSF) fraction', '(CSF) fraction: not brain tissue (1 $-$ tissue mask)',         1, gray(256),   [0,1],    [1,0,0];
             };
         end

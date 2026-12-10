@@ -15,13 +15,13 @@ from . import fitrun
 
 # computeVoxelQuality.m bitTable()
 BIT_NAMES = ["implausible", "quadSign", "vcbvZ", "lowSNR", "csf", "vein",
-             "zshimEdge", "zshimEcho", "zshimFrac", "r2pEcho"]
+             "zshimEdge", "zshimEcho", "zshimFrac", "r2pEcho", "imErrS0"]
 # display labels where they differ from the name (bit 4: its fraction is non-tissue, not only CSF)
-BIT_LABELS = {"csf": "(CSF)"}
+BIT_LABELS = {"csf": "(CSF)", "imErrS0": "imErr/S0"}
 # one colour per bit (FSLeyes mask colours, RGB 0-1)
 BIT_COLOURS = [(0.85, 0.10, 0.10), (1.00, 0.55, 0.00), (0.95, 0.85, 0.10), (0.20, 0.70, 0.20),
                (0.10, 0.75, 0.85), (0.15, 0.35, 0.95), (0.60, 0.25, 0.85), (0.95, 0.30, 0.70),
-               (0.55, 0.35, 0.15), (0.50, 0.50, 0.50)]
+               (0.55, 0.35, 0.15), (0.50, 0.50, 0.50), (0.00, 0.50, 0.50)]
 
 _BIT_OVERLAYS = {}          # id(overlay) -> (manifest file, bit or None for "any bit")
 
@@ -69,7 +69,7 @@ class Quality(object):
         if out:
             return sorted(out)
         uses = ["useBounds", "useQuadSign", "useVcbvZ", "useSNR", "useCSF", "useVein", "useZshimEdge",
-                "useZshimEcho", "useZshimFrac", "useR2PEcho"]
+                "useZshimEcho", "useZshimFrac", "useR2PEcho", "useImErrS0"]
         return [(b, BIT_NAMES[b]) for b, u in enumerate(uses) if self.q.get(u)]
 
     def has_flags(self):
@@ -115,6 +115,8 @@ class Quality(object):
             return "zshimFracLow > %s" % g("zshimFrac_max")
         if bit == 9:
             return "R2' differs between echoes, p < %s" % g("r2pEcho_pMax")
+        if bit == 10:
+            return "imErr / S0 > %s (misfit per unit signal)" % g("imErrS0_max")
         return ""
 
     def vein_threshold(self):
@@ -165,6 +167,8 @@ class Quality(object):
             return "zshimFracLow %s" % _f(v("zshimFracLow"))
         if bit == 9:
             return "R2' F %s" % _f(v("R2P_Fstat"))
+        if bit == 10:
+            return "imErr/S0 %s" % _f(v("imErrS0"))
         return ""
 
     def at(self, ijk):

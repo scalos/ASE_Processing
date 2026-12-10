@@ -52,6 +52,10 @@ function out = calibrateQuality(rootDir, opts)
 % <rootDir>/sweeps, or its folder), runTags are the sweep's tags, the subjects its subjects and the
 % output goes to <sweep>/calibration/<timestamp>.
 %
+% imErr / S0 (bit 10, off by default): its threshold is calibrated like the others (imErrS0_max in
+% calibrateFields), and set "calibrated+imErrS0" is the calibrated set with the bit on, to compare with
+% "calibrated". Runs fitted before the fit wrote _imErrS0 get it from imErr (normErr = false) / S0 (loadRun).
+%
 % An's lab's filter for comparison (set "anlabImErr<max>"): a voxel is excluded unless its unnormalized
 % fitting error imErr (Bessel-model RMS, raw signal units, as their Error map) is below opts.imErrMax
 % (30, their README). Needs runs fitted with normErr = false; otherwise the set is left out with a
@@ -69,7 +73,7 @@ function out = calibrateQuality(rootDir, opts)
         opts.splitFile string = ""
         opts.targetPct (1,1) double {mustBeInRange(opts.targetPct, 50, 100)} = 99
         opts.comparePcts double = 95
-        opts.calibrateFields string = ["vcbvZ_max", "zshimEcho_maxDiff"]
+        opts.calibrateFields string = ["vcbvZ_max", "zshimEcho_maxDiff", "vein_relK", "imErrS0_max"]
         opts.sets struct = struct('name', {}, 'quality', {})
         opts.combinedTarget (1,1) double = 0.10
         opts.segName string = "auto"       % auto: anat_fs_aparc_aseg_ase (fsrecon), else _al_ase (afni)
@@ -156,10 +160,10 @@ function out = calibrateQuality(rootDir, opts)
 
     %% criteria: statistic, side of the threshold, quality field it calibrates
     crit = struct( ...
-        'name',  {'vcbvZ', 'zshimEcho', 'quadSign', 'lowSNR', 'vein', 'zshimFrac', 'r2pEchoEffect'}, ...
-        'stat',  {'vcbvZ', 'zshimEcho', 'kZ', 'snrMin', 'veinRatio', 'zshimFrac', 'r2pRelDiff'}, ...
-        'side',  {'upper', 'upper', 'upper', 'lower', 'upper', 'upper', 'upper'}, ...
-        'field', {'vcbvZ_max', 'zshimEcho_maxDiff', 'quadSign_kZmin', 'snr_min', 'vein_relK', 'zshimFrac_max', ''});
+        'name',  {'vcbvZ', 'zshimEcho', 'quadSign', 'lowSNR', 'vein', 'zshimFrac', 'r2pEchoEffect', 'imErrS0'}, ...
+        'stat',  {'vcbvZ', 'zshimEcho', 'kZ', 'snrMin', 'veinRatio', 'zshimFrac', 'r2pRelDiff', 'imErrS0'}, ...
+        'side',  {'upper', 'upper', 'upper', 'lower', 'upper', 'upper', 'upper', 'upper'}, ...
+        'field', {'vcbvZ_max', 'zshimEcho_maxDiff', 'quadSign_kZmin', 'snr_min', 'vein_relK', 'zshimFrac_max', '', 'imErrS0_max'});
     tissues = ["cleanDeepWM", "WM", "cortex", "deepGM", "brain", "inferior", "suscCortex", "superiorCortex"];
     pcts = [1 5 50 90 95 99];
     nT = numel(opts.runTags);
@@ -263,6 +267,10 @@ function out = calibrateQuality(rootDir, opts)
     for t = 1:nT
         sets = [struct('name', "runDefaults", 'quality', struct()), ...
                 struct('name', "calibrated", 'quality', calibQ{t})];
+        if isfield(calibQ{t}, 'imErrS0_max')          % the calibrated set with bit 10 (imErr / S0) on
+            qe = calibQ{t};  qe.useImErrS0 = true;
+            sets(end+1) = struct('name', "calibrated+imErrS0", 'quality', qe);
+        end
         for ip = 2:numel(allPcts)
             sets(end+1) = struct('name', "calibratedP" + string(allPcts(ip)), 'quality', calibQcmp{ip-1, t}); %#ok<AGROW>
         end
@@ -355,6 +363,7 @@ function S = voxelStats(R, veinRef)
     S.r2pF = g('R2P_Fstat');
     S.r2pRelDiff = abs(g('R2P_e1') - g('R2P_e2')) ./ abs(R.raw.R2P);
     if isfield(R, 'imErr') && R.imErrRaw, S.imErr = R.imErr; else, S.imErr = nanv; end
+    S.imErrS0 = g('imErrS0');
 end
 
 function x = getOr(s, f, d)

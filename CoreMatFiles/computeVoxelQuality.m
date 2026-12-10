@@ -4,7 +4,7 @@ function [keep, flags, bitInfo, info] = computeVoxelQuality(rawMaps, qual, physB
 %   rawMaps : struct with raw (unclamped) voxel maps R2, R2P, vCBV, OEF (X x Y x Z)
 %   qual    : struct of quality diagnostics (any subset of):
 %               SNR (X x Y x Z x nEchos), csfFrac, Gz (x nEchos), zshimEdge (x nEchos),
-%               zshimFracLow, vCBV_quad, vCBV_z, kZ (k/SE_k), R2P_pval
+%               zshimFracLow, vCBV_quad, vCBV_z, kZ (k/SE_k), R2P_pval, imErrS0
 %   physBds : struct with [lo hi] bounds per map (fields R2, R2P, vCBV, OEF)
 %   q       : resolved quality options (qualityDefaults)
 %
@@ -117,6 +117,13 @@ function [keep, flags, bitInfo, info] = computeVoxelQuality(rawMaps, qual, physB
     enabled(10) = q.useR2PEcho;  avail(10) = has('R2P_pval');
     if enabled(10) && avail(10), setBit(9, qual.R2P_pval < q.r2pEcho_pMax); end
 
+    % bit 10: full-model misfit per unit signal (unnormalized imErr / echo-1 spin-echo signal S0)
+    enabled(11) = q.useImErrS0;  avail(11) = has('imErrS0');
+    if enabled(11) && avail(11)
+        assert(isfinite(q.imErrS0_max), 'quality.imErrS0_max must be a number when useImErrS0 is on.');
+        setBit(10, qual.imErrS0 > q.imErrS0_max);
+    end
+
     missing = find(enabled & ~avail);
     for i = missing(:)'
         warning('computeVoxelQuality:missingInput', ...
@@ -129,11 +136,12 @@ end
 
 function names = bitTable()
     names = {'implausible','quadSign','vcbvZ','lowSNR','csf','vein', ...
-             'zshimEdge','zshimEcho','zshimFrac','r2pEcho'};
+             'zshimEdge','zshimEcho','zshimFrac','r2pEcho','imErrS0'};
 end
 
 function labels = bitLabels(names)
     % display labels: the name, except bit 4 ("(CSF)": its fraction is non-tissue, not only CSF)
     labels = names(:);
     labels(strcmp(labels, 'csf')) = {'(CSF)'};
+    labels(strcmp(labels, 'imErrS0')) = {'imErr/S0'};
 end

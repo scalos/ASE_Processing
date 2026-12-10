@@ -182,6 +182,7 @@ Run on one diagnostic fit per subject (every quality diagnostic, `writeRawMaps =
 | `csf` | (CSF) (4) | (CSF) fraction (not brain tissue) |
 | `zshimFrac` | zshimFrac (8) | fraction of long frames attenuated below `zshim_Fmin` |
 | `r2pF`, `r2pRelDiff` | r2pEcho (9) | F statistic and relative difference of the per-echo R2′ |
+| `imErrS0` | imErr/S0 (10) | unnormalized imErr / echo-1 spin-echo signal (from `_imErrS0`, or imErr / (SNR_e1 × σ_e1) for runs fitted with `normErr` false before it was written) |
 | `imErr` | An's lab filter | unnormalized Bessel-model RMS fitting error (raw signal units) |
 
 **Thresholds** (`thresholds.csv`, one row per criterion and percentile: `targetPct` 99 and `comparePcts`, default 95; column `setPct`): per criterion, the p99 of the statistic in clean deep WM (p1 for SNR), pooled over the calibration subjects (`splitFile` or `calibSubjects`; stage 3: `calibration/s3-split.tsv`) (so about 1% of tissue that should be kept is excluded by each criterion alone), with the per-subject minimum / median / maximum and CV, and the leave-one-subject-out range.

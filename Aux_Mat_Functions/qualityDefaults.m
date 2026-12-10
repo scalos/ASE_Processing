@@ -61,6 +61,10 @@ function q = qualityDefaults(q)
     d.useR2PEcho       = false;   % bit 9: per-echo R2' F-test p < r2pEcho_pMax (off: flags a systematic
                                   %   echo-1 vs echo-2 R2' difference, not bad voxels; see report Q3)
     d.r2pEcho_pMax     = 0.01;    %   to calibrate
+    d.useImErrS0       = false;   % bit 10: full-model misfit per unit signal, imErr / S0 > imErrS0_max
+                                  %   (unnormalized imErr / echo-1 spin-echo signal; needs repNoise)
+    d.imErrS0_max      = 0.0276;  %   placeholder: the 12/8 matched-budget value (excludes as much brain
+                                  %   as imErr < 30), not calibrated; calibrate before enabling
 
     fn = fieldnames(q);
     unknown = setdiff(fn, fieldnames(d));

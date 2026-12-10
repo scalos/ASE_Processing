@@ -136,7 +136,9 @@
       "useZshimFrac": true,
       "zshimFrac_max": 0.3,
       "useR2PEcho": false,
-      "r2pEcho_pMax": 0.01
+      "r2pEcho_pMax": 0.01,
+      "useImErrS0": false,
+      "imErrS0_max": 0.0276
     }
   },
   "slurm": {

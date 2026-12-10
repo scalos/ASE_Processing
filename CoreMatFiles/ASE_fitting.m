@@ -506,6 +506,16 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
             end
         end
 
+        %% full-model fitting error (imErr), before the quality mask: bit 10 uses imErr / S0
+        C = exp(B_short(:,:,:,1)); %amplitude
+        [imErr,~,meanSig] = computeASEError(ase_sorted,taus_full,TEs_full,rawMaps.R2,rawMaps.R2P,rawMaps.vCBV,C,"normalize",false);
+        if isfield(qual,'S0') && ~isempty(qual.S0)
+            % unnormalized RMS misfit / echo 1's spin-echo signal (repetition mean): misfit per unit
+            % signal, free of imErr's brightness dependence (docs/pipeline.md, quality bits)
+            qual.imErrS0 = imErr ./ qual.S0(:,:,:,1);
+        end
+        if opts.normErr, imErr = imErr ./ meanSig; end      % as computeASEError's "normalize"
+
         %% voxel quality mask (uses raw, unclamped maps)
         if q.enabled
             [qual.keep, qual.flags, qual.bitInfo, qual.qInfo] = computeVoxelQuality(rawMaps, qual, physBds, q);
@@ -519,9 +529,6 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
                 disp(qual.bitInfo);
             end
         end
-
-        C = exp(B_short(:,:,:,1)); %amplitude
-        [imErr,~] = computeASEError(ase_sorted,taus_full,TEs_full,rawMaps.R2,rawMaps.R2P,rawMaps.vCBV,C,"normalize",opts.normErr);
 
         maps = applyPhysBounds(rawMaps, physBds, opts.physBdClipVal);
         
@@ -772,7 +779,7 @@ function resolvedPaths = writeQualityMaps(qual, templateHdr, outPref, nEchos, ov
                 'verbose',v, 'overwrite',overwrite, 'mapName',key, 'compressed',compressed);
         end
     end
-    single = {'qualityMask','qualityFlags','csfFrac','GzJoint','zshimFracLow','vCBV_quad','vCBV_SE','vCBVquad_SE','vCBV_z','kZ','R2P_e1','R2P_e2','R2P_Fstat'};
+    single = {'qualityMask','qualityFlags','csfFrac','imErrS0','GzJoint','zshimFracLow','vCBV_quad','vCBV_SE','vCBVquad_SE','vCBV_z','kZ','R2P_e1','R2P_e2','R2P_Fstat'};
     for i = 1:numel(single)
         nm = single{i};
         if ~isfield(qual,nm) || isempty(qual.(nm)), continue; end

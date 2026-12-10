@@ -1,4 +1,4 @@
-function [err, nFrames] = computeASEError(ydata, taus, TEs, R2, R2P, vCBV, C, opts)
+function [err, nFrames, meanSig] = computeASEError(ydata, taus, TEs, R2, R2P, vCBV, C, opts)
 % RMS residual of the full ASE model (Bessel integral) against the raw data,
 % in linear signal units, over all valid frames. No dB/sinc correction.
 %
@@ -44,9 +44,9 @@ function [err, nFrames] = computeASEError(ydata, taus, TEs, R2, R2P, vCBV, C, op
     valid = R2P(:) > 0 & vCBV(:) > 0 & isfinite(dw) & isfinite(R2(:)) & isfinite(C(:)) & C(:) > 0;
     if ~isempty(opts.mask), valid = valid & logical(opts.mask(:)); end
 
-    err = NaN(Nv,1);  nF = zeros(Nv,1);
+    err = NaN(Nv,1);  nF = zeros(Nv,1);  mS = NaN(Nv,1);   % meanSig: mean valid signal (normalize's divisor)
     if ~any(valid) || ~any(frameOK)
-        err = reshape(err, sz(1:3));  nFrames = reshape(nF, sz(1:3));  return
+        err = reshape(err, sz(1:3));  nFrames = reshape(nF, sz(1:3));  meanSig = reshape(mS, sz(1:3));  return
     end
 
     % ---- one-time lookup table for fc(x) ----
@@ -71,11 +71,14 @@ function [err, nFrames] = computeASEError(ydata, taus, TEs, R2, R2P, vCBV, C, op
         res = (Sfit - Y) .* ok;
         n   = sum(ok, 2);
         e   = sqrt(sum(res.^2, 2) ./ n);
-        if opts.normalize, e = e ./ (sum(Y,2) ./ n); end
+        m   = sum(Y,2) ./ n;
+        if opts.normalize, e = e ./ m; end
         e(n == 0) = NaN;
 
-        err(v) = e;  nF(v) = n;
+        m(n == 0) = NaN;
+        err(v) = e;  nF(v) = n;  mS(v) = m;
     end
     err     = reshape(err, sz(1:3));
     nFrames = reshape(nF,  sz(1:3));
+    meanSig = reshape(mS,  sz(1:3));
 end

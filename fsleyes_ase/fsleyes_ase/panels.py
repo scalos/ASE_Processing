@@ -67,7 +67,7 @@ def _status_html(st):
                                                          ("<ul>%s</ul>" % items) if items else "")
 
 
-QUALITY_KEYS = ("qualityFlags", "qualityMask", "kZ", "vCBV_z", "csfFrac", "zshimFracLow", "SNR_e", "Gz_e",
+QUALITY_KEYS = ("qualityFlags", "qualityMask", "kZ", "vCBV_z", "csfFrac", "imErrS0", "zshimFracLow", "SNR_e", "Gz_e",
                 "zshimEdge_e")
 _QUALITY = {}               # manifest file -> quality.Quality (cached: maps are read once)
 

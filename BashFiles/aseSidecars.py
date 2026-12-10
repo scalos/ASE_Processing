@@ -371,6 +371,7 @@ FIT_MAPS = {
     "qualityMask": ("voxel quality mask: 1 = kept, 0 = excluded", MASK),
     "qualityFlags": ("voxel quality flags: bit b set = criterion b failed (computeVoxelQuality)",
                      disp("hsv", (0, 1023))),
+    "imErrS0": ("imErr / S0: unnormalized full-model RMS misfit / echo-1 spin-echo signal (quality bit 10)", MASK),
     "csfFrac": ("(CSF) fraction: share of the voxel that is not brain tissue by FreeSurfer labels: mostly CSF, also vessels, choroid plexus, exterior (1 - tissue fraction)", MASK),
     "GzJoint": ("through-slice gradient Gz, joint fit of all echoes (uT/m; used for the correction)",
                 disp(DIVERGING, (-100, 100))),

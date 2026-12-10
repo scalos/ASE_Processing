@@ -116,7 +116,7 @@ flowchart TD
     G --> H["long fit → R2, R2′, intercept<br/>short fit → intercept, k"]
     H --> I["vCBV, OEF; error map"]
     I --> J{"quality features?"}
-    J -- yes --> K["noise (σ, SNR), vCBV consistency (z, SE),<br/>k/SE(k), per-echo R2′, (CSF) fraction<br/>→ 10-bit flag mask"]
+    J -- yes --> K["noise (σ, SNR), vCBV consistency (z, SE),<br/>k/SE(k), per-echo R2′, (CSF) fraction, imErr / S0<br/>→ 11-bit flag mask"]
     J -- no --> L
     K --> L["write maps (bounded; raw optional)"]
     L --> M{"segmentations?"}
@@ -146,6 +146,7 @@ flowchart TD
 | 7 | zshimEcho | \|Gz_e1 − Gz_e2\| > `zshimEcho_maxDiff` | 9.05 µT/m | yes (clean-WM p99, 2026-12-07; ignores gradient strength: decisions.md, open question 9) |
 | 8 | zshimFrac | more than 30% of long frames have F < 0.5 | 0.3 | kept (clean-WM p99 0.119 unstable: the statistic is nearly all-or-nothing; decisions.md, open question 9) |
 | 9 | r2pEcho | per-echo R2′ F-test p < 0.01 | **off by default** | flags a model effect, not bad voxels |
+| 10 | imErr/S0 (key `imErrS0`) | the full-model misfit per unit signal is high: unnormalized imErr (Bessel-model RMS over the used frames) / S0 (echo 1's spin-echo signal, repetition mean) > `imErrS0_max`. Dividing by S0 removes raw imErr's brightness dependence (meeting 12/9). Needs `repNoise` | **off by default**; 0.0276 is a placeholder (12/8 matched budget) | to calibrate (clean-WM p99, stage 3 fits), then decide |
 
 **Calibration (2026-12-07):** stage 3 of the calibration sweep at the 8 ms anchor window, dB fit, mdh186 excluded (`docs/calibration-sweep-plan.md`; figure `docs/figures/quality/quality_calibration_s3w8_dB.png`). The bit-by-bit review of the defaults is in progress; the table is updated as each bit is settled.
 

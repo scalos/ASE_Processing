@@ -109,6 +109,7 @@ Images are written as `.nii.gz` since 2026-12-08 (`compressOutputs`; before, `.n
 | `_vCBV_quad`, `_vCBV_SE`, `_vCBVquad_SE`, `_vCBV_z` | fitExtensions | curvature-based vCBV, standard errors, z of the difference (k < 0 only) |
 | `_kZ` | fitExtensions | k / SE(k) (bit 1) |
 | `_R2P_e1`, `_R2P_e2`, `_R2P_Fstat` | fitExtensions | per-echo long-regime R2′ and the joint-vs-split F statistic |
+| `_imErrS0` | `repNoise` | imErr / S0: unnormalized full-model RMS misfit / echo-1 spin-echo signal (bit 10), whatever `normErr` |
 | `_csfFrac` | quality masks | (CSF) fraction: share of the voxel that is not brain tissue (1 − tissue fraction; mostly CSF, also vessel labels, choroid plexus, exterior) |
 | `_qualityMask`, `_qualityFlags` | `quality.enabled` | 1 = kept; 16-bit flag map (bit b = criterion b) |
 
