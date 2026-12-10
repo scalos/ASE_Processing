@@ -10,7 +10,9 @@ function [keep, flags, bitInfo, info] = computeVoxelQuality(rawMaps, qual, physB
 %
 %   keep    : logical X x Y x Z, true where no enabled criterion is set
 %   flags   : uint16 X x Y x Z bitmask; bit b (0-based) = criterion b (see bitTable below)
-%   bitInfo : table with Bit, Name, Enabled, Available, nFlagged
+%   bitInfo : table with Bit, Name, Label, Enabled, Available, nFlagged. Name is the key (manifest,
+%             ROI table columns fracExcl_b<k>_<name>); Label is what displays show, e.g. bit 4
+%             'csf' is labelled '(CSF)': not brain tissue by FreeSurfer labels: mostly CSF, also vessels, choroid plexus, exterior.
 %   info    : struct with the vein reference (veinRef: median tissue vCBV, veinThreshold,
 %             veinRefN: voxels in the reference); NaN when not computed
 %
@@ -72,7 +74,8 @@ function [keep, flags, bitInfo, info] = computeVoxelQuality(rawMaps, qual, physB
     % (no noise estimate, e.g. one repetition: SNR is all NaN -> criterion unavailable)
     enabled(4) = q.useSNR;  avail(4) = has('SNR') && any(isfinite(qual.SNR(:)));
     if enabled(4) && avail(4), setBit(3, min(qual.SNR,[],4) < q.snr_min); end
-    % bit 4: CSF partial volume
+    % bit 4, labelled "(CSF)": the voxel's fraction that is not brain tissue by FreeSurfer labels: mostly CSF, also vessels, choroid plexus, exterior
+    % (1 - tissue mask); key name 'csf'
     enabled(5) = q.useCSF;  avail(5) = has('csfFrac');
     if enabled(5) && avail(5), setBit(4, qual.csfFrac > q.csf_max); end
     % bit 5: high vCBV ("vein": raw intercept vCBV outliers, large veins among them), absolute or relative to the subject's tissue vCBV
@@ -120,11 +123,17 @@ function [keep, flags, bitInfo, info] = computeVoxelQuality(rawMaps, qual, physB
             'Quality criterion bit %d (%s) is enabled but its input is unavailable; skipped.', i-1, names{i});
     end
     keep = flags == 0;
-    bitInfo = table((0:nBits-1).', names(:), enabled, avail, nFlag, ...
-        'VariableNames', {'Bit','Name','Enabled','Available','nFlagged'});
+    bitInfo = table((0:nBits-1).', names(:), bitLabels(names), enabled, avail, nFlag, ...
+        'VariableNames', {'Bit','Name','Label','Enabled','Available','nFlagged'});
 end
 
 function names = bitTable()
     names = {'implausible','quadSign','vcbvZ','lowSNR','csf','vein', ...
              'zshimEdge','zshimEcho','zshimFrac','r2pEcho'};
+end
+
+function labels = bitLabels(names)
+    % display labels: the name, except bit 4 ("(CSF)": its fraction is non-tissue, not only CSF)
+    labels = names(:);
+    labels(strcmp(labels, 'csf')) = {'(CSF)'};
 end

@@ -16,6 +16,8 @@ from . import fitrun
 # computeVoxelQuality.m bitTable()
 BIT_NAMES = ["implausible", "quadSign", "vcbvZ", "lowSNR", "csf", "vein",
              "zshimEdge", "zshimEcho", "zshimFrac", "r2pEcho"]
+# display labels where they differ from the name (bit 4: its fraction is non-tissue, not only CSF)
+BIT_LABELS = {"csf": "(CSF)"}
 # one colour per bit (FSLeyes mask colours, RGB 0-1)
 BIT_COLOURS = [(0.85, 0.10, 0.10), (1.00, 0.55, 0.00), (0.95, 0.85, 0.10), (0.20, 0.70, 0.20),
                (0.10, 0.75, 0.85), (0.15, 0.35, 0.95), (0.60, 0.25, 0.85), (0.95, 0.30, 0.70),
@@ -99,7 +101,7 @@ class Quality(object):
         if bit == 3:
             return "min SNR over echoes < %s" % g("snr_min")
         if bit == 4:
-            return "csfFrac > %s" % g("csf_max")
+            return "(CSF) fraction > %s (not brain tissue)" % g("csf_max")
         if bit == 5:
             t = self.vein_threshold()
             if str(q.get("vein_mode", "")).lower() == "relative":
@@ -124,9 +126,9 @@ class Quality(object):
         return None
 
     def label(self, bit):
-        """Overlay name: 'b2 vcbvZ: |vCBV_z| > 10.75'."""
+        """Overlay name: 'b2 vcbvZ: |vCBV_z| > 10.75' (bit 4: 'b4 (CSF): ...')."""
         name = dict(self.bits).get(bit, BIT_NAMES[bit] if bit < len(BIT_NAMES) else "bit %d" % bit)
-        return "b%d %s: %s" % (bit, name, self.rule(bit))
+        return "b%d %s: %s" % (bit, BIT_LABELS.get(name, name), self.rule(bit))
 
     # ------------------------------------------------------------ at a voxel
     def _v(self, key, ijk):
@@ -150,7 +152,7 @@ class Quality(object):
             s = [x for x in s if np.isfinite(x)]
             return "SNR %s" % (_f(min(s)) if s else "-")
         if bit == 4:
-            return "csfFrac %s" % _f(v("csfFrac"))
+            return "(CSF) fraction %s" % _f(v("csfFrac"))
         if bit == 5:
             return "vCBV %s" % _f(v("vCBV"))
         if bit == 6:

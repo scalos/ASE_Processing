@@ -37,7 +37,7 @@ function T = qualityCalibrationFigure(calDir, outFile, opts)
       'quadSign',    'bit 1', 'Curvature sign',    'short-regime curvature significantly the wrong sign: k/SE(k) > thr'
       'vcbvZ',       'bit 2', 'vCBV consistency',  'intercept and curvature vCBV estimates differ by more than thr standard errors'
       'lowSNR',      'bit 3', 'Low SNR',           'lowest SNR of the echoes (repetition noise) < thr'
-      'csf',         'bit 4', 'CSF partial volume','CSF fraction > thr'
+      'csf',         'bit 4', '(CSF)',             'non-tissue fraction > thr (mostly CSF; also vessels, choroid plexus)'
       'vein',        'bit 5', 'High vCBV',         'vCBV > thr x the subject''s median tissue vCBV'
       'zshimEdge',   'bit 6', 'Z-shim: grid edge', 'Gz at the search-grid edge or peak outside the sampled moments'
       'zshimEcho',   'bit 7', 'Z-shim: echo agreement', 'echo 1 and echo 2 Gz estimates differ by more than thr (uT/m)'
@@ -49,7 +49,7 @@ function T = qualityCalibrationFigure(calDir, outFile, opts)
     % criterion groups of the combined mask's composition (calibrateQuality exclusiveGroups), each with a
     % categorical colour (reference palette, slots 1-6 in order); every row's pies use its group's colour
     grp = struct('key', {'implausible', 'quadSign', 'vcbvZ', 'vein', 'zshim', 'other'}, ...
-                 'label', {'implausible', 'curvature sign', 'vCBV consistency', 'high vCBV', 'z-shim (bits 6-8)', 'SNR / CSF'}, ...
+                 'label', {'implausible', 'curvature sign', 'vCBV consistency', 'high vCBV', 'z-shim (bits 6-8)', 'SNR / (CSF)'}, ...
                  'color', {hex('#257de0'), hex('#f47230'), hex('#00b894'), hex('#f2a600'), hex('#ee7fac'), hex('#008a17')});
     rowGroup = [1 2 3 6 6 4 5 5 5 0];             % group of each row of crit (0: combined)
     cSeveral = hex('#5f5f5f');
@@ -184,7 +184,7 @@ function T = qualityCalibrationFigure(calDir, outFile, opts)
                'own flagging (computeVoxelQuality), so flags are what a production fit gives. Both dB settings are calibrated separately (this figure: %s).'], opts.run)
       sprintf(['Subjects: healthy cohort (ctrl, mdt) split by group x site, age-sorted, alternating: %d calibration subjects set the thresholds, %d validation subjects ' ...
                'score them; others (disease groups, protocol deviations such as mdh186) are reported only.'], nCal, nValid)
-      ['Reference tissue: clean deep white matter (cerebral WM occupancy >= 0.9, eroded one voxel, CSF fraction 0), assumed to hold good voxels only. ' ...
+      ['Reference tissue: clean deep white matter (cerebral WM occupancy >= 0.9, eroded one voxel, (CSF) fraction 0), assumed to hold good voxels only. ' ...
        'Threshold = p99 of the criterion''s statistic there, pooled over the calibration subjects (p1 for SNR); LOSO = leave-one-subject-out range.']
       ['Score: false exclusion = share of the validation subjects'' clean deep WM flagged by the combined mask (target < 10% in every subject). ' ...
        'Other regions show where the exclusions fall: brain, inferior third of the brain slices, susceptibility cortex (orbitofrontal, inferior/medial temporal) and superior cortex (control).']
@@ -215,7 +215,7 @@ function s = statusText(c, TH, runTag, otherTag, runName, otherName)
     get = @(run, crit, pct) TH(TH.run == run & TH.criterion == crit & TH.pct == pct, :);
     switch c
         case 'implausible', s = {'Not calibrated: fixed bounds', 'physBd_* plausible ranges; R2/R2'' >= 0, vCBV and OEF in [0, 1]'};
-        case 'csf',         s = {'Not calibrated: fixed, 0.2', 'clean deep WM has CSF fraction 0 by definition'};
+        case 'csf',         s = {'Not calibrated: fixed, 0.2', 'clean deep WM has (CSF) fraction 0 by definition'};
         case 'zshimEdge',   s = {'No threshold', 'on / off; depends on zshim_GzRange and the sampled moments'};
         case 'combined',    s = {'', ''};
         otherwise

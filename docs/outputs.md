@@ -25,7 +25,7 @@
 | `motion_qc/` | 7 | `motionQC=true`: echo 1 raw (`_raw`) and corrected (`_mc`; identical to raw when not corrected): `anchors_*` (the anchor frames, 4D), `anchors_std_*` (their standard deviation), and with two or more repetitions `repdiff_*` (each sweep frame of repetition r minus the same frame of repetition 1: same dTE, so only motion and noise remain) and `repdiff_rms_*`. Motion shows as bright rims at tissue edges. Viewing: docs/motion-correction-plan.md |
 | `ase_motion_decision.json` | 7 | `anchors`: the decision (`none` / `correct`), the metric and worst frame, the displacement and jump at each anchor (voxels; also the largest translation (mm) and rotation (rad) change since the previous anchor, and the anchors with a jump under the chosen `jumpRule`), the flagged and excluded frames, the brain mask used, the settings, and the recorded inputs (`sigA`, `sigB`) that decide reruns |
 | `anat_fs_aparc_aseg_ase.nii.gz`, `anat_fs_wmparc_ase.nii.gz`, `anat_fs_bstem_ase.nii.gz` | 8 | segmentations in ASE space (on the 1 mm anatomical grid; ROI membership is sub-sampled from these) |
-| `anat_fs_xvent_mask_ase.nii.gz` | 9 | tissue fraction on the ASE grid, used for the CSF criterion |
+| `anat_fs_xvent_mask_ase.nii.gz` | 9 | tissue fraction on the ASE grid, used for the (CSF) criterion (bit 4) |
 
 With the legacy `anatSource=afni`, stage 4 instead copies `anat_fs_*_al.nii.gz` from `session_afni_nortc` (BOLD-aligned), the stage 8–9 outputs carry `_al` (`anat_fs_aparc_aseg_al_ase.nii.gz`, …), and stage 4b can build the SynthSeg tissue fraction `anat_fs_tissueFrac_al.nii.gz`.
 
@@ -109,7 +109,7 @@ Images are written as `.nii.gz` since 2026-12-08 (`compressOutputs`; before, `.n
 | `_vCBV_quad`, `_vCBV_SE`, `_vCBVquad_SE`, `_vCBV_z` | fitExtensions | curvature-based vCBV, standard errors, z of the difference (k < 0 only) |
 | `_kZ` | fitExtensions | k / SE(k) (bit 1) |
 | `_R2P_e1`, `_R2P_e2`, `_R2P_Fstat` | fitExtensions | per-echo long-regime R2′ and the joint-vs-split F statistic |
-| `_csfFrac` | quality masks | CSF fraction (1 − tissue fraction) |
+| `_csfFrac` | quality masks | (CSF) fraction: share of the voxel that is not brain tissue (1 − tissue fraction; mostly CSF, also vessel labels, choroid plexus, exterior) |
 | `_qualityMask`, `_qualityFlags` | `quality.enabled` | 1 = kept; 16-bit flag map (bit b = criterion b) |
 
 ## ROI table (`_ROI_Stats.csv`; `stats`, requires segmentations)

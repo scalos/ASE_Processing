@@ -12,7 +12,7 @@ function out = calibrateQuality(rootDir, opts)
 % so the flags are exactly what the pipeline would produce.
 %
 % Tissues, on the ASE grid (occupancy from segToAseMembership, aparc+aseg labels):
-%   cleanDeepWM : cerebral WM (2/41) occupancy >= 0.9, eroded by a 3x3x3 cube, CSF fraction 0
+%   cleanDeepWM : cerebral WM (2/41) occupancy >= 0.9, eroded by a 3x3x3 cube, (CSF) fraction 0
 %   WM, cortex, deepGM : occupancy >= 0.5;  brain : total brain occupancy >= 0.5
 %   inferior    : brain voxels in the lowest third of the slices that contain brain (as the sweeps'
 %                 region "inferior")

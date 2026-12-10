@@ -116,7 +116,7 @@ flowchart TD
     G --> H["long fit → R2, R2′, intercept<br/>short fit → intercept, k"]
     H --> I["vCBV, OEF; error map"]
     I --> J{"quality features?"}
-    J -- yes --> K["noise (σ, SNR), vCBV consistency (z, SE),<br/>k/SE(k), per-echo R2′, CSF fraction<br/>→ 10-bit flag mask"]
+    J -- yes --> K["noise (σ, SNR), vCBV consistency (z, SE),<br/>k/SE(k), per-echo R2′, (CSF) fraction<br/>→ 10-bit flag mask"]
     J -- no --> L
     K --> L["write maps (bounded; raw optional)"]
     L --> M{"segmentations?"}
@@ -140,7 +140,7 @@ flowchart TD
 | 1 | quadSign | the short-regime curvature is significantly the wrong sign: k/SE(k) > 2 | 2 | significance level (noise rate 2.3%) |
 | 2 | vcbvZ | the two vCBV estimates disagree: \|z\| > `vcbvZ_max` | 10.75 | yes (clean-WM p99, dB, 2026-12-07) |
 | 3 | lowSNR | min SNR over echoes < `snr_min` | 10 | rarely active |
-| 4 | csf | CSF fraction > `csf_max` (CSF = 1 − xvent tissue fraction: unlabelled voxels and every non-tissue FreeSurfer label) | 0.2 | — |
+| 4 | (CSF) (key `csf`) | (CSF) fraction > `csf_max`: the share of the voxel that is not brain tissue (1 − xvent tissue fraction: unlabelled voxels and every non-tissue FreeSurfer label, so mostly CSF but also vessel labels, choroid plexus and exterior). Large vessels FreeSurfer does not label are bit 5's | 0.2 | — |
 | 5 | vein (high vCBV) | vCBV > `vein_relK` × the median vCBV of tissue voxels. Named for large veins; in practice it catches vCBV outliers, mostly artifact-inflated vCBV in susceptibility regions | relative, k = 4.53 | yes (clean-WM p99, dB, 2026-12-07) |
 | 6 | zshimEdge | the Gz fit hit the grid edge, or the profile peak is outside the sampled moments | — | — |
 | 7 | zshimEcho | \|Gz_e1 − Gz_e2\| > `zshimEcho_maxDiff` | 9.05 µT/m | yes (clean-WM p99, 2026-12-07; ignores gradient strength: decisions.md, open question 9) |
