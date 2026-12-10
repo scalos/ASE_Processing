@@ -195,12 +195,14 @@ class GroupRun(object):
         self.dir = os.path.abspath(folder)
         self.name = os.path.basename(self.dir)
         self.table_file = os.path.join(self.dir, GROUP_TABLE)
+        if placeholders.is_placeholder(self.table_file):
+            raise ValueError("%s is not downloaded yet (asepull it, or open with --download)" % self.table_file)
         self.names, raw = _read_table(self.table_file)
         self.cols = {k: np.array([_num(x) for x in v]) for k, v in raw.items()}
         self.nice = [pretty(n) for n in self.names]
         mf = os.path.join(self.dir, PAINT_MANIFEST)
         self.manifest = {}
-        if os.path.isfile(mf):
+        if os.path.isfile(mf) and not placeholders.is_placeholder(mf):
             with open(mf) as fh:
                 self.manifest = json.load(fh)
         self._regions = None
@@ -295,7 +297,10 @@ class GroupRun(object):
             img = nib.load(self.file("regions"))
             self._regions = np.asarray(img.dataobj).astype(np.int64)
             self.affine, self.shape = img.affine, self._regions.shape[:3]
-            lut = read_lut(self.file("regionLut")) if self.file("regionLut") else {}
+            lf = self.file("regionLut")
+            if lf and placeholders.is_placeholder(lf):
+                placeholders.pull([lf])                  # a few kB: names of the painted regions
+            lut = read_lut(lf) if lf and os.path.isfile(lf) else {}
             low = {v.lower(): k for k, v in lut.items()}
             self._codes = [low.get(n.lower()) for n in self.names]
         return self._regions

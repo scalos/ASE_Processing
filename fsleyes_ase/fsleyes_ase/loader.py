@@ -39,7 +39,11 @@ def apply_display(displayCtx, ovl, d, overlayList=None):
         except Exception as e:                    # noqa: BLE001 (props raises various types)
             log.warning("overlayType %s refused for %s: %s", t, ovl.name, e)
     opts = displayCtx.getOpts(ovl)
-    if "lutFile" in d and hasattr(opts, "lut"):
+    if "lutFile" in d and hasattr(opts, "lut") and (placeholders.is_placeholder(d["lutFile"])
+                                                     or not os.path.isfile(d["lutFile"])):
+        log.warning("lookup table %s not downloaded (or missing): %s shown without region names",
+                    d["lutFile"], ovl.name)
+    elif "lutFile" in d and hasattr(opts, "lut"):
         try:
             import fsleyes.colourmaps as fslcm
             key = "ase_" + os.path.splitext(os.path.basename(d["lutFile"]))[0] + "_%x" % (hash(d["lutFile"]) & 0xffffff)
@@ -250,9 +254,12 @@ def set_files_session(frame, session):
             fp.setSession(session)
 
 
-def _fetch_or_skip(entries, download, where):
-    """Download the entries' placeholders (download) or report them as left out."""
-    ph = [e.path for e in entries if placeholders.is_placeholder(e.path)]
+def _fetch_or_skip(entries, download, where, also=()):
+    """Download the entries' placeholders, and those of the files their display settings name (a lookup
+    table) and of also (download), or report them as left out."""
+    files = [e.path for e in entries] + [v for e in entries for k, v in (e.display or {}).items()
+                                         if k in ("lutFile",) and isinstance(v, str)] + list(also)
+    ph = sorted(set(f for f in files if placeholders.is_placeholder(f)))
     if not ph:
         return
     total = sum(placeholders.placeholder_info(f)[0] for f in ph)
@@ -271,6 +278,9 @@ def open_group(frame, overlayList, displayCtx, group_dir, preset_name, download=
     from . import regions
     show_plugins()
     p = presets.get(preset_name)
+    small = [os.path.join(group_dir, f) for f in (regions.GROUP_TABLE, regions.PAINT_MANIFEST)]
+    if download and any(placeholders.is_placeholder(f) for f in small):
+        placeholders.pull([f for f in small if placeholders.is_placeholder(f)])
     g = regions.GroupRun(group_dir)
     entries, missing = presets.resolve(p, group_dir, tokens=group_tokens(g))
     have = set(os.path.abspath(e.path) for e in entries)
@@ -280,7 +290,7 @@ def open_group(frame, overlayList, displayCtx, group_dir, preset_name, download=
     if not g.manifest:
         print("fsleyes-ase: %s has no %s: paint it (aseGroupStats.sh --paint, or paintStats.sh --table) to see "
               "maps and regions" % (group_dir, regions.PAINT_MANIFEST))
-    _fetch_or_skip(entries, download, os.path.basename(group_dir))
+    _fetch_or_skip(entries, download, os.path.basename(group_dir), also=[g.file("regions") or ""])
     load_files(overlayList, displayCtx, entries)
     open_panels(frame, p.get("panels") or [])
 

@@ -227,6 +227,25 @@ class TestGroupPresetAndLaunch(unittest.TestCase):
         with self.assertRaises(ValueError):
             launch.build_command(self.g, preset="Fit review", fsleyes="/bin/true")
 
+    def test_placeholder_lut_fetched_or_skipped(self):
+        """A lookup table the preset names in a display setting is downloaded with the maps (--download), and
+        reported, not loaded, when it is a placeholder."""
+        from unittest import mock
+        from fsleyes_ase import loader, placeholders
+        lut = os.path.join(self.g, "painted_regions.lut")
+        open(lut, "w").close()
+        ph = {lut: (6942, 1.0)}
+        with mock.patch.object(placeholders, "placeholder_info", side_effect=lambda f: ph.get(f)), \
+                mock.patch.object(placeholders, "pull") as pull:
+            pull.return_value = mock.Mock(stdout="")
+            entries, _ = presets.resolve(presets.get("Group statistics"), self.g,
+                                         tokens=loader.group_tokens(regions.GroupRun(self.g)))
+            loader._fetch_or_skip(entries, True, "x")
+            self.assertEqual(pull.call_args[0][0], [lut])
+            pull.reset_mock()
+            loader._fetch_or_skip(entries, False, "x")
+            pull.assert_not_called()
+
     def test_group_preset_refused_for_session(self):
         from fsleyes_ase import launch
         s, _, _, _, _ = test_core.make_session(os.path.join(self.tmp, "s"))
