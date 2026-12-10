@@ -1,0 +1,20 @@
+{
+  "name": "Group statistics",
+  "kind": "group",
+  "description": "A painted group statistics run: MDH brain, region labels (hidden; names under the cursor), adjusted means and the t of each model term, shown only where its p < 0.05 (uncorrected); OEF age t shown; Regions panel",
+  "files": [
+    {"pattern": "{background}", "display": {"cmap": "greyscale"}},
+    {"pattern": "{regions}", "optional": true,
+     "display": {"overlayType": "label", "lutFile": "{regionLut}", "outline": true, "alpha": 60, "visible": false}},
+    {"pattern": "painted_*_adjMean.nii*", "optional": true, "display": {"cmap": "hot", "visible": false}},
+    {"pattern": "painted_*_p.nii*", "optional": true, "display": {"cmap": "greyscale", "visible": false}},
+    {"pattern": "painted_OEF_age_t.nii*", "optional": true,
+     "display": {"cmap": "red-yellow", "negativeCmap": "blue-lightblue", "useNegativeCmap": true,
+                 "displayRange": [2, 6], "clipBy": ["_t.nii.gz", "_p.nii.gz"], "clippingRange": [0, 0.05]}},
+    {"pattern": "painted_*_t.nii*", "optional": true,
+     "display": {"cmap": "red-yellow", "negativeCmap": "blue-lightblue", "useNegativeCmap": true,
+                 "displayRange": [2, 6], "clipBy": ["_t.nii.gz", "_p.nii.gz"], "clippingRange": [0, 0.05],
+                 "visible": false}}
+  ],
+  "panels": ["ASE regions"]
+}

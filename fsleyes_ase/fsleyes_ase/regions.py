@@ -1,0 +1,412 @@
+"""Regions for the Regions panel, without wx: readable names and search, a group statistics run
+(aseGroupStats.sh output painted by paintStats.sh) and a subject's fit run, each giving its region list,
+the row of numbers per region, the details of one region and where it lies.
+
+A group run is a folder with group_ROI_Stats.csv; painting adds painted_manifest.json, the painted maps,
+painted_regions.nii.gz (the regions actually painted, by LUT code) and painted_regions.lut. A subject's
+regions come from its fit run: the ROI table (_ROI_Stats.csv) and the ROI membership (_roiMembership).
+"""
+import csv
+import json
+import os
+import re
+
+import numpy as np
+
+from . import placeholders, quality
+
+GROUP_TABLE = "group_ROI_Stats.csv"
+PAINT_MANIFEST = "painted_manifest.json"
+
+# ------------------------------------------------------------------ names
+_PARTS = sorted("""caudal rostral anterior posterior isthmus cingulate superior inferior middle frontal temporal
+parietal occipital lateral medial orbitofrontal pars opercularis orbitalis triangularis pericalcarine postcentral
+precentral paracentral precuneus cuneus lingual fusiform parahippocampal entorhinal insula transverse supramarginal
+pole frontalpole temporalpole""".split(), key=len, reverse=True)
+_WHOLE = {"bankssts": "banks of STS", "frontalpole": "frontal pole", "temporalpole": "temporal pole",
+          "Thalamus-Proper": "thalamus", "VentralDC": "ventral DC", "UnsegmentedWhiteMatter": "unsegmented WM",
+          "Inf-Lat-Vent": "inferior lateral ventricle"}
+
+
+def _split_words(w):
+    """'caudalanteriorcingulate' -> 'caudal anterior cingulate' (Desikan names); other words unchanged."""
+    if w in _WHOLE:
+        return _WHOLE[w]
+    out, i, low = [], 0, w.lower()
+    while i < len(low):
+        for p in _PARTS:
+            if low.startswith(p, i):
+                out.append(p)
+                i += len(p)
+                break
+        else:
+            return w
+    return " ".join(_WHOLE.get(x, x) for x in out)
+
+
+def pretty(raw):
+    """A readable region name: 'ctx-lh-caudalanteriorcingulate' -> 'L caudal anterior cingulate',
+    'wm-rh-superiorfrontal' -> 'R WM superior frontal', 'Left-Putamen' -> 'L putamen',
+    'CC_Mid_Posterior' -> 'CC mid posterior'."""
+    r = str(raw)
+    side, rest = "", r
+    for pre, s in (("ctx-lh-", "L "), ("ctx-rh-", "R "), ("wm-lh-", "L WM "), ("wm-rh-", "R WM "),
+                   ("Left-", "L "), ("Right-", "R ")):
+        if r.startswith(pre):
+            side, rest = s, r[len(pre):]
+            break
+    if rest in _WHOLE:
+        return side + _WHOLE[rest]
+    words = []
+    for w in re.split(r"[-_ ]+", rest):
+        if not w:
+            continue
+        if w.isupper() and len(w) <= 4:                 # CC, DC, WM, ...
+            words.append(w)
+        else:
+            words.append(_split_words(w).lower() if w.lower() == w or w in _WHOLE else _camel(w))
+    return side + " ".join(words)
+
+
+def _camel(w):
+    """'Accumbens' -> 'accumbens'; 'WhiteMatter' -> 'white matter'."""
+    parts = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", w)
+    return " ".join(p if (p.isupper() and len(p) > 1) else p.lower() for p in parts) or w
+
+
+def matches(query, raw, nice=None):
+    """Every word of query is found in the readable or the raw name (case ignored; '-' and '_' count as
+    spaces; L / R also match left / lh, right / rh), so 'caud ant cing' finds both caudal anterior cingulates
+    and 'lh put' the left putamen."""
+    words = query.lower().replace("-", " ").replace("_", " ").split()
+    if not words:
+        return True
+    nice = nice if nice is not None else pretty(raw)
+    side = " left lh" if nice.startswith("L ") else (" right rh" if nice.startswith("R ") else "")
+    hay = (str(raw) + " " + nice + side).lower().replace("-", " ").replace("_", " ")
+    return all(w in hay for w in words)
+
+
+def _num(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return np.nan
+
+
+def nearest_to_centre(ijk, weights=None):
+    """The member voxel closest to the (weighted) centre of a region: a voxel that is in the region even
+    when the region is curved, so the views cut through it."""
+    ijk = np.asarray(ijk, float)
+    if len(ijk) == 0:
+        return None
+    w = np.ones(len(ijk)) if weights is None else np.asarray(weights, float)
+    if not np.any(w > 0):
+        w = np.ones(len(ijk))
+    c = (w[:, None] * ijk).sum(0) / w.sum()
+    k = int(np.argmin(((ijk - c) ** 2).sum(1)))
+    return tuple(int(x) for x in ijk[k])
+
+
+# ------------------------------------------------------------------ files
+def find_group_dir(path):
+    """The group statistics run a path belongs to (the folder holding group_ROI_Stats.csv), or None."""
+    if not path:
+        return None
+    d = os.path.abspath(path if os.path.isdir(path) else os.path.dirname(path))
+    return d if os.path.isfile(os.path.join(d, GROUP_TABLE)) else None
+
+
+def mirror_root(path):
+    """The asesync mirror folder containing path (the folder with .asesync), or None."""
+    d = os.path.abspath(path)
+    while True:
+        if os.path.isdir(os.path.join(d, ".asesync")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def resolve_recorded(path, near):
+    """A file recorded by its path on the machine that wrote it (e.g. the cluster): the path itself if it
+    exists, else the same file under the asesync mirror holding near (the longest tail of the path that
+    exists there, e.g. /autofs/.../yen/templates/MDH_brain_al.nii -> <mirror>/templates/MDH_brain_al.nii),
+    else None. A placeholder counts as existing (it can be downloaded)."""
+    if not path:
+        return None
+    if os.path.exists(path):
+        return path
+    root = mirror_root(near)
+    if not root:
+        return None
+    parts = [p for p in path.replace("\\", "/").split("/") if p]
+    for k in range(len(parts) - 1):                     # longest tail first; at least the file name + folder
+        c = os.path.join(root, *parts[k:])
+        if len(parts) - k >= 2 and (os.path.isfile(c) or os.path.islink(c)):
+            return c
+    return None
+
+
+def _read_table(f):
+    """(row names, {column: list of str}) of a CSV whose first column holds row names."""
+    with open(f) as fh:
+        rd = csv.reader(fh)
+        head = [h.strip().strip('"') for h in next(rd)]
+        data = [r for r in rd if r]
+    names = [r[0] for r in data]
+    cols = {h: [r[i] if i < len(r) else "" for r in data] for i, h in enumerate(head) if i > 0}
+    return names, cols
+
+
+def read_lut(f):
+    """{code: name} of an FSLeyes lookup table (code r g b name) or a code<TAB>name LUT."""
+    out = {}
+    with open(f) as fh:
+        for line in fh:
+            p = line.split()
+            if not p or p[0].startswith("#"):
+                continue
+            try:
+                code = int(float(p[0]))
+            except ValueError:
+                continue
+            name = " ".join(p[4:]) if len(p) >= 5 and all(_isnum(x) for x in p[1:4]) else " ".join(p[1:])
+            out[code] = name
+    return out
+
+
+def _isnum(x):
+    try:
+        float(x)
+        return True
+    except ValueError:
+        return False
+
+
+# ------------------------------------------------------------------ group run
+class GroupRun(object):
+    """A group statistics run: its table, the painted maps and region image, and their manifest."""
+
+    kind = "group"
+
+    def __init__(self, folder):
+        self.dir = os.path.abspath(folder)
+        self.name = os.path.basename(self.dir)
+        self.table_file = os.path.join(self.dir, GROUP_TABLE)
+        self.names, raw = _read_table(self.table_file)
+        self.cols = {k: np.array([_num(x) for x in v]) for k, v in raw.items()}
+        self.nice = [pretty(n) for n in self.names]
+        mf = os.path.join(self.dir, PAINT_MANIFEST)
+        self.manifest = {}
+        if os.path.isfile(mf):
+            with open(mf) as fh:
+                self.manifest = json.load(fh)
+        self._regions = None
+        self._codes = None
+        self.affine = None
+        self.shape = None
+
+    # summaries and model terms, from the column names: <stat>_n, <stat>_<term>_beta
+    def summaries(self):
+        return [c[:-2] for c in self.cols if c.endswith("_n") and c[:-2] + "_mean" in self.cols]
+
+    def terms(self, stat):
+        """Model terms of a summary (age, sex_2, ...), from its <stat>_<term>_beta columns; another
+        summary's columns that share the prefix (OEF_med_age_beta for OEF) are not terms of it."""
+        pre = stat + "_"
+        others = [s[len(pre):] + "_" for s in self.summaries() if s != stat and s.startswith(pre)]
+        out = []
+        for c in self.cols:
+            if c.startswith(pre) and c.endswith("_beta"):
+                t = c[len(pre):-len("_beta")]
+                if t and not any(t.startswith(o) for o in others):
+                    out.append(t)
+        return out
+
+    @staticmethod
+    def per_decade(term):
+        """Age slopes are shown per decade (the table stores them per year)."""
+        return term == "age"
+
+    def col(self, name):
+        return self.cols.get(name, np.full(len(self.names), np.nan))
+
+    def rows(self, stat, term):
+        """One dict per region: name, nice, n, beta (per decade for age), t, p, q."""
+        k = 10.0 if self.per_decade(term) else 1.0
+        n = self.col(stat + "_n")
+        b = self.col("%s_%s_beta" % (stat, term)) * k
+        t, p, q = (self.col("%s_%s_%s" % (stat, term, x)) for x in ("t", "p", "q"))
+        return [dict(i=i, name=self.names[i], nice=self.nice[i], n=n[i], beta=b[i], t=t[i], p=p[i], q=q[i])
+                for i in range(len(self.names))]
+
+    def details(self, i):
+        """(summaries, [(label, [value per summary])]) for one region: n, mean, SD, adjusted mean, then
+        beta, SE, t, p, q of each term (age per decade)."""
+        stats = self.summaries()
+        lines = [("n", [self.col(s + "_n")[i] for s in stats]),
+                 ("mean", [self.col(s + "_mean")[i] for s in stats]),
+                 ("SD", [self.col(s + "_sd")[i] for s in stats]),
+                 ("adjusted mean", [self.col(s + "_adjMean")[i] for s in stats])]
+        terms = []
+        for s in stats:
+            for t in self.terms(s):
+                if t not in terms:
+                    terms.append(t)
+        for t in terms:
+            k = 10.0 if self.per_decade(t) else 1.0
+            unit = " per decade" if self.per_decade(t) else ""
+            lines.append(("%s: beta%s" % (t, unit), [self.col("%s_%s_beta" % (s, t))[i] * k for s in stats]))
+            lines.append(("%s: SE%s" % (t, unit), [self.col("%s_%s_se" % (s, t))[i] * k for s in stats]))
+            for x in ("t", "p", "q"):
+                lines.append(("%s: %s" % (t, x), [self.col("%s_%s_%s" % (s, t, x))[i] for s in stats]))
+        return stats, lines
+
+    # files
+    def file(self, key):
+        """A painted file named in the manifest (regions, regionLut, report), or None."""
+        f = self.manifest.get(key)
+        return os.path.join(self.dir, f) if f else None
+
+    def map_file(self, column):
+        f = (self.manifest.get("maps") or {}).get(column)
+        if not f:
+            f = "painted_%s.nii.gz" % column
+        f = os.path.join(self.dir, f)
+        return f if os.path.isfile(f) or os.path.islink(f) else None
+
+    def background(self):
+        return resolve_recorded(self.manifest.get("background"), self.dir)
+
+    def dropped(self):
+        d = self.manifest.get("dropped") or []
+        return [d] if isinstance(d, str) else list(d)
+
+    # region image
+    def has_regions(self):
+        f = self.file("regions")
+        return bool(f and os.path.isfile(f) and not placeholders.is_placeholder(f))
+
+    def _load_regions(self):
+        if self._regions is None:
+            import nibabel as nib
+            img = nib.load(self.file("regions"))
+            self._regions = np.asarray(img.dataobj).astype(np.int64)
+            self.affine, self.shape = img.affine, self._regions.shape[:3]
+            lut = read_lut(self.file("regionLut")) if self.file("regionLut") else {}
+            low = {v.lower(): k for k, v in lut.items()}
+            self._codes = [low.get(n.lower()) for n in self.names]
+        return self._regions
+
+    def region_voxels(self, i):
+        """(ijk array, weights) of region i in the painted image (empty: not painted)."""
+        R = self._load_regions()
+        c = self._codes[i]
+        if c is None:
+            return np.zeros((0, 3), int), np.zeros(0)
+        ijk = np.argwhere(R == c)
+        return ijk, np.ones(len(ijk))
+
+    def region_at(self, ijk):
+        """Region index (row of the table) at a voxel of the painted image, or None."""
+        R = self._load_regions()
+        try:
+            c = int(R[tuple(int(x) for x in ijk)])
+        except IndexError:
+            return None
+        if c == 0 or c not in self._codes:
+            return None
+        return self._codes.index(c)
+
+    def painted(self, i):
+        self._load_regions()
+        return self._codes[i] is not None
+
+
+# ------------------------------------------------------------------ subject fit run
+class SubjectRegions(object):
+    """The regions of one fit run: its ROI table, membership and quality bits."""
+
+    kind = "subject"
+    VALUES = ("OEF", "R2P", "vCBV", "R2")
+
+    def __init__(self, run):
+        self.run = run
+        self.name = run.name
+        self.names, self.cols = run.roi_table()
+        self.nice = [pretty(n) for n in self.names]
+        self._q = None
+
+    @property
+    def affine(self):
+        return self.run.grid()[0]
+
+    @property
+    def shape(self):
+        return self.run.grid()[1]
+
+    def col(self, name):
+        return self.cols.get(name, np.full(len(self.names), np.nan))
+
+    def rows(self):
+        """One dict per region: name, nice, nVox, kept (%), OEF (ROI fit)."""
+        nv, kept, oef = self.col("nVox"), self.col("nVox_kept"), self.col("OEF")
+        out = []
+        for i in range(len(self.names)):
+            k = 100.0 * kept[i] / nv[i] if np.isfinite(kept[i]) and nv[i] > 0 else np.nan
+            out.append(dict(i=i, name=self.names[i], nice=self.nice[i], nVox=nv[i], kept=k, OEF=oef[i]))
+        return out
+
+    def values(self, i):
+        """[(parameter, ROI fit, voxel median)]."""
+        return [(k, self.col(k)[i], self.col(k + "_med")[i]) for k in self.VALUES]
+
+    def quality(self):
+        if self._q is None:
+            self._q = quality.Quality(self.run)
+        return self._q
+
+    def bit_shares(self, i):
+        """[(bit, label, flagged, only)] as fractions of the region (voxels weighted by how much of each
+        lies in the region, as the ROI table): flagged = the table's fracExcl_b<k> (the bit set, whatever
+        else is), only = the bit is the only one set (from qualityFlags; NaN without it). Also the total
+        excluded fraction as bit None."""
+        Q = self.quality()
+        vox, frac, _ = self.run.roi_voxels(i)
+        fl = Q.flags() if Q.has_flags() and not placeholders.is_placeholder(self.run.file("qualityFlags")) else None
+        v = fl[vox[:, 0], vox[:, 1], vox[:, 2]] if fl is not None and len(vox) else None
+        tot = frac.sum() if len(frac) else 0.0
+        out = []
+        for bit, name in Q.bits:
+            label = "b%d %s" % (bit, quality.BIT_LABELS.get(name, name))
+            col = "fracExcl_b%d_%s" % (bit, name)
+            flagged = self.col(col)[i] if col in self.cols else (
+                float((frac * ((v >> bit) & 1)).sum() / tot) if v is not None and tot > 0 else np.nan)
+            only = float((frac * (v == (1 << bit))).sum() / tot) if v is not None and tot > 0 else np.nan
+            out.append((bit, label, flagged, only))
+        allx = self.col("fracExcluded")[i] if "fracExcluded" in self.cols else (
+            float((frac * (v != 0)).sum() / tot) if v is not None and tot > 0 else np.nan)
+        out.append((None, "excluded (any bit)", allx, np.nan))
+        return out
+
+    def region_voxels(self, i):
+        vox, frac, _ = self.run.roi_voxels(i)
+        return vox, frac
+
+    def region_at(self, ijk):
+        regs = self.run.regions_at(ijk)
+        return regs[0][0] if regs else None
+
+    def painted(self, i):
+        return True
+
+
+def fmt(x, digits=4):
+    """A table number: '-' for NaN, p and q to 3 significant digits, small values in e-notation."""
+    if x is None or not np.isfinite(x):
+        return "-"
+    if x != 0 and abs(x) < 1e-3:
+        return "%.2e" % x
+    return ("%%.%dg" % digits) % x

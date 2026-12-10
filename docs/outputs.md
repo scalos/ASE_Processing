@@ -130,6 +130,9 @@ One row per region of the LUT. **The values come from fitting each region's aver
 
 - **`<outName>.nii.gz`** (default `template_painted_<stat>.nii.gz`, in the fit run folder; table mode: in `--outDir`): every voxel of a region holds that region's value; NaN outside painted regions and for regions without a value.
 - **`<outName with %STAT% → paint_report>.txt`:** regions placed and dropped (overlap, not in the template, omitted), table rows not in the LUT, placed regions with no table row, and per column the regions whose value is NaN.
+- **`<outName with %STAT% → regions>.nii.gz`** (since 2026-12-10): the regions actually painted, as their LUT codes (int32, 0 elsewhere): dropped regions are absent, so it says exactly where each value was painted. **`<..regions>.lut`**: their names as an FSLeyes lookup table (`code r g b name`).
+- **`<outName with %STAT% → manifest>.json`** (since 2026-12-10): table, templates, LUTs, background (`--background`, default `MDH_brain_al.nii` in the template folder; recorded for viewers, not used for painting), fill value, the regions file and LUT, the regions dropped, and the file of each painted column. The FSLeyes Group statistics preset and regions panel read it.
+- Columns painted by default: per-subject tables `OEF,R2P,vCBV`; `--table` (group) every column ending in `_adjMean`, `_t` or `_p` (`aseGroupStats.sh --paint`: the same for its stats). Template names default to `MDH_aparc_aseg_brainstemSs_al.nii,MDH_wmparc_al.nii`.
 
 ## Calibration sweep (`<allSubjDir>/sweeps/<name>/`, `aseSweep.sh`)
 

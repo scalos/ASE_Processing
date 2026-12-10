@@ -24,8 +24,8 @@ class PresetDialog(wx.Dialog):
     def __init__(self, parent, sessionDir=None):
         wx.Dialog.__init__(self, parent, title="Load ASE preset",
                            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-        self.presets = presets.list_presets()
-        names = list(self.presets)
+        self.presets = {k: v for k, v in presets.list_presets().items() if v.get("kind") != "group"}
+        names = list(self.presets)                 # group presets open a group run (aseView.sh <run>)
         self.dir = wx.DirPickerCtrl(self, path=sessionDir or "", message="Session folder")
         self.choice = wx.Choice(self, choices=names)
         self.desc = wx.StaticText(self, label="", size=(420, 60))

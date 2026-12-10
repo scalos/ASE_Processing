@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name            = "fsleyes-ase"
-version         = "0.1.0"
+version         = "0.2.0"
 description     = "FSLeyes plugin for ASE sessions: the 1D fit plot, file info, manifests and load presets"
 requires-python = ">=3.8"
 dependencies    = ["numpy", "nibabel", "matplotlib"]   # FSLeyes itself comes with FSL
@@ -19,6 +19,7 @@ fsleyes-ase = "fsleyes_ase.launch:main"
 "ASE file info" = "fsleyes_ase.panels:ASEInfoPanel"
 "ASE manifests" = "fsleyes_ase.panels:ASEManifestPanel"
 "ASE session files" = "fsleyes_ase.panels:ASEFilesPanel"
+"ASE regions" = "fsleyes_ase.regionpanel:ASERegionsPanel"
 
 [project.entry-points.fsleyes_tools]
 "Load ASE preset" = "fsleyes_ase.tools:LoadPresetAction"

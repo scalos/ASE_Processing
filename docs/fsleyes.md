@@ -13,7 +13,7 @@ $FSLDIR/bin/python -m pip install -e /path/to/ASE_Processing/fsleyes_ase
 #   (older FSL: $FSLDIR/bin/fslpython -m pip install -e ...)
 ```
 
-`-e` (editable) means a `git pull` updates the plugin; no reinstall is needed unless `pyproject.toml` changes. This also installs the `fsleyes-ase` command in `$FSLDIR/bin`. FSLeyes ≥ 1.0 is needed; it was developed against 1.20 and used with 1.18 on macOS.
+`-e` (editable) means a `git pull` updates the plugin; no reinstall is needed unless `pyproject.toml` changes (it did on 2026-12-10, for the ASE regions panel: run the install line once more). This also installs the `fsleyes-ase` command in `$FSLDIR/bin`. FSLeyes ≥ 1.0 is needed; it was developed against 1.20 and used with 1.18 on macOS.
 
 ## Open a session
 
@@ -25,6 +25,7 @@ bash BashFiles/aseView.sh <file.nii.gz>                     # "Layout" with the 
 bash BashFiles/aseView.sh <subject> --preset "Motion QC"
 bash BashFiles/aseView.sh <subject> --download              # fetch placeholders the preset needs (asepull)
 bash BashFiles/aseView.sh --list-presets                    # the presets, built-in and your own
+bash BashFiles/aseView.sh <allSubjDir>/group_stats/<run>    # a painted group statistics run ("Group statistics")
 ```
 
 `aseView.sh` calls `fsleyes-ase` (or, when that is not on PATH, the plugin in FSLeyes' own Python: `$FSLDIR/bin/fsleyes-ase`), which starts FSLeyes with `--showAllPlugins` and a small runscript that loads the preset. Inside FSLeyes the plugin is also reachable without the launcher:
@@ -56,6 +57,9 @@ If `_aseSorted` is an asesync placeholder (not downloaded), the plot says so wit
 
 - **ASE file info:** the selected file's description, path, header essentials, storage encoding, the frames-table row of the current volume, and its provenance. **Check current / stale** runs `aseProvenance.py check` on it (reads every input, so it runs on request, in the background). In the mirror it reads the cluster paths of the record under the mirror and reports inputs not downloaded as unverified, or probably stale when they changed on the cluster after the file was made ([outputs.md](outputs.md), Provenance).
 - **ASE manifests:** the directory manifests of the loaded files (session, motion QC, fit run), each once, as collapsible trees.
+- **ASE regions:** every region of the selected file's fit run, or of its group statistics run (below). A filter box matches readable and raw names word by word ("caud ant cing" finds both caudal anterior cingulates; "lh put" the left putamen); columns sort on a click. Choosing a region outlines it (one green outline that moves to each new choice; **Keep outline** pins it as its own overlay), puts the cursor on its voxel nearest its centre, and for a fit run shows the region in the ASE plot (ROI mode). A click in the image selects the region there. **Copy details** copies the details as tab-separated text.
+  - *Fit run:* columns nVox, % kept, OEF (ROI fit). Details: ROI fit and voxel median of OEF, R2′, vCBV and R2; nVox and kept; per quality bit the share of the region it flags (with any other bits: the ROI table's `fracExcl_b<k>`) and the share it alone flags (from `qualityFlags`), voxels weighted by how much of each lies in the region, as the ROI table; and the total excluded.
+  - *Group run:* a summary (OEF, OEF_med, …) and a term (age per decade, sex_2, …); columns n, β, t, p, q. p < 0.05 is coloured by sign (red up, blue down), q < 0.05 bold; sorted by p. Details: every summary side by side (n, mean, SD, adjusted mean, then β, SE, t, p, q of each term). Regions painting dropped (overlap, templates disagree: e.g. Left-Hippocampus, brainstem parts) are greyed and cannot be outlined.
 - **ASE session files:** every NIfTI of the session's top level, `motion_qc/` and each fit run, with descriptions. Files not downloaded from the cluster (asesync placeholders) are greyed, with their size; double-click loads a file, asking to download a placeholder first. **Open session…** and **Load preset…** buttons.
 
 ## Presets
@@ -75,6 +79,8 @@ A preset is a JSON file: the files to load (glob patterns relative to `session_a
 
 `fits/latest/…` is the newest fit run; `fits/latest:<tag>/…` the newest run tagged `<tag>`. `"optional": true` lets a pattern match nothing; `"under": true` puts the file below the others; `"bits": true` (on a `qualityFlags` file) adds the quality bit masks; `"display": {"visible": false}` loads a file hidden. Files load in the order listed, and the first one sets FSLeyes' display space, so presets start with a file on the ASE grid.
 
+**Group statistics preset** (`aseView.sh <group_stats run>`; `"kind": "group"`: patterns relative to the run folder, `{background}`, `{regions}`, `{regionLut}` from its `painted_manifest.json`, and `"clipBy"` to clip a map by its sibling file). It needs a painted run ([outputs.md](outputs.md), Painted maps; runs painted before 2026-12-10 have no manifest: paint them again). It loads the background named in the manifest (the MDH brain; a cluster path is found under the asesync mirror), the painted regions as a label overlay with their names (hidden; the location panel names the region under the cursor), the adjusted means (hidden), the p-maps (hidden) and the t-map of every summary and term, each shown only where its p-map is below 0.05 (FSLeyes clip image, clipping range 0–0.05; exact per region, whatever its n), red-yellow up and blue down from |t| 2 to 6. Only the OEF age t-map is visible at first; switch maps with the eye icons. 30 maps of the template's size take about 0.6 GB of memory.
+
 **Tools → Save ASE preset…** saves the open files (with their current colour maps and ranges) and panels as a user preset in `~/.config/ase_fsleyes/presets/` (`$ASE_FSLEYES_PRESETS` overrides). A file of the newest fit run is saved as `fits/latest/<name>`, so the preset follows new runs. A user preset with a built-in's name replaces it.
 
 ## Placeholders
@@ -84,10 +90,10 @@ On a machine that mirrors the cluster with asesync ([asesync.md](asesync.md)), f
 ## Tests
 
 ```bash
-cd fsleyes_ase && $FSLDIR/bin/python -m unittest tests.test_core tests.test_gui    # or python -m pytest tests
+cd fsleyes_ase && $FSLDIR/bin/python -m unittest tests.test_core tests.test_regions tests.test_gui
 ```
 
-`test_core`: unit tests on a synthetic session (fit run reading, plot, presets, quality bits, launcher). `test_gui`: a smoke test in FSLeyes on the same session (Fit review preset, panels, voxel and ROI plots, readout, zoom kept and Home, Show region, frames row, session-files panel). It runs under `xvfb-run` on Linux; on macOS set `DISPLAY=:0` (a window opens briefly) and give `ASE_GUI_OUT` an existing folder for its screenshots. Under xvfb FSLeyes does not exit on Close (plain FSLeyes too), so the test ends with `os._exit`.
+`test_core`: unit tests on a synthetic session (fit run reading, plot, presets, quality bits, launcher). `test_regions`: region names and search, group runs (summaries, terms, rows, details, the painted region image, the background found in the mirror), a fit run's per-bit shares, the group preset and launcher. `test_gui` also runs the Group statistics preset and the regions panel on a synthetic group run (clipping by p kept when overlays are added, filter, outline, cursor, click, Keep, a fit run's region in the ASE plot). `test_gui`: a smoke test in FSLeyes on the same session (Fit review preset, panels, voxel and ROI plots, readout, zoom kept and Home, Show region, frames row, session-files panel). It runs under `xvfb-run` on Linux; on macOS set `DISPLAY=:0` (a window opens briefly) and give `ASE_GUI_OUT` an existing folder for its screenshots. Under xvfb FSLeyes does not exit on Close (plain FSLeyes too), so the test ends with `os._exit`.
 
 The MATLAB side is tested by `Tests/test_fitViewerOutputs.m` (`_aseSorted` int16 / single, ROI membership file, compressed maps); the provenance mirror check by `Tests/test_aseProvenance.py`.
 

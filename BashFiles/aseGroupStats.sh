@@ -91,8 +91,8 @@ Output:
 
 Painting (optional; runs paintStats.sh --table on the result):
   --paint                 Paint the group table onto the template(s)
-  --paintStats <a,b>      Columns to paint [<stat>_adjMean and every <stat>_<term>_t]
-  --templateDir, --templateNames, --LUTs, --omitCodes, --omitNames, --fillValue
+  --paintStats <a,b>      Columns to paint [<stat>_adjMean, and every <stat>_<term>_t and _p]
+  --templateDir, --templateNames, --background, --LUTs, --omitCodes, --omitNames, --fillValue
                           Passed to paintStats.sh (see paintStats.sh --help)
 
   --matDir <path>         MATLAB code location [$matDir]
@@ -120,7 +120,7 @@ while [[ $# -gt 0 ]]; do
 		--settingsCheck) need_arg "$@"; settingsCheck=$2; shift 2 ;;
 		--paint)         paint=1;                         shift ;;
 		--paintStats)    need_arg "$@"; paintStatsList=$2; shift 2 ;;
-		--templateDir|--templateNames|--LUTs|--omitCodes|--omitNames|--fillValue)
+		--templateDir|--templateNames|--background|--LUTs|--omitCodes|--omitNames|--fillValue)
 		                 need_arg "$@"; paintArgs+=("$1" "$2"); shift 2 ;;
 		--matDir)        need_arg "$@"; matDir=$2;        shift 2 ;;
 		--matlabBin)     need_arg "$@"; matlabBin=$2;     shift 2 ;;
@@ -189,12 +189,16 @@ EOF
 
 if ((paint)); then
 	if [[ -z $paintStatsList ]]; then
-		# <stat>_adjMean and every model term's t (<stat>_<term>_t), read from the result's header
+		# <stat>_adjMean, and t and p of every model term (<stat>_<term>_t, _p), read from the result's
+		# header; each column once (OEF_*_t also matches OEF_med_age_t)
 		cols=()
 		IFS=',' read -r -a header < <(head -n 1 "$outDir/group_ROI_Stats.csv" | tr -d '\r"')
 		for s in "${statArr[@]}"; do
 			for h in "${header[@]}"; do
-				[[ $h == "${s}_adjMean" || ( $h == "${s}_"*"_t" ) ]] && cols+=("$h")
+				if [[ $h == "${s}_adjMean" || $h == "${s}_"*"_t" || $h == "${s}_"*"_p" ]] \
+					&& [[ ",$(IFS=,; echo "${cols[*]}")," != *",$h,"* ]]; then
+					cols+=("$h")
+				fi
 			done
 		done
 		paintStatsList=$(IFS=,; echo "${cols[*]}")

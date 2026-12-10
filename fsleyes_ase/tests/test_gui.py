@@ -61,5 +61,55 @@ class TestGUI(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+@unittest.skipUnless(HAVE_FSLEYES and (shutil.which("xvfb-run") or os.environ.get("DISPLAY")),
+                     "needs FSLeyes and xvfb-run or a display")
+class TestGUIGroup(unittest.TestCase):
+    def test_group_and_regions(self):
+        import test_regions
+        tmp = tempfile.mkdtemp(prefix="fsleyes_ase_gui_")
+        try:
+            bg = os.path.join(tmp, "brain.nii.gz")
+            nib.save(nib.Nifti1Image(np.random.rand(*test_regions.GSHAPE).astype(np.float32), test_regions.GAFF), bg)
+            g = test_regions.make_group(tmp, background=bg)
+            nib.save(nib.Nifti1Image(np.full(test_regions.GSHAPE, 0.01, np.float32), test_regions.GAFF),
+                     os.path.join(g, "painted_OEF_age_p.nii.gz"))
+            s, run, pref, data, aff = test_core.make_session(os.path.join(tmp, "s"))
+            here = os.path.dirname(os.path.abspath(__file__))
+            out = os.path.join(os.environ.get("ASE_GUI_OUT") or tmp, "res_group.json")
+            fsl = os.path.join(os.path.dirname(sys.executable), "fsleyes")
+            cmd = [fsl if os.path.isfile(fsl) else "fsleyes", "--showAllPlugins", "-r",
+                   os.path.join(here, "gui_group_runscript.py")]
+            if not os.environ.get("DISPLAY"):
+                cmd = ["xvfb-run", "-a", "-s", "-screen 0 1600x1000x24"] + cmd
+            env = dict(os.environ, ASE_G=g, ASE_RUN=run, ASE_OUT=out, ASE_SUBJ_FILTER="GM")
+            subprocess.run(cmd, env=env, timeout=150, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with open(out) as fh:
+                r = json.load(fh)
+            for k in ("err1", "err2", "err3", "err4"):
+                self.assertNotIn(k, r, r.get(k))
+            self.assertEqual(r["visible"], ["brain", "painted_OEF_age_t"])
+            self.assertEqual(r["clip"], "painted_OEF_age_p")
+            self.assertEqual(r["clipRange"], [0.0, 0.05])
+            self.assertEqual(r["clipRange_after"], [0.0, 0.05])            # kept when outlines are added
+            self.assertEqual(r["regions_type"], "label")
+            self.assertEqual(r["regions_lut"], "painted_regions.lut")
+            self.assertEqual(r["n_all"], 3)
+            self.assertEqual(r["first"], "L caudal anterior cingulate")      # sorted by p
+            self.assertEqual(r["n_filtered"], 1)
+            self.assertEqual(r["cursor_region"], "ctx-lh-caudalanteriorcingulate")
+            self.assertEqual(r["outline"], ["Region: L caudal anterior cingulate"])
+            self.assertEqual(r["selected_after"], "painted_OEF_age_t")       # the outline does not take it
+            self.assertEqual(r["click_sel"], r["click_target"])
+            self.assertEqual(len(r["outline2"]), 1)                          # one outline, moved
+            self.assertEqual(len(r["outline3"]), 2)                          # after Keep: a second one
+            self.assertTrue(r["subj_label"].startswith("Fit run"))
+            self.assertEqual(r["subj_rows"], ["GM"])
+            self.assertEqual(r["plot_mode"], 1)
+            self.assertEqual(r["plot_region"], "GM (100%)")
+            self.assertIn("age: beta per decade", r["details"])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

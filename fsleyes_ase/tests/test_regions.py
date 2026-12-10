@@ -1,0 +1,238 @@
+"""Tests for regions.py (names, search, group runs, a subject's per-bit shares) and the group preset and
+launcher, on synthetic files. Run: python -m unittest tests.test_regions (FSL's Python)."""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+import nibabel as nib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+
+from fsleyes_ase import fitrun, presets, regions, session  # noqa: E402
+import test_core  # noqa: E402
+
+GSHAPE = (6, 5, 4)
+GAFF = np.diag([-1.0, -1.0, 1.0, 1.0])
+
+
+def make_group(root, painted=True, background=None):
+    """A group run: 3 regions (A painted at x 0-1, B at x 3-4, C dropped), summaries OEF and OEF_med,
+    terms age and sex_2."""
+    g = os.path.join(root, "group_stats", "20260101_000000_x")
+    os.makedirs(g)
+    cols = ["OEF_n", "OEF_mean", "OEF_sd", "OEF_adjMean"]
+    for st in ("OEF", "OEF_med"):
+        if st != "OEF":
+            cols += [st + "_n", st + "_mean", st + "_sd", st + "_adjMean"]
+        for t in ("age", "sex_2"):
+            cols += ["%s_%s_%s" % (st, t, x) for x in ("beta", "se", "t", "p", "q")]
+    rows = {"ctx-lh-caudalanteriorcingulate": 0.001, "Left-Putamen": 0.2, "Left-Hippocampus": 0.03}
+    with open(os.path.join(g, "group_ROI_Stats.csv"), "w") as f:
+        f.write("Row," + ",".join(cols) + "\n")
+        for k, (name, p) in enumerate(rows.items()):
+            vals = []
+            for c in cols:
+                if c.endswith("_n"):
+                    vals.append("18")
+                elif c.endswith("_age_beta"):
+                    vals.append("%g" % (-0.001 * (k + 1)))
+                elif c.endswith("_p"):
+                    vals.append("%g" % p)
+                elif c.endswith("_q"):
+                    vals.append("%g" % min(1, 3 * p))
+                else:
+                    vals.append("%g" % (0.25 + k))
+            f.write(name + "," + ",".join(vals) + "\n")
+    if painted:
+        R = np.zeros(GSHAPE, np.int32)
+        R[0:2] = 1002
+        R[3:5] = 12
+        nib.save(nib.Nifti1Image(R, GAFF), os.path.join(g, "painted_regions.nii.gz"))
+        with open(os.path.join(g, "painted_regions.lut"), "w") as f:
+            f.write("12 0.1 0.2 0.3 Left-Putamen\n1002 0.4 0.5 0.6 ctx-lh-caudalanteriorcingulate\n")
+        for c in ("OEF_age_t", "OEF_age_p", "OEF_adjMean"):
+            nib.save(nib.Nifti1Image(np.zeros(GSHAPE, np.float32), GAFF), os.path.join(g, "painted_%s.nii.gz" % c))
+        man = {"kind": "painted ROI table", "regions": "painted_regions.nii.gz", "regionLut": "painted_regions.lut",
+               "background": background or "", "dropped": "Left-Hippocampus",
+               "maps": {"OEF_age_t": "painted_OEF_age_t.nii.gz"}}
+        with open(os.path.join(g, "painted_manifest.json"), "w") as f:
+            json.dump(man, f)
+    return g
+
+
+class TestNames(unittest.TestCase):
+    def test_pretty(self):
+        for raw, nice in (("ctx-lh-caudalanteriorcingulate", "L caudal anterior cingulate"),
+                          ("wm-rh-superiorfrontal", "R WM superior frontal"),
+                          ("Left-Putamen", "L putamen"), ("Left-Thalamus-Proper", "L thalamus"),
+                          ("CC_Mid_Posterior", "CC mid posterior"), ("ctx-rh-bankssts", "R banks of STS"),
+                          ("ctx-lh-parsopercularis", "L pars opercularis"), ("Right-VentralDC", "R ventral DC")):
+            self.assertEqual(regions.pretty(raw), nice)
+
+    def test_matches(self):
+        self.assertTrue(regions.matches("caud ant cing", "ctx-rh-caudalanteriorcingulate"))
+        self.assertTrue(regions.matches("lh put", "Left-Putamen"))
+        self.assertTrue(regions.matches("ctx-lh", "ctx-lh-precuneus"))
+        self.assertTrue(regions.matches("", "anything"))
+        self.assertFalse(regions.matches("rh put", "Left-Putamen"))
+        self.assertFalse(regions.matches("wm", "ctx-lh-precuneus"))
+
+    def test_nearest_to_centre(self):
+        # a C-shaped region: the centre itself is outside it, the voxel returned is a member
+        ijk = np.array([[0, 0, 0], [0, 1, 0], [0, 2, 0], [1, 0, 0], [1, 2, 0]])
+        c = regions.nearest_to_centre(ijk)
+        self.assertIn(list(c), ijk.tolist())
+        self.assertIsNone(regions.nearest_to_centre(np.zeros((0, 3))))
+
+
+class TestGroupRun(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="fsleyes_ase_")
+        self.g = make_group(self.tmp)
+        self.G = regions.GroupRun(self.g)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_find_group_dir(self):
+        self.assertEqual(regions.find_group_dir(os.path.join(self.g, "painted_OEF_age_t.nii.gz")), self.g)
+        self.assertEqual(regions.find_group_dir(self.g), self.g)
+        self.assertIsNone(regions.find_group_dir(self.tmp))
+
+    def test_summaries_terms_rows(self):
+        self.assertEqual(self.G.summaries(), ["OEF", "OEF_med"])
+        self.assertEqual(self.G.terms("OEF"), ["age", "sex_2"])         # not med_age (another summary's)
+        self.assertEqual(self.G.terms("OEF_med"), ["age", "sex_2"])
+        r = self.G.rows("OEF", "age")
+        self.assertEqual(r[0]["nice"], "L caudal anterior cingulate")
+        self.assertAlmostEqual(r[0]["beta"], -0.01)                     # per decade
+        self.assertAlmostEqual(self.G.rows("OEF", "sex_2")[1]["beta"], 1.25)
+        stats, lines = self.G.details(0)
+        labels = [l for l, _ in lines]
+        self.assertIn("age: beta per decade", labels)
+        self.assertIn("sex_2: q", labels)
+
+    def test_regions_and_cursor(self):
+        self.assertTrue(self.G.has_regions())
+        ijk, w = self.G.region_voxels(0)
+        self.assertEqual(len(ijk), 2 * 5 * 4)
+        self.assertEqual(self.G.region_at((4, 0, 0)), 1)
+        self.assertIsNone(self.G.region_at((2, 0, 0)))
+        self.assertFalse(self.G.painted(2))                              # dropped from the template
+        self.assertEqual(self.G.dropped(), ["Left-Hippocampus"])
+        self.assertEqual(len(self.G.region_voxels(2)[0]), 0)
+
+    def test_unpainted(self):
+        g2 = make_group(os.path.join(self.tmp, "b"), painted=False)
+        G = regions.GroupRun(g2)
+        self.assertFalse(G.has_regions())
+        self.assertEqual(G.manifest, {})
+        self.assertEqual(len(G.rows("OEF", "age")), 3)
+
+    def test_background_in_mirror(self):
+        # recorded with the cluster's path; found under the mirror (folder with .asesync) by its tail
+        m = os.path.join(self.tmp, "m")
+        os.makedirs(os.path.join(m, ".asesync"))
+        os.makedirs(os.path.join(m, "templates"))
+        bg = os.path.join(m, "templates", "MDH_brain_al.nii")
+        open(bg, "w").close()
+        g = make_group(os.path.join(m, "ase"), background="/autofs/space/x/yen/templates/MDH_brain_al.nii")
+        self.assertEqual(regions.GroupRun(g).background(), bg)
+        self.assertIsNone(regions.resolve_recorded("/autofs/nothing/here.nii", g))
+
+
+class TestSubjectRegions(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="fsleyes_ase_")
+        self.s, self.run, self.pref, _, self.aff = test_core.make_session(self.tmp)
+        # quality flags: (0,0,0) bits 0 and 2; (3,2,1) bit 2 only
+        fl = np.zeros(test_core.SHAPE, np.float32)
+        fl[0, 0, 0] = 1 + 4
+        fl[3, 2, 1] = 4
+        nib.save(nib.Nifti1Image(fl, self.aff), self.pref + "_qualityFlags.nii.gz")
+        with open(self.pref + "_manifest.json") as fh:
+            m = json.load(fh)
+        m["paths"]["qualityFlags"] = self.pref + "_qualityFlags.nii.gz"
+        m["qualityBits"] = [{"bit": 0, "name": "implausible", "enabled": True},
+                            {"bit": 2, "name": "vcbvZ", "enabled": True},
+                            {"bit": 4, "name": "csf", "enabled": True}]
+        with open(self.pref + "_manifest.json", "w") as fh:
+            json.dump(m, fh)
+        os.remove(self.pref + "_aseSorted.nii.gz")                       # not needed for regions
+        self.R = regions.SubjectRegions(fitrun.FitRun(self.pref + "_manifest.json"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_rows_and_grid_without_sorted(self):
+        rows = self.R.rows()
+        self.assertEqual([r["name"] for r in rows], ["GM", "WM"])
+        self.assertEqual(self.R.shape, test_core.SHAPE)
+        np.testing.assert_allclose(self.R.affine, self.aff)
+        self.assertEqual(self.R.region_at((3, 2, 1)), 0)                 # GM (50%) before WM (25%)
+
+    def test_bit_shares(self):
+        # GM: (0,0,0) frac 1 with bits 0+2, (3,2,1) frac 0.5 with bit 2 only
+        sh = {lab: (f, o) for _, lab, f, o in self.R.bit_shares(0)}
+        self.assertAlmostEqual(sh["b0 implausible"][0], 1 / 1.5)
+        self.assertAlmostEqual(sh["b0 implausible"][1], 0.0)             # never alone
+        self.assertAlmostEqual(sh["b2 vcbvZ"][0], 1.0)
+        self.assertAlmostEqual(sh["b2 vcbvZ"][1], 0.5 / 1.5)
+        self.assertIn("b4 (CSF)", sh)                                    # display label
+        self.assertAlmostEqual(sh["excluded (any bit)"][0], 1.0)
+
+
+class TestGroupPresetAndLaunch(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="fsleyes_ase_")
+        bg = os.path.join(self.tmp, "brain.nii.gz")
+        nib.save(nib.Nifti1Image(np.zeros(GSHAPE, np.float32), GAFF), bg)
+        self.bg = bg
+        self.g = make_group(self.tmp, background=bg)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_group_preset(self):
+        from fsleyes_ase import loader
+        p = presets.get("Group statistics")
+        self.assertEqual(p["kind"], "group")
+        entries, missing = presets.resolve(p, self.g, tokens=loader.group_tokens(regions.GroupRun(self.g)))
+        names = [os.path.basename(e.path) for e in entries]
+        self.assertEqual(names[0], "brain.nii.gz")                       # background first: display space
+        self.assertEqual(names[1], "painted_regions.nii.gz")
+        self.assertEqual(entries[1].display["lutFile"], os.path.join(self.g, "painted_regions.lut"))
+        t = entries[names.index("painted_OEF_age_t.nii.gz")]
+        self.assertEqual(t.display["clipImage"], os.path.join(self.g, "painted_OEF_age_p.nii.gz"))
+        self.assertNotIn("visible", t.display)                           # OEF age t: shown
+        self.assertEqual(missing, [])
+
+    def test_launch_group(self):
+        from fsleyes_ase import launch
+        for target in (self.g, os.path.join(self.g, "painted_OEF_age_t.nii.gz")):
+            cmd, script = launch.build_command(target, fsleyes="/bin/true")
+            try:
+                txt = open(script).read()
+                self.assertIn('"group": "%s"' % self.g, txt)
+                self.assertIn('"preset": "Group statistics"', txt)
+                compile(txt, script, "exec")
+            finally:
+                os.unlink(script)
+        with self.assertRaises(ValueError):
+            launch.build_command(self.g, preset="Fit review", fsleyes="/bin/true")
+
+    def test_group_preset_refused_for_session(self):
+        from fsleyes_ase import launch
+        s, _, _, _, _ = test_core.make_session(os.path.join(self.tmp, "s"))
+        with self.assertRaises(ValueError):
+            launch.build_command(s, preset="Group statistics", fsleyes="/bin/true")
+
+
+if __name__ == "__main__":
+    unittest.main()

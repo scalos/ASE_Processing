@@ -6,6 +6,8 @@
   ASE session files  every NIfTI of the session the selected overlay belongs to; placeholders (not yet
                      downloaded from the cluster) greyed with their size; double-click loads (and
                      downloads with asepull first); Load preset...
+  ASE regions        every region of the selected file's fit run or group statistics run: filter, sort,
+                     details, outline (regionpanel.py)
 """
 import html
 import importlib.util
@@ -551,3 +553,6 @@ def download_then(parent, files, then):
         then()
     threading.Thread(target=work, daemon=True).start()
     pulse()
+
+
+from .regionpanel import ASERegionsPanel  # noqa: E402,F401  (loader.open_panels finds panels here)

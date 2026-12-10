@@ -45,8 +45,9 @@ bash BashFiles/aseManageSessions.sh --legacy                                # th
 
 # 4. group statistics per ROI (subjects from cov_table_ase), painted onto a template
 bash BashFiles/aseFit.sh --tag calib1                          # tag the runs to use
-bash BashFiles/aseGroupStats.sh --fitTag calib1 --select group=ctrl,mdt --covariates age \
-    --paint --templateNames <template seg(s)> --LUTs <painting LUT>
+bash BashFiles/aseGroupStats.sh --fitTag calib1 --select group=ctrl,mdt --covariates age,sex --categorical sex \
+    --paint                                                    # MDH templates and LUT by default
+bash BashFiles/aseView.sh <allSubjDir>/group_stats/<run>       # maps, t where p < 0.05, regions panel
 ```
 
 Each fit run writes `config_resolved.json`, so every result can be traced to its exact settings.

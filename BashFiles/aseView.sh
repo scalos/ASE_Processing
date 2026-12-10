@@ -1,10 +1,12 @@
 #!/bin/bash
 # aseView.sh: view an ASE session or fit result.
 #
-# Usage: aseView.sh [options] <session | subject folder | fit run | file | manifest.json>
+# Usage: aseView.sh [options] <session | subject folder | fit run | group stats run | file | manifest.json>
 #   Default: FSLeyes with the fsleyes_ase plugin (fsleyes-ase), "Layout" preset: the views and panels,
 #   no volumes; load files from the ASE session files panel, or name a preset (--preset "Fit review").
 #   A fit run folder opens that run with "Fit review" (unless --preset); a file opens with it loaded.
+#   A group statistics run (group_stats/<run>, painted) opens with "Group statistics": the painted maps
+#   on the MDH brain, t-maps shown where p < 0.05, and the ASE regions panel.
 #   Needs fsleyes_ase installed in FSLeyes' Python (see docs/fsleyes.md).
 #   --matlab opens the old MATLAB ASE_Viewer instead: a directory is searched (recursively) for the
 #   newest *_manifest.json; MATLAB runs without the desktop and exits when the viewer window closes.

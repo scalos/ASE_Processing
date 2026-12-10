@@ -12,6 +12,11 @@ FSLeyes' display space: presets list an ASE-grid file first, which keeps the map
 "bits": true on a qualityFlags file adds one mask overlay per quality bit (and one for any bit), made in
 memory (quality.py). "display": {"visible": false} loads a file hidden (its eye toggle off).
 Built-in presets ship in fsleyes_ase/presets/; user presets are saved to ~/.config/ase_fsleyes/presets/.
+
+A group preset ("kind": "group") opens a group statistics run (aseView.sh <group_stats run>): patterns are
+relative to the run folder, and "{background}", "{regions}", "{regionLut}" (as a pattern or in a display
+value) stand for the files its painted_manifest.json names. "clipBy": [from, to] in a display clips the map
+by its sibling file (the name with from replaced by to: a t-map by its p-map), with "clippingRange".
 """
 import glob
 import json
@@ -67,9 +72,13 @@ def save(preset, name=None):
     return f
 
 
-def expand(pattern, session, run=None):
+def expand(pattern, session, run=None, tokens=None):
     """Session-relative paths matching a pattern (sorted), with fits/latest[:tag] resolved (to run, when
-    given: a particular fit run in place of the newest)."""
+    given: a particular fit run in place of the newest); a "{name}" pattern is tokens[name] (absolute)."""
+    t = re.match(r"^\{(\w+)\}$", pattern)
+    if t:
+        f = (tokens or {}).get(t.group(1))
+        return [f] if f and (os.path.isfile(f) or os.path.islink(f)) else []
     m = re.match(r"fits/latest(?::([^/]+))?/(.*)$", pattern)
     if m:
         run = run or sess.latest_run(session, m.group(1))
@@ -89,13 +98,19 @@ class Entry(object):
         self.bits = bits              # a qualityFlags file: also one mask overlay per quality bit
 
 
-def resolve(preset, session, run=None):
+def _fill(v, tokens):
+    if isinstance(v, str) and tokens:
+        return re.sub(r"\{(\w+)\}", lambda m: tokens.get(m.group(1), m.group(0)), v)
+    return v
+
+
+def resolve(preset, session, run=None, tokens=None):
     """(entries, missing): files to load in order, and the patterns that matched nothing (not optional)."""
     entries, missing, seen = [], [], set()
     for item in preset.get("files", []):
         if isinstance(item, str):
             item = {"pattern": item}
-        hits = expand(item["pattern"], session, run)
+        hits = expand(item["pattern"], session, run, tokens)
         if not hits and not item.get("optional"):
             missing.append(item["pattern"])
         for rel in hits:
@@ -103,8 +118,13 @@ def resolve(preset, session, run=None):
             if full in seen:
                 continue
             seen.add(full)
-            entries.append(Entry(full, item.get("display"), bool(item.get("under")), item["pattern"],
-                                 bool(item.get("bits"))))
+            disp = {k: _fill(v, tokens) for k, v in (item.get("display") or {}).items()}
+            cb = disp.pop("clipBy", None)
+            if cb and len(cb) == 2:
+                d, b = os.path.split(full)
+                if b.endswith(cb[0]):
+                    disp["clipImage"] = os.path.join(d, b[:-len(cb[0])] + cb[1])
+            entries.append(Entry(full, disp, bool(item.get("under")), item["pattern"], bool(item.get("bits"))))
     return entries, missing
 
 

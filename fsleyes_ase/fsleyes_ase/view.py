@@ -95,6 +95,7 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__sources = []
         self.__volOpts = []         # opts we listen to for 'volume'
         self.__regionIdx = None
+        self.__wantRegion = None    # (manifest, region, voxel) asked for by the regions panel
         self.__loading = set()
         self.__name = "ASEPlotView_{}".format(id(self))
 
@@ -412,12 +413,23 @@ class ASEPlotView(viewpanel.ViewPanel):
             sigtxt = "Signal %.1f (frame %d)\n" % (sig[cur], cur) if np.isfinite(sig[cur]) else ""
         return p, sigtxt + p.readout
 
+    def showRegion(self, manifest_file, region, voxel):
+        """ROI mode on a region of a fit run (the regions panel): applied when the cursor is at voxel, a member
+        of the region the panel moves the cursor to (and at the next redraw if it is there already)."""
+        self.__mode.SetSelection(1)
+        self.__wantRegion = (os.path.abspath(manifest_file), int(region), tuple(int(x) for x in voxel))
+        wx.CallAfter(self.__redraw)
+
     def __updateRegions(self, run, vox, keep):
         if keep:
             return
         regs = run.regions_at(vox) if run.has_rois() else []
         self.__regionData = regs
         prev = self.__regionIdx
+        w = self.__wantRegion
+        if w and w[0] == run.manifest_file and w[2] == tuple(int(x) for x in vox):
+            prev = w[1]
+            self.__wantRegion = None
         self.__region.SetItems(["%s (%.0f%%)" % (n, 100 * f) for _, n, f in regs])
         self.__region.Enable(bool(regs))
         self.__btnRoi.Enable(bool(regs))
