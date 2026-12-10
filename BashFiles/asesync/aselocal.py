@@ -121,7 +121,7 @@ def refresh(m: A.Mirror, cfg: dict, offline: bool, quiet: bool) -> int:
                   "run aselocal setup when it can be reached", file=sys.stderr)
         return 0
     res = m.pull(files)                            # says what it downloads, if anything
-    if not quiet or res.get("rc") is not None or res["edited"] or res["conflicts"]:
+    if not quiet or res.get("rc") is not None or res["edited"] or res["conflicts"] or res["adopted"]:
         A.report_pull(m, res)
     m.save()
     if res.get("rc") is not None:

@@ -706,6 +706,12 @@ class Mirror:
         e, s = self.index.get(rel), self.state.get(rel)
         return bool(e and s and e[0] == "f" and e[1] == s[0] and isec(e[2]) == isec(s[1]))
 
+    def same_as_index(self, rel: str) -> bool:
+        """The local file has the cluster's size and time (index entry)."""
+        e = self.index[rel]
+        st = os.lstat(self.path(rel))
+        return e[0] == "f" and st.st_size == e[1] and int(st.st_mtime) == isec(e[2])
+
     def edited(self, rel: str) -> bool:
         """A downloaded file whose size or time differs from the record: changed locally. A
         placeholder there is not an edit: the download was lost (Dropbox put the placeholder back)."""
@@ -764,7 +770,8 @@ class Mirror:
 
     def pull(self, rels: list[str], force: bool = False, quiet: bool = False) -> dict:
         """Download files (relative paths of index files) with rsync."""
-        res = {"current": 0, "edited": [], "conflicts": [], "done": [], "failed": [], "interrupted": False}
+        res = {"current": 0, "adopted": 0, "edited": [], "conflicts": [], "done": [], "failed": [],
+               "interrupted": False}
         todo = []
         for rel in dict.fromkeys(rels):
             L = self.path(rel)
@@ -777,6 +784,10 @@ class Mirror:
                     todo.append(rel)
             elif not os.path.lexists(L) or is_placeholder(L):
                 todo.append(rel)
+            elif os.path.isfile(L) and not os.path.islink(L) and self.same_as_index(rel):
+                unmark(L)                       # same size and time as the cluster (as sync does):
+                self.state[rel] = self.index[rel][1:3]   # adopt it, e.g. a download not recorded
+                res["adopted"] += 1             # because the pull was killed
             elif os.path.isfile(L) and not os.path.islink(L) and force:
                 todo.append(rel)
             else:
@@ -873,6 +884,8 @@ def show_list(title: str, items: list[str], limit: int = 20, hint: str = "") -> 
 def report_pull(m: Mirror, res: dict) -> None:
     if res["current"]:
         print(f"{res['current']} already current")
+    if res["adopted"]:
+        print(f"{res['adopted']} existing files adopted as downloaded (same size and time as the cluster)")
     show_list("Changed locally, not overwritten (use --force to replace)", res["edited"])
     show_list("Local files asesync did not make, not overwritten (use --force to replace)", res["conflicts"])
     if res.get("rc") is None:

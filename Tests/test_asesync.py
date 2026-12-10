@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CODE = os.path.join(REPO, "BashFiles", "asesync")
@@ -206,6 +207,21 @@ class TestSync(Base):
         self.assertEqual(self.read("S1/a.nii"), b"my own")
         self.run_cmd("pull", "S1/a.nii", "--force")
         self.assertDownloaded("S1/a.nii")
+
+    def test_pull_adopts_identical_unrecorded_file(self):
+        self.put("S1/a.nii", b"same")                     # e.g. downloaded by a killed pull
+        self.run_cmd("sync")
+        os.unlink(self.L("S1/a.nii"))
+        shutil.copy2(os.path.join(self.remote, "S1/a.nii"), self.L("S1/a.nii"))
+        r = self.run_cmd("pull", "S1/a.nii")
+        self.assertNotIn("did not make", r.stdout)
+        self.assertDownloaded("S1/a.nii")
+        with unittest.mock.patch.dict(os.environ, ASESYNC_CONFIG=self.cfg):
+            m = A.Mirror(A.load_config())                # pull without a fresh listing (aselocal)
+        m.load()
+        del m.state["S1/a.nii"]
+        res = m.pull(["S1/a.nii"], quiet=True)
+        self.assertEqual((res["adopted"], res["conflicts"]), (1, []))
 
     def test_identical_existing_file_is_adopted(self):
         os.makedirs(self.L("S1"))
