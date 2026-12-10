@@ -1,6 +1,6 @@
 {
   "name": "example-quality",
-  "description": "Stage 3 check on testData (bch046): diagnostic fit for calibrateQuality (every quality diagnostic, raw maps, unnormalized imErr), and the same with normalized imErr to check that the An's-lab set is then left out.",
+  "description": "Stage 3 check on the aselocal working copy (bch046; aselocal run aseSweep.sh --spec <this file>): diagnostic fit for calibrateQuality (every quality diagnostic, raw maps, unnormalized imErr), and the same with normalized imErr to check that the An's-lab set is then left out.",
   "subjects": ["bch046_250816"],
   "expectedSecPerSubject": 40,
   "aseFitArgs": ["--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt"],

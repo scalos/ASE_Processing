@@ -1,6 +1,6 @@
 {
   "name": "example",
-  "description": "Two-condition check of aseSweep.sh on testData (bch046): z-shim correction off / on.",
+  "description": "Two-condition check of aseSweep.sh on the aselocal working copy (bch046; aselocal run aseSweep.sh --spec <this file>): z-shim correction off / on.",
   "subjects": ["bch046_250816"],
   "expectedSecPerSubject": 40,
   "aseFitArgs": ["--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt"],

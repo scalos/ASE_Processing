@@ -1,7 +1,7 @@
 function tests = test_sweepMetrics
 % Unit tests for the calibration sweep metrics on synthetic data with known answers.
 % (Real data: each run's residual on its own frames equals the fitter's RMS_L / RMS_S, checked on
-% testData; see docs/calibration-sweep-plan.md, step 3.)
+% a local copy of bch046; see docs/calibration-sweep-plan.md, step 3.)
     tests = functiontests(localfunctions);
 end
 

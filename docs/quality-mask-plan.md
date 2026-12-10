@@ -1,5 +1,7 @@
 # Action plan for Claude Code
 
+> **Note (2026-12-08):** `<localTest>` stands for `testData/`, the git-ignored local test folder this plan used. It was removed on 2026-12-08: data live on the cluster (read locally through the asesync mirror, [asesync.md](asesync.md)), and the paths below no longer exist. The working rules below (local test subject only, scratch folders, no cluster access) belonged to that phase of the work and are superseded.
+
 Implement voxel-quality exclusion before ROI analysis in scalos/ASE\_Processing, in the phases below, one commit per phase. The other tabs in this doc hold the reasoning; this tab is the work order.
 
 ## Ground rules
@@ -8,7 +10,7 @@ Implement voxel-quality exclusion before ROI analysis in scalos/ASE\_Processing,
 - Bash stays basic (no `mapfile`, no associative arrays), matching the existing scripts. MATLAB follows the existing `arguments`-block style.
 - Never apply MATLAB's built-in `sinc` (normalized, sin(πx)/(πx)). Write the unnormalized form explicitly: `s = sin(x)./x; s(x==0) = 1;`.
 - Every new map gets a manifest entry under `paths` and is written with `writeMap`/`writeVec`.
-- Test data lives in `testData/` (gitignored). For now there is one local test subject; the user may add more later.
+- Test data lives in `<localTest>/` (gitignored). For now there is one local test subject; the user may add more later.
 
 ## Guardrails (non-negotiable)
 
@@ -21,18 +23,18 @@ Implement voxel-quality exclusion before ROI analysis in scalos/ASE\_Processing,
 
 **Data.**
 
-- Work only with the local test subject in `testData/` (gitignored). Do not access the remote cluster.
+- Work only with the local test subject in `<localTest>/` (gitignored). Do not access the remote cluster.
 - Never overwrite or delete existing data files (headers, processed volumes, previous fit runs). Before running a script, check what it writes: `asePreProcess.sh --regen*` overwrites in place, and `aseFit.sh` writes fit folders and a failure log into `allSubjDir`.
-- Before the first run, copy the test subject to a scratch location (e.g. `testData/scratch/<subj>`) and point `--allSubjDir` there, so the original stays pristine.
+- Before the first run, copy the test subject to a scratch location (e.g. `<localTest>/scratch/<subj>`) and point `--allSubjDir` there, so the original stays pristine.
 - Ask the user before any step that would modify files outside the repo or outside the scratch copy.
 
 **Purpose and cleanup.**
 
 - The goal is to evaluate whether the code changes work, not to produce new datasets. Treat every output as disposable diagnostics.
-- All outputs (fit runs, intermediate maps, logs, plots) go into scratch directories under `testData/scratch/`. Nothing is written next to the original subject data.
+- All outputs (fit runs, intermediate maps, logs, plots) go into scratch directories under `<localTest>/scratch/`. Nothing is written next to the original subject data.
 - Claude Code is responsible for cleaning up after itself: once the diagnostics for a step have been reviewed and summarized for the user, delete that step's scratch outputs. Keep only the Phase 0 baseline until the work is finished, then delete it too.
 - Report findings as written summaries (numbers, short tables, file paths that were checked), so nothing needs to be kept on disk.
-- Before ending a session, confirm that `testData/scratch/` is empty except for the baseline, and that the original subject folder is unchanged.
+- Before ending a session, confirm that `<localTest>/scratch/` is empty except for the baseline, and that the original subject folder is unchanged.
 
 ## Phase 0 — Baseline
 
