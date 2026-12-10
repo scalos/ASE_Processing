@@ -19,7 +19,8 @@ $FSLDIR/bin/python -m pip install -e /path/to/ASE_Processing/fsleyes_ase
 
 ```bash
 bash BashFiles/aseView.sh <subject>                         # views and panels, no volumes ("Layout")
-bash BashFiles/aseView.sh <subject> --preset "Fit review"   # newest fit run's maps and data
+bash BashFiles/aseView.sh <subject> --preset "Fit review"   # asks which fit run (nothing preselected)
+bash BashFiles/aseView.sh <subject> --preset "Fit review" --run finalQuality   # the run by tag or folder name
 bash BashFiles/aseView.sh <subject>/session_ase/fits/<run>  # that run, "Fit review"
 bash BashFiles/aseView.sh <file.nii.gz>                     # "Layout" with the file loaded
 bash BashFiles/aseView.sh <subject> --preset "Motion QC"
@@ -69,19 +70,19 @@ A preset is a JSON file: the files to load (glob patterns relative to `session_a
 | preset | loads |
 |---|---|
 | Layout (default) | no volumes: ortho view, plot, info, manifests and session files (load from that list) |
-| Fit review (default for a fit run folder) | newest fit's `_aseSorted`, R2′, vCBV, OEF, quality mask; `ase_base` underneath; plot, info, manifests |
+| Fit review (default for a fit run folder) | the chosen fit run's `_aseSorted`, R2′, vCBV, OEF, quality mask; `ase_base` underneath; plot, info, manifests |
 | Preprocessing QC | `ase_e1_proc`, brain mask, segmentations on the ASE grid, the anatomy underneath, `ase_base_al` |
 | Motion QC | `ase_e1_proc`, `motion_qc/anchors_*`, `motion_qc/repdiff_*`; plot |
-| Z-shim | newest fit's R2′, Gz, z-shim fraction low, SNR, `_aseSorted`; plot |
-| Quality | newest fit's quality bits: one mask per enabled bit and one for any bit (shown), the maps each criterion tests (hidden), OEF over `ase_base`; info, plot, session files. See below |
+| Z-shim | the chosen fit run's R2′, Gz, z-shim fraction low, SNR, `_aseSorted`; plot |
+| Quality | the chosen fit run's quality bits: one mask per enabled bit and one for any bit (shown), the maps each criterion tests (hidden), OEF over `ase_base`; info, plot, session files. See below |
 
 **Quality preset.** `qualityFlags` holds one number per voxel (bit *b* set = criterion *b* failed), which no colour map makes readable. The preset decodes it into masks made in memory (nothing is written): "excluded: any bit", and one per enabled bit, named with its rule and threshold and the share of the brain mask it flags (e.g. `b2 vcbvZ: |vCBV_z| > 10.75 (7.3%)`), each in its own colour. Toggle them with the eye icons. With a bit mask, `qualityFlags`, `qualityMask` or a criterion's input map selected, **ASE file info** shows, at the cursor, every bit's rule, the value it tested and whether it is set, and the count of voxels each bit flags. The masks and counts cover the brain mask (the fit flags the whole field of view). Bit names and thresholds come from the fit's manifest (`qualityBits`, `qualityInfo` with the vein threshold, fits since 2026-12-08), else from the ROI table and `fitOpts.quality`. Without `writeRawMaps` the values shown for b0 and b5 are the clipped maps. Selecting a bit mask makes the plot show that run.
 
-`fits/latest/…` is the newest fit run; `fits/latest:<tag>/…` the newest run tagged `<tag>`. `"optional": true` lets a pattern match nothing; `"under": true` puts the file below the others; `"bits": true` (on a `qualityFlags` file) adds the quality bit masks; `"display": {"visible": false}` loads a file hidden. Files load in the order listed, and the first one sets FSLeyes' display space, so presets start with a file on the ASE grid.
+**Choosing the fit run.** Nothing picks a fit run for you. Fit review, Quality and Z-shim (and any saved preset with fit files) show one run, and you name it: open a fit run folder, pass `--run <tag or folder name>`, or choose it in the list FSLeyes shows (date, tag, and settings from the run's manifest: dB correction, quality mask and enabled bits, regime edges, code version). Nothing is selected in that list and OK stays disabled until you pick a run; cancelling opens the panels without fit files. The Load preset dialog has the same list below the preset. Fit maps are named with their run's tag in the overlay list (`OEF [finalQuality]`, quality bit masks too), and the session files panel expands only the runs with a file loaded. In a preset, `fits/{run}/…` stands for the chosen run (`fits/latest/…` and `fits/latest:<tag>/…` in older saved presets are read the same way: they ask too). `"optional": true` lets a pattern match nothing; `"under": true` puts the file below the others; `"bits": true` (on a `qualityFlags` file) adds the quality bit masks; `"display": {"visible": false}` loads a file hidden. Files load in the order listed, and the first one sets FSLeyes' display space, so presets start with a file on the ASE grid.
 
 **Group statistics preset** (`aseView.sh <group_stats run>`; `"kind": "group"`: patterns relative to the run folder, `{background}`, `{regions}`, `{regionLut}` from its `painted_manifest.json`, and `"clipBy"` to clip a map by its sibling file). It needs a painted run ([outputs.md](outputs.md), Painted maps; runs painted before 2026-12-10 have no manifest: paint them again). It loads the background named in the manifest (the MDH brain; a cluster path is found under the asesync mirror), the painted regions as a label overlay with their names (hidden; the location panel names the region under the cursor), the adjusted means (hidden), the p-maps (hidden) and the t-map of every summary and term, each shown only where its p-map is below 0.05 (FSLeyes clip image, clipping range 0–0.05; exact per region, whatever its n; FSLeyes would keep voxels whose p is NaN, outside the painted regions, so the loaded p-maps have NaN set to 1 in memory, the files unchanged), red-yellow up and blue down from |t| 2 to 6. Only the OEF age t-map is visible at first; switch maps with the eye icons. 30 maps of the template's size take about 0.6 GB of memory.
 
-**Tools → Save ASE preset…** saves the open files (with their current colour maps and ranges) and panels as a user preset in `~/.config/ase_fsleyes/presets/` (`$ASE_FSLEYES_PRESETS` overrides). A file of the newest fit run is saved as `fits/latest/<name>`, so the preset follows new runs. A user preset with a built-in's name replaces it.
+**Tools → Save ASE preset…** saves the open files (with their current colour maps and ranges) and panels as a user preset in `~/.config/ase_fsleyes/presets/` (`$ASE_FSLEYES_PRESETS` overrides). A file of a fit run is saved as `fits/{run}/<name>`, so loading the preset asks which run. A user preset with a built-in's name replaces it.
 
 ## Placeholders
 

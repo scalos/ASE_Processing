@@ -30,8 +30,8 @@ bash BashFiles/aseFit.sh --singleSubjID <id>
 bash BashFiles/aseFit.sh --singleSubjID <id> --fit dBCorr=true --fit 'quality={"enabled":true}'
 
 # 3. look at a run (FSLeyes with the fsleyes_ase plugin, docs/fsleyes.md; --matlab: the old ASE_Viewer)
-bash BashFiles/aseView.sh <subject>                              # newest fit run, "Fit review" preset
-bash BashFiles/aseView.sh <subject>/session_ase/fits/<timestamp> --preset "Z-shim"
+bash BashFiles/aseView.sh <subject>/session_ase/fits/<run>        # that fit run, "Fit review" preset
+bash BashFiles/aseView.sh <subject> --preset "Z-shim" --run <tag>   # or without --run: FSLeyes asks which run
 
 # calibration sweep: one tagged fit run per condition and subject (docs/calibration-sweep-plan.md)
 bash BashFiles/aseSweep.sh --spec calibration/sweeps/<name>.json --dryRun   # plan, estimate the time

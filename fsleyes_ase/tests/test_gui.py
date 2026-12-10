@@ -50,6 +50,12 @@ class TestGUI(unittest.TestCase):
             self.assertNotIn("log_errors", r, r.get("log_errors"))           # also after reloading the preset
             self.assertEqual(r["drawn_bottom_first"][0], "ase_base")         # "under", without remove/insert
             self.assertEqual(r["after_reload"], len(r["overlays"]))         # Load preset replaces, no duplicates
+            self.assertIn("OEF [a]", r["display_names"])                     # fit maps carry their run's tag
+            self.assertIn("ase_base", r["display_names"])
+            self.assertFalse(r["dialog_ok_enabled_before"])                  # no run preselected, OK disabled
+            self.assertIsNone(r["dialog_selected_before"])
+            self.assertTrue(r["dialog_ok_enabled_after"])
+            self.assertEqual(r["after_dialog"], len(r["overlays"]))         # the chosen run loaded
             self.assertIn("ASEInfoPanel", r["controls"])
             import re
             self.assertEqual(re.findall(r"-?\d+", r["vox"])[:3], ["3", "2", "1"])   # list or tuple by version

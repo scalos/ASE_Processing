@@ -19,7 +19,8 @@ def _current_session(overlayList, displayCtx):
 
 
 class PresetDialog(wx.Dialog):
-    """Session folder + preset choice (+ its description)."""
+    """Session folder + preset choice (+ its description) + the fit run, for presets that load fit files
+    (nothing preselected: OK is disabled until a run is chosen)."""
 
     def __init__(self, parent, sessionDir=None):
         wx.Dialog.__init__(self, parent, title="Load ASE preset",
@@ -29,6 +30,9 @@ class PresetDialog(wx.Dialog):
         self.dir = wx.DirPickerCtrl(self, path=sessionDir or "", message="Session folder")
         self.choice = wx.Choice(self, choices=names)
         self.desc = wx.StaticText(self, label="", size=(420, 60))
+        from .rundialog import RunList
+        self.runLabel = wx.StaticText(self, label="Fit run (this preset shows one; choose it):")
+        self.runs = RunList(self, session.find_session(sessionDir) if sessionDir else None)
         if names:
             self.choice.SetSelection(0)
         s = wx.BoxSizer(wx.VERTICAL)
@@ -36,16 +40,43 @@ class PresetDialog(wx.Dialog):
         s.Add(self.dir, 0, wx.EXPAND | wx.ALL, 4)
         s.Add(wx.StaticText(self, label="Preset:"), 0, wx.ALL, 4)
         s.Add(self.choice, 0, wx.EXPAND | wx.ALL, 4)
-        s.Add(self.desc, 1, wx.EXPAND | wx.ALL, 4)
+        s.Add(self.desc, 0, wx.EXPAND | wx.ALL, 4)
+        s.Add(self.runLabel, 0, wx.ALL, 4)
+        s.Add(self.runs, 1, wx.EXPAND | wx.ALL, 4)
         s.Add(self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL), 0, wx.EXPAND | wx.ALL, 4)
         self.SetSizerAndFit(s)
+        self.ok = self.FindWindowById(wx.ID_OK)
         self.choice.Bind(wx.EVT_CHOICE, self.__onChoice)
+        self.dir.Bind(wx.EVT_DIRPICKER_CHANGED, self.__onDir)
+        self.runs.Bind(wx.EVT_LIST_ITEM_SELECTED, lambda ev: self.__update())
+        self.runs.Bind(wx.EVT_LIST_ITEM_DESELECTED, lambda ev: self.__update())
         self.__onChoice()
+
+    def __onDir(self, ev=None):
+        p = self.dir.GetPath()
+        self.runs.set_session(session.find_session(p) if p else None)
+        self.__update()
+
+    @property
+    def needsRun(self):
+        return presets.needs_run(self.presets.get(self.presetName))
+
+    def __update(self):
+        need = self.needsRun
+        self.runLabel.Enable(need)
+        self.runs.Enable(need)
+        if self.ok is not None:
+            self.ok.Enable(not need or self.runs.selected_run() is not None)
 
     def __onChoice(self, ev=None):
         n = self.choice.GetStringSelection()
         self.desc.SetLabel((self.presets.get(n) or {}).get("description", ""))
         self.desc.Wrap(420)
+        self.__update()
+
+    @property
+    def runDir(self):
+        return self.runs.selected_run() if self.needsRun else None
 
     @property
     def presetName(self):
@@ -61,13 +92,17 @@ def run_preset_dialog(parent, overlayList, displayCtx, frame, sessionDir=None):
     with PresetDialog(parent, sessionDir or _current_session(overlayList, displayCtx)) as dlg:
         if dlg.ShowModal() != wx.ID_OK:
             return
-        name, picked = dlg.presetName, dlg.sessionDir
+        name, picked, run = dlg.presetName, dlg.sessionDir, dlg.runDir
     s = session.find_session(picked) if picked else None
     if not s:
         wx.MessageBox("No ASE session found in %s (no ase_hdr.json)." % picked, "Load ASE preset")
         return
     p = presets.get(name)
-    entries, missing = presets.resolve(p, s)
+    if presets.needs_run(p) and (not run or os.path.dirname(os.path.dirname(os.path.abspath(run)))
+                                 != os.path.abspath(s)):
+        wx.MessageBox("%s shows one fit run: choose it in the list." % name, "Load ASE preset")
+        return
+    entries, missing = presets.resolve(p, s, run)
     msgs = []
     if missing:
         msgs.append("Nothing matches: " + ", ".join(missing))

@@ -10,7 +10,9 @@ import logging
 class _Errors(logging.Handler):            # FSLeyes logs display errors (e.g. a display built twice), not raises
     def emit(self, record): res.setdefault("log_errors", []).append(record.getMessage()[:300])
 _h = _Errors(level=logging.ERROR); logging.getLogger().addHandler(_h); logging.getLogger("fsleyes").addHandler(_h)
-loader.open_session(frame, overlayList, displayCtx, S, "Fit review")
+from fsleyes_ase import session as _sess, presets as _presets
+RUN = _sess.fit_runs(S)[-1]
+loader.open_session(frame, overlayList, displayCtx, S, "Fit review", run=RUN)
 res["overlays"] = [o.name for o in overlayList]
 def step1():
     try:
@@ -78,8 +80,7 @@ def step3(v):
         # bottom without errors, nothing left over from before
         res["before_reload"] = len(overlayList)
         loader.clear_overlays(overlayList)
-        loader.load_files(overlayList, displayCtx, __import__("fsleyes_ase.presets", fromlist=["x"]).resolve(
-            __import__("fsleyes_ase.presets", fromlist=["x"]).get("Fit review"), S)[0])
+        loader.load_files(overlayList, displayCtx, _presets.resolve(_presets.get("Fit review"), S, RUN)[0])
         wx.CallLater(2000, step4)
         return
     except Exception:
@@ -89,6 +90,24 @@ def step4():
     try:
         res["drawn_bottom_first"] = [o.name for o in displayCtx.getOrderedOverlays()]
         res["after_reload"] = len(overlayList)
+        res["display_names"] = [displayCtx.getDisplay(o).name for o in overlayList]
+        # no run given: the run dialog opens with nothing selected and OK disabled; choosing a run loads it
+        from fsleyes_ase.rundialog import RunDialog
+        def answer():
+            dl = [w for w in wx.GetTopLevelWindows() if isinstance(w, RunDialog)]
+            if not dl:
+                res["dialog"] = "not shown"; return
+            d = dl[0]
+            res["dialog_ok_enabled_before"] = d.ok.IsEnabled()
+            res["dialog_selected_before"] = d.list.selected_run()
+            res["dialog_runs"] = len(d.list.runs)
+            d.list.select_run(RUN); wx.Yield()
+            res["dialog_ok_enabled_after"] = d.ok.IsEnabled()
+            d.EndModal(wx.ID_OK)
+        loader.clear_overlays(overlayList)
+        wx.CallLater(1000, answer)
+        loader.open_session(frame, overlayList, displayCtx, S, "Fit review")     # modal until answered
+        res["after_dialog"] = len(overlayList)
     except Exception:
         res["err4"] = traceback.format_exc()
     finish()

@@ -1,10 +1,12 @@
 """fsleyes-ase: open FSLeyes on an ASE session with a load preset and the plugin's panels.
 
-  fsleyes-ase <session | subject folder | file> [--preset "Layout"] [--download] [--fsleyes PATH]
+  fsleyes-ase <session | subject folder | fit run | file> [--preset "Layout"] [--run RUN] [--download]
   fsleyes-ase --list-presets
 
-A file opens with the preset of its session, and is added if the preset does not include it. A fit run
-folder, or a file in one, makes the preset use that run in place of the newest. A group statistics run
+A file opens with the preset of its session, and is added if the preset does not include it. Presets
+that load fit files use the fit run the user names: a fit run folder (or a file in one) as the target, or
+--run (folder name or tag); without one FSLeyes opens a list of the session's fit runs to choose from
+(nothing preselected; cancelling loads no fit files). A group statistics run
 (the folder with group_ROI_Stats.csv, or a file in it) opens with "Group statistics".
 FSLeyes is started with --showAllPlugins and a runscript (-r) that does the loading, so this works
 with any FSLeyes >= 1.0 that has fsleyes_ase installed in its Python (pip install -e fsleyes_ase).
@@ -46,8 +48,9 @@ def find_fsleyes(explicit=None):
     return None
 
 
-def build_command(target, preset=None, download=False, fsleyes=None, extra_args=()):
-    """(argv, runscript path) for FSLeyes on target. Raises ValueError for a target with no session."""
+def build_command(target, preset=None, download=False, fsleyes=None, extra_args=(), run=None):
+    """(argv, runscript path) for FSLeyes on target; run names a fit run (folder, name or tag). Raises
+    ValueError for a target with no session, or a run it does not have."""
     from . import regions
     target = os.path.abspath(os.path.expanduser(target))
     extra = [target] if os.path.isfile(target) and target.endswith((".nii", ".nii.gz")) else []
@@ -65,7 +68,14 @@ def build_command(target, preset=None, download=False, fsleyes=None, extra_args=
                          "or around %s" % target)
     extra = [target] if os.path.isfile(target) else []
     is_run = os.path.isdir(target) and session.fit_manifest(target) and os.path.basename(os.path.dirname(target)) == "fits"
-    run = session.fit_run_of(target) if os.path.isfile(target) else (target if is_run else None)
+    run_of_target = session.fit_run_of(target) if os.path.isfile(target) else (target if is_run else None)
+    if run:
+        run = session.find_run(s, run)
+        if run_of_target and os.path.abspath(run_of_target) != run:
+            raise ValueError("--run %s is not the fit run of %s (%s)" % (os.path.basename(run), target,
+                                                                        os.path.basename(run_of_target)))
+    else:
+        run = run_of_target
     if not preset:
         preset = RUN_PRESET if is_run else DEFAULT_PRESET
     if presets.get(preset).get("kind") == "group":         # KeyError for an unknown preset
@@ -89,6 +99,8 @@ def main(argv=None):
     ap.add_argument("target", nargs="?", help="session folder (session_ase), subject folder, group statistics run "
                                                "folder, or a file in one")
     ap.add_argument("--preset", help='load preset (default "%s"; "%s" for a fit run folder)' % (DEFAULT_PRESET, RUN_PRESET))
+    ap.add_argument("--run", help="fit run for presets that load fit files: its folder name or tag (e.g. "
+                                   "finalQuality); default: ask in FSLeyes, unless the target is a fit run")
     ap.add_argument("--download", action="store_true",
                     help="download files the preset needs that are placeholders (asepull) instead of leaving "
                          "them out")
@@ -104,7 +116,7 @@ def main(argv=None):
         ap.print_usage(sys.stderr)
         return 2
     try:
-        cmd, script = build_command(a.target, a.preset, a.download, a.fsleyes, rest)
+        cmd, script = build_command(a.target, a.preset, a.download, a.fsleyes, rest, run=a.run)
     except (ValueError, KeyError) as e:
         print("fsleyes-ase: %s" % (e.args[0] if e.args else e), file=sys.stderr)
         return 1

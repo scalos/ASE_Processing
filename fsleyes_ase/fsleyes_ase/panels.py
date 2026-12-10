@@ -467,6 +467,11 @@ class ASEFilesPanel(ctrlpanel.ControlPanel):
             return
         self.__label.SetLabel(s)
         grey = wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRAYTEXT)
+        open_runs = set()                     # fit runs with a file loaded: expanded (no run is assumed)
+        for o in self.overlayList:
+            r = session.fit_run_of(o.dataSource) if getattr(o, "dataSource", None) else None
+            if r:
+                open_runs.add(os.path.relpath(r, s))
         for sub, fs in self.list_files(s):
             node = t.AppendItem(root, "session folder" if sub == "." else sub)
             for f in fs:
@@ -483,7 +488,7 @@ class ASEFilesPanel(ctrlpanel.ControlPanel):
                 self.__paths[it] = f
                 if ph or placeholders.is_empty_nifti(f):
                     t.SetItemTextColour(it, grey)
-            if sub in (".",) or sub == os.path.relpath(session.latest_run(s) or s, s):
+            if sub == "." or sub in open_runs:
                 t.Expand(node)
 
     def __onActivate(self, ev):

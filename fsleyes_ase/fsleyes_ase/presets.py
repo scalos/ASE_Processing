@@ -2,11 +2,13 @@
 
 A preset is a JSON file:
   {"name": "Fit review", "description": "...",
-   "files": [{"pattern": "fits/latest/*_OEF.nii*", "display": {"displayRange": [0, 0.6]}},
+   "files": [{"pattern": "fits/{run}/*_OEF.nii*", "display": {"displayRange": [0, 0.6]}},
              {"pattern": "anat_fs_brain.nii.gz", "under": true, "optional": true}, ...],
    "panels": ["ASE plot", "ASE file info"]}
-Patterns are relative to the session folder (glob). "fits/latest" is the newest fit run with a manifest,
-"fits/latest:<tag>" the newest run tagged <tag>. Files load in the order listed, so the first one sets
+Patterns are relative to the session folder (glob). "fits/{run}" is the fit run the user chose: a preset
+with such a pattern needs a run (needs_run), and nothing picks one for the user (the Load preset dialog
+lists the runs, nothing selected; the launcher asks, or takes --run or a fit run folder). The old
+"fits/latest" and "fits/latest:<tag>" (saved presets) are read the same way. Files load in the order listed, so the first one sets
 FSLeyes' display space: presets list an ASE-grid file first, which keeps the maps on their own grid.
 "under": true moves a file below the others after loading (an anatomy under the maps).
 "bits": true on a qualityFlags file adds one mask overlay per quality bit (and one for any bit), made in
@@ -72,19 +74,35 @@ def save(preset, name=None):
     return f
 
 
+RUN_PATTERN = re.compile(r"^fits/(?:\{run\}|latest(?::[^/]+)?)/(.*)$")
+
+
+class NeedsRun(ValueError):
+    """A preset with fit files was resolved without a fit run."""
+
+
+def needs_run(preset):
+    """True if the preset loads files of a fit run (the user must choose which)."""
+    for item in (preset or {}).get("files", []):
+        pat = item if isinstance(item, str) else item.get("pattern", "")
+        if RUN_PATTERN.match(pat):
+            return True
+    return False
+
+
 def expand(pattern, session, run=None, tokens=None):
-    """Session-relative paths matching a pattern (sorted), with fits/latest[:tag] resolved (to run, when
-    given: a particular fit run in place of the newest); a "{name}" pattern is tokens[name] (absolute)."""
+    """Session-relative paths matching a pattern (sorted), with fits/{run} (also the old fits/latest[:tag])
+    resolved to run, the chosen fit run folder (nothing without one); a "{name}" pattern is tokens[name]
+    (absolute)."""
     t = re.match(r"^\{(\w+)\}$", pattern)
     if t:
         f = (tokens or {}).get(t.group(1))
         return [f] if f and (os.path.isfile(f) or os.path.islink(f)) else []
-    m = re.match(r"fits/latest(?::([^/]+))?/(.*)$", pattern)
+    m = RUN_PATTERN.match(pattern)
     if m:
-        run = run or sess.latest_run(session, m.group(1))
         if run is None:
             return []
-        pattern = os.path.join(os.path.relpath(run, session), m.group(2))
+        pattern = os.path.join(os.path.relpath(run, session), m.group(1))
     return sorted(os.path.relpath(f, session) for f in glob.glob(os.path.join(session, pattern))
                   if os.path.isfile(f) or os.path.islink(f))
 
@@ -105,7 +123,10 @@ def _fill(v, tokens):
 
 
 def resolve(preset, session, run=None, tokens=None):
-    """(entries, missing): files to load in order, and the patterns that matched nothing (not optional)."""
+    """(entries, missing): files to load in order, and the patterns that matched nothing (not optional).
+    Raises NeedsRun for a preset with fit files and no run."""
+    if run is None and needs_run(preset):
+        raise NeedsRun("preset %s loads fit files: choose a fit run" % preset.get("name", ""))
     entries, missing, seen = [], [], set()
     for item in preset.get("files", []):
         if isinstance(item, str):
@@ -129,16 +150,16 @@ def resolve(preset, session, run=None, tokens=None):
 
 
 def from_loaded(name, session, files, panels, displays=None):
-    """A preset from the files open now (paths relative to the session; a file in the newest fit run is
-    saved as fits/latest/<name>, so the preset follows new runs)."""
-    latest = sess.latest_run(session)
+    """A preset from the files open now (paths relative to the session; a file of a fit run is saved as
+    fits/{run}/<name>, so loading the preset asks which run)."""
     items = []
     for f in files:
         rel = os.path.relpath(os.path.abspath(f), session)
         if rel.startswith(".."):
             continue
-        if latest and os.path.dirname(os.path.abspath(f)) == latest:
-            rel = "fits/latest/" + os.path.basename(f)
+        parts = rel.split(os.sep)
+        if len(parts) == 3 and parts[0] == "fits" and sess.fit_manifest(os.path.join(session, "fits", parts[1])):
+            rel = "fits/{run}/" + parts[2]
         it = {"pattern": rel}
         if displays and displays.get(f):
             it["display"] = displays[f]

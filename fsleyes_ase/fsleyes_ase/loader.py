@@ -187,6 +187,7 @@ def load_files(overlayList, displayCtx, entries):
             continue
         ovl = got[0]
         overlayList.append(ovl)
+        _name_with_run(displayCtx, ovl, e.path)
         sc = sidecar.load(e.path)
         disp = dict(sc.get("display") or {})
         disp.update(e.display or {})
@@ -208,6 +209,35 @@ def load_files(overlayList, displayCtx, entries):
         if e.under:
             _to_bottom(overlayList, displayCtx, ovl)
     return [o for o, _ in out]
+
+
+def fit_display_name(path):
+    """"OEF [finalQuality]" for a file of a fit run (the run's output prefix dropped, its tag added), so
+    the overlay list says which run each map is from; None for other files."""
+    from . import session
+    d = os.path.dirname(os.path.abspath(path))
+    if os.path.basename(os.path.dirname(d)) != "fits":
+        return None
+    man = session.fit_manifest(d)
+    if not man:
+        return None
+    base = os.path.basename(path)
+    for ext in (".nii.gz", ".nii"):
+        if base.endswith(ext):
+            base = base[:-len(ext)]
+    prefix = os.path.basename(man)[:-len("manifest.json")]          # e.g. ase_fit_results_
+    if prefix and base.startswith(prefix) and len(base) > len(prefix):
+        base = base[len(prefix):]
+    return "%s [%s]" % (base, session.run_tag(d))
+
+
+def _name_with_run(displayCtx, ovl, path):
+    name = fit_display_name(path)
+    if name:
+        try:
+            displayCtx.getDisplay(ovl).name = name
+        except Exception as e:                    # noqa: BLE001
+            log.warning("could not rename %s: %s", ovl.name, e)
 
 
 def _to_bottom(overlayList, displayCtx, ovl):
@@ -236,8 +266,9 @@ def add_quality_bits(overlayList, displayCtx, flags_path):
     affine = nib.load(flags_path).affine
     Q, imgs = quality.bit_images(man)
     made = []
+    tag = session.run_tag(run)
     for name, data, bit, colour in imgs:
-        ovl = fslimage.Image(data, xform=affine, name=name)
+        ovl = fslimage.Image(data, xform=affine, name="%s [%s]" % (name, tag))
         overlayList.append(ovl)
         quality.register_overlay(ovl, man, bit)
         apply_display(displayCtx, ovl, {"overlayType": "mask", "colour": colour, "alpha": 70,
@@ -273,11 +304,20 @@ def open_panels(frame, names):
 
 def open_session(frame, overlayList, displayCtx, session, preset_name, download=False, extra=(), run=None):
     """Load a preset from a session (the launcher's runscript), plus extra files it does not include;
-    run, a fit run folder, stands in for the newest fit run (fits/latest).
+    run is the fit run folder for presets that load fit files (fits/{run}): without one the user is asked
+    (nothing preselected; cancelled: no fit files, the panels open).
     Placeholders are downloaded first when download is True, otherwise left out with a message."""
     show_plugins()
     p = presets.get(preset_name)
-    entries, missing = presets.resolve(p, session, run)
+    if run is None and presets.needs_run(p):
+        from .rundialog import choose_run
+        run = choose_run(frame, session, preset_name)
+        if run is None:
+            print("fsleyes-ase: no fit run chosen: %s loads no fit files" % preset_name)
+    if run is None and presets.needs_run(p):
+        entries, missing = [], []
+    else:
+        entries, missing = presets.resolve(p, session, run)
     have = set(os.path.abspath(e.path) for e in entries)
     entries += [presets.Entry(os.path.abspath(f)) for f in extra if os.path.abspath(f) not in have]
     for m in missing:

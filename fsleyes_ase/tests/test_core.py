@@ -390,7 +390,9 @@ class TestSessionPresets(unittest.TestCase):
 
     def test_builtin_fit_review(self):
         p = presets.get("Fit review")
-        entries, missing = presets.resolve(p, self.s)
+        with self.assertRaises(presets.NeedsRun):                      # no default run: the user chooses
+            presets.resolve(p, self.s)
+        entries, missing = presets.resolve(p, self.s, self.run)
         names = [os.path.basename(e.path) for e in entries]
         self.assertEqual(names[0], "ase_fit_results_aseSorted.nii.gz")
         self.assertIn("ase_fit_results_OEF.nii", names)
@@ -402,14 +404,34 @@ class TestSessionPresets(unittest.TestCase):
         ps = presets.list_presets()
         for n in ("Layout", "Fit review", "Quality", "Preprocessing QC", "Motion QC", "Z-shim"):
             self.assertIn(n, ps)
+        self.assertEqual([n for n in ("Layout", "Fit review", "Quality", "Preprocessing QC", "Motion QC", "Z-shim")
+                          if presets.needs_run(ps[n])], ["Fit review", "Quality", "Z-shim"])
+        self.assertTrue(presets.needs_run({"files": ["fits/latest:x/*_OEF.nii"]}))   # old saved presets ask too
+
+    def test_runs(self):
+        name = os.path.basename(self.run)
+        self.assertEqual(session.find_run(self.s, name), self.run)
+        self.assertEqual(session.find_run(self.s, self.run), os.path.abspath(self.run))
+        self.assertEqual(session.find_run(self.s, session.run_tag(self.run)), self.run)
+        with self.assertRaises(ValueError):
+            session.find_run(self.s, "nope")
+        self.assertEqual(session.run_tag("/x/fits/20261210_123300_finalQuality"), "finalQuality")
+        self.assertEqual(session.run_tag("/x/fits/20261210_123300"), "20261210_123300")
+        info = session.run_info(self.run)
+        self.assertEqual(info["tag"], session.run_tag(self.run))
+        self.assertIsInstance(info["settings"], str)
+        from fsleyes_ase import loader
+        self.assertEqual(loader.fit_display_name(self.pref + "_OEF.nii"), "OEF [%s]" % session.run_tag(self.run))
+        self.assertIsNone(loader.fit_display_name(os.path.join(self.s, "ase_base.nii.gz")))
 
     def test_save_and_load_user_preset(self):
         p = presets.from_loaded("My view", self.s, [self.pref + "_OEF.nii", os.path.join(self.s, "ase_base.nii.gz")],
                                 ["ASE plot"], {self.pref + "_OEF.nii": {"cmap": "hot"}})
-        self.assertEqual(p["files"][0], {"pattern": "fits/latest/ase_fit_results_OEF.nii", "display": {"cmap": "hot"}})
+        self.assertEqual(p["files"][0], {"pattern": "fits/{run}/ase_fit_results_OEF.nii", "display": {"cmap": "hot"}})
         f = presets.save(p)
         self.assertTrue(f.endswith("my_view.json"))
-        entries, _ = presets.resolve(presets.get("My view"), self.s)
+        self.assertTrue(presets.needs_run(presets.get("My view")))
+        entries, _ = presets.resolve(presets.get("My view"), self.s, self.run)
         self.assertEqual(len(entries), 2)
 
     def test_missing_pattern(self):
@@ -495,6 +517,19 @@ class TestLaunch(unittest.TestCase):
             self.assertIn('"run": "%s"' % self.run, txt)
         finally:
             os.unlink(script)
+        cmd, script = launch.build_command(self.s, preset="Fit review", fsleyes="/bin/true",
+                                           run=session.run_tag(self.run))                 # --run <tag>
+        try:
+            self.assertIn('"run": "%s"' % self.run, open(script).read())
+        finally:
+            os.unlink(script)
+        cmd, script = launch.build_command(self.s, preset="Fit review", fsleyes="/bin/true")  # asked in FSLeyes
+        try:
+            self.assertIn('"run": null', open(script).read())
+        finally:
+            os.unlink(script)
+        with self.assertRaises(ValueError):
+            launch.build_command(self.s, preset="Fit review", fsleyes="/bin/true", run="nope")
 
     def test_errors(self):
         from fsleyes_ase import launch
