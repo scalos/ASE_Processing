@@ -63,8 +63,9 @@ function q = qualityDefaults(q)
     d.r2pEcho_pMax     = 0.01;    %   to calibrate
     d.useImErrS0       = false;   % bit 10: full-model misfit per unit signal, imErr / S0 > imErrS0_max
                                   %   (unnormalized imErr / echo-1 spin-echo signal; needs repNoise)
-    d.imErrS0_max      = 0.0276;  %   placeholder: the 12/8 matched-budget value (excludes as much brain
-                                  %   as imErr < 30), not calibrated; calibrate before enabling
+    d.imErrS0_max      = 0.061;   %   p99 of clean deep WM, dB fit, stage 3 at 8 ms (2026-12-10; noDB 0.054).
+                                  %   Off: at this threshold ~96% of what it flags is already in the mask
+                                  %   (adds 0.5 points of brain; decisions.md 2026-12-10)
 
     fn = fieldnames(q);
     unknown = setdiff(fn, fieldnames(d));

@@ -140,7 +140,7 @@ Kept as tissue: lesions, white-matter hypointensities and other intensity abnorm
 | `useZshimEcho`, `zshimEcho_maxDiff` | true, 9.05 | bit 7 (µT/m): p99 of clean deep WM (2026-12-07); the reference of `zshimQCCheck`. Ignores gradient strength: decisions.md, open question 9 |
 | `useZshimFrac`, `zshimFrac_max` | true, 0.3 | bit 8: kept (the clean-WM p99, 0.119, is unstable for this near all-or-nothing statistic; decisions.md, open question 9) |
 | `useR2PEcho`, `r2pEcho_pMax` | **false**, 0.01 | bit 9: off, because it flags a systematic model effect rather than bad voxels |
-| `useImErrS0`, `imErrS0_max` | **false**, 0.0276 | bit 10 "imErr/S0": unnormalized imErr / echo-1 spin-echo signal > `imErrS0_max` (needs `repNoise`). Off until calibrated; 0.0276 is a placeholder (the value that excludes as much brain as imErr < 30, 12/8) |
+| `useImErrS0`, `imErrS0_max` | **false**, 0.061 | bit 10 "imErr/S0": unnormalized imErr / echo-1 spin-echo signal > `imErrS0_max` (needs `repNoise`). Calibrated (clean-WM p99, dB, 2026-12-10) and left off: at that threshold the mask already excludes ~96% of what it flags (decisions.md) |
 
 ## Group statistics (`aseGroupStats.sh` → `ASE_groupROIStats.m`)
 
