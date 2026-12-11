@@ -268,15 +268,30 @@ table{font-size:13px}
 </section>
 
 <section class="band panel" id="d1211-next">
-<div class="wrap">
+<div class="wrap two">
+<div>
 <h2>Next</h2>
 <ul>
-<li>Paint the age and sex t-maps and adjusted means on the MDH templates (the 12/10 attempt failed on a missing option; the command is fixed).</li>
 <li>Age model within bch for all ROIs, next to the full group, as part of the group-statistics run.</li>
 <li>Check (CSF) fraction against age in the significant ROIs.</li>
 <li>Depending on the answers above: sex-specific or measured Hct, an atrophy covariate, and pre-specified or lobar ROIs.</li>
 </ul>
-<footer>Sources: <code>group_stats/20261210_131325_finalQuality</code> (group_ROI_Stats.csv, group_ROI_long.csv); within-bch slopes refitted from group_ROI_long.csv; docs/decisions.md; figures in docs/figures/group.</footer>
+<h3>Done since 12/10: the results painted on the MDH template</h3>
+<ul>
+<li><b>Age and sex t-maps, p-maps and adjusted means</b> for all six summaries, painted region by region on the MDH templates (<code>group_stats/20261210_131325_finalQuality</code>).</li>
+<li><b>159 of 163 regions painted.</b> Left out: midbrain, pons and medulla (they overlap the brain-stem label) and left hippocampus (the two templates disagree on it). The ROI-fit maps have a value in 147 regions: the 12 without an ROI fit stay blank.</li>
+</ul>
+</div>
+<div>
+<h3>Viewer since 12/9 (FSLeyes, PR #29, merged 12/11)</h3>
+<ul>
+<li><b>Group results on the template:</b> <code>aseView.sh &lt;group_stats run&gt;</code> opens the painted t-maps on the MDH brain, each shown only where p &lt; 0.05, with every region named under the cursor.</li>
+<li><b>Regions panel:</b> search any region by name and sort by p; its details give every summary's adjusted mean, β, p and q. For a subject's fit it gives the ROI fit, the voxel median and which quality bits flag the region, next to the group's results for the same region. A switch chooses between the subject's and the group's results.</li>
+<li><b>Group plot:</b> every subject's value in a region against age (the group model's line and the bch-only line, as in the figures above) or against sex (boxes and age-adjusted means with 95% CIs). Click a point to name the subject.</li>
+<li><b>3D views:</b> the group model as a plane over age and sex, each subject with its residual; and a voxel's or region's fit as a plane over τ and TE (R2 along TE, R2′ along τ), with vCBV the gap to the short-regime surface at τ = 0.</li>
+</ul>
+Sources: <code>group_stats/20261210_131325_finalQuality</code> (group_ROI_Stats.csv, group_ROI_long.csv); within-bch slopes refitted from group_ROI_long.csv; painted_paint_report.txt; docs/decisions.md, docs/fsleyes.md; figures in docs/figures/group.</footer>
+</div>
 </div>
 </section>
 </article>
