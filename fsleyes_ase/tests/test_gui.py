@@ -134,6 +134,7 @@ class TestGUIGroup(unittest.TestCase):
             self.assertEqual(r["g3d_default"], [30, -60])                      # matplotlib's standard view
             self.assertEqual(r["g3d_kept"], [12, 40, True])                    # new axes, same rotation
             self.assertEqual(r["g3d_home"], [30, -60])
+            self.assertEqual(r["narrow_toolbar"], [True, True, True])          # wrapped below, inside the panel
             self.assertEqual(r["g3d_off"], [True, False, True])                # 2D sex_2: Adjusted again
             self.assertTrue(r["gplot_set_run"])
             self.assertIn("age: p", r["gplot_readout"])

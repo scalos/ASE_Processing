@@ -55,9 +55,29 @@ class _PlotToolbar(NavigationToolbar2WxAgg):
     toolitems = [t for t in NavigationToolbar2WxAgg.toolitems
                  if t[0] in ("Home", "Back", "Forward", None, "Pan", "Zoom")]
 
+    ICON = 16                      # the toolbar's tool size (wx's default; matplotlib keeps it)
+
     def __init__(self, canvas, onView):
         self.__onView = onView
         NavigationToolbar2WxAgg.__init__(self, canvas)
+
+    @staticmethod
+    def _icon(name):
+        """matplotlib's icon at the tools' own size. matplotlib (3.10) makes it at the platform's toolbar
+        size hint (32 on macOS) while the tools stay 16: the icons were shown cropped to their centre (Pan a
+        plain +, Zoom part of the lens)."""
+        from matplotlib import cbook
+        path = cbook._get_data_path("images", name)
+        if path.suffix != ".svg":
+            return NavigationToolbar2WxAgg._icon(name)
+        svg = path.read_bytes()
+        try:
+            dark = wx.SystemSettings.GetAppearance().IsDark()
+        except AttributeError:                     # wxPython < 4.1
+            dark = False
+        if dark:
+            svg = svg.replace(b"fill:black;", b"fill:white;")
+        return wx.BitmapBundle.FromSVG(svg, wx.Size(_PlotToolbar.ICON, _PlotToolbar.ICON))
 
     def home(self, *args):
         self.__onView(None)
@@ -114,7 +134,7 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__name = "ASEPlotView_{}".format(id(self))
 
         main = wx.Panel(self)
-        bar = wx.Panel(main)
+        bar = main                 # controls and toolbar share one wrapping row (they move down, not off the edge)
         self.__mode = wx.Choice(bar, choices=["Voxel", "ROI", "Group"], size=(90, -1))   # macOS: too narrow
         self.__mode.SetSelection(0)
         self.__region = wx.Choice(bar, choices=[], size=(220, -1))
@@ -143,12 +163,11 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gOther.SetToolTip("3D: the second horizontal axis (another column of the model)")
         self.__gRun = wx.Button(bar, label="Group run...")
         self.__gRun.SetToolTip("The group statistics run the plot (and the regions panel's comparison) uses")
-        bs = wx.BoxSizer(wx.HORIZONTAL)
+        bs = wx.WrapSizer(wx.HORIZONTAL)
         for w in (wx.StaticText(bar, label="Mode"), self.__mode, self.__region, self.__gStat, self.__gTerm,
                   self.__gAdj, self.__g3d, self.__gOther, self.__gRun, self.__btnRoi, self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack,
                   self.__btnFig, self.__btnCsv):
             bs.Add(w, flag=wx.ALIGN_CENTER_VERTICAL | wx.ALL, border=2)
-        bar.SetSizer(bs)
 
         self.__fig = Figure(figsize=(6, 3), dpi=100)
         self.__canvas = FigureCanvasWxAgg(main, -1, self.__fig)
@@ -163,10 +182,8 @@ class ASEPlotView(viewpanel.ViewPanel):
         mid.Add(self.__canvas, 1, wx.EXPAND)
         mid.Add(self.__readout, 0, wx.ALL, 6)
         ms = wx.BoxSizer(wx.VERTICAL)
-        top = wx.BoxSizer(wx.HORIZONTAL)           # controls, then the zoom toolbar, on one row
-        top.Add(bar, 0, wx.ALIGN_CENTER_VERTICAL)
-        top.Add(self.__toolbar, 1, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)
-        ms.Add(top, 0, wx.EXPAND)
+        bs.Add(self.__toolbar, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)   # controls, then the zoom toolbar
+        ms.Add(bs, 0, wx.EXPAND)
         ms.Add(self.__status, 0, wx.EXPAND | wx.LEFT, 4)
         ms.Add(mid, 1, wx.EXPAND)
         main.SetSizer(ms)

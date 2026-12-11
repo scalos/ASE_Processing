@@ -93,6 +93,15 @@ def step2():
         a = v._ASEPlotView__ax3d
         res["g3d_kept"] = [a.elev, a.azim, a is not ax3]
         shot(frame, "group_3d.png")
+        # a narrow window: the toolbar wraps onto another line instead of running off the edge
+        size0 = frame.GetSize()
+        frame.SetSize((700, size0[1])); frame.Layout(); wx.Yield()
+        tb, cp = v._ASEPlotView__toolbar, v.centrePanel
+        cp.Layout(); wx.Yield()
+        r = tb.GetRect()
+        res["narrow_toolbar"] = [r.x >= 0, r.x + r.width <= cp.GetClientSize()[0], r.y > 0]
+        shot(frame, "group_narrow.png")
+        frame.SetSize(size0); frame.Layout(); wx.Yield()
         v._ASEPlotView__toolbar.home(); wx.Yield()
         res["g3d_home"] = [v._ASEPlotView__ax3d.elev, v._ASEPlotView__ax3d.azim]
         v._ASEPlotView__g3d.SetValue(False); v._ASEPlotView__on3d(); wx.Yield()
