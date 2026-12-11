@@ -149,6 +149,18 @@ class TestGUIGroup(unittest.TestCase):
             self.assertEqual(r["gplot_to_panel"][0], r["gplot_to_panel"][1])   # plot -> panel in step
             self.assertTrue(r["subj_compare"].endswith(os.path.basename(g)))   # the group run opened earlier
             self.assertTrue(r["subj_compare_shown"])
+            self.assertTrue(r["show_shown"])                                   # fit run and group run: Show offered
+            self.assertEqual(r["show_before"], "Fit run")
+            self.assertEqual(r["show_group"][0], "group")
+            self.assertNotIn("not displayed", r["show_group"][1])              # both loaded: each on its own images
+            self.assertEqual(r["show_group"][2], 3)                            # the group run's regions
+            self.assertEqual(r["show_kept"], "group")                          # the choice stays
+            self.assertEqual(r["show_group_hidden"][0], "group")               # its files removed: still listed
+            self.assertIn("not displayed", r["show_group_hidden"][1])
+            self.assertTrue(r["show_group_hidden"][2])
+            self.assertEqual(r["show_group_select"], [0, True, True])          # no outline, no cursor; details
+            self.assertEqual(r["show_fit"][0], "subject")
+            self.assertNotIn("not displayed", r["show_fit"][1])
             self.assertIn("region not in the group table", r["subj_details"])   # GM is not a group region
             self.assertEqual(r["dlg_group"], {"kind": "group", "presets": ["Group statistics"], "runs_shown": False,
                                               "ok": True})

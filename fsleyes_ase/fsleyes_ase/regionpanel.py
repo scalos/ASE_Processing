@@ -6,6 +6,10 @@ sign, q < 0.05 bold; details: every summary side by side. Fit run: columns nVox,
 ROI fit and voxel median, and the share of the region each quality bit flags (and flags alone).
 Choosing a region outlines it (one reused overlay; Keep pins it), puts the cursor on its voxel nearest its
 centre and, for a fit run, shows the region in the ASE plot. A click in the image selects the region there.
+Show (when both a fit run and a group run are available): which of them the panel lists. Until it is
+chosen the panel follows the selected overlay; once chosen it stays. A source whose images are not the
+ones displayed (a group run's template while a subject is shown, or the reverse) is listed with its
+details, but gets no outline or cursor moves: the two grids are not registered to each other.
 """
 import html
 import logging
@@ -47,6 +51,10 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         ctrlpanel.ControlPanel.__init__(self, parent, overlayList, displayCtx, viewPanel)
         import wx.html as wxhtml
         self.__label = wx.StaticText(self, label="")
+        self.__showLabel = wx.StaticText(self, label="Show")
+        self.__show = wx.Choice(self, choices=["Fit run", "Group run"], size=(120, -1))
+        self.__show.SetToolTip("List the regions of the fit run (this subject's values) or of the group run "
+                               "(the group statistics)")
         self.__filter = wx.SearchCtrl(self, style=wx.TE_PROCESS_ENTER)
         self.__filter.SetDescriptiveText("Filter regions (e.g. caud ant cing)")
         self.__filter.ShowCancelButton(True)
@@ -71,6 +79,10 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         bs.Add(self.__keep, 0, wx.ALL, 2)
         bs.Add(self.__copy, 0, wx.ALL, 2)
         s = wx.BoxSizer(wx.VERTICAL)
+        self.__showSizer = wx.BoxSizer(wx.HORIZONTAL)
+        self.__showSizer.Add(self.__showLabel, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 4)
+        self.__showSizer.Add(self.__show, 0, wx.ALL, 2)
+        s.Add(self.__showSizer, 0)
         s.Add(self.__label, 0, wx.ALL, 3)
         s.Add(self.__filter, 0, wx.EXPAND | wx.ALL, 2)
         s.Add(cs, 0, wx.EXPAND)
@@ -86,6 +98,8 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
 
         self.__sources = {}            # folder -> GroupRun / SubjectRegions
         self.__src = None
+        self.__want = None             # "subject" / "group" chosen in Show; None: follow the selected overlay
+        self.__lastFit = None          # the fit run shown last (kept while a group map is selected)
         self.__rows = []               # rows shown, in list order
         self.__sortKey, self.__sortAsc = None, True
         self.__sel = None              # region index (row of the source's table)
@@ -102,6 +116,7 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         self.__keep.Bind(wx.EVT_BUTTON, self.__onKeep)
         self.__copy.Bind(wx.EVT_BUTTON, self.__onCopy)
         self.__cmpBtn.Bind(wx.EVT_BUTTON, self.__onCompare)
+        self.__show.Bind(wx.EVT_CHOICE, self.__onShow)
 
         self.__name = "ASERegionsPanel_{}".format(id(self))
         displayCtx.addListener("selectedOverlay", self.__name, self.__onSelected)
@@ -139,18 +154,93 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
     def source(self):
         return self.__src
 
-    def __onSelected(self, *a):
+    def candidates(self):
+        """(fit run source, group run source) the panel can show, each None if there is none: the fit run of
+        the selected overlay, else the one shown last, else that of a loaded overlay; the session's group run
+        (the last opened, or chosen with Group run..., as the ASE plot uses), else that of the selected or a
+        loaded overlay."""
+        sel = self.sourceFor(self.displayCtx.getSelectedOverlay())
+        fit = sel if sel is not None and sel.kind == "subject" else None
+        if fit is None and self.__lastFit is not None and self.__inView(self.__lastFit, any_overlay=True):
+            fit = self.__lastFit
+        grp = self.compareGroup()
+        if grp is None and sel is not None and sel.kind == "group":
+            grp = sel
+        if fit is None or grp is None:
+            for o in reversed(list(self.overlayList)):
+                try:
+                    c = self.sourceFor(o)
+                except Exception:                    # noqa: BLE001
+                    continue
+                if c is None:
+                    continue
+                if fit is None and c.kind == "subject":
+                    fit = c
+                if grp is None and c.kind == "group":
+                    grp = c
+        return fit, grp
+
+    def __inView(self, src, any_overlay=False):
+        """Whether src's images are among the loaded overlays: a group run's own files, or a fit run's
+        session (its anatomy and maps share the subject's space). any_overlay: the fit run's own files.
+        Paths compared resolved (/var and /private/var; Dropbox's two folder names)."""
+        if src is None:
+            return False
+        real = os.path.realpath
+        if src.kind == "group":
+            d = real(src.dir)
+            for o in self.overlayList:
+                p = getattr(o, "dataSource", None)
+                g = regions.find_group_dir(p) if p else None
+                if g and real(g) == d:
+                    return True
+            return False
+        root = session.session_root(src.run.manifest_file)
+        root = real(root) if root else None
+        run_dir = real(src.run.dir) + os.sep
+        for o in self.overlayList:
+            p = getattr(o, "dataSource", None)
+            if not p:
+                continue
+            if any_overlay:
+                if real(p).startswith(run_dir):
+                    return True
+            else:
+                r = session.session_root(p)
+                if root and r and real(r) == root:
+                    return True
+        return False
+
+    def __onShow(self, ev):
+        self.__want = "group" if self.__show.GetSelection() == 1 else "subject"
+        self.__onSelected(force=True)
+
+    def __onSelected(self, *a, force=False):
         if self.destroyed:
             return
         try:
-            src = self.sourceFor(self.displayCtx.getSelectedOverlay())
+            fit, grp = self.candidates()
+            sel = self.sourceFor(self.displayCtx.getSelectedOverlay())
         except Exception as e:                       # noqa: BLE001: a broken table must not break FSLeyes
             log.exception("regions")
             self.__label.SetLabel("Cannot read regions: %s" % e)
             return
-        if src is None or src is self.__src:
+        kind = self.__want or (sel.kind if sel is not None else (self.__src.kind if self.__src is not None
+                                                                   else None))
+        src = {"subject": fit, "group": grp}.get(kind) or fit or grp
+        both = fit is not None and grp is not None
+        self.__showSizer.ShowItems(both)
+        if src is not None:
+            self.__show.SetSelection(1 if src.kind == "group" else 0)
+        if src is not None and src.kind == "subject":
+            self.__lastFit = src
+        if src is None or (src is self.__src and not force):
             if self.__src is None:
                 self.__label.SetLabel("Select a map of a fit run or a painted group statistics run.")
+            self.Layout()
+            return
+        if src is self.__src:                        # Show chose the source already shown
+            self.Layout()
             return
         self.__src = src
         self.__sel = None
@@ -162,12 +252,15 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
                 self.__stat.SetSelection(0)
             self.__fillTerms()
             note = "" if src.manifest else "  (not painted: no outline or cursor moves)"
+            if not note and not self.__inView(src):
+                note = "  (not displayed: no outline or cursor moves)"
             self.__label.SetLabel("Group run %s%s" % (src.name, note))
         else:
-            self.__label.SetLabel("Fit run %s" % src.name)
+            note = "" if self.__inView(src) else "  (not displayed: no outline or cursor moves)"
+            self.__label.SetLabel("Fit run %s%s" % (src.name, note))
         self.__stat.Show(src.kind == "group")
         self.__term.Show(src.kind == "group")
-        self.__cmpSizer.ShowItems(src.kind == "subject")
+        self.__cmpSizer.ShowItems(True)                 # the group run: compared with, or shown
         self.__showCompare()
         self.Layout()
         self.__populate()
@@ -322,6 +415,12 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
             painted = src.kind == "subject" or (src.manifest and src.has_regions() and src.painted(i))
             if not painted:
                 return
+            if not self.__inView(src):              # its grid is not the one displayed: no outline, no cursor
+                if move and src.kind == "subject":
+                    ijk, w = src.region_voxels(i)
+                    if len(ijk):
+                        self.__plotRegion(src, i, regions.nearest_to_centre(ijk, w))
+                return
             ijk, w = src.region_voxels(i)
             if len(ijk) == 0:
                 return
@@ -346,6 +445,8 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         src = self.__src
         try:
             if src.kind == "group" and not (src.manifest and src.has_regions()):
+                return
+            if not self.__inView(src):              # the cursor is on another grid
                 return
             aff = src.affine
             if aff is None and src.kind == "group":
@@ -462,13 +563,17 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
 
     def __showCompare(self):
         g = self.compareGroup()
-        self.__cmpLabel.SetLabel("Group results: %s" % g.name if g else "Group results: none chosen")
+        self.__cmpLabel.SetLabel("Group run: %s" % g.name if g else "Group run: none chosen")
 
     def setCompare(self, path):
         """Use this group run for the comparison (and the ASE plot's group mode): one per FSLeyes session."""
         regions.set_compare_group(path)
         self.__showCompare()
         self.Layout()
+        if self.__src is not None and self.__src.kind == "group":
+            self.__onSelected(force=True)            # showing the group run: show the newly chosen one
+        else:
+            self.__onSelected()                       # a group run may now be available: offer Show
         self.__details()
         for v in self.__plots():
             v.setGroupSelection()                   # redraws its group mode on the new run

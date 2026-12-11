@@ -174,6 +174,34 @@ def step4():
         res["subj_compare"] = p._ASERegionsPanel__cmpLabel.GetLabel()
         res["subj_compare_shown"] = p._ASERegionsPanel__cmpBtn.IsShown()
         shot(frame, "subject.png")
+        # Show: a subject's fit run and the group run both loaded: either can be listed, the choice stays while
+        # a subject map is selected; with the group's files removed it is still listed (details) but gets no
+        # outline or cursor move (its grid is not displayed); back to the fit run
+        sh = p._ASERegionsPanel__show
+        lc = p._ASERegionsPanel__list
+        res["show_shown"] = sh.IsShown()
+        res["show_before"] = sh.GetStringSelection()
+        sh.SetSelection(1); p._ASERegionsPanel__onShow(None); wx.Yield()
+        p._ASERegionsPanel__filter.SetValue(""); wx.Yield()
+        res["show_group"] = (p.source.kind, p._ASERegionsPanel__label.GetLabel(), lc.GetItemCount())
+        subj_map = [o for o in overlayList if RUN in str(getattr(o, "dataSource", ""))][0]
+        displayCtx.selectOverlay(subj_map); wx.Yield()
+        res["show_kept"] = p.source.kind                         # selecting a subject map: still the group run
+        from fsleyes_ase import regions as _r
+        for o in [o for o in overlayList if _r.find_group_dir(getattr(o, "dataSource", None) or "")
+                  or displayCtx.getDisplay(o).name.startswith("Region")]:
+            overlayList.remove(o)
+        wx.Yield()
+        p._ASERegionsPanel__src = None; p._ASERegionsPanel__onSelected(); wx.Yield()
+        n_ovl = len(overlayList)
+        loc0 = list(displayCtx.worldLocation)
+        p._ASERegionsPanel__filter.SetValue(""); wx.Yield()
+        res["show_group_hidden"] = (p.source.kind, p._ASERegionsPanel__label.GetLabel(), sh.IsShown())
+        p.select(lc.GetItemData(0), move=True); wx.Yield()
+        res["show_group_select"] = (len(overlayList) - n_ovl, list(displayCtx.worldLocation) == loc0,
+                                    "beta" in p._ASERegionsPanel__html.ToText())
+        sh.SetSelection(0); p._ASERegionsPanel__onShow(None); wx.Yield()
+        res["show_fit"] = (p.source.kind, p._ASERegionsPanel__label.GetLabel())
         # Load preset dialog: group folder -> group presets, no run list; session -> run list only when needed
         from fsleyes_ase.tools import PresetDialog
         from fsleyes_ase import session as _s
