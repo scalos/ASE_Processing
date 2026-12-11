@@ -43,40 +43,43 @@ make_str() {   # a b c -> ["a","b","c"]  (MATLAB string array; empty -> strings(
 scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repoDir="$(cd "$scriptDir/.." && pwd)"
 
-allSubjDir="/autofs/space/guasha_004/users/crbc/yen/ase"
-covTable=""                    # default: <allSubjDir>/cov_table_ase
-outPath=""                     # default: <allSubjDir>/group_stats
+# ---- settings: config/schema.json < study file (--config) < --set and the flags below ----
+# Model defaults (group.select, covariates, categorical, stats, minVox, minN, settingsCheck, paintStats)
+# and paths (paths.covTable, paths.groupStatsDir) come from the settings; flags replace them.
+configFlagKeys="allSubjDir covTable outPath:groupStatsDir minVox minN settingsCheck matDir:matdir matlabBin"
+source "$scriptDir/aseConfigLib.sh"
+ase_config_load "$configFlagKeys" "$@"
+[[ -n $matdir ]] || matdir=$repoDir
+outPath=$groupStatsDir
+selectDefault=("${select[@]+"${select[@]}"}")
 selects=()
-covariates="age"
-categorical=""
-stats="OEF,R2P,vCBV"
+covArr=("${covariates[@]+"${covariates[@]}"}")
+catArr=("${categorical[@]+"${categorical[@]}"}")
+statArr=("${stats[@]+"${stats[@]}"}")
+paintStatsList=$(IFS=,; echo "${paintStats[*]-}")   # empty: <stat>_adjMean and every <stat>_<term>_t and _p
 fitTag=""
-fitsRelDir="session_ase/fits"
-tableName="ase_fit_results_ROI_Stats.csv"
-minVox=0
-minN=5
-settingsCheck="error"
+fitsRelDir="$aseSubjDir/$fitsSubdir"
+tableName="${outPref}_ROI_Stats.csv"
 paint=0
-paintStatsList=""              # default: <stat>_adjMean and <stat>_<cov>_t for every stat/covariate
 paintArgs=()
-matDir=$repoDir
-matlabBin=matlab
-selectDefault="group=ctrl,mdt"
 
 usage() {
 cat <<EOF
 Usage: $0 [options]
 
 Subjects and model:
+Defaults below come from the settings (config/schema.json < study file); flags replace them.
+  --config <file>         Study file (default: \$ASE_CONFIG, else config/study.json)
+  --set key=value         Override a setting (repeatable), e.g. --set group.minN=6
   --allSubjDir <path>     Directory containing the subject folders [$allSubjDir]
   --covTable <file>       Covariate table: header line (may start with #), one row per subject,
-                          first column = subject ID; '#' rows are excluded [<allSubjDir>/cov_table_ase]
+                          first column = subject ID; '#' rows are excluded [$covTable]
   --select <filter>       Row filter, repeatable (all must hold): col=a,b  col!=a  col>x  col>=x
-                          col<x  col<=x   [default if none given: $selectDefault]
-  --selectAll             Use every uncommented row (no default filter)
-  --covariates <a,b>      Covariate columns ("" = none) [$covariates]
+                          col<x  col<=x   [group.select: ${selectDefault[*]-none}]
+  --selectAll             Use every uncommented row (no filter)
+  --covariates <a,b>      Covariate columns ("" = none) [$(IFS=,; echo "${covArr[*]-}")]
   --categorical <a,b>     Numeric columns to treat as categorical (e.g. sex); text columns always are
-  --stats <a,b>           ROI-table columns to analyse [$stats]
+  --stats <a,b>           ROI-table columns to analyse [$(IFS=,; echo "${statArr[*]-}")]
   --minVox <n>            Use an ROI value only if its nVox >= n [$minVox]
   --minN <n>              Minimum subjects for a model (also >= coefficients + 2) [$minN]
 
@@ -87,7 +90,7 @@ Fits:
   --settingsCheck <m>     error | warn | off: fit settings must match across subjects [$settingsCheck]
 
 Output:
-  --outPath <path>        Results go to <outPath>/<timestamp>[_<fitTag>] [<allSubjDir>/group_stats]
+  --outPath <path>        Results go to <outPath>/<timestamp>[_<fitTag>] [$outPath]
 
 Painting (optional; runs paintStats.sh --table on the result):
   --paint                 Paint the group table onto the template(s)
@@ -95,7 +98,7 @@ Painting (optional; runs paintStats.sh --table on the result):
   --templateDir, --templateNames, --background, --LUTs, --omitCodes, --omitNames, --fillValue
                           Passed to paintStats.sh (see paintStats.sh --help)
 
-  --matDir <path>         MATLAB code location [$matDir]
+  --matDir <path>         MATLAB code location [$matdir]
   --matlabBin <path>      [$matlabBin]
   -h, --help
 EOF
@@ -104,26 +107,20 @@ EOF
 selectAll=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		--allSubjDir)    need_arg "$@"; allSubjDir=$2;    shift 2 ;;
-		--covTable)      need_arg "$@"; covTable=$2;      shift 2 ;;
-		--outPath)       need_arg "$@"; outPath=$2;       shift 2 ;;
+		--config|--set|--allSubjDir|--covTable|--outPath|--minVox|--minN|--settingsCheck|--matDir|--matlabBin)
+		                 need_arg "$@"; shift 2 ;;        # settings: read by ase_config_load
 		--select)        need_arg "$@"; selects+=("$2");  shift 2 ;;
 		--selectAll)     selectAll=1;                     shift ;;
-		--covariates)    need_arg "$@"; covariates=$2;    shift 2 ;;
-		--categorical)   need_arg "$@"; categorical=$2;   shift 2 ;;
-		--stats)         need_arg "$@"; stats=$2;         shift 2 ;;
-		--minVox)        need_arg "$@"; minVox=$2;        shift 2 ;;
-		--minN)          need_arg "$@"; minN=$2;          shift 2 ;;
+		--covariates)    need_arg "$@"; covArr=(); [[ -n $2 ]] && IFS=',' read -r -a covArr <<< "$2"; shift 2 ;;
+		--categorical)   need_arg "$@"; catArr=(); [[ -n $2 ]] && IFS=',' read -r -a catArr <<< "$2"; shift 2 ;;
+		--stats)         need_arg "$@"; IFS=',' read -r -a statArr <<< "$2"; shift 2 ;;
 		--fitTag)        need_arg "$@"; fitTag=$2;        shift 2 ;;
 		--fitsRelDir)    need_arg "$@"; fitsRelDir=$2;    shift 2 ;;
 		--tableName)     need_arg "$@"; tableName=$2;     shift 2 ;;
-		--settingsCheck) need_arg "$@"; settingsCheck=$2; shift 2 ;;
 		--paint)         paint=1;                         shift ;;
 		--paintStats)    need_arg "$@"; paintStatsList=$2; shift 2 ;;
 		--templateDir|--templateNames|--background|--LUTs|--omitCodes|--omitNames|--fillValue)
 		                 need_arg "$@"; paintArgs+=("$1" "$2"); shift 2 ;;
-		--matDir)        need_arg "$@"; matDir=$2;        shift 2 ;;
-		--matlabBin)     need_arg "$@"; matlabBin=$2;     shift 2 ;;
 		-h|--help)       usage; exit 0 ;;
 		*)
 			echo "Unknown option: $1" >&2
@@ -136,10 +133,8 @@ done
 # ---- checks ----
 [[ -d $allSubjDir ]] || { echo "Error: allSubjDir not found: $allSubjDir" >&2; exit 1; }
 allSubjDir="$(cd "$allSubjDir" && pwd)"
-[[ -n $covTable ]] || covTable="$allSubjDir/cov_table_ase"
 [[ -e $covTable ]] || { echo "Error: covariate table not found: $covTable" >&2; exit 1; }
 covTable="$(cd "$(dirname "$covTable")" && pwd)/$(basename "$covTable")"
-[[ -n $outPath ]] || outPath="$allSubjDir/group_stats"
 if [[ -n $fitTag && ! $fitTag =~ ^[A-Za-z0-9._-]+$ ]]; then
 	echo "Error: --fitTag may contain only letters, digits, \".\", \"_\" and \"-\" (got: $fitTag)" >&2; exit 1
 fi
@@ -147,15 +142,11 @@ for n in "$minVox" "$minN"; do
 	[[ $n =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "Error: --minVox/--minN must be non-negative numbers (got: $n)" >&2; exit 1; }
 done
 case $settingsCheck in error|warn|off) ;; *) echo "Error: --settingsCheck must be error, warn or off" >&2; exit 1 ;; esac
-if ((${#selects[@]} == 0 && selectAll == 0)); then selects=("$selectDefault"); fi
+if ((${#selects[@]} == 0 && selectAll == 0)); then selects=("${selectDefault[@]+"${selectDefault[@]}"}"); fi
 if ((selectAll)) && ((${#selects[@]} > 0)); then
 	echo "Error: --selectAll cannot be combined with --select" >&2; exit 1
 fi
 
-IFS=',' read -r -a statArr <<< "$stats"
-covArr=(); catArr=()
-[[ -n $covariates ]]  && IFS=',' read -r -a covArr <<< "$covariates"
-[[ -n $categorical ]] && IFS=',' read -r -a catArr <<< "$categorical"
 
 runName=$(date +%Y%m%d_%H%M%S)
 [[ -n $fitTag ]] && runName="${runName}_${fitTag}"
@@ -173,7 +164,7 @@ trap 'exit 130' INT TERM
 
 mfile="$tmpDir/runGroup.m"
 cat > "$mfile" <<EOF
-addpath(genpath('$(mq "$matDir")'));
+addpath(genpath('$(mq "$matdir")'));
 try
     ASE_groupROIStats('$(mq "$allSubjDir")', '$(mq "$covTable")', '$(mq "$outDir")', ...
         'select', $(make_str "${selects[@]}"), 'covariates', $(make_str "${covArr[@]}"), ...
@@ -205,7 +196,7 @@ if ((paint)); then
 	fi
 	echo "Painting: $paintStatsList"
 	bash "$scriptDir/paintStats.sh" --table "$outDir/group_ROI_Stats.csv" --outDir "$outDir" \
-		--targetStats "$paintStatsList" --outName "painted_%STAT%" --matDir "$matDir" --matlabBin "$matlabBin" \
-		"${paintArgs[@]}" || { echo "Painting failed (statistics were written)." >&2; exit 1; }
+		--targetStats "$paintStatsList" --outName "painted_%STAT%" \
+		${configArgs[@]+"${configArgs[@]}"} "${paintArgs[@]}" || { echo "Painting failed (statistics were written)." >&2; exit 1; }
 fi
 echo "Done: $outDir"

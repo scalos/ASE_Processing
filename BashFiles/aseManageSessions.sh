@@ -24,11 +24,11 @@
 # Preprocessing outputs never match.
 # Written for basic bash (no mapfile, no associative arrays, no external dependencies).
 
-allSubjDir="/autofs/space/guasha_004/users/crbc/yen/ase"
+# settings: config/schema.json < study file (--config) < --set and these flags (BashFiles/aseConfig.py)
+configFlagKeys="allSubjDir dataList aseSubjDir"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/aseConfigLib.sh"
+ase_config_load "$configFlagKeys" "$@"
 singleSubjID=""
-dataList="datalist_ase"
-aseSubjDir=session_ase
-fitsSubdir=fits
 tagGlob=""
 sweep=""
 sweepFolder=0
@@ -49,6 +49,9 @@ Usage: $0 [selection] [--delete]
 Without a selection: list every fit run and sweep file per subject (nothing selected).
 Without --delete:     list what the selection would remove, with sizes (dry run).
 
+Settings:
+  --config <file>          Study file (default: \$ASE_CONFIG, else config/study.json)
+  --set key=value          Override a setting (repeatable)
 Subjects:
   --allSubjDir <path>      [$allSubjDir]
   --singleSubjID <id>      One subject only (default: every subject in dataList)
@@ -90,10 +93,9 @@ need_arg() { if [[ $# -lt 2 ]]; then echo "Error: $1 requires an argument" >&2; 
 
 while [[ $# -gt 0 ]]; do
 	case $1 in
-		--allSubjDir)   need_arg "$@"; allSubjDir=$2;   shift 2 ;;
+		--config|--set|--allSubjDir|--dataList|--aseSubjDir)
+		                need_arg "$@"; shift 2 ;;      # settings: read by ase_config_load
 		--singleSubjID) need_arg "$@"; singleSubjID=$2; shift 2 ;;
-		--dataList)     need_arg "$@"; dataList=$2;     shift 2 ;;
-		--aseSubjDir)   need_arg "$@"; aseSubjDir=$2;   shift 2 ;;
 		--fitsSubdir|--fitDir) need_arg "$@"; fitsSubdir=${2##*/}; shift 2 ;;
 		--tag)          need_arg "$@"; tagGlob=$2;      shift 2 ;;
 		--untagged)     untagged=1; shift ;;
@@ -125,7 +127,7 @@ if ((keepRuns == 1)); then
 	fi
 fi
 if [[ -n $sweep && $sweep == *[/]* ]]; then echo "Error: --sweep takes a name or glob, not a path" >&2; exit 1; fi
-if ((legacy == 1)) && grep -q '"anatSource"[[:space:]]*:[[:space:]]*"afni"' "$(dirname "${BASH_SOURCE[0]}")/ase_config.json" 2>/dev/null; then
+if ((legacy == 1)) && [[ $anatSource == afni ]]; then
 	echo "Error: --legacy: the config's anatSource is afni, so these files are in use" >&2; exit 1
 fi
 
@@ -146,7 +148,7 @@ cd "$allSubjDir" || { echo "Error: cannot cd to $allSubjDir" >&2; exit 1; }
 sweepTokens="|"; sweepNames=()
 if [[ -n $sweep ]]; then
 	shopt -s nullglob
-	for d in "$allSubjDir"/sweeps/$sweep; do
+	for d in "$allSubjDir"/$sweepRoot/$sweep; do
 		[[ -e $d/plan.tsv ]] || continue
 		nm=$(basename "$d"); sweepNames+=("$nm")
 		sweepTokens+="sw-$nm-corr|sw-$nm-raw|"
@@ -157,7 +159,7 @@ if [[ -n $sweep ]]; then
 	done
 	shopt -u nullglob
 	if ((${#sweepNames[@]} == 0)); then
-		echo "Error: no sweep plan matches '$sweep' in $allSubjDir/sweeps. The plan lists the sweep's exact tags;" >&2
+		echo "Error: no sweep plan matches '$sweep' in $allSubjDir/$sweepRoot. The plan lists the sweep's exact tags;" >&2
 		echo "       without it, select runs with --tag 'sw-<sweep>-<condition>' (whole tags, no prefixes)." >&2
 		exit 1
 	fi
@@ -205,7 +207,7 @@ for subj in "${subjlist[@]}"; do
 	[[ -d $sb ]] || continue
 	shopt -s nullglob
 	runs=( "$sb/$fitsSubdir"/[0-9]*_[0-9]* )
-	sfiles=( "$sb"/*sw-* "$sb"/sweeps/*/* )
+	sfiles=( "$sb"/*sw-* "$sb"/$sweepRoot/*/* )
 	shopt -u nullglob
 	allRunsN=$((allRunsN + ${#runs[@]}));  allFilesN=$((allFilesN + ${#sfiles[@]}))
 
@@ -229,7 +231,7 @@ for subj in "${subjlist[@]}"; do
 	fsel=()
 	if [[ -n $sweep ]]; then
 		for f in "${sfiles[@]}"; do
-			if [[ $f == "$sb"/sweeps/*/* ]]; then             # a sweep's own folder: selected whole
+			if [[ $f == "$sb"/$sweepRoot/*/* ]]; then             # a sweep's own folder: selected whole
 				d=${f%/*}; is_sweep_name "${d##*/}" && fsel+=("$f")
 			else                                             # older layout: exact names
 				tk=$(file_token "$(basename "$f")")
@@ -275,7 +277,7 @@ for subj in "${subjlist[@]}"; do
 		((doDelete == 1)) && rm -f "$f"
 	done
 	if ((doDelete == 1)); then                        # a sweep's session folder, once empty
-		for d in "$sb"/sweeps/*/ "$sb"/sweeps/; do [[ -d $d ]] && rmdir "$d" 2>/dev/null; done
+		for d in "$sb"/$sweepRoot/*/ "$sb"/$sweepRoot/; do [[ -d $d ]] && rmdir "$d" 2>/dev/null; done
 	fi
 done
 
@@ -283,7 +285,7 @@ done
 folderK=0; folders=()
 if ((sweepFolder == 1)); then
 	shopt -s nullglob
-	for nm in "${sweepNames[@]}"; do folders+=("$allSubjDir/sweeps/$nm"); done
+	for nm in "${sweepNames[@]}"; do folders+=("$allSubjDir/$sweepRoot/$nm"); done
 	shopt -u nullglob
 	for d in "${folders[@]}"; do
 		k=$(sizeK "$d"); folderK=$((folderK + k))

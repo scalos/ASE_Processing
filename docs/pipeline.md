@@ -54,9 +54,9 @@ flowchart TD
 
 **Anatomy.** Since 2026-11-24 the anatomy comes straight from the FreeSurfer recon (`anatSource = fsrecon`): `T1`, `aseg`, `aparc+aseg`, `wmparc` and the brainstem labels, all on FreeSurfer's own grid. The ASE base is registered once to the unifized T1 brain, and the labels are resampled once into ASE space. The old route (`anatSource = afni`) took BOLD-aligned copies from the o2co2 BOLD pipeline's `session_afni_nortc`; it is kept for reproducing old results. Evidence and figures: [anat-route-report.md](anat-route-report.md).
 
-**Settings precedence**, in both shell scripts: script defaults < the config file (`BashFiles/ase_config.json`) < command-line flags.
-- Pipeline keys go in the config's `"pipeline"` section.
-- Fit options go in the `"fit"` section. Override them with `aseFit.sh --fit key=value`.
+**Settings** ([settings.md](settings.md)), in every script: `config/schema.json` (every key and its default) < the study file (`config/study.json`, or `--config`) < `--set key=value` and command-line flags. One loader, `BashFiles/aseConfig.py`, merges and checks them for bash, MATLAB and Python.
+- Fit options are the `"fit"` section. Override them with `aseFit.sh --set fit.<key>=<value>` or `--fit key=value`.
+- Each fit run records the merged settings (`config_full.json`) next to MATLAB's `config_resolved.json`.
 
 ## 2. The acquisition, and how frames are used
 

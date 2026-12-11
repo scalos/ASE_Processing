@@ -1,0 +1,18 @@
+{
+  "_doc": "Yen lab ASE study on the Martinos cluster. Only what differs from config/schema.json. Relative paths in 'paths' are from allSubjDir.",
+  "paths": {
+    "allSubjDir": "/autofs/space/guasha_004/users/crbc/yen/ase",
+    "segLUTs": "GM_WM_long.txt",
+    "templateDir": "/autofs/space/guasha_004/users/crbc/yen/templates",
+    "templateNames": "MDH_aparc_aseg_brainstemSs_al.nii,MDH_wmparc_al.nii",
+    "templateBackground": "MDH_brain_al.nii"
+  },
+  "group": {
+    "select": ["group=ctrl,mdt"]
+  },
+  "slurm": {
+    "account": "yen",
+    "partition": "basic,pubcpu",
+    "matlabRoot": "/usr/pubsw/common/matlab/26.1"
+  }
+}

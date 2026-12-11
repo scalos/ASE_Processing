@@ -9,7 +9,7 @@ function out = compareMaskImErr(calibDir, opts)
 % and the fit run of each run tag (written with normErr = false, as the stage 3 sweep). Nothing
 % is refitted. Per subject and run, on calibrateQuality's tissue masks:
 %   mask     : computeVoxelQuality with the run's quality block and the quality settings of
-%              BashFiles/ase_config.json on top: the mask a production fit makes now
+%              the pipeline's settings on top: the mask a production fit makes now
 %              (opts.quality: further overrides)
 %   imErr30  : excluded unless imErr < imErrMax (An Lab's filter; imErr unnormalized, raw units)
 %   relErr   : imErr / S0, S0 = echo 1's base-frame signal (SNR_e1 x sigma_e1): error per unit
@@ -49,7 +49,7 @@ function out = compareMaskImErr(calibDir, opts)
     calibDir = string(calibDir);  v = opts.verbose;
     if opts.outDir == "", opts.outDir = fullfile(calibDir, "imErrCompare"); end
 
-    cfg = jsondecode(fileread(fullfile(repo, 'BashFiles', 'ase_config.json')));
+    cfg = aseLoadConfig();                         % the pipeline's settings (config/schema.json + study file)
     qCfg = cfg.fit.quality;
     f = fieldnames(opts.quality);
     for j = 1:numel(f), qCfg.(f{j}) = opts.quality.(f{j}); end

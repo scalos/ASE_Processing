@@ -1,0 +1,253 @@
+{
+  "schemaVersion": 1,
+  "doc": "Every setting of the ASE pipeline: section, key, type, default and meaning. Defaults live only here. A study file (config/study.json) gives what differs; command-line flags win over both. Types: string, int, number, bool, list, path (relative = from 'base'), pathlist (comma-separated paths), object.",
+  "sections": {
+    "paths": {
+      "doc": "Where the study's data lives. Belongs in the study file.",
+      "keys": {
+        "allSubjDir": {"type": "path", "required": true, "doc": "Folder holding every subject folder, the data list and the covariate table. Relative paths elsewhere in this section are taken from here."},
+        "dataList": {"type": "string", "default": "datalist_ase", "doc": "Subject list in allSubjDir: column 1 the subject ID, column echo1Col the echo-1 series; '#' lines skipped."},
+        "covTable": {"type": "path", "default": "cov_table_ase", "base": "allSubjDir", "doc": "Covariate table: header line, one row per subject, first column the subject ID; '#' rows excluded. Defines the subjects of group statistics and every grouping."},
+        "segLUTs": {"type": "pathlist", "default": "", "base": "allSubjDir", "doc": "LUT(s) of the segmentations (comma-separated), one per entry of session.segNames."},
+        "templateDir": {"type": "path", "default": "", "doc": "Folder with the template segmentation(s) that ROI values are painted onto."},
+        "templateNames": {"type": "string", "default": "", "doc": "Template segmentation file name(s) in templateDir, comma-separated."},
+        "templateBackground": {"type": "string", "default": "", "doc": "Anatomy the painted maps belong on, in templateDir or a path; recorded for viewers, not used for painting."},
+        "paintLUTs": {"type": "pathlist", "default": "", "base": "allSubjDir", "doc": "Painting LUT(s): regions are placed in this order and a region overlapping an earlier one is dropped whole. Empty: segLUTs."},
+        "groupStatsDir": {"type": "path", "default": "group_stats", "base": "allSubjDir", "doc": "Group statistics runs go to <groupStatsDir>/<timestamp>[_<fitTag>]/."},
+        "sweepRoot": {"type": "string", "default": "sweeps", "doc": "Calibration sweeps: <allSubjDir>/<sweepRoot>/<sweep>/, and each session's <sweepRoot>/<sweep>/."},
+        "logDir": {"type": "string", "default": "", "doc": "Run logs (prepASE_failures_*, fitASE_failures_*), relative to allSubjDir. Empty: allSubjDir itself."}
+      }
+    },
+    "acquisition": {
+      "doc": "How the scanner data are laid out and named.",
+      "keys": {
+        "echo1Col": {"type": "int", "default": 28, "doc": "Data-list column holding the echo-1 series (<n> or ase_<n>)."},
+        "echoSpacing": {"type": "int", "default": 2, "doc": "Echo-k series = echo-1 series + (k-1) x echoSpacing."},
+        "nEchos": {"type": "int", "default": 2, "doc": "Number of echoes."},
+        "rawDataDir": {"type": "string", "default": "raw_data/dcm", "doc": "DICOM folder, subject-relative: one folder per series, named by the zero-padded series number."},
+        "dcmIndexFile": {"type": "string", "default": "dcm.index.dat", "doc": "DICOM index, subject-relative; passed to the comment script."},
+        "scannerCode": {"type": "int", "default": 3, "doc": "Passed to the comment script."},
+        "commentScript": {"type": "string", "default": "Siemens_ase_XA30.sh", "doc": "Script in BashFiles that decodes dTE and z-moments from the DICOM image comments."},
+        "B0": {"type": "number", "default": null, "null": true, "doc": "Field strength (T). null: the actual field from each subject's header (B0_T)."}
+      }
+    },
+    "session": {
+      "doc": "File and folder names inside a subject's session.",
+      "keys": {
+        "aseSubjDir": {"type": "string", "default": "session_ase", "doc": "Per-subject working folder."},
+        "hdrFileName": {"type": "string", "default": "ase_hdr.json", "doc": "Combined header (TEs, dTEs, z-moments)."},
+        "rawNii": {"type": "string", "default": "ase_%SERIES%.nii", "doc": "Converted series; must contain %SERIES%."},
+        "pattern_dicomHdr": {"type": "string", "default": "dcm_hdr_%SERIES%.json", "doc": "dcm2niix sidecar of a series; must contain %SERIES%."},
+        "pattern_dteHdr": {"type": "string", "default": "dcm_hdr_%SERIES%_dtes.txt", "doc": "Decoded image comments of a series; must contain %SERIES%."},
+        "aseProcName": {"type": "string", "default": "ase_e%ECHO%_proc.nii.gz", "doc": "Motion-corrected data per echo; must contain %ECHO% when nEchos > 1."},
+        "motionParamName": {"type": "string", "default": "ase_e%ECHO%_mc.1D", "doc": "Motion parameters per echo."},
+        "motionMatName": {"type": "string", "default": "ase_e1_mc_mat.aff12.1D", "doc": "Per-frame echo-1 transforms (applied or not)."},
+        "motionAnchorMatName": {"type": "string", "default": "ase_e1_mc_anchor_mat.aff12.1D", "doc": "3dvolreg matrices of the anchor frames."},
+        "motionAnchorParName": {"type": "string", "default": "ase_e1_mc_anchor.1D", "doc": "3dvolreg -dfile of the anchor frames."},
+        "motionDecisionName": {"type": "string", "default": "ase_motion_decision.json", "doc": "Motion decision, its inputs and results."},
+        "frameUseName": {"type": "string", "default": "ase_frame_use.1D", "doc": "One 0/1 per frame (1 = use), read by the fit."},
+        "motionReportName": {"type": "string", "default": "motion_report.png", "doc": "Per-subject motion figure (empty: none)."},
+        "motionCohortReportName": {"type": "string", "default": "motion_cohort.png", "doc": "Cohort motion figure in allSubjDir after a multi-subject run (empty: none)."},
+        "motionFullMatName": {"type": "string", "default": "ase_e1_mc_full_mat.aff12.1D", "doc": "Every-frame registration (report only)."},
+        "motionFullParName": {"type": "string", "default": "ase_e1_mc_full.1D", "doc": "Every-frame registration parameters (report only)."},
+        "motionAfterMatName": {"type": "string", "default": "ase_e1_mc_after_mat.aff12.1D", "doc": "Corrected anchor frames registered to the base again (report)."},
+        "motionAfterParName": {"type": "string", "default": "ase_e1_mc_after.1D", "doc": "Parameters of motionAfterMatName."},
+        "motionAfterFullMatName": {"type": "string", "default": "ase_e1_mc_after_full_mat.aff12.1D", "doc": "preproc.motionReportFullReg: every corrected frame (report)."},
+        "motionAfterFullParName": {"type": "string", "default": "ase_e1_mc_after_full.1D", "doc": "Parameters of motionAfterFullMatName."},
+        "motionQCDir": {"type": "string", "default": "motion_qc", "doc": "Folder of the motion QC images (preproc.motionQC)."},
+        "baseName": {"type": "string", "default": "ase_base.nii.gz", "doc": "Motion and registration reference (a raw echo-1 spin echo or frame)."},
+        "baseAlName": {"type": "string", "default": "ase_base_al.nii.gz", "doc": "ase_base registered onto the anatomy grid."},
+        "tformName": {"type": "string", "default": "ase_base_al_mat.aff12.1D", "doc": "ASE -> anatomy transform."},
+        "tformApplyName": {"type": "string", "default": "ase_base_al_inv_mat.aff12.1D", "doc": "Anatomy -> ASE transform."},
+        "fsSubjDir": {"type": "string", "default": "fsrecon", "doc": "FreeSurfer subject folder (anatSource fsrecon): subject-relative, or absolute with %SUBJ% for the subject ID."},
+        "fsVolumes": {"type": "string", "default": "T1.mgz=anat_fs_T1.nii.gz,aseg.mgz=anat_fs_aseg.nii.gz,aparc+aseg.mgz=anat_fs_aparc_aseg.nii.gz,wmparc.mgz=anat_fs_wmparc.nii.gz,brainstemSsLabels.v13.FSvoxelSpace.mgz=anat_fs_bstem.nii.gz,brainmask.mgz=anat_fs_brainmask.nii.gz", "doc": "<file in fsSubjDir/mri>=<name in the session>, comma-separated. Must include T1.mgz and aseg.mgz."},
+        "xventName": {"type": "string", "default": "anat_fs_xvent_mask.nii.gz", "doc": "Tissue mask built from aparc+aseg minus preproc.xventExcludeLabels (fsrecon)."},
+        "regBaseName": {"type": "string", "default": "auto", "doc": "Registration target. auto: anat_fs_brain.nii.gz (fsrecon) or anat_fs_brain_al.nii.gz (afni)."},
+        "segNames": {"type": "string", "default": "auto", "doc": "Segmentations moved to ASE space for the ROI table, comma-separated; empty: no ROI stats. auto: the names for anatSource."},
+        "segSuffix": {"type": "string", "default": "_ase", "doc": "Suffix of a segmentation or mask moved to ASE space."},
+        "qualityMaskNames": {"type": "string", "default": "auto", "doc": "Tissue-fraction masks resampled to the ASE grid; empty: none. auto: xventName (fsrecon) or anat_fs_xvent_mask_al.nii.gz (afni)."},
+        "brainMaskName": {"type": "string", "default": "ase_brain_mask.nii.gz", "doc": "Whole-brain mask on the ASE grid (empty: not made)."},
+        "transferSrcDir": {"type": "string", "default": "session_afni_nortc", "doc": "anatSource afni only: folder the anatomy is copied from."},
+        "transferNames": {"type": "string", "default": "anat_fs_brain_al.nii.gz,anat_fs_brain_al_mask.nii.gz,anat_fs_xvent_mask_al.nii.gz,anat_fs_bstem_al.nii.gz", "doc": "anatSource afni only: volumes copied from transferSrcDir."},
+        "tissuePosteriorName": {"type": "string", "default": "", "doc": "anatSource afni only: SynthSeg posteriors in transferSrcDir; empty: off."},
+        "tissueFracName": {"type": "string", "default": "anat_fs_tissueFrac_al.nii.gz", "doc": "anatSource afni only: tissue fraction built from the posteriors."},
+        "fitsSubdir": {"type": "string", "default": "fits", "doc": "Fit runs: <session>/<fitsSubdir>/<timestamp>[_<tag>]/."},
+        "outPref": {"type": "string", "default": "ase_fit_results", "doc": "File prefix of a fit run's outputs."}
+      }
+    },
+    "preproc": {
+      "doc": "Preprocessing choices (asePreProcess.sh).",
+      "keys": {
+        "volregOpts": {"type": "string", "default": "-Fourier -twopass -twodup", "doc": "3dvolreg options."},
+        "motionMode": {"type": "string", "default": "anchors", "enum": ["anchors", "echo1"], "doc": "anchors: register the short-dTE anchor frames and interpolate; echo1: register every frame."},
+        "motionApplyInterp": {"type": "string", "default": "wsinc5", "doc": "3dAllineate -final when applying the transforms."},
+        "motionAnchorMaxDTE": {"type": "number", "default": 8, "doc": "Anchor frames: sweep frames with dTE <= this (ms)."},
+        "motionThreshLow": {"type": "number", "default": 0, "doc": "Largest displacement from the base frame (voxels) below which nothing is corrected."},
+        "motionJumpRule": {"type": "string", "default": "displacement", "enum": ["displacement", "parameters"], "doc": "Jump between consecutive anchors: displacement (motionJumpThresh) or parameters (motionJumpTransMM, motionJumpRotRad)."},
+        "motionJumpThresh": {"type": "number", "default": 0.5, "doc": "Displacement between consecutive anchors above this (voxels): in motion."},
+        "motionJumpTransMM": {"type": "number", "default": 2, "doc": "parameters rule: largest change of a translation (mm)."},
+        "motionJumpRotRad": {"type": "number", "default": 0.04, "doc": "parameters rule: largest change of a rotation (rad)."},
+        "motionJumpAction": {"type": "string", "default": "correct", "enum": ["exclude", "correct"], "doc": "In-motion frames: exclude or correct."},
+        "motionThreshHigh": {"type": "number", "default": 3, "doc": "Displacement from the base frame above this (voxels): high motion."},
+        "motionHighAction": {"type": "string", "default": "correct", "enum": ["exclude", "correct"], "doc": "High-motion frames: exclude or correct."},
+        "motionRepDropFrac": {"type": "number", "default": 0.5, "doc": "A repetition with more than this fraction excluded is dropped whole."},
+        "motionReportFullReg": {"type": "bool", "default": false, "doc": "Also register every frame (about 2 min) to show it in the motion report."},
+        "motionQC": {"type": "bool", "default": false, "doc": "Write images for checking the motion correction in a viewer (session.motionQCDir)."},
+        "baseSpinEcho": {"type": "string", "default": "middle", "doc": "The spin echo that becomes the base: of repetition 1, 2, ... or middle."},
+        "baseFrame": {"type": "string", "default": "", "doc": "Any echo-1 frame (0-based) as the base instead; takes precedence when set."},
+        "anatSource": {"type": "string", "default": "fsrecon", "enum": ["fsrecon", "afni"], "doc": "Where the anatomy comes from: fsrecon (FreeSurfer recon) or afni (legacy BOLD-aligned volumes)."},
+        "xventExcludeLabels": {"type": "string", "default": "1,4,5,6,14,15,24,29,30,31,40,43,44,45,61,62,63,72,98,118,119,120,121,122,123,124,125,127,129,130,131,132,133,134,135,140,142,143,144,145,146,147,148,149,151,152,153,154,165,167,168,193,197,213,215,221,224,257,258,259,260,261,262,263,264,265,266,701,883,901,902,903,904,906,907,908,909,911,914,915,916,917,920,931,970,974,975", "doc": "Every non-tissue label of FreeSurferColorLUT (groups in docs/settings.md)."},
+        "registerDof": {"type": "int", "default": 12, "enum": [6, 9, 12], "doc": "ASE -> anatomy registration: 12 (affine), 9 (+ scale) or 6 (rigid)."},
+        "allineateOpts": {"type": "string", "default": "-twopass -cost lpa+ -autoweight -fineblur 1 -cmass", "doc": "3dAllineate options (no -warp: use registerDof)."},
+        "posteriorNonTissueVols": {"type": "string", "default": "0,3,4,11,12,16,21,22", "doc": "anatSource afni only: 0-based non-tissue sub-bricks of the SynthSeg posteriors."},
+        "posteriorNVols": {"type": "int", "default": 33, "doc": "anatSource afni only: expected sub-bricks of the posteriors."},
+        "brainMaskSource": {"type": "string", "default": "auto", "doc": "Source of the brain mask. auto: the brainmask.mgz entry of fsVolumes (fsrecon) or anat_fs_brain_al_mask.nii.gz (afni)."},
+        "brainMaskThresh": {"type": "number", "default": 0.5, "doc": "Brain fraction of an ASE voxel needed to count as brain."}
+      }
+    },
+    "matlab": {
+      "doc": "How MATLAB is run.",
+      "keys": {
+        "matlabBin": {"type": "string", "default": "matlab", "doc": "MATLAB executable."},
+        "matdir": {"type": "string", "default": "", "doc": "MATLAB code location (empty: this repository)."},
+        "matlabCompiled": {"type": "string", "default": "", "doc": "Folder of a compiled build (aseCompile.sh): no MATLAB license used."},
+        "matlabRuntime": {"type": "string", "default": "", "doc": "MATLAB (or Runtime) root of the compiled build's version."}
+      }
+    },
+    "group": {
+      "doc": "Group statistics and painting (aseGroupStats.sh, paintStats.sh).",
+      "keys": {
+        "select": {"type": "list", "default": [], "doc": "Covariate-table row filters, all must hold: col=a,b  col!=a  col>x  col>=x  col<x  col<=x. Empty: every uncommented row."},
+        "covariates": {"type": "list", "default": ["age"], "doc": "Covariate-table columns used as covariates."},
+        "categorical": {"type": "list", "default": [], "doc": "Numeric covariate columns treated as categorical (text columns always are)."},
+        "stats": {"type": "list", "default": ["OEF", "R2P", "vCBV"], "doc": "ROI-table columns to model."},
+        "minVox": {"type": "number", "default": 0, "doc": "Use a subject's ROI value only if its nVox >= this."},
+        "minN": {"type": "int", "default": 5, "doc": "Fewest subjects for a model (and >= coefficients + 2)."},
+        "settingsCheck": {"type": "string", "default": "error", "enum": ["error", "warn", "off"], "doc": "When the chosen runs' fit settings differ: error, warn or off."},
+        "paintStats": {"type": "list", "default": [], "doc": "Group-table columns to paint. Empty: every <stat>_adjMean and <stat>_<term>_t."},
+        "paintFillValue": {"type": "string", "default": "NaN", "doc": "Value outside painted regions and for regions without a value."}
+      }
+    },
+    "fit": {
+      "doc": "Fit options (runASEFromConfig.m -> ASE_fitting.m).",
+      "keys": {
+        "tauRange": {"type": "list", "default": [], "doc": "Restrict tau to [min max] ms; [] = all."},
+        "tCrit_buffer": {"type": "list", "default": [3, 12], "doc": "ms below / above t_crit excluded; a scalar means symmetric."},
+        "tauRegimeEdges": {"type": "list", "default": [], "doc": "[L U] regime edges set directly (comparisons); [] = from t_crit."},
+        "tauUsePts": {"type": "list", "default": [], "doc": "98 x nEchos 0/1 mask of frames to use; [] = all."},
+        "averageReps": {"type": "bool", "default": false, "doc": "Average the repetitions before fitting."},
+        "dBCorr": {"type": "bool", "default": true, "doc": "Through-slice z-shim correction (settings in quality.zshim_*)."},
+        "zshimZeroFrameInFit": {"type": "bool", "default": false, "doc": "Include the z-shim block's zero-moment frame in the regime fits."},
+        "physBd_R2": {"type": "list", "default": [0, "Inf"], "doc": "Plausible range; maps are clipped to it."},
+        "physBd_R2P": {"type": "list", "default": [0, "Inf"], "doc": "Plausible range; maps are clipped to it."},
+        "physBd_vCBV": {"type": "list", "default": [0, 1], "doc": "Plausible range; maps are clipped to it."},
+        "physBd_OEF": {"type": "list", "default": [0, 1], "doc": "Plausible range; maps are clipped to it."},
+        "physBdClipVal": {"type": "number", "default": null, "null": true, "doc": "null: clip to the bound; a number: set out-of-range values to it."},
+        "normErr": {"type": "bool", "default": true, "doc": "Normalize the error map by the mean signal."},
+        "nEchosUsed": {"type": "int", "default": null, "null": true, "doc": "Fit only the first k echoes; null = all."},
+        "minOverlapFrac": {"type": "number", "default": 0.25, "doc": "Fraction of an ASE voxel inside a region for it to count as a member."},
+        "warnSegIssues": {"type": "bool", "default": true, "doc": "Warn about segmentation issues."},
+        "Hct": {"type": "number", "default": 0.42, "doc": "Large-vessel hematocrit."},
+        "Hct_correction": {"type": "number", "default": 0.85, "doc": "Small / large-vessel hematocrit ratio."},
+        "dChi_0": {"type": "number", "default": 1.8e-07, "doc": "Susceptibility difference between fully oxygenated and deoxygenated blood (SI, per unit Hct)."},
+        "StO2_max": {"type": "number", "default": 0.6, "doc": "Sets t_crit only (regime split)."},
+        "writeOpts": {"type": "list", "default": ["maps", "coeffs", "stats"], "doc": "What to write: maps, coeffs, stats."},
+        "overwriteOpts": {"type": "list", "default": ["maps", "coeffs", "stats"], "doc": "What may be overwritten."},
+        "writeRawMaps": {"type": "bool", "default": false, "doc": "Also write unclipped _raw maps."},
+        "compressOutputs": {"type": "bool", "default": true, "doc": "Write the run's images as .nii.gz."},
+        "saveSorted": {"type": "bool", "default": true, "doc": "Write _aseSorted (the data as fitted) and _roiMembership.csv.gz."},
+        "sortedEncoding": {"type": "string", "default": "int16", "enum": ["int16", "single"], "doc": "int16 (scaled, inside the brain mask) or single."},
+        "roiVoxelMedians": {"type": "bool", "default": true, "doc": "The ROI table also gets the medians of the voxel maps."},
+        "verbose": {"type": "bool", "default": true, "doc": "Progress messages."},
+        "quality": {"type": "object", "doc": "Voxel quality mask (Aux_Mat_Functions/qualityDefaults.m). Overrides merge key by key.", "keys": {
+          "enabled": {"type": "bool", "default": true, "doc": "Build the voxel quality mask and apply it to ROI stats."},
+          "repNoise": {"type": "bool", "default": false, "doc": "Write sigma / SNR maps."},
+          "zshimEstimate": {"type": "bool", "default": false, "doc": "Write Gz maps without correcting."},
+          "fitExtensions": {"type": "bool", "default": false, "doc": "Write vCBV_quad, SEs, z, kZ and per-echo R2'."},
+          "zshim_GzRange": {"type": "list", "default": [-150, 150], "doc": "Gz search grid (uT/m)."},
+          "zshim_GzStep": {"type": "number", "default": 1, "doc": "Gz grid step (uT/m)."},
+          "zshim_minMoments": {"type": "int", "default": 4, "doc": "Fewest usable z-shim frames to fit Gz."},
+          "zshim_Fmin": {"type": "number", "default": 0.5, "doc": "Heavily attenuated threshold (bit 8)."},
+          "zshim_jointGz": {"type": "bool", "default": false, "doc": "One Gz fitted to both echoes."},
+          "zshim_weightF2": {"type": "bool", "default": true, "doc": "Weight corrected frames by F^2."},
+          "zshim_Fcut": {"type": "number", "default": 0.1, "doc": "Frames with F below this are dropped."},
+          "noiseWeighting": {"type": "bool", "default": false, "doc": "Weight ROI membership by echo-1 SNR^2."},
+          "minVoxKept": {"type": "number", "default": 5, "doc": "Regions with fewer kept effective voxels get NaN."},
+          "useBounds": {"type": "bool", "default": true, "doc": "Bit 0: implausible raw values."},
+          "useQuadSign": {"type": "bool", "default": true, "doc": "Bit 1: short-regime curvature significantly >= 0."},
+          "quadSign_kZmin": {"type": "number", "default": 2, "doc": "Bit 1 threshold on k/SE(k)."},
+          "useVcbvZ": {"type": "bool", "default": true, "doc": "Bit 2: vCBV z-score."},
+          "vcbvZ_max": {"type": "number", "default": 10.75, "doc": "Bit 2 threshold."},
+          "useSNR": {"type": "bool", "default": true, "doc": "Bit 3: low SNR."},
+          "snr_min": {"type": "number", "default": 10, "doc": "Bit 3 threshold."},
+          "useCSF": {"type": "bool", "default": true, "doc": "Bit 4: non-tissue fraction."},
+          "csf_max": {"type": "number", "default": 0.2, "doc": "Bit 4 threshold."},
+          "useVein": {"type": "bool", "default": true, "doc": "Bit 5: high vCBV."},
+          "vein_mode": {"type": "string", "default": "relative", "enum": ["relative", "absolute"], "doc": "relative or absolute."},
+          "vein_relK": {"type": "number", "default": 4.53, "doc": "Bit 5, relative: multiple of the median tissue vCBV."},
+          "vein_refTissueMin": {"type": "number", "default": 0.9, "doc": "Bit 5, relative: tissue fraction of the reference voxels."},
+          "vein_vCBVmax": {"type": "number", "default": 0.15, "doc": "Bit 5, absolute: vCBV threshold."},
+          "useZshimEdge": {"type": "bool", "default": true, "doc": "Bit 6: Gz at the grid edge."},
+          "useZshimEcho": {"type": "bool", "default": true, "doc": "Bit 7: echoes' Gz disagree."},
+          "zshimEcho_maxDiff": {"type": "number", "default": 9.05, "doc": "Bit 7 threshold (uT/m)."},
+          "useZshimFrac": {"type": "bool", "default": true, "doc": "Bit 8: fraction of heavily attenuated frames."},
+          "zshimFrac_max": {"type": "number", "default": 0.3, "doc": "Bit 8 threshold."},
+          "useR2PEcho": {"type": "bool", "default": false, "doc": "Bit 9: per-echo R2' F-test."},
+          "r2pEcho_pMax": {"type": "number", "default": 0.01, "doc": "Bit 9 threshold."},
+          "useImErrS0": {"type": "bool", "default": false, "doc": "Bit 10: imErr / S0."},
+          "imErrS0_max": {"type": "number", "default": 0.061, "doc": "Bit 10 threshold."}
+        }}
+      }
+    },
+    "slurm": {
+      "doc": "Cluster submission (aseSubmit.sh).",
+      "keys": {
+        "account": {"type": "string", "default": "", "doc": "SLURM account (required to submit)."},
+        "partition": {"type": "string", "default": "basic", "doc": "Partition(s), comma-separated."},
+        "runRoot": {"type": "string", "default": "slurm", "doc": "Submitted runs: <allSubjDir>/<runRoot>/."},
+        "mailType": {"type": "string", "default": "END", "enum": ["END", "FAIL", "ALL", "NONE"], "doc": "END, FAIL, ALL or NONE."},
+        "compiled": {"type": "string", "default": "auto", "enum": ["auto", "no"], "doc": "auto: use a compiled MATLAB build; no: licensed MATLAB."},
+        "matlabRoot": {"type": "string", "default": "", "doc": "MATLAB root on the cluster (for compiling and the runtime)."},
+        "binRoot": {"type": "string", "default": "slurm/bin", "doc": "Compiled builds, relative to allSubjDir."},
+        "maxConcurrent": {"type": "int", "default": 0, "doc": "Most tasks at once with compiled builds (0: no limit)."},
+        "maxMatlabJobs": {"type": "int", "default": 5, "doc": "Most tasks at once with licensed MATLAB."},
+        "matlabLicense": {"type": "string", "default": "matlab:1", "doc": "License request of a licensed-MATLAB job."},
+        "prep": {"type": "object", "doc": "Preprocessing tasks.", "keys": {
+          "cpus": {"type": "int", "default": 4, "doc": "Cores."},
+          "mem": {"type": "string", "default": "8G", "doc": "Memory."},
+          "time": {"type": "string", "default": "0-01:00:00", "doc": "Time limit."}
+        }},
+        "fit": {"type": "object", "doc": "Fit tasks.", "keys": {
+          "cpus": {"type": "int", "default": 1, "doc": "Cores."},
+          "mem": {"type": "string", "default": "8G", "doc": "Memory."},
+          "time": {"type": "string", "default": "0-01:00:00", "doc": "Time limit."}
+        }},
+        "sweep": {"type": "object", "doc": "Sweep tasks.", "keys": {
+          "cpus": {"type": "int", "default": 1, "doc": "Cores."},
+          "mem": {"type": "string", "default": "8G", "doc": "Memory."},
+          "time": {"type": "string", "default": "0-03:00:00", "doc": "Time limit."}
+        }},
+        "sweepFinish": {"type": "object", "doc": "A sweep's final (collect) job.", "keys": {
+          "cpus": {"type": "int", "default": 2, "doc": "Cores."},
+          "mem": {"type": "string", "default": "16G", "doc": "Memory."},
+          "time": {"type": "string", "default": "0-02:00:00", "doc": "Time limit."}
+        }},
+        "sweepSets": {"type": "object", "doc": "A motion sweep's image-set jobs.", "keys": {
+          "cpus": {"type": "int", "default": 2, "doc": "Cores."},
+          "mem": {"type": "string", "default": "8G", "doc": "Memory."},
+          "time": {"type": "string", "default": "0-01:00:00", "doc": "Time limit."}
+        }},
+        "finish": {"type": "object", "doc": "A run's final job.", "keys": {
+          "cpus": {"type": "int", "default": 1, "doc": "Cores."},
+          "mem": {"type": "string", "default": "4G", "doc": "Memory."},
+          "time": {"type": "string", "default": "0-00:30:00", "doc": "Time limit."}
+        }},
+        "compile": {"type": "object", "doc": "The compile job.", "keys": {
+          "cpus": {"type": "int", "default": 2, "doc": "Cores."},
+          "mem": {"type": "string", "default": "8G", "doc": "Memory."},
+          "time": {"type": "string", "default": "0-00:30:00", "doc": "Time limit."}
+        }}
+      }
+    }
+  }
+}

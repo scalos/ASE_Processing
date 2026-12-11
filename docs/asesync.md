@@ -193,10 +193,10 @@ aselocal path                                    # the copy's subjects folder, f
 aselocal status | refresh | reset | clean
 ```
 
-- **Downloads live in the mirror.** `setup` pulls the test subject's whole tree except `session_ase/fits` (the session, raw DICOMs, `session_afni_nortc` and `fsrecon` through their links into `o2co2_ase`), plus `datalist_ase`, `GM_WM_long.txt` and `cov_table_ase`. The mirror stays the one local store of cluster data.
+- **Downloads live in the mirror.** `setup` pulls the test subject's whole tree except `session_ase/fits` (the session, raw DICOMs, `session_afni_nortc` and `fsrecon` through their links into `o2co2_ase`), plus the files of the subjects folder the settings name (`paths.dataList`, `paths.covTable`, `paths.segLUTs`). The mirror stays the one local store of cluster data.
 - **Checked against the cluster before every run.** `run` lists the subject on the cluster and re-downloads what changed (and any placeholder). If the cluster can't be reached it says so and uses the mirror as it is; it refuses if a needed file was never downloaded. `--offline` skips the check.
 - **The working copy** (`local_work_root`, default `~/ase_local`; `ASE_LOCAL` overrides) has the cluster's layout and is rebuilt from the mirror for each run with APFS clones: as fast as links and no extra disk space, but a write changes only the clone, never the mirror. So each run starts clean and the previous run's outputs are discarded; nothing there is kept. Its `datalist_ase` lists only the test subjects.
-- **Pipeline settings:** scripts get `--config <root>/ase_config.local.json`, which is `BashFiles/ase_config.json` with the cluster root replaced by the working copy's root (`allSubjDir`, `segLUTs`). Pass your own `--config` to override.
+- **Pipeline settings:** scripts get `--config <root>/ase_config.local.json`: the merged settings (`config/schema.json` and the study file) with the cluster root replaced by the working copy's root (`allSubjDir`, `segLUTs`, templates). Pass your own `--config` to override.
 - **Safety:** the working copy must be outside the mirror and outside any git repo, and `aselocal` only deletes a folder it made (marked by its `.aselocal` file). It is outside Dropbox by default, so sync can't interfere with runs.
 - **Settings** (asesync config, see Settings): `local_work_root`, `local_subjects`, `local_skip`.
 - **Example sweeps** `calibration/sweeps/example*-local.json` are the local smoke tests of the sweep machinery.

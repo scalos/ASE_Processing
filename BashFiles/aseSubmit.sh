@@ -38,8 +38,9 @@
 # --wait, a few minutes; --noWait: submit only the compile job, and run the command again after).
 #
 # Options (defaults from the config's "slurm" section, then these):
-#   --config <file>       config (default: BashFiles/ase_config.json of the snapshot); copied into the run
-#   --allSubjDir <path>   subjects folder (default: the config's pipeline allSubjDir)
+#   --config <file>       study file (default: $ASE_CONFIG, else config/study.json); merged with
+#                         config/schema.json into the run's config.json, which every job reads
+#   --allSubjDir <path>   subjects folder (default: the config's paths.allSubjDir)
 #   --subjects <a,b,...>  these subjects (default: every subject of the data list; not for sweeps)
 #   --retry <file>        the subjects not listed as completed (+subject) in this run log (not for sweeps)
 #   --spec <file>         sweep: the sweep spec (calibration/sweeps/<name>.json)
@@ -77,7 +78,8 @@ usage() { awk 'NR > 1 && !/^#/ {exit} NR > 1 {sub(/^# ?/, ""); print}' "$0"; }  
 list_file() { if [[ -e $1/units.txt ]]; then echo "$1/units.txt"; else echo "$1/subjects.txt"; fi; }
 die() { echo "Error: $*" >&2; exit 1; }
 
-# cfg <file> <dotted.key> [default]: a value of the JSON config (python3: present on MLSC and macOS)
+# cfg <file> <dotted.key>: a value of the merged settings (every key has a value there; python3: present on
+# MLSC and macOS)
 cfg() {
 	python3 - "$1" "$2" "${3-}" <<-'PY'
 	import json, sys
@@ -169,7 +171,8 @@ run_finished() {
 # resolve_run [<run folder or name>]: the run folder (default: the latest), echoed
 resolve_run() {
 	local run=${1:-} root
-	root=$(cfg "$repoDir/BashFiles/ase_config.json" pipeline.allSubjDir)/$(cfg "$repoDir/BashFiles/ase_config.json" slurm.runRoot slurm)
+	root=$(python3 "$repoDir/BashFiles/aseConfig.py" get paths.allSubjDir)/$(python3 "$repoDir/BashFiles/aseConfig.py" get slurm.runRoot) \
+		|| die "cannot read the settings"
 	if [[ -z $run ]]; then
 		run=$(ls -1d "$root"/*_prep "$root"/*_fit "$root"/*_sweep 2>/dev/null | sort | tail -n 1)
 		[[ -n $run ]] || die "no run folder in $root"
@@ -366,44 +369,45 @@ run_submit() {
 	local commit branch dirty
 	commit=$(git -C "$repoDir" rev-parse --short HEAD)
 	branch=$(git -C "$repoDir" rev-parse --abbrev-ref HEAD)
-	dirty=$(git -C "$repoDir" status --porcelain --untracked-files=no -- BashFiles CoreMatFiles Aux_Mat_Functions)
+	dirty=$(git -C "$repoDir" status --porcelain --untracked-files=no -- BashFiles CoreMatFiles Aux_Mat_Functions config)
 	local mtree                                   # the build's version: the MATLAB code and the compile recipe
 	mtree=$( { git -C "$repoDir" rev-parse HEAD:CoreMatFiles; git -C "$repoDir" rev-parse HEAD:Aux_Mat_Functions
 	           git -C "$repoDir" rev-parse HEAD:BashFiles/aseCompile.sh; } | git hash-object --stdin | cut -c1-12)
 
-	# ---- settings: config "slurm" section < options ----
-	local cfgSrc=${config:-$repoDir/BashFiles/ase_config.json}
-	[[ -e $cfgSrc ]] || die "config not found: $cfgSrc"
-	[[ -n $allSubjDir ]] || allSubjDir=$(cfg "$cfgSrc" pipeline.allSubjDir)
+	# ---- settings: the merged config (schema < study file), its "slurm" section < options ----
+	local cfgSrc
+	cfgSrc=$(mktemp) || die "mktemp failed"
+	cfgTmp=$cfgSrc; trap 'rm -f "${cfgTmp:-}"' EXIT   # global: the trap runs after this function returns
+	python3 "$repoDir/BashFiles/aseConfig.py" resolve --out "$cfgSrc" ${config:+--config "$config"} \
+		|| { rm -f "$cfgSrc"; die "cannot read the settings${config:+ ($config)}"; }
+	[[ -n $allSubjDir ]] || allSubjDir=$(cfg "$cfgSrc" paths.allSubjDir)
 	[[ -d $allSubjDir ]] || die "allSubjDir not found: $allSubjDir"
 	allSubjDir=$(cd "$allSubjDir" && pwd)
 	local account partition runRoot license dataList
 	account=$(cfg "$cfgSrc" slurm.account);       [[ -n $account ]] || die "no slurm.account in $cfgSrc"
-	partition=${partitionArg:-$(cfg "$cfgSrc" slurm.partition basic)}
+	partition=${partitionArg:-$(cfg "$cfgSrc" slurm.partition)}
 	[[ $partition =~ ^[A-Za-z0-9_.-]+(,[A-Za-z0-9_.-]+)*$ ]] || die "--partition: one or more partition names, comma-separated (got '$partition')"
-	runRoot=$(cfg "$cfgSrc" slurm.runRoot slurm)
-	license=$(cfg "$cfgSrc" slurm.matlabLicense matlab:1)
-	dataList=$(cfg "$cfgSrc" pipeline.dataList datalist_ase)
-	local dTime=0-01:00:00 dMem=8G
-	[[ $kind == sweep ]] && dTime=0-03:00:00 && dMem=12G
-	[[ -n $cpus ]] || cpus=$(cfg "$cfgSrc" slurm.$kind.cpus 2)
-	[[ -n $mem ]]  || mem=$(cfg "$cfgSrc" slurm.$kind.mem $dMem)
-	[[ -n $time ]] || time=$(cfg "$cfgSrc" slurm.$kind.time $dTime)
-	[[ -n $compiled ]] || compiled=$(cfg "$cfgSrc" slurm.compiled auto)
+	runRoot=$(cfg "$cfgSrc" slurm.runRoot)
+	license=$(cfg "$cfgSrc" slurm.matlabLicense)
+	dataList=$(cfg "$cfgSrc" paths.dataList)
+	[[ -n $cpus ]] || cpus=$(cfg "$cfgSrc" slurm.$kind.cpus)
+	[[ -n $mem ]]  || mem=$(cfg "$cfgSrc" slurm.$kind.mem)
+	[[ -n $time ]] || time=$(cfg "$cfgSrc" slurm.$kind.time)
+	[[ -n $compiled ]] || compiled=$(cfg "$cfgSrc" slurm.compiled)
 	case $compiled in auto|no) ;; *) die "--compiled must be auto or no (got $compiled)" ;; esac
 	if [[ -z $maxc ]]; then
-		if [[ $compiled == auto ]]; then maxc=$(cfg "$cfgSrc" slurm.maxConcurrent 0); else maxc=$(cfg "$cfgSrc" slurm.maxMatlabJobs 5); fi
+		if [[ $compiled == auto ]]; then maxc=$(cfg "$cfgSrc" slurm.maxConcurrent); else maxc=$(cfg "$cfgSrc" slurm.maxMatlabJobs); fi
 	fi
 	local matlabRoot binRoot ccpus cmem ctime
-	matlabRoot=$(cfg "$cfgSrc" slurm.matlabRoot /usr/pubsw/common/matlab/current)
-	binRoot=$(cfg "$cfgSrc" slurm.binRoot slurm/bin)
-	ccpus=$(cfg "$cfgSrc" slurm.compile.cpus 2); cmem=$(cfg "$cfgSrc" slurm.compile.mem 8G); ctime=$(cfg "$cfgSrc" slurm.compile.time 0-00:30:00)
-	[[ -n $mail ]] || mail=$(cfg "$cfgSrc" slurm.mailType END)
+	matlabRoot=$(cfg "$cfgSrc" slurm.matlabRoot)
+	binRoot=$(cfg "$cfgSrc" slurm.binRoot)
+	ccpus=$(cfg "$cfgSrc" slurm.compile.cpus); cmem=$(cfg "$cfgSrc" slurm.compile.mem); ctime=$(cfg "$cfgSrc" slurm.compile.time)
+	[[ -n $mail ]] || mail=$(cfg "$cfgSrc" slurm.mailType)
 	local fcpus fmem ftime
-	fcpus=$(cfg "$cfgSrc" slurm.finish.cpus 1); fmem=$(cfg "$cfgSrc" slurm.finish.mem 4G); ftime=$(cfg "$cfgSrc" slurm.finish.time 0-00:30:00)
+	fcpus=$(cfg "$cfgSrc" slurm.finish.cpus); fmem=$(cfg "$cfgSrc" slurm.finish.mem); ftime=$(cfg "$cfgSrc" slurm.finish.time)
 	if [[ $kind == sweep ]]; then                   # its final job collects the metrics (6 conditions x 23 subjects: 8 min)
-		fcpus=$(cfg "$cfgSrc" slurm.sweepFinish.cpus 2); fmem=$(cfg "$cfgSrc" slurm.sweepFinish.mem 16G)
-		ftime=$(cfg "$cfgSrc" slurm.sweepFinish.time 0-02:00:00)
+		fcpus=$(cfg "$cfgSrc" slurm.sweepFinish.cpus); fmem=$(cfg "$cfgSrc" slurm.sweepFinish.mem)
+		ftime=$(cfg "$cfgSrc" slurm.sweepFinish.time)
 	fi
 	[[ $cpus =~ ^[1-9][0-9]*$ ]] || die "--cpus must be a positive integer"
 	[[ $maxc =~ ^[0-9]+$ ]] || die "--maxConcurrent must be a whole number (0: no limit)"
@@ -436,12 +440,12 @@ run_submit() {
 	run=$allSubjDir/$runRoot/${stamp}_$kind
 	mkdir -p "$run/code" "$run/logs" "$run/status" || die "cannot create $run"
 	[[ $kind == sweep ]] || printf '%s\n' "${list[@]}" > "$run/subjects.txt"
-	local parts=(BashFiles CoreMatFiles Aux_Mat_Functions)
+	local parts=(BashFiles CoreMatFiles Aux_Mat_Functions config)
 	[[ -n $(git -C "$repoDir" ls-tree HEAD calibration) ]] && parts+=(calibration)   # sweeps: %REPO%/calibration/luts
 	git -C "$repoDir" archive HEAD "${parts[@]}" | tar -x -C "$run/code" || die "git archive failed"
 	echo "$mtree" > "$run/code/MATLAB_TREE"
 	echo "commit $commit" > "$run/code/COMMIT"                # the code version provenance records name
-	cp "$cfgSrc" "$run/config.json"
+	mv "$cfgSrc" "$run/config.json"; cfgSrc="$run/config.json"; cfgTmp=""
 	{
 		echo "commit $commit"
 		echo "branch $branch"
@@ -599,8 +603,8 @@ bash \"$run/code/BashFiles/$script\" --config \"$run/config.json\" --allSubjDir 
 
 	local scpus smem stime
 	if ((nSets > 0)); then                            # a motion sweep's image-sets stage, before the units
-		scpus=$(cfg "$cfgSrc" slurm.sweepSets.cpus 2); smem=$(cfg "$cfgSrc" slurm.sweepSets.mem 8G)
-		stime=$(cfg "$cfgSrc" slurm.sweepSets.time 0-01:00:00)
+		scpus=$(cfg "$cfgSrc" slurm.sweepSets.cpus); smem=$(cfg "$cfgSrc" slurm.sweepSets.mem)
+		stime=$(cfg "$cfgSrc" slurm.sweepSets.time)
 		local setsArray="#SBATCH --array=1-$nSets"; ((maxc > 0)) && setsArray+="%$maxc"
 		cat > "$run/sets.sbatch" <<-EOF
 		#!/bin/bash
