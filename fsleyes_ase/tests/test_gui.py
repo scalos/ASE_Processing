@@ -62,6 +62,14 @@ class TestGUI(unittest.TestCase):
             self.assertTrue(r["readout"].startswith("Signal"))
             self.assertEqual(r["zoom_kept"], [5.0, 25.0])                    # zoom kept on a cursor move
             self.assertNotEqual(r["zoom_home"], [5.0, 25.0])                 # Home: autoscale again
+            self.assertTrue(r["v3d_shown"])                                    # 3D offered in Voxel mode
+            self.assertEqual(r["v3d_axes"], ["3d"])
+            self.assertEqual((r["v3d_panels"], r["v3d_curves"]), (1, 4))       # picking and CSV keep working
+            self.assertEqual(r["v3d_kept"], [15, 20])                          # rotation kept as the cursor moves
+            self.assertEqual(r["v3d_stack"], ["3d"])                           # Stack: still the one run in 3D
+            self.assertEqual(r["v3d_off"], ["rectilinear"])
+            self.assertEqual(r["roi3d"][0], ["3d"])
+            self.assertIn("ROI", r["roi3d"][1][0])
             self.assertEqual(r["roi_regions"], ["GM (50%)", "WM (25%)"])
             self.assertIn("ROI GM", r["after_region"])
             self.assertIn("Volume 4 of 10", r["info_text"])

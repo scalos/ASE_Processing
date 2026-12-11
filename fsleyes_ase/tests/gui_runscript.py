@@ -41,6 +41,24 @@ def step2(v):
         displayCtx.worldLocation.xyz = ovl.voxToWorldMat.dot([2, 2, 1, 1])[:3]; wx.Yield()
         v._ASEPlotView__redraw(); res["zoom_kept"] = list(v._ASEPlotView__axes[0].get_xlim())
         v._ASEPlotView__onView(None); res["zoom_home"] = list(v._ASEPlotView__axes[0].get_xlim())
+        # 3D in Voxel mode: the fit's surfaces; a rotation kept as the cursor moves; Stack: still one run
+        g3 = v._ASEPlotView__g3d
+        res["v3d_shown"] = g3.IsShown()
+        g3.SetValue(True); v._ASEPlotView__on3d(); wx.Yield()
+        a3 = v._ASEPlotView__ax3d
+        res["v3d_axes"] = [getattr(a, "name", None) for a in v._ASEPlotView__fig.axes]
+        res["v3d_panels"] = len(v._ASEPlotView__panels)
+        res["v3d_curves"] = len(v._ASEPlotView__panels[0].curves) if v._ASEPlotView__panels else None
+        a3.view_init(elev=15, azim=20)
+        displayCtx.worldLocation.xyz = ovl.voxToWorldMat.dot([2, 2, 1, 1])[:3]; wx.Yield()
+        v._ASEPlotView__redraw(); wx.Yield()
+        res["v3d_kept"] = [v._ASEPlotView__ax3d.elev, v._ASEPlotView__ax3d.azim]
+        v._ASEPlotView__cbStack.SetValue(True); v._ASEPlotView__redraw(); wx.Yield()
+        res["v3d_stack"] = [getattr(a, "name", None) for a in v._ASEPlotView__fig.axes]
+        v._ASEPlotView__cbStack.SetValue(False)
+        shot(v, "voxel_3d.png")
+        g3.SetValue(False); v._ASEPlotView__on3d(); wx.Yield()
+        res["v3d_off"] = [getattr(a, "name", None) for a in v._ASEPlotView__fig.axes]
         displayCtx.worldLocation.xyz = ovl.voxToWorldMat.dot([3, 2, 1, 1])[:3]; wx.Yield()
         m = v._ASEPlotView__mode; m.SetSelection(1)
         evt = wx.CommandEvent(wx.wxEVT_CHOICE, m.GetId()); evt.SetEventObject(m); m.GetEventHandler().ProcessEvent(evt)
@@ -61,6 +79,11 @@ def step3(v):
         res["roi_status"] = v._ASEPlotView__status.GetLabel()
         res["roi_readout"] = v._ASEPlotView__readout.GetLabel()
         shot(v, "roi.png")
+        v._ASEPlotView__g3d.SetValue(True); v._ASEPlotView__on3d(); wx.Yield()       # ROI mode in 3D
+        res["roi3d"] = ([getattr(a, "name", None) for a in v._ASEPlotView__fig.axes],
+                        [a.get_title() for a in v._ASEPlotView__fig.axes])
+        shot(v, "roi_3d.png")
+        v._ASEPlotView__g3d.SetValue(False); v._ASEPlotView__on3d(); wx.Yield()
         v._ASEPlotView__onShowRegion(None); res["after_region"] = [o.name for o in overlayList]
         opts = displayCtx.getOpts(displayCtx.getSelectedOverlay()); opts.volume = 4
         wx.Yield()

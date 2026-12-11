@@ -128,7 +128,7 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gRegion = None       # group mode: region (raw name)
         self.__subject = None       # group mode: the highlighted subject
         self.__gPanel = None
-        self.__ax3d = None          # group mode, 3D: the axes drawn last (its view angle is kept)
+        self.__ax3d = None          # 3D: the axes drawn last (its view angle is kept)
         self.__angle = None         # (elev, azim, roll) of the 3D view; None: matplotlib's default
         self.__wantOther = None     # 3D: the second axis column chosen
         self.__name = "ASEPlotView_{}".format(id(self))
@@ -157,8 +157,8 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gAdj.SetToolTip("Categorical term: values adjusted to the mean of the model's continuous terms "
                                "(age); off: raw values")
         self.__g3d = wx.CheckBox(bar, label="3D")
-        self.__g3d.SetToolTip("The model as a surface over the term's column and a second model column; drag to "
-                              "rotate")
+        self.__g3d.SetToolTip("Voxel / ROI: the fit as surfaces over tau and TE (two echoes or more). Group: the "
+                              "model as a surface over the term's column and a second model column. Drag to rotate")
         self.__gOther = wx.Choice(bar, choices=[], size=(90, -1))
         self.__gOther.SetToolTip("3D: the second horizontal axis (another column of the model)")
         self.__gRun = wx.Button(bar, label="Group run...")
@@ -370,6 +370,7 @@ class ASEPlotView(viewpanel.ViewPanel):
             self.__drawGroup()
             return
         sources = self.__currentSources()
+        self.__keepAngle()
         self.__fig.clear()
         self.__panels, self.__axes, self.__sources = [], [], []
         msgs, readouts = [], []
@@ -397,20 +398,36 @@ class ASEPlotView(viewpanel.ViewPanel):
                         self.__startLoad(s.run)
                     continue
             drawable.append(s)
+        use3d = False
+        if self.__g3d.GetValue() and drawable:
+            s0 = next((d for d in drawable if self.__primary is not None and d.key == self.__primary.key),
+                      drawable[0])                 # the selected file's run
+            if s0.kind == "fit" and plotting.can_draw_3d(s0.run):
+                use3d = True
+                if len(drawable) > 1:
+                    msgs.append("3D shows one run: %s (Stack is for 2D)." % s0.label)
+                drawable = [s0]
+            else:
+                msgs.append("3D needs a fit run with two echoes or more: 2D shown.")
         n = max(len(drawable), 1)
         ax0 = None
         for i, s in enumerate(drawable):
-            ax = self.__fig.add_subplot(n, 1, i + 1, sharex=ax0)
-            ax0 = ax0 or ax
+            if use3d:
+                ax = self.__new3d()
+            else:
+                ax = self.__fig.add_subplot(n, 1, i + 1, sharex=ax0)
+                ax0 = ax0 or ax
             try:
-                p, ro = self.__drawSource(ax, s, roiMode, i == 0, keepRegions, msgs)
+                p, ro = self.__drawSource(ax, s, roiMode, i == 0, keepRegions, msgs, threeD=use3d)
             except Exception as e:                 # noqa: BLE001: one bad file must not break the view
                 log.exception("plot failed")
-                ax.text(0.5, 0.5, "cannot plot: %s" % e, transform=ax.transAxes, ha="center")
+                (ax.text2D if use3d else ax.text)(0.5, 0.5, "cannot plot: %s" % e, transform=ax.transAxes,
+                                                  ha="center")
                 p, ro = None, ""
             if p is not None:
                 self.__panels.append(p)
-                self.__axes.append(ax)
+                if not use3d:                      # 3D: rotation, not the zoom kept across redraws
+                    self.__axes.append(ax)
                 self.__sources.append(s)
             if ro:
                 readouts.append(("%s\n" % s.label if len(drawable) > 1 else "") + ro)
@@ -421,14 +438,34 @@ class ASEPlotView(viewpanel.ViewPanel):
                 ax.set_xlim(xl)
                 ax.set_ylim(yl)
         self.__toolbar.update()                    # new axes: the toolbar's view history starts again
-        try:
-            self.__fig.tight_layout()               # fits the legend outside the axes (matplotlib >= 3.x)
-        except Exception:                          # noqa: BLE001 (tight_layout can fail on tiny panels)
-            pass
+        if not use3d:
+            try:
+                self.__fig.tight_layout()           # fits the legend outside the axes (matplotlib >= 3.x)
+            except Exception:                      # noqa: BLE001 (tight_layout can fail on tiny panels)
+                pass
         self.__canvas.draw_idle()
         self.centrePanel.Layout()
 
-    def __drawSource(self, ax, s, roiMode, first, keepRegions, msgs):
+    def __keepAngle(self):
+        """Before a redraw: remember the 3D axes' rotation, to apply it to the next 3D axes."""
+        if self.__ax3d is not None:
+            a = self.__ax3d
+            self.__angle = (a.elev, a.azim, getattr(a, "roll", 0))
+            self.__ax3d = None
+
+    def __new3d(self):
+        """A 3D axes, placed by hand (tight_layout does not handle 3D), at the kept rotation if any."""
+        ax = self.__fig.add_axes([0.0, 0.0, 0.7 if self.__cbLeg.GetValue() else 1.0, 0.94], projection="3d")
+        if self.__angle is not None:
+            e, az, r = self.__angle
+            try:
+                ax.view_init(elev=e, azim=az, roll=r)
+            except TypeError:                      # matplotlib < 3.6: no roll
+                ax.view_init(elev=e, azim=az)
+        self.__ax3d = ax
+        return ax
+
+    def __drawSource(self, ax, s, roiMode, first, keepRegions, msgs, threeD=False):
         opts = plotting.PlotOptions(self.__cbEx.GetValue(), self.__cbFit.GetValue(), self.__cbT.GetValue(),
                                     self.__cbLeg.GetValue())
         vox, ovl = self.__voxel(s)
@@ -474,8 +511,8 @@ class ASEPlotView(viewpanel.ViewPanel):
         empty = "No valid points"
         if not roiMode and run.mask_file and not np.any(np.isfinite(sig)):
             empty = "No data saved at this voxel:\noutside the brain mask (%s)" % os.path.basename(run.mask_file)
-        p = plotting.draw_fit_panel(ax, run, sig, BL, BS, ro, current=cur, opts=opts, title=title, roi=roiMode,
-                                    empty_text=empty)
+        draw = plotting.draw_fit_panel_3d if threeD else plotting.draw_fit_panel
+        p = draw(ax, run, sig, BL, BS, ro, current=cur, opts=opts, title=title, roi=roiMode, empty_text=empty)
         sigtxt = ""
         if cur is not None and 0 <= cur < len(sig):
             sigtxt = "Signal %.1f (frame %d)\n" % (sig[cur], cur) if np.isfinite(sig[cur]) else ""
@@ -606,6 +643,8 @@ class ASEPlotView(viewpanel.ViewPanel):
 
     # ------------------------------------------------------------ group mode
     def __onMode(self):
+        self.__angle = None                        # another kind of plot: the standard 3D view
+        self.__ax3d = None
         self.__showControls()
         self.__redraw()
 
@@ -616,7 +655,7 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gStat.Show(group)
         self.__gTerm.Show(group)
         self.__gRun.Show(group)
-        self.__g3d.Show(group)
+        self.__g3d.Show(True)
         self.__gOther.Show(group and self.__g3d.GetValue())
         self.__gAdj.Show(group and self.__adjApplies())
         if not group:
@@ -734,10 +773,7 @@ class ASEPlotView(viewpanel.ViewPanel):
                 p.followPlot(g.dir, self.__gRegion, self.__wantStat, self.__wantTerm)
 
     def __drawGroup(self):
-        if self.__ax3d is not None:                # keep the user's rotation through redraws
-            a = self.__ax3d
-            self.__angle = (a.elev, a.azim, getattr(a, "roll", 0))
-            self.__ax3d = None
+        self.__keepAngle()                         # keep the user's rotation through redraws
         self.__fig.clear()
         self.__panels, self.__axes, self.__sources = [], [], []
         self.__gPanel = None
@@ -796,16 +832,8 @@ class ASEPlotView(viewpanel.ViewPanel):
             if others:
                 self.__gOther.SetSelection(others.index(self.__wantOther) if self.__wantOther in others else 0)
             if self.__g3d.GetValue() and pts is not None and others:
-                self.__fig.delaxes(ax)             # placed by hand: tight_layout does not handle 3D axes
-                ax = self.__fig.add_axes([0.0, 0.0, 0.7 if self.__cbLeg.GetValue() else 1.0, 0.94],
-                                         projection="3d")
-                if self.__angle is not None:
-                    e, az, r = self.__angle
-                    try:
-                        ax.view_init(elev=e, azim=az, roll=r)
-                    except TypeError:                  # matplotlib < 3.6: no roll
-                        ax.view_init(elev=e, azim=az)
-                self.__ax3d = ax
+                self.__fig.delaxes(ax)
+                ax = self.__new3d()
                 self.__gPanel = groupplot.draw3d(ax, pts, g.nice[i], st, tm, self.__gOther.GetStringSelection(),
                                                  terms, g.covariates(), row, highlight=self.__subject,
                                                  legend=self.__cbLeg.GetValue(), adjust=self.__gAdj.GetValue())

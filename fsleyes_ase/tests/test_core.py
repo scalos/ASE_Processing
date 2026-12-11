@@ -362,6 +362,54 @@ class TestPlotting(unittest.TestCase):
         self.assertIn("outside\nthe mask", [t.get_text() for t in ax.texts])
         plt.close(fig)
 
+    def test_draw_3d(self):
+        """3D: the surfaces are the fit (the noiseless frames lie on them, the echo lines equal the 2D curves),
+        the gap at tau = 0 is vCBV, picking and the current frame work; one echo: no 3D."""
+        import matplotlib.pyplot as plt
+        self.assertTrue(plotting.can_draw_3d(self.fr))
+        ijk = (1, 1, 1)
+        BL, BS = self.fr.coeffs(ijk)
+        sig = self.fr.signal(ijk)
+        fig = plt.figure()
+        ax = fig.add_subplot(projection="3d")
+        p = plotting.draw_fit_panel_3d(ax, self.fr, sig, BL, BS, self.fr.readout(ijk), current=3, title="v")
+        fig2, ax2 = plt.subplots()
+        p2 = plotting.draw_fit_panel(ax2, self.fr, sig, BL, BS, self.fr.readout(ijk))
+        self.assertEqual(sorted(n for n, _, _ in p.curves), sorted(n for n, _, _ in p2.curves))
+        for n, t3, y3 in p.curves:                            # the 2D plot's model functions, on the 3D grid
+            e = int(n.split("echo ")[1].rstrip(")"))
+            yL, yS = fitrun.fit_curves(BL, BS, self.fr.nEchos, self.fr.TEs[self.fr.echo == e][0] / 1000.0)
+            np.testing.assert_allclose((yL if n.startswith("long") else yS)(t3), y3, atol=1e-6)
+        stems = [l for l in ax.lines if l.get_color() == "#999999"]
+        used = [pt for pt in p.points if pt["group"] != "excluded" and np.isfinite(pt["y"])]
+        self.assertEqual(len(stems), len(used))
+        want = {}                                             # each stem: from the frame's regime surface to it
+        for pt in used:
+            i = pt["frame"]
+            yL, yS = fitrun.fit_curves(BL, BS, self.fr.nEchos, self.fr.TEs[i] / 1000.0)
+            want[(round(pt["x"], 6), round(float(self.fr.TEs[i]), 6))] = (
+                float((yL if pt["group"] == "long" else yS)(pt["x"])), pt["y"])
+        for l in stems:
+            xs, ys, zs = l.get_data_3d()
+            fz, yz = want[(round(float(xs[0]), 6), round(float(ys[0]), 6))]
+            self.assertAlmostEqual(zs[0], fz, places=5)
+            self.assertAlmostEqual(zs[1], yz, places=5)
+        labels = [h.get_label() for h in ax.get_legend().legend_handles]
+        self.assertTrue(any(l.startswith("vCBV") and "(%.1f %%)" % (VCBV * 100) in l for l in labels), labels)
+        self.assertTrue(any(l.startswith("frame 3") for l in labels))
+        art = [a for a, fr in p.pickers.items() if 8 in fr][0]
+        self.assertEqual(plotting.frame_of_pick(p, art, [list(p.pickers[art]).index(8)]), 8)
+        self.assertEqual(ax.get_ylabel(), "TE [ms]")
+        fr1 = fitrun.FitRun(self.fr.manifest_file)            # one echo: 3D not offered
+        fr1.nEchos = 1
+        self.assertFalse(plotting.can_draw_3d(fr1))
+        fig3 = plt.figure()                                   # no points: a message, no error
+        ax3 = fig3.add_subplot(projection="3d")
+        p3 = plotting.draw_fit_panel_3d(ax3, self.fr, np.full(10, np.nan), None, None, {}, empty_text="none")
+        self.assertEqual(p3.curves, [])
+        for f in (fig, fig2, fig3):
+            plt.close(f)
+
     def test_series(self):
         import matplotlib.pyplot as plt
         fig, ax = plt.subplots()
