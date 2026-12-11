@@ -30,7 +30,8 @@ function setupOnce(tc)
             'echos', {{struct('echo', 1, 'EchoTime_ms', 60, 'nFrames', 10, 'MaxDTE_ms', 4, 'StepDTE_ms', 1, ...
             'dTE_ms', dte, 'ZMoment', zeros(1,10), 'SliceThickness_mm', 4.8)}});
         writeText(fullfile(sd, 'ase_hdr.json'), jsonencode(hdr));
-        niftiwrite(single(ones(2,2,2)), fullfile(sd, 'ase_brain_mask.nii'), 'Compressed', true);
+        mkdir(fullfile(sd, 'preproc'));                               % the settings' brainMaskName
+        niftiwrite(single(ones(2,2,2)), fullfile(sd, 'preproc', 'ase_brain_mask.nii'), 'Compressed', true);
         img = fullfile(sd, 'ase_e1.nii');
         niftiwrite(single(100 * ones(2,2,2,10)), img);
         for k = 1:3

@@ -308,7 +308,7 @@ def cmd_migrate(a):
                 print("    left: %s (%s exists)" % (old, new))
             for d in drops:
                 print("    drop: %s" % d)
-        if a.apply:
+        if a.apply and (moves or drops):              # conflicts alone: nothing to do (no new record)
             apply(s, cfg, moves, conflicts, drops)
         tot = [tot[0] + 1, tot[1] + len(moves), tot[2] + len(conflicts), tot[3] + len(drops)]
     print("%s %d session(s): %d file(s) moved, %d left in place, %d QC volume(s) dropped%s"

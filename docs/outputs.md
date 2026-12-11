@@ -2,36 +2,54 @@
 
 ## Preprocessing (`<subject>/session_ase/`)
 
-| file | from stage | content |
+### Session layout (since 2026-12-11)
+
+Every session file name is a setting (`session.*` in `config/schema.json`, marked `"file"`), and the default names include their folder, so the layout below is the settings' and can be changed there. `lib/aseConfig.py` lists the folders (`session_dirs`) and names (`session_files`); preprocessing creates the folders. The session manifest records the layout it was written with (`layout`: folders and names).
+
+| folder | content |
+|---|---|
+| top level | `ase_hdr.json`, `manifest.json` |
+| `raw/` | converted series (`ase_<series>.nii.gz`, gzipped since 2026-12-11) and the DICOM header files |
+| `preproc/` | the base, the motion-corrected echoes, motion parameters, transforms, frame use, the motion decision, the brain mask, the ASE → anatomy matrices and their settings stamps |
+| `anat/` | the anatomy grid: FreeSurfer volumes, registration target, tissue mask, `ase_base_al` (the ASE base on the anatomy grid) |
+| `anat_ase/` (`session.aseGridDir`) | segmentations and masks moved to the ASE grid (`*_ase.nii.gz`; also `anat_fs_wmgmbs_ase` from `Scripts/makeRegionSeg.m`) |
+| `motion_qc/` (`session.motionQCDir`) | the motion report, its report-only registrations and the QC images |
+| `fits/`, `sweeps/` | fit runs and calibration sweeps, as before |
+
+Each folder has its own `provenance/` for the records of its files. The legacy `anatSource=afni` names (`anat_fs_*_al*`, `transferNames`) stay at the top level.
+
+**Older sessions** (flat): `python3 lib/aseLayout.py migrate <allSubjDir | session> [--apply] [--dropQCVolumes]`. Without `--apply` it lists what it would do. With it, each file the settings name moves from its old name (the name without its folder) to its new one, `.nii` series are gzipped (checked by decompressing), settings stamps follow their files, and the names and MD5s inside the stamps, the header and the motion decision are updated so the pipeline sees nothing changed. Provenance records move with their files; records and fit-run manifests that name a moved file follow it. It never overwrites: a file whose new name exists stays and is reported. Fit runs stay as they are (flat inside). The session manifest records each migration (`layout.migrations`: old → new names, gzipped, dropped, left). `--dropQCVolumes` removes the 4D motion QC images when `preproc.motionQCVolumes` is false. It refuses to write into a local mirror: run it on the cluster. Tested 2026-12-11 on bch046 (aselocal): provenance states unchanged; a rerun of preprocessing redid only the new motion QC summaries; a fit gave identical maps.
+
+| file (default name) | from stage | content |
 |---|---|---|
-| `ase_<series>.nii`, `dcm_hdr_<series>.json` | 1 | converted echo series (98 frames) and dcm2niix sidecar |
-| `dcm_hdr_<series>_dtes.txt` | 2 | per frame: DICOM file, frame index, acquisition time (ms since midnight), dTE / z-moment / rep / echo |
+| `raw/ase_<series>.nii.gz`, `raw/dcm_hdr_<series>.json` | 1 | converted echo series (98 frames) and dcm2niix sidecar |
+| `raw/dcm_hdr_<series>_dtes.txt` | 2 | per frame: DICOM file, frame index, acquisition time (ms since midnight), dTE / z-moment / rep / echo |
 | `ase_hdr.json` | 3 | combined header: actual field `B0_T` (from the imaging frequency) and nominal `MagneticFieldStrength`, `ImagingFrequency`; per echo: TE, dTEs, z-moments, `SliceThickness_mm` |
-| `anat_fs_T1`, `anat_fs_aseg`, `anat_fs_aparc_aseg`, `anat_fs_wmparc`, `anat_fs_bstem`, `anat_fs_brainmask` (`.nii.gz`) | 4 | FreeSurfer volumes converted with `mri_convert` (FreeSurfer's 256³ 1 mm grid, not resampled); list in `fsVolumes` |
-| `anat_fs_brain.nii.gz` | 4 | registration target: T1 × step(aseg), 3dUnifize |
-| `anat_fs_xvent_mask.nii.gz` | 4 | tissue mask: aparc+aseg > 0 minus the ventricles, CSF and choroid plexus (`xventExcludeLabels`) |
-| `ase_base.nii.gz`, `ase_base_settings.txt` | 5 | raw echo-1 frame `baseFrame` (default 0, the first spin echo) or the spin echo of repetition `baseSpinEcho`: registration and motion reference (made before motion correction); and the frame it was made from (a change rebuilds it) |
-| `ase_base_al.nii.gz`, `ase_base_al_mat.aff12.1D`, `ase_base_al_inv_mat.aff12.1D` | 5 | ASE → anatomy registration (`ase_base_al` = the ASE base on the anatomy grid) |
-| `ase_base_al_mat_settings.txt` | 5 | the settings the matrix was made with (`anatSource`, target, `registerDof`, `allineateOpts`); a mismatch on a later run re-registers |
-| `ase_brain_mask.nii.gz`, `ase_brain_mask_settings.txt` | 6 | whole-brain mask on the ASE grid (byte, 1 = brain): `brainmask.mgz` (`fsrecon`) or `anat_fs_brain_al_mask` (`afni`), brain fraction > `brainMaskThresh`, enclosed holes filled; and the settings it was made with |
-| `ase_e<k>_proc.nii.gz`, `ase_e<k>_mc.1D` | 7 | motion-corrected echoes (the raw frames when the decision is no correction) and per-frame motion parameters (echo 1's, copied for every echo; `anchors`: interpolated, one row per frame: frame, roll, pitch, yaw, dS, dL, dP) |
-| `ase_e1_mc_mat.aff12.1D` | 7 | per-frame echo-1 transforms (`anchors`: interpolated, written whether applied or not) |
-| `ase_e1_mc_anchor_mat.aff12.1D`, `ase_e1_mc_anchor.1D` | 7 | `anchors`: 3dvolreg matrices and parameters of the anchor frames |
-| `ase_frame_use.1D` | 7 | `anchors`: one 0/1 per frame (1 = use); in-motion, high-motion and dropped-repetition frames are 0 |
-| `motion_report.png` | 7 | `anchors`: motion figure (displacement from the base and jumps against the thresholds, with the displacement left after correction in green; per frame, its flag (in motion / high) and action (not corrected / corrected / excluded); parameters, displacement map, decision) |
-| `ase_e1_mc_full_mat.aff12.1D`, `ase_e1_mc_full.1D` | 7 | `motionReportFullReg=true` only: every echo-1 frame registered, for the report's comparison |
-| `ase_e1_mc_after_mat.aff12.1D`, `ase_e1_mc_after.1D` | 7 | `correct` decisions, for the report: the corrected anchor frames registered to the base again |
-| `ase_e1_mc_after_full_mat.aff12.1D`, `ase_e1_mc_after_full.1D` | 7 | `correct` and `motionReportFullReg=true`: every corrected echo-1 frame registered to the base |
-| `motion_qc/` | 7 | `motionQC=true`: echo 1 raw (`_raw`) and corrected (`_mc`; identical to raw when not corrected): `anchors_*` (the anchor frames, 4D), `anchors_std_*` (their standard deviation), and with two or more repetitions `repdiff_*` (each sweep frame of repetition r minus the same frame of repetition 1: same dTE, so only motion and noise remain) and `repdiff_rms_*`. Motion shows as bright rims at tissue edges. Viewing: docs/motion-correction-plan.md |
-| `ase_motion_decision.json` | 7 | `anchors`: the decision (`none` / `correct`), the metric and worst frame, the displacement and jump at each anchor (voxels; also the largest translation (mm) and rotation (rad) change since the previous anchor, and the anchors with a jump under the chosen `jumpRule`), the flagged and excluded frames, the brain mask used, the settings, and the recorded inputs (`sigA`, `sigB`) that decide reruns |
-| `anat_fs_aparc_aseg_ase.nii.gz`, `anat_fs_wmparc_ase.nii.gz`, `anat_fs_bstem_ase.nii.gz` | 8 | segmentations in ASE space (on the 1 mm anatomical grid; ROI membership is sub-sampled from these) |
-| `anat_fs_xvent_mask_ase.nii.gz` | 9 | tissue fraction on the ASE grid, used for the (CSF) criterion (bit 4) |
+| `anat/anat_fs_T1`, `anat_fs_aseg`, `anat_fs_aparc_aseg`, `anat_fs_wmparc`, `anat_fs_bstem`, `anat_fs_brainmask` (`.nii.gz`) | 4 | FreeSurfer volumes converted with `mri_convert` (FreeSurfer's 256³ 1 mm grid, not resampled); list in `fsVolumes` |
+| `anat/anat_fs_brain.nii.gz` | 4 | registration target: T1 × step(aseg), 3dUnifize |
+| `anat/anat_fs_xvent_mask.nii.gz` | 4 | tissue mask: aparc+aseg > 0 minus the ventricles, CSF and choroid plexus (`xventExcludeLabels`) |
+| `preproc/ase_base.nii.gz`, `preproc/ase_base_settings.txt` | 5 | raw echo-1 frame `baseFrame` (default 0, the first spin echo) or the spin echo of repetition `baseSpinEcho`: registration and motion reference (made before motion correction); and the frame it was made from (a change rebuilds it) |
+| `anat/ase_base_al.nii.gz`, `preproc/ase_base_al_mat.aff12.1D`, `preproc/ase_base_al_inv_mat.aff12.1D` | 5 | ASE → anatomy registration (`ase_base_al` = the ASE base on the anatomy grid) |
+| `preproc/ase_base_al_mat_settings.txt` | 5 | the settings the matrix was made with (`anatSource`, target, `registerDof`, `allineateOpts`); a mismatch on a later run re-registers |
+| `preproc/ase_brain_mask.nii.gz`, `preproc/ase_brain_mask_settings.txt` | 6 | whole-brain mask on the ASE grid (byte, 1 = brain): `brainmask.mgz` (`fsrecon`) or `anat_fs_brain_al_mask` (`afni`), brain fraction > `brainMaskThresh`, enclosed holes filled; and the settings it was made with |
+| `preproc/ase_e<k>_proc.nii.gz`, `preproc/ase_e<k>_mc.1D` | 7 | motion-corrected echoes (the raw frames when the decision is no correction) and per-frame motion parameters (echo 1's, copied for every echo; `anchors`: interpolated, one row per frame: frame, roll, pitch, yaw, dS, dL, dP) |
+| `preproc/ase_e1_mc_mat.aff12.1D` | 7 | per-frame echo-1 transforms (`anchors`: interpolated, written whether applied or not) |
+| `preproc/ase_e1_mc_anchor_mat.aff12.1D`, `preproc/ase_e1_mc_anchor.1D` | 7 | `anchors`: 3dvolreg matrices and parameters of the anchor frames |
+| `preproc/ase_frame_use.1D` | 7 | `anchors`: one 0/1 per frame (1 = use); in-motion, high-motion and dropped-repetition frames are 0 |
+| `motion_qc/motion_report.png` | 7 | `anchors`: motion figure (displacement from the base and jumps against the thresholds, with the displacement left after correction in green; per frame, its flag (in motion / high) and action (not corrected / corrected / excluded); parameters, displacement map, decision) |
+| `motion_qc/ase_e1_mc_full_mat.aff12.1D`, `ase_e1_mc_full.1D` | 7 | `motionReportFullReg=true` only: every echo-1 frame registered, for the report's comparison |
+| `motion_qc/ase_e1_mc_after_mat.aff12.1D`, `ase_e1_mc_after.1D` | 7 | `correct` decisions, for the report: the corrected anchor frames registered to the base again |
+| `motion_qc/ase_e1_mc_after_full_mat.aff12.1D`, `ase_e1_mc_after_full.1D` | 7 | `correct` and `motionReportFullReg=true`: every corrected echo-1 frame registered to the base |
+| `motion_qc/` images | 7 | `motionQC=true` (default since 2026-12-11): echo 1 raw (`_raw`) and corrected (`_mc`; identical to raw when not corrected): `anchors_std_*` (standard deviation of the anchor frames) and, with two or more repetitions, `repdiff_rms_*` (RMS of each sweep frame of repetition r minus the same frame of repetition 1: same dTE, so only motion and noise remain); about 7 MB. `motionQCVolumes=true` also keeps the 4D images they come from, `anchors_*` and `repdiff_*` (about 100 MB). Motion shows as bright rims at tissue edges. Viewing: docs/motion-correction-plan.md |
+| `preproc/ase_motion_decision.json` | 7 | `anchors`: the decision (`none` / `correct`), the metric and worst frame, the displacement and jump at each anchor (voxels; also the largest translation (mm) and rotation (rad) change since the previous anchor, and the anchors with a jump under the chosen `jumpRule`), the flagged and excluded frames, the brain mask used, the settings, and the recorded inputs (`sigA`, `sigB`) that decide reruns |
+| `anat_ase/anat_fs_aparc_aseg_ase.nii.gz`, `anat_fs_wmparc_ase.nii.gz`, `anat_fs_bstem_ase.nii.gz` | 8 | segmentations in ASE space (on the 1 mm anatomical grid; ROI membership is sub-sampled from these) |
+| `anat_ase/anat_fs_xvent_mask_ase.nii.gz` | 9 | tissue fraction on the ASE grid, used for the (CSF) criterion (bit 4) |
 
 With the legacy `anatSource=afni`, stage 4 instead copies `anat_fs_*_al.nii.gz` from `session_afni_nortc` (BOLD-aligned), the stage 8–9 outputs carry `_al` (`anat_fs_aparc_aseg_al_ase.nii.gz`, …), and stage 4b can build the SynthSeg tissue fraction `anat_fs_tissueFrac_al.nii.gz`.
 
-## Provenance (`<subject>/session_ase/provenance/`)
+## Provenance (`provenance/` beside the files)
 
-Every `*_ase` file has a record, `provenance/<name>.json`. It holds the step that made the file, when, the code version, the settings, and each input with its MD5. Stages 8 and 9 write them for the segmentations and quality masks; `Scripts/makeRegionSeg.m` writes one for `anat_fs_wmgmbs_ase`. `lib/aseProvenance.py check` reports a file as:
+Every `*_ase` file has a record, `provenance/<name>.json` in its own folder (`anat_ase/provenance/` in the current layout). Inputs are recorded relative to that folder when they are in the session (`../anat/anat_fs_bstem.nii.gz`), else with their full path. It holds the step that made the file, when, the code version, the settings, and each input with its MD5. Stages 8 and 9 write them for the segmentations and quality masks; `Scripts/makeRegionSeg.m` writes one for `anat_fs_wmgmbs_ase`. `lib/aseProvenance.py check` reports a file as:
 
 - **current:** the file and its inputs are unchanged since it was made, and so is every input with a record of its own, down the chain;
 - **stale:** an input changed or is gone (e.g. a new registration matrix), or the file itself changed afterwards;
@@ -57,7 +75,7 @@ Where it is checked:
 Every NIfTI of a session now has a record, the same `provenance/<name>.json`, which doubles as its **sidecar**: besides the provenance fields it may hold `description` (one line), `manifest` (the directory manifest it belongs to), `frames` (one row per volume, with the field the 1D plot uses as its x-axis), `display` (FSLeyes overlay type, colour map, range, lookup table) and, for `_aseSorted`, `encoding`. The rules that turn file names into descriptions are in `lib/aseSidecars.py`.
 
 - Files without a real record get one marked `"provenance": "unknown"`: `check` reports them as unknown, and they never make a file made from them stale.
-- `asePreProcess.sh` writes the session's sidecars after stage 9 (`aseProvenance.py session`), plus `session_ase/manifest.json` (acquisition, stages, settings, motion summary, fit runs, files) and `motion_qc/manifest.json`.
+- `asePreProcess.sh` writes the session's sidecars after stage 9 (`aseProvenance.py session`), plus `session_ase/manifest.json` (acquisition, stages, settings, motion summary, fit runs, layout, files) and `motion_qc/manifest.json`.
 - `aseFit.sh` writes each fit run's sidecars after the fit (`aseProvenance.py fitrun --code <commit>`): real records, with the MD5 of every input. The run's own `_manifest.json` is its directory manifest.
 - Sessions processed earlier: `python3 lib/aseProvenance.py backfill <allSubjDir>` (descriptions only, provenance unknown; real records are kept).
 - `python3 lib/aseProvenance.py storage <allSubjDir> [--csv f]`: disk use per file class (raw, processed, segmentations, anatomy, QC, fit maps, aseSorted, other fit files, sweep image sets) per session and in total.

@@ -16,6 +16,8 @@
 #     session_afni_nortc): anat_fs_*_al.nii*, anat_fs_*_al_ase.nii*, anat_fs_*_al_mask.nii*. Unused
 #     with anatSource=fsrecon; refused when the config's anatSource is afni. ase_base_al* (the
 #     registration to the FreeSurfer anatomy) never matches.
+#   - --migrate moves sessions written in the old flat layout into the session subfolders
+#     (lib/aseLayout.py; docs/outputs.md, Session layout): a dry run unless --apply.
 # --sweep takes the sweep's exact tags from its plan (<allSubjDir>/sweeps/<name>/plan.tsv) and compares
 # whole names: sweep and condition names can begin other names (example / example-motion,
 # correct-low0 / correct-low0.15), so prefixes are never used. A subject's sweeps/<sweep>/ folder holds
@@ -34,6 +36,9 @@ sweep=""
 sweepFolder=0
 keepRuns=0
 legacy=0
+migrate=0
+migrateApply=0
+dropQCVolumes=0
 olderThan=""
 untagged=0
 keepLatestN=""
@@ -71,6 +76,11 @@ Selection (fit runs must match every run filter given):
                            older files in the session folder); the sweep's fit runs are kept
   --legacy                 The old afni route's anatomy in the session folder (anat_fs_*_al*, 8 files per
                            subject); unused with anatSource=fsrecon
+  --migrate                Old flat sessions -> the session subfolders (raw/, preproc/, anat/, anat_ase/,
+                           motion_qc/): lists the moves; with --apply does them (never overwrites;
+                           records follow; lib/aseLayout.py). Run on the cluster, not in a local mirror
+  --apply                  With --migrate: do it
+  --dropQCVolumes          With --migrate: also remove the 4D motion QC images (summaries kept)
   --keepLatestN <n>        Per subject, select all but the n latest runs (of those matching the filters)
   --rmLatestN <n>          Per subject, select the n latest runs (of those matching the filters)
   --allRuns                Every run (the old --clearAllFits)
@@ -85,6 +95,8 @@ Examples:
   $0 --sweep example-motion --delete          # remove its runs and session files
   $0 --sweep 's*' --keepRuns --delete         # every s* sweep's session files; fit runs and sweep folders kept
   $0 --legacy                                 # the old afni-route anatomy files: what removing them frees
+  $0 --migrate                                # what moving old flat sessions into subfolders would do
+  $0 --migrate --apply --dropQCVolumes        # do it, and drop the 4D motion QC images
   $0 --tag 'calDiag-*' --keepLatestN 1 --delete
 EOF
 }
@@ -104,6 +116,9 @@ while [[ $# -gt 0 ]]; do
 		--sweepFolder)  sweepFolder=1; shift ;;
 		--keepRuns)     keepRuns=1; shift ;;
 		--legacy)       legacy=1; shift ;;
+		--migrate)      migrate=1; shift ;;
+		--apply)        migrateApply=1; shift ;;
+		--dropQCVolumes) dropQCVolumes=1; shift ;;
 		--keepLatestN)  need_arg "$@"; keepLatestN=$2;  shift 2 ;;
 		--rmLatestN)    need_arg "$@"; rmLatestN=$2;    shift 2 ;;
 		--allRuns|--clearAllFits) allRuns=1; shift ;;
@@ -113,6 +128,16 @@ while [[ $# -gt 0 ]]; do
 		*) echo "Unknown option: $1 (use --help)" >&2; exit 1 ;;
 	esac
 done
+
+if ((migrate == 1)); then
+	target=$allSubjDir
+	[[ -n $singleSubjID ]] && target="$allSubjDir/$singleSubjID/$aseSubjDir"
+	margs=()
+	((migrateApply == 1)) && margs+=(--apply)
+	((dropQCVolumes == 1)) && margs+=(--dropQCVolumes)
+	exec python3 "$aseLibDir/aseLayout.py" migrate "$target" ${configArgs[@]+"${configArgs[@]}"} ${margs[@]+"${margs[@]}"}
+fi
+if ((migrateApply == 1 || dropQCVolumes == 1)); then echo "Error: --apply and --dropQCVolumes go with --migrate" >&2; exit 1; fi
 
 for v in keepLatestN rmLatestN; do
 	if [[ -n ${!v} && ! ${!v} =~ ^[0-9]+$ ]]; then echo "Error: --$v needs a whole number" >&2; exit 1; fi
