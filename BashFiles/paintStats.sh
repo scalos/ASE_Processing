@@ -11,7 +11,10 @@
 #
 # Regions are placed in LUT order and a region that overlaps an earlier one is dropped whole
 # (combineSegVols keepOverlaps=false). Use --LUTs to give a painting LUT listing only the regions
-# to paint. Each painting writes one report (<outName with %STAT% -> paint_report>.txt).
+# to paint. Each painting writes one report (<outName with %STAT% -> paint_report>.txt), and also the
+# painted regions (<..regions>.nii.gz, their codes; <..regions>.lut, FSLeyes labels) and a manifest
+# (<..manifest>.json: table, templates, background, the file of each column) that the FSLeyes plugin
+# reads (aseView.sh <group_stats run>).
 
 need_arg() {
 	if [[ $# -lt 2 ]]; then
@@ -51,8 +54,9 @@ allRuns=0
 table=""
 outDir=""
 templateDir="/autofs/space/guasha_004/users/crbc/yen/templates"
-templateNames=""
-targetStats="OEF,R2P,vCBV"
+templateNames="MDH_aparc_aseg_brainstemSs_al.nii,MDH_wmparc_al.nii"
+background="MDH_brain_al.nii"
+targetStats=""
 LUTs="/autofs/space/guasha_004/users/crbc/yen/ase/GM_WM_long.txt"
 matDir=$repoDir
 outName="template_painted_%STAT%"
@@ -76,10 +80,12 @@ Options:
   --table <csv>            Table mode: paint this one table (e.g. group_ROI_Stats.csv)
   --outDir <path>          Table mode: output folder [folder of --table]
   --templateDir <path>     Folder with the template segmentation(s) [$templateDir]
-  --templateNames <a,b>    Template segmentation file name(s) in templateDir (required)
+  --templateNames <a,b>    Template segmentation file name(s) in templateDir [$templateNames]
+  --background <name>      Anatomy the maps belong on, in templateDir or a path; recorded in the manifest
+                           for viewers, not used for painting ("" for none) [$background]
   --LUTs <a,b>             LUT file path(s) for the template(s); regions are placed in this order [$LUTs]
-  --targetStats <a,b>      Table columns to paint [$targetStats]
-                           (group tables: e.g. OEF_adjMean,OEF_age_t,OEF_age_q)
+  --targetStats <a,b>      Table columns to paint [per-subject: OEF,R2P,vCBV; --table: every column
+                           ending in _adjMean, _t or _p, e.g. OEF_adjMean,OEF_age_t,OEF_age_p]
   --outName <name>         Output name; %STAT% is replaced by the column name [$outName]
   --omitCodes <a,b>        LUT codes not to paint
   --omitNames <a,b>        LUT names not to paint
@@ -104,6 +110,7 @@ while [[ $# -gt 0 ]]; do
         --outDir)         need_arg "$@"; outDir="$2"; shift 2;;
         --templateDir)    need_arg "$@"; templateDir="$2"; shift 2;;
         --templateNames)  need_arg "$@"; templateNames="$2"; shift 2;;
+        --background)     need_arg "$@"; background="$2"; shift 2;;
         --LUTs)           need_arg "$@"; LUTs="$2"; shift 2;;
         --targetStats)    need_arg "$@"; targetStats="$2"; shift 2;;
         --outName)        need_arg "$@"; outName="$2"; shift 2;;
@@ -142,6 +149,29 @@ if [[ ! $fillValue =~ ^(NaN|nan|-?[0-9]+(\.[0-9]+)?)$ ]]; then
 	echo "Error: --fillValue must be a number or NaN (got: $fillValue)" >&2; exit 1
 fi
 
+if [[ -z $targetStats ]]; then
+	if [[ -n $table ]]; then
+		# a group table: adjusted means, and t and p of every model term
+		[[ -e $table ]] || { echo "Error: table not found: $table" >&2; exit 1; }
+		cols=()
+		IFS=',' read -r -a header < <(head -n 1 "$table" | tr -d '\r"')
+		for h in "${header[@]}"; do
+			[[ $h == *_adjMean || $h == *_t || $h == *_p ]] && cols+=("$h")
+		done
+		((${#cols[@]})) || { echo "Error: no _adjMean, _t or _p columns in $table (use --targetStats)" >&2; exit 1; }
+		targetStats=$(IFS=,; echo "${cols[*]}")
+	else
+		targetStats="OEF,R2P,vCBV"
+	fi
+fi
+bgPath=""
+if [[ -n $background ]]; then
+	if [[ $background == /* ]]; then bgPath=$background; else bgPath="$templateDir/$background"; fi
+	if [[ ! -e $bgPath ]]; then
+		echo "Warning: background not found ($bgPath); not recorded." >&2
+		bgPath=""
+	fi
+fi
 IFS=',' read -r -a statArray <<< "$targetStats"
 segArgs=""
 if [[ -n $omitCodes ]]; then segArgs+=",'omitCodes',[${omitCodes//,/ }]"; fi
@@ -150,7 +180,7 @@ if [[ -n $omitNames ]]; then
 	segArgs+=",'omitNames',$(make_cell "${omitArr[@]}")"
 fi
 commonArgs="$(make_cell "${tmpFiles[@]}"), $(make_cell "${lutArray[@]}")"
-optArgs="'stats',$(make_cell "${statArray[@]}"),'defaultVal',${fillValue},'verbose',${v}${segArgs}"
+optArgs="'stats',$(make_cell "${statArray[@]}"),'defaultVal',${fillValue},'verbose',${v},'background','$(mq "$bgPath")'${segArgs}"
 
 tmpDir=$(mktemp -d)
 matFile="$tmpDir/runPaint.m"

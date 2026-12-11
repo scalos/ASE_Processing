@@ -1,6 +1,7 @@
 """Finding the session folder and its fit runs, on any folder laid out like session_ase (the cluster,
 a local session, or the asesync mirror)."""
 import glob
+import re
 import os
 
 from . import sidecar
@@ -40,6 +41,41 @@ def fit_runs(session):
 def fit_manifest(run):
     m = sorted(glob.glob(os.path.join(run, "*_manifest.json")))
     return m[0] if m else None
+
+
+RUN_NAME = re.compile(r"^(\d{8})_(\d{6})(?:_(.+))?$")       # <yyyymmdd>_<hhmmss>[_<tag>]
+
+
+def run_tag(run):
+    """The tag of a fit run folder (its name after the timestamp), or the whole name without one."""
+    name = os.path.basename(os.path.normpath(run))
+    m = RUN_NAME.match(name)
+    return (m.group(3) or name) if m else name
+
+
+def run_info(run):
+    """{name, path, date, tag} of a fit run folder, for the run lists."""
+    name = os.path.basename(os.path.normpath(run))
+    m = RUN_NAME.match(name)
+    date = ("%s-%s-%s %s:%s" % (m.group(1)[:4], m.group(1)[4:6], m.group(1)[6:], m.group(2)[:2], m.group(2)[2:4])
+            if m else "")
+    return {"name": name, "path": run, "date": date, "tag": run_tag(run)}
+
+
+def find_run(session, spec):
+    """The fit run of a session that spec names: a folder path, a folder name, or a tag (the name after
+    the timestamp). Raises ValueError, listing the runs, when it names none or several."""
+    if os.path.isdir(spec) and fit_manifest(spec):
+        return os.path.abspath(spec)
+    runs = [r for r in fit_runs(session) if fit_manifest(r)]
+    hit = [r for r in runs if os.path.basename(r) == spec] or [r for r in runs if run_tag(r) == spec]
+    if len(hit) == 1:
+        return hit[0]
+    names = "\n  ".join(os.path.basename(r) for r in runs) or "(none)"
+    if hit:
+        raise ValueError("%d fit runs are tagged %s; give the folder name:\n  %s"
+                         % (len(hit), spec, "\n  ".join(os.path.basename(r) for r in hit)))
+    raise ValueError("no fit run %s in %s; its runs:\n  %s" % (spec, session, names))
 
 
 def latest_run(session, tag=None):

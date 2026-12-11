@@ -6,7 +6,13 @@ from fsleyes_ase.view import ASEPlotView
 from fsleyes_ase import panels as P
 S = os.environ["ASE_S"]; OUT = os.environ["ASE_OUT"]
 res = {}
-loader.open_session(frame, overlayList, displayCtx, S, "Fit review")
+import logging
+class _Errors(logging.Handler):            # FSLeyes logs display errors (e.g. a display built twice), not raises
+    def emit(self, record): res.setdefault("log_errors", []).append(record.getMessage()[:300])
+_h = _Errors(level=logging.ERROR); logging.getLogger().addHandler(_h); logging.getLogger("fsleyes").addHandler(_h)
+from fsleyes_ase import session as _sess, presets as _presets
+RUN = _sess.fit_runs(S)[-1]
+loader.open_session(frame, overlayList, displayCtx, S, "Fit review", run=RUN)
 res["overlays"] = [o.name for o in overlayList]
 def step1():
     try:
@@ -35,6 +41,24 @@ def step2(v):
         displayCtx.worldLocation.xyz = ovl.voxToWorldMat.dot([2, 2, 1, 1])[:3]; wx.Yield()
         v._ASEPlotView__redraw(); res["zoom_kept"] = list(v._ASEPlotView__axes[0].get_xlim())
         v._ASEPlotView__onView(None); res["zoom_home"] = list(v._ASEPlotView__axes[0].get_xlim())
+        # 3D in Voxel mode: the fit's surfaces; a rotation kept as the cursor moves; Stack: still one run
+        g3 = v._ASEPlotView__g3d
+        res["v3d_shown"] = g3.IsShown()
+        g3.SetValue(True); v._ASEPlotView__on3d(); wx.Yield()
+        a3 = v._ASEPlotView__ax3d
+        res["v3d_axes"] = [getattr(a, "name", None) for a in v._ASEPlotView__fig.axes]
+        res["v3d_panels"] = len(v._ASEPlotView__panels)
+        res["v3d_curves"] = len(v._ASEPlotView__panels[0].curves) if v._ASEPlotView__panels else None
+        a3.view_init(elev=15, azim=20)
+        displayCtx.worldLocation.xyz = ovl.voxToWorldMat.dot([2, 2, 1, 1])[:3]; wx.Yield()
+        v._ASEPlotView__redraw(); wx.Yield()
+        res["v3d_kept"] = [v._ASEPlotView__ax3d.elev, v._ASEPlotView__ax3d.azim]
+        v._ASEPlotView__cbStack.SetValue(True); v._ASEPlotView__redraw(); wx.Yield()
+        res["v3d_stack"] = [getattr(a, "name", None) for a in v._ASEPlotView__fig.axes]
+        v._ASEPlotView__cbStack.SetValue(False)
+        shot(v, "voxel_3d.png")
+        g3.SetValue(False); v._ASEPlotView__on3d(); wx.Yield()
+        res["v3d_off"] = [getattr(a, "name", None) for a in v._ASEPlotView__fig.axes]
         displayCtx.worldLocation.xyz = ovl.voxToWorldMat.dot([3, 2, 1, 1])[:3]; wx.Yield()
         m = v._ASEPlotView__mode; m.SetSelection(1)
         evt = wx.CommandEvent(wx.wxEVT_CHOICE, m.GetId()); evt.SetEventObject(m); m.GetEventHandler().ProcessEvent(evt)
@@ -55,6 +79,11 @@ def step3(v):
         res["roi_status"] = v._ASEPlotView__status.GetLabel()
         res["roi_readout"] = v._ASEPlotView__readout.GetLabel()
         shot(v, "roi.png")
+        v._ASEPlotView__g3d.SetValue(True); v._ASEPlotView__on3d(); wx.Yield()       # ROI mode in 3D
+        res["roi3d"] = ([getattr(a, "name", None) for a in v._ASEPlotView__fig.axes],
+                        [a.get_title() for a in v._ASEPlotView__fig.axes])
+        shot(v, "roi_3d.png")
+        v._ASEPlotView__g3d.SetValue(False); v._ASEPlotView__on3d(); wx.Yield()
         v._ASEPlotView__onShowRegion(None); res["after_region"] = [o.name for o in overlayList]
         opts = displayCtx.getOpts(displayCtx.getSelectedOverlay()); opts.volume = 4
         wx.Yield()
@@ -70,8 +99,40 @@ def step3(v):
         fp._ASEFilesPanel__session = None                  # as after a preset that loads nothing
         loader.set_files_session(frame, S); res["files_session"] = fp.sessionDir
         shot(frame, "frame.png")
+        # the preset again, into the open views (Load preset…: clears, then loads): "under" files go to the
+        # bottom without errors, nothing left over from before
+        res["before_reload"] = len(overlayList)
+        loader.clear_overlays(overlayList)
+        loader.load_files(overlayList, displayCtx, _presets.resolve(_presets.get("Fit review"), S, RUN)[0])
+        wx.CallLater(2000, step4)
+        return
     except Exception:
         res["err3"] = traceback.format_exc()
+    finish()
+def step4():
+    try:
+        res["drawn_bottom_first"] = [o.name for o in displayCtx.getOrderedOverlays()]
+        res["after_reload"] = len(overlayList)
+        res["display_names"] = [displayCtx.getDisplay(o).name for o in overlayList]
+        # no run given: the run dialog opens with nothing selected and OK disabled; choosing a run loads it
+        from fsleyes_ase.rundialog import RunDialog
+        def answer():
+            dl = [w for w in wx.GetTopLevelWindows() if isinstance(w, RunDialog)]
+            if not dl:
+                res["dialog"] = "not shown"; return
+            d = dl[0]
+            res["dialog_ok_enabled_before"] = d.ok.IsEnabled()
+            res["dialog_selected_before"] = d.list.selected_run()
+            res["dialog_runs"] = len(d.list.runs)
+            d.list.select_run(RUN); wx.Yield()
+            res["dialog_ok_enabled_after"] = d.ok.IsEnabled()
+            d.EndModal(wx.ID_OK)
+        loader.clear_overlays(overlayList)
+        wx.CallLater(1000, answer)
+        loader.open_session(frame, overlayList, displayCtx, S, "Fit review")     # modal until answered
+        res["after_dialog"] = len(overlayList)
+    except Exception:
+        res["err4"] = traceback.format_exc()
     finish()
 def shot(w, name):
     sz = w.GetClientSize(); dc = wx.ClientDC(w); bmp = wx.Bitmap(sz.width, sz.height)

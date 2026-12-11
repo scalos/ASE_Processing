@@ -10,12 +10,23 @@ log = logging.getLogger(__name__)
 
 PLOT_VIEW = "ASE plot"
 CONTROL_NAMES = {"ASE file info": "ASEInfoPanel", "ASE manifests": "ASEManifestPanel",
-                 "ASE session files": "ASEFilesPanel"}
+                 "ASE session files": "ASEFilesPanel", "ASE regions": "ASERegionsPanel"}
 
 
-def apply_display(displayCtx, ovl, d):
-    """Apply a display dict (overlayType, cmap, displayRange, lut, alpha, visible, colour); a setting FSLeyes
-    refuses is logged and skipped."""
+def _set(opts, attr, value, ovl):
+    if not hasattr(opts, attr):
+        return
+    try:
+        setattr(opts, attr, value)
+    except Exception as e:                        # noqa: BLE001 (props raises various types)
+        log.warning("%s %s refused for %s: %s", attr, value, ovl.name, e)
+
+
+def apply_display(displayCtx, ovl, d, overlayList=None):
+    """Apply a display dict (overlayType, cmap, negativeCmap, useNegativeCmap, displayRange, lut, lutFile,
+    outline, outlineWidth, alpha, visible, colour, clipImage, clippingRange); a setting FSLeyes refuses is
+    logged and skipped. lutFile registers an FSLeyes lookup table file and uses it; clipImage (a file path,
+    loaded already) shows the overlay only where that image's values lie in clippingRange."""
     if not d:
         return
     display = displayCtx.getDisplay(ovl)
@@ -28,6 +39,27 @@ def apply_display(displayCtx, ovl, d):
         except Exception as e:                    # noqa: BLE001 (props raises various types)
             log.warning("overlayType %s refused for %s: %s", t, ovl.name, e)
     opts = displayCtx.getOpts(ovl)
+    if "lutFile" in d and hasattr(opts, "lut") and (placeholders.is_placeholder(d["lutFile"])
+                                                     or not os.path.isfile(d["lutFile"])):
+        log.warning("lookup table %s not downloaded (or missing): %s shown without region names",
+                    d["lutFile"], ovl.name)
+    elif "lutFile" in d and hasattr(opts, "lut"):
+        try:
+            import fsleyes.colourmaps as fslcm
+            key = "ase_" + os.path.splitext(os.path.basename(d["lutFile"]))[0] + "_%x" % (hash(d["lutFile"]) & 0xffffff)
+            lut = fslcm.getLookupTable(key) if fslcm.isLookupTableRegistered(key) else \
+                fslcm.registerLookupTable(d["lutFile"], overlayList, displayCtx, key=key,
+                                          name=os.path.basename(d["lutFile"]))
+            opts.lut = lut
+        except Exception as e:                    # noqa: BLE001
+            log.warning("lookup table %s refused for %s: %s", d["lutFile"], ovl.name, e)
+    for key in ("outline", "useNegativeCmap"):
+        if key in d:
+            _set(opts, key, bool(d[key]), ovl)
+    if "outlineWidth" in d:
+        _set(opts, "outlineWidth", float(d["outlineWidth"]), ovl)
+    if "negativeCmap" in d:
+        _set(opts, "negativeCmap", d["negativeCmap"], ovl)
     for key, attr in (("cmap", "cmap"), ("lut", "lut"), ("alpha", None)):
         if key not in d:
             continue
@@ -48,13 +80,97 @@ def apply_display(displayCtx, ovl, d):
             opts.displayRange = tuple(float(x) for x in d["displayRange"])
         except Exception as e:                    # noqa: BLE001
             log.warning("displayRange refused for %s: %s", ovl.name, e)
+    if "clipImage" in d and hasattr(opts, "clipImage"):
+        clip = _overlay_by_path(overlayList, d["clipImage"]) if overlayList is not None else None
+        if clip is None:
+            log.warning("clip image %s not loaded: %s shown unclipped", d["clipImage"], ovl.name)
+        else:
+            _nan_outside_clip(clip, d.get("clippingRange"))
+            _set(opts, "clipImage", clip, ovl)
+            if "clippingRange" in d:
+                rng = tuple(float(x) for x in d["clippingRange"])
+                _set(opts, "clippingRange", rng, ovl)
+                _keep_clipping(overlayList, opts, ovl, rng)
+    elif "clippingRange" in d:
+        _set(opts, "clippingRange", tuple(float(x) for x in d["clippingRange"]), ovl)
+
+
+def _nan_outside_clip(clip, rng):
+    """FSLeyes keeps a voxel whose clip-image value is NaN (both range tests fail), so outside the painted
+    regions (NaN in a painted map) the clipped map was drawn everywhere, at its NaN colour (yellow on macOS).
+    Set the clip image's NaN, in memory only, to a value the clipping range excludes: its largest value if
+    that is above the range (1 or near it for a p-map), else just above the range."""
+    import numpy as np
+    try:
+        data = clip[:]
+        bad = np.isnan(data)
+        if not bad.any():
+            return
+        hi = float(rng[1]) if rng else float(np.nanmax(data))
+        top = float(np.nanmax(data)) if (~bad).any() else hi
+        fill = top if top > hi else hi + max(abs(hi), 1.0)
+        data = np.array(data, copy=True)
+        data[bad] = fill
+        clip[:] = data
+        log.info("clip image %s: %d NaN voxels set to %g (in memory) so they are clipped", clip.name,
+                 int(bad.sum()), fill)
+    except Exception as e:                        # noqa: BLE001
+        log.warning("clip image %s: NaN voxels left as they are: %s", clip.name, e)
+
+
+_CLIP = []                  # [(opts, overlay, range)] whose clipping range by a clip image is kept
+
+
+def _keep_clipping(overlayList, opts, ovl, rng):
+    """FSLeyes resets a clipping range set by a clip image to that image's whole range whenever the overlay
+    list changes (it re-offers the clip image choices). Put the range back after such a reset, but not after
+    the user set another one: only while the range is the reset value (its top at the limit)."""
+    _CLIP.append((opts, ovl, rng))
+    if getattr(overlayList, "_ase_clip_listener", False):
+        return
+
+    def restore(*a):
+        def later():
+            for o, ov, r in list(_CLIP):
+                if ov not in overlayList:
+                    _CLIP.remove((o, ov, r))
+                    continue
+                try:
+                    cr = o.clippingRange
+                    if o.clipImage is not None and abs(cr.xhi - cr.xmax) < 1e-9 * max(1.0, abs(cr.xmax)) + 1e-12:
+                        o.clippingRange = r
+                except Exception:                     # noqa: BLE001 (destroyed opts)
+                    _CLIP.remove((o, ov, r))
+        try:
+            import wx
+            wx.CallAfter(later)
+        except Exception:                             # noqa: BLE001
+            later()
+    overlayList.addListener("overlays", "fsleyes_ase_clipping", restore)
+    overlayList._ase_clip_listener = True
+
+
+def _overlay_by_path(overlayList, path):
+    want = os.path.realpath(path)
+    for o in overlayList:
+        src = getattr(o, "dataSource", "") or ""
+        if src and os.path.realpath(src) == want:
+            return o
+    return None
+
+
+def clear_overlays(overlayList):
+    """Remove every overlay (Load preset… replaces what is open; files on disk are untouched, overlays made
+    in memory such as quality bit masks and kept region outlines are dropped)."""
+    _CLIP.clear()
+    overlayList.clear()
 
 
 def load_files(overlayList, displayCtx, entries):
     """Load preset entries (or plain paths) in order; returns the overlays. Placeholders and empty files
     are skipped (download them first)."""
     import fsleyes.actions.loadoverlay as loadoverlay
-    out = []
+    out, later = [], []                      # later: clipping by another image, once every file is loaded
     for e in entries:
         if isinstance(e, str):
             e = presets.Entry(e)
@@ -71,19 +187,69 @@ def load_files(overlayList, displayCtx, entries):
             continue
         ovl = got[0]
         overlayList.append(ovl)
+        _name_with_run(displayCtx, ovl, e.path)
         sc = sidecar.load(e.path)
         disp = dict(sc.get("display") or {})
         disp.update(e.display or {})
-        apply_display(displayCtx, ovl, disp)
+        clip = {}
+        if "clipImage" in disp:              # set once every file is loaded (the clip image may come later)
+            clip = {k: disp.pop(k) for k in ("clipImage", "clippingRange") if k in disp}
+        apply_display(displayCtx, ovl, disp, overlayList)
+        if clip:
+            later.append((ovl, clip))
         out.append((ovl, e))
         if e.bits:
             add_quality_bits(overlayList, displayCtx, e.path)
-    # files marked "under" go below the others (the first file loaded stays the display-space reference)
+    for ovl, clip in later:
+        apply_display(displayCtx, ovl, clip, overlayList)
+    # files marked "under" go below the others, in the display order, as FSLeyes' overlay list panel moves
+    # them: taking one out of the overlay list and putting it back made FSLeyes rebuild its display while
+    # the first build was pending, once views were open ("Error initialising the display", Load preset).
     for ovl, e in out:
         if e.under:
-            overlayList.remove(ovl)
-            overlayList.insert(0, ovl)
+            _to_bottom(overlayList, displayCtx, ovl)
     return [o for o, _ in out]
+
+
+def fit_display_name(path):
+    """"OEF [finalQuality]" for a file of a fit run (the run's output prefix dropped, its tag added), so
+    the overlay list says which run each map is from; None for other files."""
+    from . import session
+    d = os.path.dirname(os.path.abspath(path))
+    if os.path.basename(os.path.dirname(d)) != "fits":
+        return None
+    man = session.fit_manifest(d)
+    if not man:
+        return None
+    base = os.path.basename(path)
+    for ext in (".nii.gz", ".nii"):
+        if base.endswith(ext):
+            base = base[:-len(ext)]
+    prefix = os.path.basename(man)[:-len("manifest.json")]          # e.g. ase_fit_results_
+    if prefix and base.startswith(prefix) and len(base) > len(prefix):
+        base = base[len(prefix):]
+    return "%s [%s]" % (base, session.run_tag(d))
+
+
+def _name_with_run(displayCtx, ovl, path):
+    name = fit_display_name(path)
+    if name:
+        try:
+            displayCtx.getDisplay(ovl).name = name
+        except Exception as e:                    # noqa: BLE001
+            log.warning("could not rename %s: %s", ovl.name, e)
+
+
+def _to_bottom(overlayList, displayCtx, ovl):
+    """Draw ovl below every other overlay (displayCtx.overlayOrder: bottom first)."""
+    try:
+        idx = overlayList.index(ovl)
+        order = displayCtx.overlayOrder
+        pos = list(order).index(idx)
+        if pos != 0:
+            order.move(pos, 0)
+    except Exception as e:                        # noqa: BLE001
+        log.warning("could not move %s below the others: %s", ovl.name, e)
 
 
 def add_quality_bits(overlayList, displayCtx, flags_path):
@@ -100,8 +266,9 @@ def add_quality_bits(overlayList, displayCtx, flags_path):
     affine = nib.load(flags_path).affine
     Q, imgs = quality.bit_images(man)
     made = []
+    tag = session.run_tag(run)
     for name, data, bit, colour in imgs:
-        ovl = fslimage.Image(data, xform=affine, name=name)
+        ovl = fslimage.Image(data, xform=affine, name="%s [%s]" % (name, tag))
         overlayList.append(ovl)
         quality.register_overlay(ovl, man, bit)
         apply_display(displayCtx, ovl, {"overlayType": "mask", "colour": colour, "alpha": 70,
@@ -137,35 +304,90 @@ def open_panels(frame, names):
 
 def open_session(frame, overlayList, displayCtx, session, preset_name, download=False, extra=(), run=None):
     """Load a preset from a session (the launcher's runscript), plus extra files it does not include;
-    run, a fit run folder, stands in for the newest fit run (fits/latest).
+    run is the fit run folder for presets that load fit files (fits/{run}): without one the user is asked
+    (nothing preselected; cancelled: no fit files, the panels open).
     Placeholders are downloaded first when download is True, otherwise left out with a message."""
     show_plugins()
     p = presets.get(preset_name)
-    entries, missing = presets.resolve(p, session, run)
+    if run is None and presets.needs_run(p):
+        from .rundialog import choose_run
+        run = choose_run(frame, session, preset_name)
+        if run is None:
+            print("fsleyes-ase: no fit run chosen: %s loads no fit files" % preset_name)
+    if run is None and presets.needs_run(p):
+        entries, missing = [], []
+    else:
+        entries, missing = presets.resolve(p, session, run)
     have = set(os.path.abspath(e.path) for e in entries)
     entries += [presets.Entry(os.path.abspath(f)) for f in extra if os.path.abspath(f) not in have]
     for m in missing:
         print("fsleyes-ase: nothing matches %s in %s" % (m, session))
-    ph = [e.path for e in entries if placeholders.is_placeholder(e.path)]
-    if ph:
-        total = sum(placeholders.placeholder_info(f)[0] for f in ph)
-        if download:
-            print("fsleyes-ase: downloading %d file(s), %s" % (len(ph), placeholders.human(total)))
-            r = placeholders.pull(ph)
-            print(r.stdout)
-        else:
-            print("fsleyes-ase: %d file(s) not downloaded yet (%s), left out: %s\n  (--download fetches them)"
-                  % (len(ph), placeholders.human(total), ", ".join(os.path.basename(f) for f in ph)))
+    _fetch_or_skip(entries, download, "the session")
     load_files(overlayList, displayCtx, entries)
     open_panels(frame, p.get("panels") or [])
     set_files_session(frame, session)
 
 
-def set_files_session(frame, session):
+def set_files_session(frame, session, force=False):
     """Point the session-files panel at the session (it follows the selected overlay, and a preset may
-    load none)."""
+    load none); force: also when it shows another session (Load preset switched sessions)."""
     from . import panels as P
     for vp in frame.viewPanels:
         fp = vp.getPanel(P.ASEFilesPanel) if hasattr(vp, "getPanel") else None
-        if fp is not None and fp.sessionDir is None:
+        if fp is not None and (force or fp.sessionDir is None):
             fp.setSession(session)
+
+
+def _fetch_or_skip(entries, download, where, also=()):
+    """Download the entries' placeholders, and those of the files their display settings name (a lookup
+    table) and of also (download), or report them as left out."""
+    files = [e.path for e in entries] + [v for e in entries for k, v in (e.display or {}).items()
+                                         if k in ("lutFile",) and isinstance(v, str)] + list(also)
+    ph = sorted(set(f for f in files if placeholders.is_placeholder(f)))
+    if not ph:
+        return
+    total = sum(placeholders.placeholder_info(f)[0] for f in ph)
+    if download:
+        print("fsleyes-ase: downloading %d file(s), %s" % (len(ph), placeholders.human(total)))
+        r = placeholders.pull(ph)
+        print(r.stdout)
+    else:
+        print("fsleyes-ase: %d file(s) of %s not downloaded yet (%s), left out: %s\n  (--download fetches them)"
+              % (len(ph), where, placeholders.human(total), ", ".join(os.path.basename(f) for f in ph)))
+
+
+def open_group(frame, overlayList, displayCtx, group_dir, preset_name, download=False, extra=()):
+    """Load a group statistics run (aseGroupStats.sh, painted by paintStats.sh) with a group preset: the
+    background anatomy and the painted maps from its painted_manifest.json; then the preset's panels."""
+    from . import regions
+    show_plugins()
+    p = presets.get(preset_name)
+    small = [os.path.join(group_dir, f) for f in (regions.GROUP_TABLE, regions.PAINT_MANIFEST)]
+    if download and any(placeholders.is_placeholder(f) for f in small):
+        placeholders.pull([f for f in small if placeholders.is_placeholder(f)])
+    g = regions.GroupRun(group_dir)
+    entries, missing = presets.resolve(p, group_dir, tokens=group_tokens(g))
+    have = set(os.path.abspath(e.path) for e in entries)
+    entries += [presets.Entry(os.path.abspath(f)) for f in extra if os.path.abspath(f) not in have]
+    for m in missing:
+        print("fsleyes-ase: nothing matches %s in %s" % (m, group_dir))
+    if not g.manifest:
+        print("fsleyes-ase: %s has no %s: paint it (aseGroupStats.sh --paint, or paintStats.sh --table) to see "
+              "maps and regions" % (group_dir, regions.PAINT_MANIFEST))
+    _fetch_or_skip(entries, download, os.path.basename(group_dir), also=[g.file("regions") or ""])
+    load_files(overlayList, displayCtx, entries)
+    open_panels(frame, p.get("panels") or [])
+    regions.set_compare_group(group_dir)          # a subject's regions then show this run's results
+
+
+def group_tokens(g):
+    """Values of the {background} {regions} {regionLut} placeholders in group presets."""
+    t = {}
+    bg = g.background()
+    if bg:
+        t["background"] = bg
+    for k in ("regions", "regionLut"):
+        f = g.file(k)
+        if f:
+            t[k] = f
+    return t

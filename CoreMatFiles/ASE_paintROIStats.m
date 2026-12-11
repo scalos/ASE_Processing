@@ -11,6 +11,14 @@ function rep = ASE_paintROIStats(templateFile, segLUT, statsFile, outPath, opts,
 % One report is written next to the outputs (outPath with %STAT% -> "paint_report", .txt), listing:
 % regions painted; template regions dropped (overlap, not in template, ...); table rows whose
 % name is not in the LUT; LUT regions with no table row; and, per stat, regions whose value is NaN.
+%
+% With opts.writeRegions (default true) it also writes, next to the report (%STAT% -> "regions" /
+% "manifest"; without %STAT%, <outName>_regions / _manifest):
+%   <..>regions.nii.gz  the regions actually painted, as their LUT codes (0 elsewhere): dropped regions
+%                       are absent, so a viewer finds exactly the voxels each value was painted on
+%   <..>regions.lut     their names in FSLeyes' lookup-table format (code r g b name)
+%   <..>manifest.json   table, templates, LUTs, background (opts.background, a path recorded as given),
+%                       fill value, and the file of each painted column (the FSLeyes plugin reads it)
     arguments
         templateFile        %template segmentation file(s) (cell or char)
         segLUT              %LUT file(s) (code<TAB>name) for the template segmentation(s)
@@ -21,6 +29,8 @@ function rep = ASE_paintROIStats(templateFile, segLUT, statsFile, outPath, opts,
         opts.verbose = true
         opts.overwrite = true
         opts.defaultVal = NaN;      %value of voxels outside every painted region
+        opts.writeRegions = true    %also write the painted-region image, its LUT and a manifest
+        opts.background = ""        %anatomy the maps are drawn on (recorded in the manifest only)
         segOpts.omitCodes
         segOpts.omitNames
         segOpts.warnUnusedCodes
@@ -116,15 +126,65 @@ function rep = ASE_paintROIStats(templateFile, segLUT, statsFile, outPath, opts,
         rep.painted(end+1,1) = statName;  rep.files(end+1,1) = outFileFinal;
         if v, fprintf('Wrote %s -> %s\n', statName, outFileFinal); end
     end
-    if contains(outBase, "%STAT%")
-        repFile = fullfile(outDir, replace(outBase, "%STAT%", "paint_report") + ".txt");
-    else
-        repFile = fullfile(outDir, outBase + "_paint_report.txt");
-    end
+    sibling = @(what) iif(contains(outBase, "%STAT%"), replace(outBase, "%STAT%", what), outBase + "_" + what);
+    repFile = fullfile(outDir, sibling("paint_report") + ".txt");
     writelines(R, repFile);
     rep.reportFile = repFile;
+    if opts.writeRegions
+        % the painted regions as LUT codes, an FSLeyes LUT for them, and a manifest of the painting
+        regFile = fullfile(outDir, sibling("regions") + ".nii");
+        hdr = tmpHdr;
+        hdr.Datatype = 'int32';  hdr.BitsPerPixel = 32;
+        hdr.ImageSize = volSize;  hdr.PixelDimensions = hdr.PixelDimensions(1:3);
+        codesVol = zeros(volSize, 'int32');
+        codesVol(regIdx > 0) = int32(lutCodes(regIdx(regIdx > 0)));
+        niftiwrite(codesVol, regFile, hdr, 'Compressed', opts.compressOutputs);
+        if opts.compressOutputs, regFile = regFile + ".gz"; end
+        lutFile = fullfile(outDir, sibling("regions") + ".lut");
+        writelines(fsleyesLut(lutCodes, lutNames), lutFile);
+        man = struct();
+        man.kind = "painted ROI table";
+        man.created = string(datetime('now','Format','yyyy-MM-dd HH:mm:ss'));
+        man.table = string(statsFile);
+        man.templates = string(templateFile(:)).';
+        man.luts = string(segLUT(:)).';
+        man.background = string(opts.background);
+        man.fillValue = opts.defaultVal;
+        man.regions = fileName(regFile);
+        man.regionLut = fileName(lutFile);
+        man.report = fileName(repFile);
+        man.dropped = segRep.name(segRep.status ~= "placed" & segRep.status ~= "not in volumes").';
+        m = struct();
+        for k = 1:numel(rep.painted), m.(matlab.lang.makeValidName(rep.painted(k))) = fileName(rep.files(k)); end
+        man.maps = m;
+        man.mapColumns = rep.painted(:).';
+        manFile = fullfile(outDir, sibling("manifest") + ".json");
+        writelines(string(jsonencode(man, 'PrettyPrint', true)), manFile);
+        rep.regionsFile = regFile;  rep.lutFile = lutFile;  rep.manifestFile = manFile;
+    end
     if v
         fprintf('%s\n', strjoin(R, newline));
         fprintf('Report: %s\n', repFile);
+    end
+end
+
+function out = iif(c, a, b)
+    if c, out = a; else, out = b; end
+end
+
+function n = fileName(p)
+    [~, a, b] = fileparts(string(p));
+    n = a + b;
+end
+
+function L = fsleyesLut(codes, names)
+% FSLeyes lookup table: one line per label, "code r g b name" with colours in 0..1, spread over hues
+% so neighbouring codes differ
+    n = numel(codes);
+    L = strings(n, 1);
+    for k = 1:n
+        h = mod(0.618034 * k, 1);
+        c = hsv2rgb([h, 0.65, 0.95]);
+        L(k) = sprintf('%d %.3f %.3f %.3f %s', codes(k), c(1), c(2), c(3), names(k));
     end
 end

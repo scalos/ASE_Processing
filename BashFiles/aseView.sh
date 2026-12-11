@@ -1,10 +1,14 @@
 #!/bin/bash
 # aseView.sh: view an ASE session or fit result.
 #
-# Usage: aseView.sh [options] <session | subject folder | fit run | file | manifest.json>
+# Usage: aseView.sh [options] <session | subject folder | fit run | group stats run | file | manifest.json>
 #   Default: FSLeyes with the fsleyes_ase plugin (fsleyes-ase), "Layout" preset: the views and panels,
 #   no volumes; load files from the ASE session files panel, or name a preset (--preset "Fit review").
 #   A fit run folder opens that run with "Fit review" (unless --preset); a file opens with it loaded.
+#   Presets that load fit files (Fit review, Quality, Z-shim) use the run you name: a fit run folder, or
+#   --run; otherwise FSLeyes asks which (nothing is preselected).
+#   A group statistics run (group_stats/<run>, painted) opens with "Group statistics": the painted maps
+#   on the MDH brain, t-maps shown where p < 0.05, and the ASE regions panel.
 #   Needs fsleyes_ase installed in FSLeyes' Python (see docs/fsleyes.md).
 #   --matlab opens the old MATLAB ASE_Viewer instead: a directory is searched (recursively) for the
 #   newest *_manifest.json; MATLAB runs without the desktop and exits when the viewer window closes.
@@ -12,6 +16,7 @@
 # Options:
 #   --preset <name>      FSLeyes load preset (default "Layout", or "Fit review" for a fit run folder;
 #                        --list-presets lists them)
+#   --run <name|tag>     fit run for presets that load fit files (folder name, or its tag e.g. finalQuality)
 #   --list-presets       list the FSLeyes load presets (built-in and your own) and exit
 #   --download           download placeholder files the preset needs (asepull) instead of leaving them out
 #   --fsleyes <path>     FSLeyes executable (default: fsleyes on PATH, $FSLDIR/bin/fsleyes)
@@ -25,6 +30,7 @@ matlabBin=matlab
 target=""
 useMatlab=0
 preset=""
+run=""
 download=0
 fsleyesBin=""
 listPresets=0
@@ -36,6 +42,7 @@ while [[ $# -gt 0 ]]; do
 		--matlabBin) [[ $# -ge 2 ]] || { echo "Error: --matlabBin requires an argument" >&2; exit 1; }; matlabBin=$2; shift 2 ;;
 		--preset)    [[ $# -ge 2 ]] || { echo "Error: --preset requires an argument" >&2; exit 1; };    preset=$2;    shift 2 ;;
 		--download)  download=1; shift ;;
+		--run)       [[ $# -ge 2 ]] || { echo "Error: --run requires an argument" >&2; exit 1; };       run=$2;       shift 2 ;;
 		--list-presets) listPresets=1; shift ;;
 		--fsleyes)   [[ $# -ge 2 ]] || { echo "Error: --fsleyes requires an argument" >&2; exit 1; };   fsleyesBin=$2; shift 2 ;;
 		--matlab)    useMatlab=1; shift ;;
@@ -75,6 +82,7 @@ if [[ ! -e $target ]]; then echo "Error: not found: $target" >&2; exit 1; fi
 if [[ $useMatlab -eq 0 ]]; then
 	args=("$target")
 	[[ -n $preset ]] && args+=(--preset "$preset")
+	[[ -n $run ]] && args+=(--run "$run")
 	[[ $download -eq 1 ]] && args+=(--download)
 	[[ -n $fsleyesBin ]] && args+=(--fsleyes "$fsleyesBin")
 	# a manifest: open its fit run folder

@@ -9,43 +9,126 @@ from . import loader, placeholders, presets, session
 
 
 def _current_session(overlayList, displayCtx):
+    """The session or group statistics run of the selected overlay (else of any overlay), or None."""
+    from . import regions
     ovl = displayCtx.getSelectedOverlay()
     for o in ([ovl] if ovl is not None else []) + list(overlayList):
         p = getattr(o, "dataSource", None)
-        s = session.session_root(p) if p else None
+        if not p:
+            continue
+        g = regions.find_group_dir(p)
+        if g:
+            return g
+        s = session.session_root(p)
         if s:
             return s
     return None
 
 
-class PresetDialog(wx.Dialog):
-    """Session folder + preset choice (+ its description)."""
+def folder_kind(path):
+    """("group", group run folder), ("session", session folder) or (None, None)."""
+    from . import regions
+    if not path:
+        return None, None
+    g = regions.find_group_dir(path)
+    if g:
+        return "group", g
+    s = session.find_session(path)
+    if s:
+        return "session", s
+    return None, None
 
-    def __init__(self, parent, sessionDir=None):
+
+class PresetDialog(wx.Dialog):
+    """Folder (a session, or a group statistics run) + preset choice (+ its description) + the fit run,
+    shown only for presets that load fit files (nothing preselected: OK is disabled until a run is
+    chosen). The presets offered follow the folder: group presets for a group run, the others for a
+    session."""
+
+    def __init__(self, parent, folder=None):
         wx.Dialog.__init__(self, parent, title="Load ASE preset",
                            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-        self.presets = presets.list_presets()
-        names = list(self.presets)
-        self.dir = wx.DirPickerCtrl(self, path=sessionDir or "", message="Session folder")
-        self.choice = wx.Choice(self, choices=names)
-        self.desc = wx.StaticText(self, label="", size=(420, 60))
-        if names:
-            self.choice.SetSelection(0)
+        self.allPresets = presets.list_presets()
+        self.presets = {}
+        self.dir = wx.DirPickerCtrl(self, path=folder or "", message="Session or group statistics run")
+        self.kindLabel = wx.StaticText(self, label="")
+        self.choice = wx.Choice(self, choices=[])
+        self.desc = wx.StaticText(self, label="", size=(440, 60))
+        from .rundialog import RunList
+        self.runLabel = wx.StaticText(self, label="Fit run (this preset requires one; choose from below):")
+        self.runs = RunList(self)
         s = wx.BoxSizer(wx.VERTICAL)
-        s.Add(wx.StaticText(self, label="Session (session_ase, or the subject folder):"), 0, wx.ALL, 4)
+        s.Add(wx.StaticText(self, label="Folder: a session (session_ase, or the subject folder), or a group "
+                                        "statistics run (group_stats/<run>):"), 0, wx.ALL, 4)
         s.Add(self.dir, 0, wx.EXPAND | wx.ALL, 4)
+        s.Add(self.kindLabel, 0, wx.LEFT | wx.RIGHT, 6)
         s.Add(wx.StaticText(self, label="Preset:"), 0, wx.ALL, 4)
         s.Add(self.choice, 0, wx.EXPAND | wx.ALL, 4)
-        s.Add(self.desc, 1, wx.EXPAND | wx.ALL, 4)
+        s.Add(self.desc, 0, wx.EXPAND | wx.ALL, 4)
+        s.Add(self.runLabel, 0, wx.ALL, 4)
+        s.Add(self.runs, 1, wx.EXPAND | wx.ALL, 4)
         s.Add(self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL), 0, wx.EXPAND | wx.ALL, 4)
-        self.SetSizerAndFit(s)
+        self.SetSizer(s)
+        self.ok = self.FindWindowById(wx.ID_OK)
         self.choice.Bind(wx.EVT_CHOICE, self.__onChoice)
+        self.dir.Bind(wx.EVT_DIRPICKER_CHANGED, self.__onDir)
+        self.runs.Bind(wx.EVT_LIST_ITEM_SELECTED, lambda ev: self.__update())
+        self.runs.Bind(wx.EVT_LIST_ITEM_DESELECTED, lambda ev: self.__update())
+        self.__onDir()
+
+    @property
+    def kind(self):
+        return folder_kind(self.dir.GetPath())[0]
+
+    @property
+    def folder(self):
+        return folder_kind(self.dir.GetPath())[1]
+
+    def setFolder(self, path):
+        self.dir.SetPath(path)
+        self.__onDir()
+
+    def __onDir(self, ev=None):
+        kind, f = folder_kind(self.dir.GetPath())
+        self.kindLabel.SetLabel({"group": "Group statistics run %s" % os.path.basename(f or ""),
+                                 "session": "Session %s" % (f or "")}.get(kind, "No session or group statistics "
+                                                                                  "run here yet"))
+        want = "group" if kind == "group" else "session"
+        self.presets = {k: v for k, v in self.allPresets.items()
+                        if (v.get("kind") == "group") == (want == "group")}
+        keep = self.choice.GetStringSelection()
+        names = list(self.presets)
+        self.choice.SetItems(names)
+        if names:
+            self.choice.SetSelection(names.index(keep) if keep in names else 0)
+        self.runs.set_session(f if kind == "session" else None)
         self.__onChoice()
+
+    @property
+    def needsRun(self):
+        return self.kind == "session" and presets.needs_run(self.presets.get(self.presetName))
+
+    def __update(self):
+        need = self.needsRun
+        if self.runLabel.IsShown() != need:
+            self.runLabel.Show(need)
+            self.runs.Show(need)
+            self.Layout()
+            self.Fit()
+        if self.ok is not None:
+            self.ok.Enable(self.kind is not None and bool(self.presetName)
+                           and (not need or self.runs.selected_run() is not None))
 
     def __onChoice(self, ev=None):
         n = self.choice.GetStringSelection()
         self.desc.SetLabel((self.presets.get(n) or {}).get("description", ""))
-        self.desc.Wrap(420)
+        self.desc.Wrap(440)
+        self.runLabel.Show(not self.needsRun)          # force __update to apply the state and refit
+        self.__update()
+
+    @property
+    def runDir(self):
+        return self.runs.selected_run() if self.needsRun else None
 
     @property
     def presetName(self):
@@ -57,17 +140,24 @@ class PresetDialog(wx.Dialog):
 
 
 def run_preset_dialog(parent, overlayList, displayCtx, frame, sessionDir=None):
-    """Ask for a session and preset, offer to download what is missing, load, open the panels."""
+    """Ask for a folder (session or group statistics run) and a preset, offer to download what is missing,
+    then replace what is open with it and open its panels."""
     with PresetDialog(parent, sessionDir or _current_session(overlayList, displayCtx)) as dlg:
         if dlg.ShowModal() != wx.ID_OK:
             return
-        name, picked = dlg.presetName, dlg.sessionDir
-    s = session.find_session(picked) if picked else None
+        name, kind, folder, run = dlg.presetName, dlg.kind, dlg.folder, dlg.runDir
+    if kind == "group":
+        return _load_group(parent, overlayList, displayCtx, frame, folder, name)
+    s = folder
     if not s:
-        wx.MessageBox("No ASE session found in %s (no ase_hdr.json)." % picked, "Load ASE preset")
+        wx.MessageBox("No ASE session or group statistics run found in %s." % dlg.sessionDir, "Load ASE preset")
         return
     p = presets.get(name)
-    entries, missing = presets.resolve(p, s)
+    if presets.needs_run(p) and (not run or os.path.dirname(os.path.dirname(os.path.abspath(run)))
+                                 != os.path.abspath(s)):
+        wx.MessageBox("%s shows one fit run: choose it in the list." % name, "Load ASE preset")
+        return
+    entries, missing = presets.resolve(p, s, run)
     msgs = []
     if missing:
         msgs.append("Nothing matches: " + ", ".join(missing))
@@ -78,11 +168,18 @@ def run_preset_dialog(parent, overlayList, displayCtx, frame, sessionDir=None):
         if still:
             msgs.append("Left out (not downloaded): " + ", ".join(os.path.basename(e.path) for e in still))
         loader.show_plugins()
+        loader.clear_overlays(overlayList)       # a preset replaces what is open
         loader.load_files(overlayList, displayCtx, entries)
         loader.open_panels(frame, p.get("panels") or [])
+        loader.set_files_session(frame, s, force=True)
         if msgs:
             wx.MessageBox("\n".join(msgs), "Load ASE preset")
 
+    _offer_download(parent, ph, finish)
+
+
+def _offer_download(parent, ph, finish):
+    """Ask to download the placeholders ph (Yes: asepull, then finish; No: finish without them)."""
     if ph:
         total = sum(placeholders.placeholder_info(f)[0] for f in ph)
         a = wx.MessageBox("%d file(s) of this preset are not downloaded yet (%s):\n%s\n\nDownload them now "
@@ -96,6 +193,29 @@ def run_preset_dialog(parent, overlayList, displayCtx, frame, sessionDir=None):
             download_then(parent, ph, finish)
             return
     finish()
+
+
+def _load_group(parent, overlayList, displayCtx, frame, g, name):
+    """Load preset for a group statistics run: replaces what is open with the painted maps."""
+    from . import regions
+    small = [os.path.join(g, f) for f in (regions.GROUP_TABLE, regions.PAINT_MANIFEST)]
+    if any(placeholders.is_placeholder(f) for f in small):        # a few kB: needed to know the files
+        placeholders.pull([f for f in small if placeholders.is_placeholder(f)])
+    try:
+        grp = regions.GroupRun(g)
+    except ValueError as e:
+        wx.MessageBox(str(e), "Load ASE preset")
+        return
+    entries, _ = presets.resolve(presets.get(name), g, tokens=loader.group_tokens(grp))
+    files = [e.path for e in entries] + [v for e in entries for k, v in (e.display or {}).items()
+                                         if k == "lutFile" and isinstance(v, str)] + [grp.file("regions") or ""]
+    ph = sorted(set(f for f in files if f and placeholders.is_placeholder(f)))
+
+    def finish():
+        loader.clear_overlays(overlayList)
+        loader.open_group(frame, overlayList, displayCtx, g, name, download=False)
+
+    _offer_download(parent, ph, finish)
 
 
 class LoadPresetAction(base.Action):
@@ -151,9 +271,10 @@ class SavePresetAction(base.Action):
             if dlg.ShowModal() != wx.ID_OK or not dlg.GetValue().strip():
                 return
             name = dlg.GetValue().strip()
-        # bottom of the overlay list first, as presets load in order (first = bottom)
+        # bottom of the display order first (as drawn, also after reordering in the overlay list panel),
+        # as presets load in order (first = bottom)
         files, displays = [], {}
-        for o in self.overlayList:
+        for o in self.displayCtx.getOrderedOverlays():
             p = getattr(o, "dataSource", None)
             if not p:
                 continue

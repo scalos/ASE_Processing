@@ -64,3 +64,36 @@ function testFillValue(tc)
     V = niftiread(fullfile(d,'p3_OEF.nii.gz'));
     tc.verifyEqual(double(V(7,1,1)), 0);
 end
+
+function testRegionsLutManifest(tc)
+    % the painted regions as codes (dropped regions absent), an FSLeyes LUT and a manifest
+    d = tc.TestData.dir;
+    rep = ASE_paintROIStats({fullfile(d,'tA.nii'), fullfile(d,'tB.nii')}, {fullfile(d,'lut.txt')}, ...
+        fullfile(d,'tbl.csv'), fullfile(d,'painted_%STAT%'), 'stats', {'OEF','R2P'}, ...
+        'background', '/somewhere/brain.nii', 'verbose', false);
+    tc.verifyEqual(string(rep.regionsFile), string(fullfile(d,'painted_regions.nii.gz')));
+    R = niftiread(rep.regionsFile);
+    tc.verifyClass(R, 'int32');
+    tc.verifyEqual(double(R(2,1,1)), 10);
+    tc.verifyEqual(double(R(5,1,1)), 11);
+    tc.verifyEqual(double(R(8,1,1)), 21);
+    tc.verifyEqual(double(R(7,1,1)), 0);
+    tc.verifyFalse(any(R(:) == 20));                    % RegOver dropped
+    L = readlines(rep.lutFile);  L = L(strlength(L) > 0);
+    tc.verifyEqual(numel(L), 3);
+    tc.verifyTrue(startsWith(L(1), "10 ") && endsWith(L(1), " RegA"));
+    m = jsondecode(fileread(rep.manifestFile));
+    tc.verifyEqual(m.regions, 'painted_regions.nii.gz');
+    tc.verifyEqual(m.regionLut, 'painted_regions.lut');
+    tc.verifyEqual(m.maps.OEF, 'painted_OEF.nii.gz');
+    tc.verifyEqual(m.background, '/somewhere/brain.nii');
+    tc.verifyEqual(string(m.dropped), "RegOver");
+end
+
+function testNoRegionsWhenOff(tc)
+    d = tc.TestData.dir;
+    rep = ASE_paintROIStats({fullfile(d,'tA.nii')}, {fullfile(d,'lut.txt')}, fullfile(d,'tbl.csv'), ...
+        fullfile(d,'p4_%STAT%'), 'stats', {'OEF'}, 'writeRegions', false, 'verbose', false);
+    tc.verifyFalse(isfield(rep, 'regionsFile'));
+    tc.verifyFalse(isfile(fullfile(d,'p4_regions.nii.gz')));
+end

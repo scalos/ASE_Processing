@@ -30,8 +30,8 @@ bash BashFiles/aseFit.sh --singleSubjID <id>
 bash BashFiles/aseFit.sh --singleSubjID <id> --fit dBCorr=true --fit 'quality={"enabled":true}'
 
 # 3. look at a run (FSLeyes with the fsleyes_ase plugin, docs/fsleyes.md; --matlab: the old ASE_Viewer)
-bash BashFiles/aseView.sh <subject>                              # newest fit run, "Fit review" preset
-bash BashFiles/aseView.sh <subject>/session_ase/fits/<timestamp> --preset "Z-shim"
+bash BashFiles/aseView.sh <subject>/session_ase/fits/<run>        # that fit run, "Fit review" preset
+bash BashFiles/aseView.sh <subject> --preset "Z-shim" --run <tag>   # or without --run: FSLeyes asks which run
 
 # calibration sweep: one tagged fit run per condition and subject (docs/calibration-sweep-plan.md)
 bash BashFiles/aseSweep.sh --spec calibration/sweeps/<name>.json --dryRun   # plan, estimate the time
@@ -45,8 +45,9 @@ bash BashFiles/aseManageSessions.sh --legacy                                # th
 
 # 4. group statistics per ROI (subjects from cov_table_ase), painted onto a template
 bash BashFiles/aseFit.sh --tag calib1                          # tag the runs to use
-bash BashFiles/aseGroupStats.sh --fitTag calib1 --select group=ctrl,mdt --covariates age \
-    --paint --templateNames <template seg(s)> --LUTs <painting LUT>
+bash BashFiles/aseGroupStats.sh --fitTag calib1 --select group=ctrl,mdt --covariates age,sex --categorical sex \
+    --paint                                                    # MDH templates and LUT by default
+bash BashFiles/aseView.sh <allSubjDir>/group_stats/<run>       # maps, t where p < 0.05, regions panel
 ```
 
 Each fit run writes `config_resolved.json`, so every result can be traced to its exact settings.

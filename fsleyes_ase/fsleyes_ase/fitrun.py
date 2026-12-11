@@ -227,6 +227,25 @@ class FitRun(object):
     def has_rois(self):
         return "roiMembership" in self.paths and "ROI_Stats" in self.paths
 
+    def grid(self):
+        """(affine, shape) of the run's 3D grid: from aseSorted once loaded, else from the header of a map
+        (no need to read aseSorted), or (None, None)."""
+        if self.affine is not None:
+            return self.affine, self.shape
+        import nibabel as nib
+        for key in ("qualityFlags", "OEF", "R2P", "vCBV", "qualityMask"):
+            f = self.file(key)
+            if f and not placeholders.is_placeholder(f):
+                try:
+                    img = nib.load(f)
+                except Exception:                        # noqa: BLE001: try the next map
+                    continue
+                return img.affine, tuple(img.shape[:3])
+        if self.sorted_file and not placeholders.is_placeholder(self.sorted_file):
+            self.load()
+            return self.affine, self.shape
+        return None, None
+
     def membership(self):
         """(region, voxel, frac, weight) arrays; region 0-based row of the ROI table, voxel (i, j, k)."""
         if self._membership is None:
@@ -234,7 +253,10 @@ class FitRun(object):
             if not f:
                 self._membership = ()
                 return self._membership
-            self.load()
+            _, shape = self.grid()
+            if shape is None:
+                self._membership = ()
+                return self._membership
             opener = gzip.open if f.endswith(".gz") else open
             with opener(f, "rt") as fh:
                 rd = csv.reader(fh)
@@ -245,7 +267,7 @@ class FitRun(object):
                 rows = np.zeros((0, len(head)))
             reg = rows[:, cols["region"]].astype(int) - 1
             lin = rows[:, cols["voxel"]].astype(np.int64) - 1                  # MATLAB: column-major, 1-based
-            nx, ny, _ = self.shape
+            nx, ny, _ = shape
             ijk = np.stack([lin % nx, (lin // nx) % ny, lin // (nx * ny)], axis=1)
             self._membership = (reg, ijk, rows[:, cols["frac"]], rows[:, cols["weight"]])
         return self._membership

@@ -6,6 +6,8 @@
   ASE session files  every NIfTI of the session the selected overlay belongs to; placeholders (not yet
                      downloaded from the cluster) greyed with their size; double-click loads (and
                      downloads with asepull first); Load preset...
+  ASE regions        every region of the selected file's fit run or group statistics run: filter, sort,
+                     details, outline (regionpanel.py)
 """
 import html
 import importlib.util
@@ -465,6 +467,11 @@ class ASEFilesPanel(ctrlpanel.ControlPanel):
             return
         self.__label.SetLabel(s)
         grey = wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRAYTEXT)
+        open_runs = set()                     # fit runs with a file loaded: expanded (no run is assumed)
+        for o in self.overlayList:
+            r = session.fit_run_of(o.dataSource) if getattr(o, "dataSource", None) else None
+            if r:
+                open_runs.add(os.path.relpath(r, s))
         for sub, fs in self.list_files(s):
             node = t.AppendItem(root, "session folder" if sub == "." else sub)
             for f in fs:
@@ -481,7 +488,7 @@ class ASEFilesPanel(ctrlpanel.ControlPanel):
                 self.__paths[it] = f
                 if ph or placeholders.is_empty_nifti(f):
                     t.SetItemTextColour(it, grey)
-            if sub in (".",) or sub == os.path.relpath(session.latest_run(s) or s, s):
+            if sub == "." or sub in open_runs:
                 t.Expand(node)
 
     def __onActivate(self, ev):
@@ -551,3 +558,6 @@ def download_then(parent, files, then):
         then()
     threading.Thread(target=work, daemon=True).start()
     pulse()
+
+
+from .regionpanel import ASERegionsPanel  # noqa: E402,F401  (loader.open_panels finds panels here)
