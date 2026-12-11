@@ -45,7 +45,7 @@ function out = compareMaskImErr(calibDir, opts)
         opts.verbose (1,1) logical = true
     end
     repo = fileparts(fileparts(mfilename('fullpath')));
-    addpath(fullfile(repo, 'CoreMatFiles'), fullfile(repo, 'Aux_Mat_Functions'));
+    addpath(genpath(fullfile(repo, 'matlab')));
     calibDir = string(calibDir);  v = opts.verbose;
     if opts.outDir == "", opts.outDir = fullfile(calibDir, "imErrCompare"); end
 

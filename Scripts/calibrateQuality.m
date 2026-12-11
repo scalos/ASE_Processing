@@ -83,7 +83,7 @@ function out = calibrateQuality(rootDir, opts)
         opts.verbose (1,1) logical = true
     end
     repo = fileparts(fileparts(mfilename('fullpath')));
-    addpath(fullfile(repo, 'CoreMatFiles'), fullfile(repo, 'Aux_Mat_Functions'));
+    addpath(genpath(fullfile(repo, 'matlab')));
     rootDir = string(rootDir);
     v = opts.verbose;
 

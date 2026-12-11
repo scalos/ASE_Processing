@@ -10,7 +10,7 @@
 | 60003 | BS | 16 (Brain-Stem) |
 
 The voxel-median regions of `aseSweepCollect.m` (`wm`, `gm`, `bs`) use the same labels
-(`Aux_Mat_Functions/asegOccupancy.m`), where a region covers at least half of an ASE voxel.
+(`matlab/rois/asegOccupancy.m`), where a region covers at least half of an ASE voxel.
 ROI fits use the pipeline's ROI membership instead (`minOverlapFrac`, default 0.25, weighted by occupancy).
 
 `maskVsImErr.lut`: FSLeyes lookup table for the category maps of `Scripts/compareMaskImErr.m`

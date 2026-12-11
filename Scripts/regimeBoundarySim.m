@@ -25,7 +25,7 @@ function T = regimeBoundarySim(opts)
 %   regimeBoundarySim('nMC',5000,'SNR',100,'StO2_max',0.7,'buffers',[3 3])
 %
 % Output table: one row per (zeta, OEF, buffer) with fitted values and relative errors (%).
-% Needs CoreMatFiles on the path (fitMultiRegressor).
+% Needs matlab/ (with subfolders) on the path (fitMultiRegressor).
     arguments
         opts.oef (1,:) double = [0.20 0.25 0.35 0.45]
         opts.zeta (1,:) double = 0.06

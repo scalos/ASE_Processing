@@ -31,7 +31,7 @@ With the legacy `anatSource=afni`, stage 4 instead copies `anat_fs_*_al.nii.gz` 
 
 ## Provenance (`<subject>/session_ase/provenance/`)
 
-Every `*_ase` file has a record, `provenance/<name>.json`. It holds the step that made the file, when, the code version, the settings, and each input with its MD5. Stages 8 and 9 write them for the segmentations and quality masks; `Scripts/makeRegionSeg.m` writes one for `anat_fs_wmgmbs_ase`. `BashFiles/aseProvenance.py check` reports a file as:
+Every `*_ase` file has a record, `provenance/<name>.json`. It holds the step that made the file, when, the code version, the settings, and each input with its MD5. Stages 8 and 9 write them for the segmentations and quality masks; `Scripts/makeRegionSeg.m` writes one for `anat_fs_wmgmbs_ase`. `lib/aseProvenance.py check` reports a file as:
 
 - **current:** the file and its inputs are unchanged since it was made, and so is every input with a record of its own, down the chain;
 - **stale:** an input changed or is gone (e.g. a new registration matrix), or the file itself changed afterwards;
@@ -48,20 +48,20 @@ Where it is checked:
 
 - **`asePreProcess.sh`** redoes any `*_ase` file of stages 8–9 that is not current. Its run log gives the reason ("note: redoing …").
 - **`aseFit.sh`** skips a subject when a segmentation or quality mask it would use is not current, and names the file and the input that changed. `--allowStale` fits anyway, with a warning.
-- **On request:** `python3 BashFiles/aseProvenance.py report <allSubjDir>` lists every `*_ase` file of every session that is not current (`--all`: every file).
+- **On request:** `python3 lib/aseProvenance.py report <allSubjDir>` lists every `*_ase` file of every session that is not current (`--all`: every file).
 
 `anat_fs_wmgmbs_ase` is not remade by preprocessing: after a new registration it is stale until `makeRegionSeg` is run again.
 
 ### Sidecars and directory manifests (since 2026-12-08; for the FSLeyes viewer, [fsleyes.md](fsleyes.md))
 
-Every NIfTI of a session now has a record, the same `provenance/<name>.json`, which doubles as its **sidecar**: besides the provenance fields it may hold `description` (one line), `manifest` (the directory manifest it belongs to), `frames` (one row per volume, with the field the 1D plot uses as its x-axis), `display` (FSLeyes overlay type, colour map, range, lookup table) and, for `_aseSorted`, `encoding`. The rules that turn file names into descriptions are in `BashFiles/aseSidecars.py`.
+Every NIfTI of a session now has a record, the same `provenance/<name>.json`, which doubles as its **sidecar**: besides the provenance fields it may hold `description` (one line), `manifest` (the directory manifest it belongs to), `frames` (one row per volume, with the field the 1D plot uses as its x-axis), `display` (FSLeyes overlay type, colour map, range, lookup table) and, for `_aseSorted`, `encoding`. The rules that turn file names into descriptions are in `lib/aseSidecars.py`.
 
 - Files without a real record get one marked `"provenance": "unknown"`: `check` reports them as unknown, and they never make a file made from them stale.
 - `asePreProcess.sh` writes the session's sidecars after stage 9 (`aseProvenance.py session`), plus `session_ase/manifest.json` (acquisition, stages, settings, motion summary, fit runs, files) and `motion_qc/manifest.json`.
 - `aseFit.sh` writes each fit run's sidecars after the fit (`aseProvenance.py fitrun --code <commit>`): real records, with the MD5 of every input. The run's own `_manifest.json` is its directory manifest.
-- Sessions processed earlier: `python3 BashFiles/aseProvenance.py backfill <allSubjDir>` (descriptions only, provenance unknown; real records are kept).
-- `python3 BashFiles/aseProvenance.py storage <allSubjDir> [--csv f]`: disk use per file class (raw, processed, segmentations, anatomy, QC, fit maps, aseSorted, other fit files, sweep image sets) per session and in total.
-- `python3 BashFiles/aseProvenance.py compress <root> [--dryRun]`: gzips the `.nii` files of fit runs made before 2026-12-08. Each file is checked against the original before the `.nii` is removed. The run's manifest paths and every provenance record naming a moved file are updated; an MD5 is updated only where it matched the old file, so a stale record stays stale. Raw series are not touched (see [fsleyes.md](fsleyes.md#decisions-2026-12-08)).
+- Sessions processed earlier: `python3 lib/aseProvenance.py backfill <allSubjDir>` (descriptions only, provenance unknown; real records are kept).
+- `python3 lib/aseProvenance.py storage <allSubjDir> [--csv f]`: disk use per file class (raw, processed, segmentations, anatomy, QC, fit maps, aseSorted, other fit files, sweep image sets) per session and in total.
+- `python3 lib/aseProvenance.py compress <root> [--dryRun]`: gzips the `.nii` files of fit runs made before 2026-12-08. Each file is checked against the original before the `.nii` is removed. The run's manifest paths and every provenance record naming a moved file are updated; an MD5 is updated only where it matched the old file, so a stale record stays stale. Raw series are not touched (see [fsleyes.md](fsleyes.md#decisions-2026-12-08)).
 
 ## Cohort (`allSubjDir`, after a multi-subject preprocessing run)
 
@@ -158,7 +158,7 @@ Each condition's fit runs are ordinary fit runs tagged `sw-<name>-<condition>` i
 | `metrics/reference.txt`, `metrics/common.txt` | the reference condition and the comparison sets used (`pairwise`: each condition with the reference on the frames both keep, so `value`s of different conditions are on different frames and only `paired` compares them; `all`: one set per subject; docs/calibration-metrics.md) |
 | `logs/collect.log` | MATLAB output of the collection |
 
-Metric names, units and definitions: `CoreMatFiles/sweepMetrics/sweepMetricInfo.m`.
+Metric names, units and definitions: `matlab/sweeps/metrics/sweepMetricInfo.m`.
 
 **Motion sweeps** also write, in each subject's `session_ase/sweeps/<sweep>/` (since 2026-12-02; before, in `session_ase/` itself; the session's own files are not touched). `aseManageSessions.sh --sweep <name>` lists and removes them (the whole `sweeps/<name>/` folder per subject, with its fit runs; `--keepRuns` keeps the runs):
 

@@ -27,7 +27,7 @@ function zshimStage2Figures(allSubjDir, outDir, opts)
         opts.pathMap string = strings(0,1)
     end
     here = fileparts(mfilename('fullpath'));  repo = fileparts(here);
-    addpath(genpath(fullfile(repo, 'CoreMatFiles')), fullfile(repo, 'Aux_Mat_Functions'), here);
+    addpath(genpath(fullfile(repo, 'matlab')), here);
     if ~isfolder(outDir), mkdir(outDir); end
 
     % voxel residual maps, from the sweep collector with the dumping metric (temporary folder)
