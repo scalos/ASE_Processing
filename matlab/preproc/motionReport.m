@@ -44,29 +44,49 @@ function R = motionReport(sessDir, opts)
         opts.threshHigh (1,1) double = 1.0
         opts.highAction (1,:) char = 'exclude'
         opts.repDropFrac (1,1) double = 0.5
-        % file names (asePreProcess.sh defaults)
+        % file names, session-relative (empty: from the settings)
+        opts.hdrFileName (1,:) char = ''
+        opts.baseName (1,:) char = ''
+        opts.rawNii (1,:) char = ''
+        opts.dicomHdrName (1,:) char = ''
         opts.volregOpts (1,:) char = '-Fourier -twopass -twodup'
-        opts.decisionName (1,:) char = 'ase_motion_decision.json'
-        opts.anchorMatName (1,:) char = 'ase_e1_mc_anchor_mat.aff12.1D'
-        opts.anchorParName (1,:) char = 'ase_e1_mc_anchor.1D'
-        opts.maskName (1,:) char = 'ase_brain_mask.nii.gz'
-        opts.fullMatName (1,:) char = 'ase_e1_mc_full_mat.aff12.1D'
-        opts.fullParName (1,:) char = 'ase_e1_mc_full.1D'
-        opts.procName (1,:) char = 'ase_e1_proc.nii.gz'
-        opts.afterMatName (1,:) char = 'ase_e1_mc_after_mat.aff12.1D'
-        opts.afterParName (1,:) char = 'ase_e1_mc_after.1D'
-        opts.afterFullMatName (1,:) char = 'ase_e1_mc_after_full_mat.aff12.1D'
-        opts.afterFullParName (1,:) char = 'ase_e1_mc_after_full.1D'
+        opts.decisionName (1,:) char = ''
+        opts.anchorMatName (1,:) char = ''
+        opts.anchorParName (1,:) char = ''
+        opts.maskName (1,:) char = ''
+        opts.fullMatName (1,:) char = ''
+        opts.fullParName (1,:) char = ''
+        opts.procName (1,:) char = ''
+        opts.afterMatName (1,:) char = ''
+        opts.afterParName (1,:) char = ''
+        opts.afterFullMatName (1,:) char = ''
+        opts.afterFullParName (1,:) char = ''
     end
+    % names not given: from the settings (aseSessionName)
+    if isempty(opts.hdrFileName), opts.hdrFileName = aseSessionName('hdrFileName'); end
+    if isempty(opts.baseName), opts.baseName = aseSessionName('baseName'); end
+    if isempty(opts.rawNii), opts.rawNii = aseSessionName('rawNii'); end
+    if isempty(opts.dicomHdrName), opts.dicomHdrName = aseSessionName('pattern_dicomHdr'); end
+    if isempty(opts.decisionName), opts.decisionName = aseSessionName('motionDecisionName'); end
+    if isempty(opts.anchorMatName), opts.anchorMatName = aseSessionName('motionAnchorMatName'); end
+    if isempty(opts.anchorParName), opts.anchorParName = aseSessionName('motionAnchorParName'); end
+    if isempty(opts.maskName), opts.maskName = aseSessionName('brainMaskName'); end
+    if isempty(opts.fullMatName), opts.fullMatName = aseSessionName('motionFullMatName'); end
+    if isempty(opts.fullParName), opts.fullParName = aseSessionName('motionFullParName'); end
+    if isempty(opts.afterMatName), opts.afterMatName = aseSessionName('motionAfterMatName'); end
+    if isempty(opts.afterParName), opts.afterParName = aseSessionName('motionAfterParName'); end
+    if isempty(opts.afterFullMatName), opts.afterFullMatName = aseSessionName('motionAfterFullMatName'); end
+    if isempty(opts.afterFullParName), opts.afterFullParName = aseSessionName('motionAfterFullParName'); end
+    if isempty(opts.procName), opts.procName = strrep(aseSessionName('aseProcName'), '%ECHO%', '1'); end
     F = @(f) fullfile(sessDir, f);
-    h = jsondecode(fileread(F('ase_hdr.json')));
+    h = jsondecode(fileread(F(opts.hdrFileName)));
     subj = '';  if isfield(h, 'subject'), subj = h.subject; end
-    if isempty(opts.outFile), opts.outFile = F('motion_report.png'); end
+    if isempty(opts.outFile), opts.outFile = F(aseSessionName('motionReportName')); end
     if isempty(opts.workDir), opts.workDir = fullfile(tempdir, ['motionReport_' subj]); end
     e = h.echos;  if iscell(e), e = e{1}; else, e = e(1); end
-    raw = F(sprintf('ase_%s.nii', e.series));
+    raw = F(strrep(opts.rawNii, '%SERIES%', e.series));
     TR = NaN;
-    js = F(sprintf('dcm_hdr_%s.json', e.series));
+    js = F(strrep(opts.dicomHdrName, '%SERIES%', e.series));
     if isfile(js), d = jsondecode(fileread(js)); if isfield(d, 'RepetitionTime'), TR = d.RepetitionTime; end, end
 
     % ---------- the decision ----------
@@ -83,11 +103,11 @@ function R = motionReport(sessDir, opts)
         if ~isfile(fm) || ~isfile(fp)
             fprintf('[%s] registering every echo-1 frame for the report (%s)\n', subj, opts.fullMatName);
             afni('3dvolreg %s -base %s -dfile %s -1Dmatrix_save %s -prefix NULL %s', opts.volregOpts, ...
-                q(F('ase_base.nii.gz')), q(fp), q(fm), q(raw));
+                q(F(opts.baseName)), q(fp), q(fm), q(raw));
         end
         Mf = readRows(fm, 12);  Pf = readRows(fp, 7);
         assert(size(Mf,1) == R.nFrames, '%s has %d rows, expected %d.', fm, size(Mf,1), R.nFrames);
-        full.D = dispPerFrame(Mf, R.maskFile, F('ase_base.nii.gz'));
+        full.D = dispPerFrame(Mf, R.maskFile, F(opts.baseName));
         full.P = Pf(:, 2:7);
     end
 
@@ -96,18 +116,18 @@ function R = motionReport(sessDir, opts)
     proc = F(opts.procName);
     if strcmp(R.decision, 'correct') && isfile(proc)
         after.Da = afterReg(F(opts.afterMatName), F(opts.afterParName), proc, R.anchors, opts.volregOpts, ...
-            F('ase_base.nii.gz'), R.maskFile, subj, 'anchor');
+            F(opts.baseName), R.maskFile, subj, 'anchor');
         if opts.showFullReg
             after.Df = afterReg(F(opts.afterFullMatName), F(opts.afterFullParName), proc, [], opts.volregOpts, ...
-                F('ase_base.nii.gz'), R.maskFile, subj, 'every');
+                F(opts.baseName), R.maskFile, subj, 'every');
             assert(numel(after.Df) == R.nFrames, '%s: %d rows, expected %d.', opts.afterFullMatName, numel(after.Df), R.nFrames);
         end
     end
 
     % ---------- displacement map at the worst frame ----------
-    base = double(niftiread(F('ase_base.nii.gz')));  ii = niftiinfo(F('ase_base.nii.gz'));  A = niftiAffine(ii.raw);
+    base = double(niftiread(F(opts.baseName)));  ii = niftiinfo(F(opts.baseName));  A = niftiAffine(ii.raw);
     mask = niftiread(R.maskFile) > 0;
-    [~, dv] = dispPerFrame(R.matInterp(R.worstFrame+1,:), R.maskFile, F('ase_base.nii.gz'));
+    [~, dv] = dispPerFrame(R.matInterp(R.worstFrame+1,:), R.maskFile, F(opts.baseName));
     dMap = nan(size(mask));  dMap(mask) = dv;
 
     drawFigure(R, full, after, dMap, base, mask, A, TR, subj, opts.outFile);
@@ -135,23 +155,23 @@ function R = decideHere(sessDir, opts)
                'jumpAction', opts.jumpAction, 'threshHigh', opts.threshHigh, 'highAction', opts.highAction, ...
                'repDropFrac', opts.repDropFrac, 'jumpRule', opts.jumpRule, 'jumpTransMM', opts.jumpTransMM, ...
                'jumpRotRad', opts.jumpRotRad};
-        [dTE, ~, ~, info] = readASEHeader(F('ase_hdr.json'));
+        [dTE, ~, ~, info] = readASEHeader(F(opts.hdrFileName));
         sw = 1:info.nSweep*info.nReps;  an = sw(dTE(sw) <= opts.anchorMaxDTE) - 1;
-        h = jsondecode(fileread(F('ase_hdr.json')));  e = h.echos;  if iscell(e), e = e{1}; else, e = e(1); end
+        h = jsondecode(fileread(F(opts.hdrFileName)));  e = h.echos;  if iscell(e), e = e{1}; else, e = e(1); end
         am = fullfile(W, 'anchor_mat.aff12.1D');  ap = fullfile(W, 'anchor.1D');
         fprintf('No %s in %s: registering %d anchor frames in %s\n', opts.decisionName, sessDir, numel(an), W);
         afni('3dvolreg %s -base %s -dfile %s -1Dmatrix_save %s -prefix NULL "%s[%s]"', opts.volregOpts, ...
-            q(F('ase_base.nii.gz')), q(ap), q(am), F(sprintf('ase_%s.nii', e.series)), strjoin(string(an), ','));
+            q(F(opts.baseName)), q(ap), q(am), F(strrep(opts.rawNii, '%SERIES%', e.series)), strjoin(string(an), ','));
         [mask, label] = pickMask(sessDir, opts, '');
         bf = baseFrameOf(sessDir);
     end
-    R = aseMotionDecide('hdrFile', F('ase_hdr.json'), 'baseFile', F('ase_base.nii.gz'), 'maskFile', mask, ...
+    R = aseMotionDecide('hdrFile', F(opts.hdrFileName), 'baseFile', F(opts.baseName), 'maskFile', mask, ...
         'maskLabel', label, 'anchorMatFile', am, 'anchorParFile', ap, 'baseFrame', bf, cfg{:});
 end
 
 function b = baseFrameOf(sessDir)
     % the frame ase_base was made from, as asePreProcess.sh recorded it (before that: always frame 0)
-    b = 0;  f = fullfile(sessDir, 'ase_base_settings.txt');
+    b = 0;  f = fullfile(sessDir, [regexprep(opts.baseName, '\.nii(\.gz)?$', '') '_settings.txt']);
     if isfile(f)
         t = regexp(fileread(f), 'frame=(\d+)', 'tokens', 'once');
         if ~isempty(t), b = str2double(t{1}); end
@@ -181,8 +201,8 @@ function [mask, label] = pickMask(sessDir, opts, recorded)
         mask = m;  label = opts.maskName;
     else
         mask = fullfile(opts.workDir, 'automask.nii.gz');
-        if ~isfile(mask), afni('3dAutomask -prefix %s %s', q(mask), q(fullfile(sessDir, 'ase_base.nii.gz'))); end
-        label = '3dAutomask of ase_base.nii.gz';
+        if ~isfile(mask), afni('3dAutomask -prefix %s %s', q(mask), q(fullfile(sessDir, opts.baseName))); end
+        label = ['3dAutomask of ' opts.baseName];
     end
 end
 

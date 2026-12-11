@@ -28,7 +28,8 @@
 #      default) in <frameUseName>. The decision and its inputs go to <motionDecisionName>; a later
 #      run redoes only what its changed inputs need. motionMode=echo1: 3dvolreg on every echo-1
 #      frame, applied to all echoes (the method before 2026-11-30). See docs/motion-correction-plan.md.
-#      motionQC=true: raw and corrected echo-1 images for checking the correction in a viewer (motionQCDir).
+#      motionQC=true (default): summary images, raw and corrected echo 1, for checking the correction in a
+#      viewer (motionQCDir); motionQCVolumes=true also keeps the 4D images they are made from.
 #   8. transform segmentations into ASE space (nearest neighbor)
 #   9. resample quality masks (qualityMaskNames) onto the ASE grid (linear -> fractions 0..1)
 # Stages 4-6 come before motion correction because the motion decision needs the brain mask;
@@ -172,7 +173,7 @@ esac
 for k in motionAnchorMaxDTE motionThreshLow motionJumpThresh motionJumpTransMM motionJumpRotRad motionThreshHigh motionRepDropFrac; do
 	if [[ ! ${!k} =~ ^[0-9]+([.][0-9]+)?$|^[.][0-9]+$ ]]; then echo "Error: $k must be a non-negative number (got: ${!k})" >&2; exit 1; fi
 done
-for k in motionReportFullReg motionQC; do
+for k in motionReportFullReg motionQC motionQCVolumes; do
 	if [[ ${!k} != true && ${!k} != false ]]; then echo "Error: $k must be true or false (got: ${!k})" >&2; exit 1; fi
 done
 if [[ -n $baseFrame ]]; then
@@ -202,7 +203,7 @@ fi
 # what stage 5 was run with; recorded next to the matrix so a change forces a new registration
 regSettings="anatSource=$anatSource regBaseName=$regBaseName registerDof=$registerDof allineateOpts=$allineateOpts"
 regStampName="${tformName%.aff12.1D}_settings.txt"
-baseStampName="$(basename "$baseName" .nii.gz)_settings.txt"   # the frame ase_base was made from
+baseStampName="${baseName%.gz}"; baseStampName="${baseStampName%.nii}_settings.txt"   # the frame ase_base was made from
 
 # ---------------- helpers ----------------
 is_num() { [[ $1 =~ ^-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$ ]]; }
@@ -628,10 +629,10 @@ check_subject() {
 			srcNew=0
 			if [[ $anatSource == fsrecon && $name == "$xventName" ]]; then srcNew=$xventDo
 			elif idx=$(xfer_index "$name"); then srcNew=${xferDo[idx]}; fi
-			if ((regenTransform == 1 || doRegister == 1 || srcNew == 1)) || [[ ! -e $subjBase/${base}${segSuffix}.nii.gz ]]; then
+			if ((regenTransform == 1 || doRegister == 1 || srcNew == 1)) || [[ ! -e $subjBase/$(ase_grid_name "$name") ]]; then
 				segDo[k]=1
-			elif why=$(prov_reason "$subjBase/${base}${segSuffix}.nii.gz") && [[ -n $why ]]; then
-				segDo[k]=1; warnMsg+="  - note: redoing ${base}${segSuffix}.nii.gz: ${why##*: }${nl}"
+			elif why=$(prov_reason "$subjBase/$(ase_grid_name "$name")") && [[ -n $why ]]; then
+				segDo[k]=1; warnMsg+="  - note: redoing $(ase_grid_name "$name"): ${why##*: }${nl}"
 			fi
 		done
 
@@ -661,10 +662,10 @@ check_subject() {
 				continue
 			fi
 			qmDo[k]=0
-			if ((regenTransform == 1 || doRegister == 1)) || [[ ! -e $subjBase/${base}${segSuffix}.nii.gz ]] || ((srcNew == 1)); then
+			if ((regenTransform == 1 || doRegister == 1)) || [[ ! -e $subjBase/$(ase_grid_name "$name") ]] || ((srcNew == 1)); then
 				qmDo[k]=1
-			elif why=$(prov_reason "$subjBase/${base}${segSuffix}.nii.gz") && [[ -n $why ]]; then
-				qmDo[k]=1; warnMsg+="  - note: redoing ${base}${segSuffix}.nii.gz: ${why##*: }${nl}"
+			elif why=$(prov_reason "$subjBase/$(ase_grid_name "$name")") && [[ -n $why ]]; then
+				qmDo[k]=1; warnMsg+="  - note: redoing $(ase_grid_name "$name"): ${why##*: }${nl}"
 			fi
 		done
 
@@ -756,7 +757,7 @@ plan_motion_anchors() {
 	elif [[ -n $motionReportName && $(json_str "$dec" applied) != none ]] && \
 			[[ ! -e $subjBase/$motionAfterMatName || ( $motionReportFullReg == true && ! -e $subjBase/$motionAfterFullMatName ) ]]; then
 		motionDoB=1; motionWhy="registration after correction, for the report"
-	elif [[ $motionQC == true && ! -d $subjBase/$motionQCDir ]]; then
+	elif [[ $motionQC == true ]] && qc_missing "$subjBase"; then
 		motionDoB=1; motionWhy="motion QC images requested"
 	elif ((bmDo == 1 || doRegister == 1)); then
 		motionDoB=1; motionWhy="brain mask rebuilt"
@@ -795,7 +796,7 @@ stage_nifti() {
 
 		if ((doNiiE[ei] == 1)); then
 			echo "[$subjID] Converting series $series -> $nii"
-			niiBase=$(strip_nii "$nii")
+			niiBase=$(strip_nii "${nii##*/}")              # dcm2niix -f takes a file name, no folder
 			rm -f "$subjBase/$nii" "$rawBase/$nii"
 			# dcm2niix for every series: it handles classic, mosaic and enhanced (multi-frame)
 			# DICOMs and is needed anyway for the json sidecar. (The old cluster script used Dimon
@@ -818,7 +819,7 @@ stage_nifti() {
 
 		if ((doSideE[ei] == 1)); then
 			echo "[$subjID] Writing dcm2niix sidecar for series $series -> $side"
-			sideBase=${side%.json}
+			sideBase=${side##*/}; sideBase=${sideBase%.json}
 			rm -f "$subjBase/$side"
 			tmpOut=$(mktemp -d "$subjBase/.dcm2niix.XXXXXX")
 			if ! dcm2niix -b o -f "$sideBase" -o "$tmpOut" "$rawBase/$series" > /dev/null; then
@@ -1073,24 +1074,39 @@ stage_motion() {
 motion_qc() {
 	local raw proc d=$motionQCDir v tag f r nS=$mfSweep
 	raw=$(subst_series "$rawNii" "${echoNums[0]}"); proc=$(subst_echo "$aseProcName" 1)
-	rm -rf "$d"; mkdir -p "$d" || return 1
+	qc_clear; mkdir -p "$d" || return 1
 	for v in "raw:$raw" "mc:$proc"; do
 		tag=${v%%:*}; f=${v#*:}
 		3dTcat -prefix "$d/anchors_$tag.nii.gz" "${f}[$mfAnchors]" > /dev/null 2>&1 || return 1
 		3dTstat -stdev -prefix "$d/anchors_std_$tag.nii.gz" "$d/anchors_$tag.nii.gz" > /dev/null 2>&1 || return 1
-		((mfReps >= 2)) || continue
-		for ((r = 1; r < mfReps; r++)); do
-			3dcalc -a "${f}[0..$((nS - 1))]" -b "${f}[$((r * nS))..$(((r + 1) * nS - 1))]" -expr 'b-a' \
-				-datum float -prefix "$d/tmp_rd$(printf '%03d' "$r").nii.gz" > /dev/null 2>&1 || return 1
-		done
-		3dTcat -prefix "$d/repdiff_$tag.nii.gz" "$d"/tmp_rd*.nii.gz > /dev/null 2>&1 || return 1
-		rm -f "$d"/tmp_rd*.nii.gz
-		3dTstat -l2norm -prefix "$d/tmp_l2.nii.gz" "$d/repdiff_$tag.nii.gz" > /dev/null 2>&1 || return 1
-		3dcalc -a "$d/tmp_l2.nii.gz" -expr "a/sqrt($((nS * (mfReps - 1))))" -prefix "$d/repdiff_rms_$tag.nii.gz" \
-			> /dev/null 2>&1 || return 1
-		rm -f "$d/tmp_l2.nii.gz"
+		if ((mfReps >= 2)); then
+			for ((r = 1; r < mfReps; r++)); do
+				3dcalc -a "${f}[0..$((nS - 1))]" -b "${f}[$((r * nS))..$(((r + 1) * nS - 1))]" -expr 'b-a' \
+					-datum float -prefix "$d/tmp_rd$(printf '%03d' "$r").nii.gz" > /dev/null 2>&1 || return 1
+			done
+			3dTcat -prefix "$d/repdiff_$tag.nii.gz" "$d"/tmp_rd*.nii.gz > /dev/null 2>&1 || return 1
+			rm -f "$d"/tmp_rd*.nii.gz
+			3dTstat -l2norm -prefix "$d/tmp_l2.nii.gz" "$d/repdiff_$tag.nii.gz" > /dev/null 2>&1 || return 1
+			3dcalc -a "$d/tmp_l2.nii.gz" -expr "a/sqrt($((nS * (mfReps - 1))))" -prefix "$d/repdiff_rms_$tag.nii.gz" \
+				> /dev/null 2>&1 || return 1
+			rm -f "$d/tmp_l2.nii.gz"
+		fi
+		# the 4D images (about 100 MB per subject) only on request
+		[[ $motionQCVolumes == true ]] || rm -f "$d/anchors_$tag.nii.gz" "$d/repdiff_$tag.nii.gz"
 	done
 	return 0
+}
+
+# qc_clear: remove the motion QC images (not the report or its registrations, which share the folder)
+qc_clear() {
+	rm -f "$motionQCDir"/anchors_*.nii* "$motionQCDir"/repdiff_*.nii* "$motionQCDir"/tmp_*.nii*
+}
+
+# qc_missing <session>: true when the requested motion QC images are not all there
+qc_missing() {
+	[[ ! -e $1/$motionQCDir/anchors_std_mc.nii.gz ]] && return 0
+	[[ $motionQCVolumes == true && ! -e $1/$motionQCDir/anchors_mc.nii.gz ]] && return 0
+	return 1
 }
 
 stage_motion_anchors() {
@@ -1179,7 +1195,7 @@ stage_motion_anchors() {
 	for ((ei = 0; ei < nEchos; ei++)); do cp -f "$tmp/par.1D" "$(subst_echo "$motionParamName" "$((ei + 1))")"; done
 	if ((resample == 1)); then
 		rm -f "$motionAfterMatName" "$motionAfterParName" "$motionAfterFullMatName" "$motionAfterFullParName"
-		rm -rf "$motionQCDir"
+		qc_clear
 		for ((ei = 0; ei < nEchos; ei++)); do
 			nii=$(subst_series "$rawNii" "${echoNums[ei]}"); proc=$(subst_echo "$aseProcName" "$((ei + 1))")
 			rm -f "$proc"
@@ -1202,6 +1218,10 @@ stage_motion_anchors() {
 		{"sessDir": $(json_s "$subjBase"), "decisionMat": $(json_s "$T/R.mat"), "showFullReg": $full,
 		 "outFile": $(json_s "$subjBase/$motionReportName"), "volregOpts": $(json_s "$volregOpts"),
 		 "procName": $(json_s "$(subst_echo "$aseProcName" 1)"),
+		 "hdrFileName": $(json_s "$hdrFileName"), "baseName": $(json_s "$baseName"), "rawNii": $(json_s "$rawNii"),
+		 "dicomHdrName": $(json_s "$pattern_dicomHdr"), "decisionName": $(json_s "$motionDecisionName"),
+		 "anchorMatName": $(json_s "$motionAnchorMatName"), "anchorParName": $(json_s "$motionAnchorParName"),
+		 "maskName": $(json_s "$brainMaskName"),
 		 "fullMatName": $(json_s "$motionFullMatName"), "fullParName": $(json_s "$motionFullParName"),
 		 "afterMatName": $(json_s "$motionAfterMatName"), "afterParName": $(json_s "$motionAfterParName"),
 		 "afterFullMatName": $(json_s "$motionAfterFullMatName"), "afterFullParName": $(json_s "$motionAfterFullParName")}
@@ -1211,9 +1231,9 @@ stage_motion_anchors() {
 			rm -rf "$tmp"; return 1
 		fi
 	fi
-	if [[ $motionQC == true && ! -d $motionQCDir ]]; then
+	if [[ $motionQC == true ]] && qc_missing .; then
 		echo "[$subjID] Motion QC images -> $motionQCDir"
-		motion_qc || { rm -rf "$motionQCDir" "$tmp"; procErr+="  - could not make the motion QC images in $motionQCDir${nl}"; return 1; }
+		motion_qc || { qc_clear; rm -rf "$tmp"; procErr+="  - could not make the motion QC images in $motionQCDir${nl}"; return 1; }
 	fi
 
 	echo "[$subjID] Motion decision: $decision (max displacement $(rv metric) voxels at frame $(rv worstFrame); $(rv nExcluded) of $mfN frames excluded)"
@@ -1321,7 +1341,7 @@ stage_segments() {
 	((nSeg > 0)) || return 0
 	for ((k = 0; k < nSeg; k++)); do
 		((segDo[k] == 1)) || continue
-		seg=${segArr[k]}; base=$(strip_nii "$seg"); out=${base}${segSuffix}.nii.gz
+		seg=${segArr[k]}; out=$(ase_grid_name "$seg")
 		echo "[$subjID] Transforming $seg -> $out (matrix: $tformApplyName)"
 		t0=$(date +%s)
 		if ! 3dAllineate -1Dmatrix_apply "$tformApplyName" -source "$seg" -master "$seg" -prefix "$out" -final NN -overwrite; then
@@ -1377,7 +1397,7 @@ stage_qualityMasks() {
 	for ((k = 0; k < nQm; k++)); do
 		((qmDo[k] == 1)) || continue
 		ensure_base || return 1
-		qm=${qmArr[k]}; base=$(strip_nii "$qm"); out=${base}${segSuffix}.nii.gz
+		qm=${qmArr[k]}; out=$(ase_grid_name "$qm")
 		echo "[$subjID] Resampling $qm -> $out on the ASE grid (linear; matrix: $tformApplyName)"
 		if ! 3dAllineate -1Dmatrix_apply "$tformApplyName" -source "$qm" -master "$baseName" -prefix "$out" -final linear -overwrite; then
 			rm -f "$out"
@@ -1416,6 +1436,7 @@ stage_brainMask() {
 process_subject() {
 	procErr=""
 	mkdir -p "$subjBase" && cd "$subjBase" || { procErr+="  - cannot create/enter $subjBase${nl}"; return 1; }
+	ase_session_dirs || { procErr+="  - cannot create the session folders (${sessionDirs[*]}) in $subjBase${nl}"; return 1; }
 	stage_nifti        || return 1   # 1
 	stage_comments     || return 1   # 2
 	stage_header       || return 1   # 3
@@ -1433,7 +1454,7 @@ process_subject() {
 # sidecars of every NIfTI file and the session / motion_qc manifests, read by the FSLeyes viewer
 # (lib/aseSidecars.py; docs/fsleyes.md). Files without a provenance record get one marked unknown.
 stage_sidecars() {
-	prov session "$subjBase" > /dev/null || echo "Warning: could not write the sidecars of $subjBase (the viewer shows less)" >&2
+	prov session "$subjBase" ${configArgs[@]+"${configArgs[@]}"} > /dev/null || echo "Warning: could not write the sidecars of $subjBase (the viewer shows less)" >&2
 	return 0
 }
 

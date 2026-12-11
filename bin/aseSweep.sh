@@ -434,7 +434,9 @@ prep_motion() {
 	fi
 	log "  $cond: motion decisions (MATLAB)"
 	matlab_entry sweepMotionDecide "$(json_obj allSubjDir "$allSubjDir" subjects "$todoF" tag "$tag" \
-		motionFile "$sweepDir/units/$cond.motion" resultFile "$res" aseSubjDir "$aseSubjDir" outDir "sweeps/$name")" >> "$unitLog" 2>&1
+		motionFile "$sweepDir/units/$cond.motion" resultFile "$res" aseSubjDir "$aseSubjDir" outDir "sweeps/$name" \
+		hdrFileName "$hdrFileName" baseName "$baseName" rawNii "$rawNii" motionDecisionName "$motionDecisionName" \
+		motionAnchorMatName "$motionAnchorMatName" motionAnchorParName "$motionAnchorParName" motionMatName "$motionMatName")" >> "$unitLog" 2>&1
 	if [[ ! -s $res ]]; then log "  $cond: the motion decisions failed (see $(basename "$unitLog")); no subject can be fitted"; return 1; fi
 	# rows in an order that starts at a different subject for each unit (its line in plan.tsv), so units
 	# running at the same time build different subjects' image sets
@@ -478,7 +480,8 @@ run_collect() {
 		return 0
 	fi
 	log "Collecting metrics (aseSweepCollect.m) into $sweepDir/metrics"
-	if matlab_entry sweepCollect "$(json_obj sweep "$sweepDir" aseSubjDir "$aseSubjDir" fitsSubdir "$fitsSubdir")" \
+	if matlab_entry sweepCollect "$(json_obj sweep "$sweepDir" aseSubjDir "$aseSubjDir" fitsSubdir "$fitsSubdir" \
+		brainMaskName "$brainMaskName" xventName "$(ase_grid_name "$xventName")" asegName "$(ase_grid_name "${segNames%%,*}")")" \
 		>> "$sweepDir/logs/collect.log" 2>&1; then
 		log "Metrics written: $sweepDir/metrics (metrics.csv, summary.csv, sweep_metrics.png)"
 	else

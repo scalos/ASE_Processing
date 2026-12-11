@@ -1,7 +1,8 @@
 function makeRegionSeg(allSubjDir, subjects, opts)
 % makeRegionSeg  Write each subject's WM / GM / BS segmentation for ROI fits of whole regions:
-% <subject>/<aseSubjDir>/anat_fs_wmgmbs_ase.nii.gz, on the same 1 mm grid (and header) as
-% anat_fs_aparc_aseg_ase.nii.gz (or the afni route's _al_ase), codes from
+% <subject>/<aseSubjDir>/<aseGridDir>/anat_fs_wmgmbs_ase.nii.gz, on the same 1 mm grid (and header) as
+% aparc+aseg on the ASE grid (the first segNames entry; older sessions: anat_fs_aparc_aseg[_al]_ase.nii.gz
+% at the top level, the result then written beside it), codes from
 % calibration/luts/wmgmbs_lut.txt:
 %   60001 WM : 2, 41 (cerebral white matter)
 %   60002 GM : cortex 3, 42, 1000-2999 (aparc) and deep GM 10 11 12 13 17 18 26 28 / 49 50 51 52
@@ -16,7 +17,7 @@ function makeRegionSeg(allSubjDir, subjects, opts)
         allSubjDir (1,:) char
         subjects string = strings(0,1)
         opts.aseSubjDir (1,:) char = 'session_ase'
-        opts.outName (1,:) char = 'anat_fs_wmgmbs_ase.nii.gz'
+        opts.outName (1,:) char = ''                   % session-relative; empty: <aseGridDir>/anat_fs_wmgmbs<segSuffix>.nii.gz
         opts.dataList (1,:) char = 'datalist_ase'
     end
     assert(~isempty(allSubjDir) && isfolder(allSubjDir), 'makeRegionSeg: allSubjDir is not a folder: "%s"', allSubjDir);
@@ -27,12 +28,17 @@ function makeRegionSeg(allSubjDir, subjects, opts)
     end
     for s = subjects(:)'
         sd = fullfile(allSubjDir, char(s), opts.aseSubjDir);
-        src = fullfile(sd, 'anat_fs_aparc_aseg_ase.nii.gz');
-        if ~isfile(src), src = fullfile(sd, 'anat_fs_aparc_aseg_al_ase.nii.gz'); end
-        if ~isfile(src)
-            warning('makeRegionSeg:missing', '%s: no aparc+aseg in ASE space (looked for %s and %s); skipped.', s, ...
-                fullfile(sd, 'anat_fs_aparc_aseg_ase.nii.gz'), fullfile(sd, 'anat_fs_aparc_aseg_al_ase.nii.gz'));
+        g = aseSessionName('segNames_grid');  outName = opts.outName;
+        cands = {g{1}, 'anat_fs_aparc_aseg_ase.nii.gz', 'anat_fs_aparc_aseg_al_ase.nii.gz'};   % new layout, older ones
+        k = find(cellfun(@(c) isfile(fullfile(sd, c)), cands), 1);
+        if isempty(k)
+            warning('makeRegionSeg:missing', '%s: no aparc+aseg in ASE space (looked for %s); skipped.', s, ...
+                strjoin(cands, ', '));
             continue
+        end
+        src = fullfile(sd, cands{k});
+        if isempty(outName)                            % beside the aparc+aseg it was made from
+            outName = fullfile(fileparts(cands{k}), 'anat_fs_wmgmbs_ase.nii.gz');
         end
         info = niftiinfo(src);
         a = round(double(niftiread(info)));
@@ -43,7 +49,7 @@ function makeRegionSeg(allSubjDir, subjects, opts)
         out(a == 16) = 60003;
         info.Datatype = 'int32';  info.BitsPerPixel = 32;
         info.MultiplicativeScaling = 1;  info.AdditiveOffset = 0;
-        f = fullfile(sd, opts.outName);
+        f = fullfile(sd, outName);
         niftiwrite(out, regexprep(f, '\.gz$', ''), info, 'Compressed', true);
         writeProvenance(f, src);
         fprintf('%s: wrote %s (WM %d, GM %d, BS %d voxels at 1 mm)\n', s, f, nnz(out == 60001), nnz(out == 60002), nnz(out == 60003));

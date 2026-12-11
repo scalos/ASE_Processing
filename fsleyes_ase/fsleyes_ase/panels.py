@@ -446,10 +446,13 @@ class ASEFilesPanel(ctrlpanel.ControlPanel):
 
     @staticmethod
     def list_files(s):
-        """(folder relative to the session, [files]) for the session top level, motion_qc and each fit run."""
+        """(folder relative to the session, [files]) for the session top level, each session subfolder (raw,
+        preproc, anat, anat_ase, motion_qc ...) and each fit run."""
         import glob
         groups = []
-        for sub in ["."] + ["motion_qc"] + [os.path.relpath(r, s) for r in reversed(session.fit_runs(s))]:
+        subs = sorted(d for d in os.listdir(s) if os.path.isdir(os.path.join(s, d))
+                      and d not in ("fits", "provenance", "sweeps") and not d.startswith("."))
+        for sub in ["."] + subs + [os.path.relpath(r, s) for r in reversed(session.fit_runs(s))]:
             d = os.path.normpath(os.path.join(s, sub))
             fs = sorted(glob.glob(os.path.join(d, "*.nii")) + glob.glob(os.path.join(d, "*.nii.gz")))
             if fs:

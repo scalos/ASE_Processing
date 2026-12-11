@@ -29,14 +29,22 @@ function T = aseSweepMotionDecide(allSubjDir, subjects, tag, motionFile, opts)
         opts.resultFile (1,:) char = ''
         opts.aseSubjDir (1,:) char = 'session_ase'
         opts.outDir (1,:) char = ''                         % relative to the session folder
-        opts.hdrFileName (1,:) char = 'ase_hdr.json'
-        opts.baseName (1,:) char = 'ase_base.nii.gz'
-        opts.rawNii (1,:) char = 'ase_%SERIES%.nii'
-        opts.motionDecisionName (1,:) char = 'ase_motion_decision.json'
-        opts.motionAnchorMatName (1,:) char = 'ase_e1_mc_anchor_mat.aff12.1D'
-        opts.motionAnchorParName (1,:) char = 'ase_e1_mc_anchor.1D'
-        opts.motionMatName (1,:) char = 'ase_e1_mc_mat.aff12.1D'
+        opts.hdrFileName (1,:) char = ''
+        opts.baseName (1,:) char = ''
+        opts.rawNii (1,:) char = ''
+        opts.motionDecisionName (1,:) char = ''
+        opts.motionAnchorMatName (1,:) char = ''
+        opts.motionAnchorParName (1,:) char = ''
+        opts.motionMatName (1,:) char = ''
     end
+    % names not given: from the settings (aseSessionName)
+    if isempty(opts.hdrFileName), opts.hdrFileName = aseSessionName('hdrFileName'); end
+    if isempty(opts.baseName), opts.baseName = aseSessionName('baseName'); end
+    if isempty(opts.rawNii), opts.rawNii = aseSessionName('rawNii'); end
+    if isempty(opts.motionDecisionName), opts.motionDecisionName = aseSessionName('motionDecisionName'); end
+    if isempty(opts.motionAnchorMatName), opts.motionAnchorMatName = aseSessionName('motionAnchorMatName'); end
+    if isempty(opts.motionAnchorParName), opts.motionAnchorParName = aseSessionName('motionAnchorParName'); end
+    if isempty(opts.motionMatName), opts.motionMatName = aseSessionName('motionMatName'); end
     if ischar(subjects) && isfile(subjects)                 % a subject list file
         L = strtrim(splitlines(fileread(subjects)));  subjects = L(strlength(L) > 0);
     end

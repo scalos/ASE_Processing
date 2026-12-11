@@ -50,3 +50,19 @@ ase_config_resolve() {
 ase_config_is_flag() {
 	[[ $1 == --config || $1 == --set || " $2 " == *" ${1#--} "* || " $2 " == *" ${1#--}:"* ]]
 }
+
+# ase_grid_name <session name>: the name of its copy on the ASE grid (lib/aseConfig.py grid_name):
+# <aseGridDir>/<stem><segSuffix>.nii.gz, or beside the source when aseGridDir is empty
+ase_grid_name() {
+	local b=${1##*/} d
+	b=${b%.gz}; b=${b%.nii}
+	if [[ -n $aseGridDir ]]; then d=$aseGridDir; else d=$(dirname "$1"); fi
+	[[ $d == . ]] && d="" || d="$d/"
+	printf '%s' "$d$b$segSuffix.nii.gz"
+}
+
+# ase_session_dirs: create the session subfolders the settings name (sessionDirs), in the current folder
+ase_session_dirs() {
+	local d
+	for d in ${sessionDirs[@]+"${sessionDirs[@]}"}; do mkdir -p "$d" || return 1; done
+}

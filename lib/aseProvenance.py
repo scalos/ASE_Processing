@@ -66,9 +66,12 @@ def record_path(path):
 
 
 def rel_or_abs(path, base):
+    """path relative to base when it is in base or in a sibling folder (session subfolders: ../anat/x),
+    else absolute (e.g. a fit run's session inputs)."""
     a = os.path.abspath(path)
     r = os.path.relpath(a, base)
-    return a if r.startswith("..") else r
+    up = r.split(os.sep)
+    return a if up[0] == ".." and (len(up) < 2 or up[1] == "..") else r
 
 
 SIDECAR_KEYS = ("description", "manifest", "frames", "display", "encoding")
@@ -366,13 +369,16 @@ def check(args):
 
 def report(args):
     root = os.path.abspath(args.root)
-    sessions = [root] if glob.glob(os.path.join(root, "*%s.nii*" % args.suffix)) else \
-        sorted(glob.glob(os.path.join(root, "*", args.aseSubjDir)))
+    def grid_files(s):          # the session's ASE-grid files: top level (old layout) or one subfolder down
+        return sorted(glob.glob(os.path.join(s, "*%s.nii*" % args.suffix)) +
+                      [f for f in glob.glob(os.path.join(s, "*", "*%s.nii*" % args.suffix))
+                       if os.path.basename(os.path.dirname(f)) not in ("fits", "sweeps")])
+    sessions = [root] if grid_files(root) else sorted(glob.glob(os.path.join(root, "*", args.aseSubjDir)))
     if not sessions:
         sys.exit("aseProvenance report: no session folders with *%s files under %s" % (args.suffix, root))
     counts = {}
     for s in sessions:
-        for f in sorted(glob.glob(os.path.join(s, "*%s.nii*" % args.suffix))):
+        for f in grid_files(s):
             st, why = status(f)
             counts[st] = counts.get(st, 0) + 1
             if st != "current" or args.all:

@@ -84,11 +84,22 @@ class TestLoader(unittest.TestCase):
         with self.assertRaises(C.ConfigError):
             C.load(p, ["nosuch=1"])
 
+    def test_session_files_and_dirs(self):
+        c = C.load(self.study({"paths": {"allSubjDir": "/d"}}))
+        f = C.session_files(c)
+        self.assertEqual(f["segNames_grid"][0], "anat_ase/anat_fs_aparc_aseg_ase.nii.gz")
+        self.assertEqual(C.session_dirs(c), ["raw", "preproc", "motion_qc", "anat", "anat_ase"])
+        self.assertEqual(c["_sessionFiles"]["rawNii"], ["raw/ase_%SERIES%.nii.gz"])
+        c = C.load(self.study({"paths": {"allSubjDir": "/d"}, "session": {"aseGridDir": ""}}))
+        self.assertEqual(C.grid_name(c, "anat/x.nii.gz"), "anat/x_ase.nii.gz")
+        self.assertIn("sessionDirs=('raw' 'preproc'", C.shell(c))
+
     def test_auto_names(self):
         c = C.load(self.study({"paths": {"allSubjDir": "/d"}}))
-        self.assertEqual(c["session"]["segNames"], "anat_fs_aparc_aseg.nii.gz,anat_fs_wmparc.nii.gz,anat_fs_bstem.nii.gz")
-        self.assertEqual(c["session"]["qualityMaskNames"], "anat_fs_xvent_mask.nii.gz")
-        self.assertEqual(c["preproc"]["brainMaskSource"], "anat_fs_brainmask.nii.gz")
+        self.assertEqual(c["session"]["segNames"], "anat/anat_fs_aparc_aseg.nii.gz,anat/anat_fs_wmparc.nii.gz,anat/anat_fs_bstem.nii.gz")
+        self.assertEqual(c["session"]["regBaseName"], "anat/anat_fs_brain.nii.gz")
+        self.assertEqual(c["session"]["qualityMaskNames"], "anat/anat_fs_xvent_mask.nii.gz")
+        self.assertEqual(c["preproc"]["brainMaskSource"], "anat/anat_fs_brainmask.nii.gz")
         c = C.load(self.study({"paths": {"allSubjDir": "/d"}, "preproc": {"anatSource": "afni"}}))
         self.assertEqual(c["session"]["regBaseName"], "anat_fs_brain_al.nii.gz")
         self.assertEqual(c["preproc"]["brainMaskSource"], "anat_fs_brain_al_mask.nii.gz")
