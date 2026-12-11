@@ -9,6 +9,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ASE check-ins</title>
+<meta name="claude:search" content="Lab check-in notes for an ASE MRI oxygen-extraction study, one tab per meeting. Each tab lists decisions with their basis, calibration and quality-mask results, cohort group statistics with figures, and questions to raise. Styled as a planning route sheet with stage stations and ruled tables.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
@@ -104,8 +105,182 @@ table{font-size:13px}
 </style>
 </head>
 <body>
-<div class="mbar"><strong>ASE check-ins</strong><a class="cur" href="#m-2026-12-09">2026-12-09 (changes since 12/4)</a><a href="#m-2026-12-04">2026-12-04 (changes since 12/1)</a></div>
+<div class="mbar"><strong>ASE check-ins</strong><a class="cur" href="#m-2026-12-10">2026-12-10 (first cohort results)</a><a href="#m-2026-12-09">2026-12-09 (changes since 12/4)</a><a href="#m-2026-12-04">2026-12-04 (changes since 12/1)</a></div>
 <main>
+<article class="mtg" id="m-2026-12-10">
+<header class="band">
+<div class="wrap">
+<h1>First cohort results: OEF falls with age in medial frontal cortex; vCBV rises in posterior cortex</h1>
+<p class="lede">Every calibration stage is now decided and the cohort is refitted at the final defaults. Group statistics on the 18 healthy subjects (value ~ age + sex, per ROI) show two age patterns that hold within one site: OEF falls with age in anterior cingulate and superior frontal cortex, and R2′ and vCBV rise together in posterior cingulate and occipital cortex. Only the vCBV effects survive correction across 163 ROIs. OEF does not differ by sex; R2′ and vCBV are higher in women, in superior frontal cortex. Age and site are confounded, and the fit uses one haematocrit for everyone; both matter for reading these.</p>
+<div class="meta">Fit tag <code>finalQuality</code>, 23 subjects, 12/10 (main after PR #28) · group statistics <code>group_stats/20261210_131325_finalQuality</code>, 18 healthy subjects · uncorrected p and FDR q across ROIs</div>
+
+<div class="route" aria-label="Calibration stages">
+<div class="st"><i class="dot"></i><div class="tag">Decided 12/3</div><b>1 · Motion handling</b><span>Correct all, exclude nothing</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Decided 12/7</div><b>1b/1c · Anchor window</b><span>8 ms</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Decided 12/7</div><b>2 · Z-shim (dB)</b><span>Per-echo correction on</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Decided 12/9</div><b>2b · Regime boundaries</b><span>t_crit rule, StO2_max 0.6, buffer [3, 12] ms</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Decided 12/7</div><b>3 · Quality mask</b><span>vcbvZ 10.75, zshimEcho 9.05, vein 4.53</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Decided 12/10</div><b>3b · imErr / S0 bit</b><span>Calibrated at 0.061, left off</span></div>
+</div>
+
+<div class="figs">
+<div><strong>18</strong><small>Healthy subjects in the statistics: 12 bch (20–57 y), 6 mdh (67–80 y); mdh186 out</small></div>
+<div><strong>0.245</strong><small>Cortical OEF, adjusted mean (median over ROIs); WM 0.231</small></div>
+<div><strong>−0.009</strong><small>OEF per decade in anterior cingulate (p ≈ 0.001; within bch −0.014)</small></div>
+<div><strong>17</strong><small>ROIs where vCBV (voxel median) rises with age at q &lt; 0.05; all upward</small></div>
+</div>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#d1210-decisions">Decisions</a><a href="#d1210-cohort">Cohort and model</a><a href="#d1210-values">Typical values</a><a href="#d1210-age">Age</a><a href="#d1210-sex">Sex</a><a href="#d1210-questions">Questions to raise</a><a href="#d1210-next">Next</a>
+</nav>
+
+<section class="band panel" id="d1210-decisions">
+<div class="wrap">
+<h2>Five decisions since 12/9, all recorded in decisions.md</h2>
+<div class="tbl">
+<table class="stack">
+<thead><tr><th>Date</th><th>Decision</th><th>Basis</th></tr></thead>
+<tbody>
+<tr><td data-l="Date">12/9</td><td data-l="Decision"><b>Regime boundaries: the t_crit rule at StO2_max 0.6, buffer [3, 12] ms</b></td><td data-l="Basis">Meeting 12/9. Gives about [15, 31] ms. Setting the edges directly (<code>tauRegimeEdges</code>) stays available for comparisons, for example An Lab's [15, 30]</td></tr>
+<tr><td data-l="Date">12/9</td><td data-l="Decision"><b>Bit 4 shown as “(CSF)”</b></td><td data-l="Basis">Its fraction is everything FreeSurfer does not label as brain tissue: mostly CSF, also vessel labels, choroid plexus and exterior. Display labels only; file names and config keys unchanged</td></tr>
+<tr><td data-l="Date">12/10</td><td data-l="Decision"><b>imErr / S0 bit calibrated at 0.061 and left off</b></td><td data-l="Basis">p99 of clean deep WM, stage 3 fits. 96% of what it flags is already excluded; it adds 0.5 points of brain. What it adds tracks subject SNR (r = −0.91): it acts mostly as a stricter SNR cut, since imErr / S0 cannot fall below about 1/SNR</td></tr>
+<tr><td data-l="Date">12/10</td><td data-l="Decision"><b>mdh186 out of group statistics</b></td><td data-l="Basis">Protocol deviation (TE 93 / 125 ms instead of 61 / 93, 10 z-shim frames); already out of calibration</td></tr>
+<tr><td data-l="Date">12/10</td><td data-l="Decision"><b>Cohort refitted at the final defaults; sensitivity fits deleted</b></td><td data-l="Basis">Tag <code>finalQuality</code>, all 23 subjects, identical settings. Removed from the cluster: stage 2b and 3b sweep fits, test fits and the 12/2 <code>init</code> fits. Kept: the stage 3 fits the thresholds come from, and every sweep folder</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band" id="d1210-cohort">
+<div class="wrap two">
+<div>
+<h2>Cohort and model: 18 healthy subjects, and age is nearly the same as site</h2>
+<div class="tbl">
+<table>
+<thead><tr><th>Site</th><th>Subjects</th><th>Age</th><th>Women / men</th></tr></thead>
+<tbody>
+<tr><td>bch</td><td>12 (7 mdt, 5 ctrl)</td><td>20–57, median 29</td><td>8 / 4</td></tr>
+<tr><td>mdh</td><td>6 (5 ctrl, 1 mdt)</td><td>67–80, median 70</td><td>3 / 3</td></tr>
+</tbody>
+</table>
+</div>
+<p style="margin-top:14px">Selection: groups ctrl and mdt, mdh186 out. bch047 has no data folder and is skipped.</p>
+</div>
+<div>
+<ul>
+<li><b>Model, per ROI:</b> value ~ 1 + age + sex, age centred at 45.7, sex categorical (men the reference). Fitted for six summaries: ROI fit and voxel median of OEF, R2′ and vCBV.</li>
+<li><b>ROIs:</b> 163 (aparc+aseg cortex and subcortex, wmparc white matter). A model needs at least 5 subjects with a value: the ROI fit has one in 151 ROIs, the voxel median in all 163. The 12 without are frontal pole, temporal pole and entorhinal, where the quality mask leaves too few voxels to fit.</li>
+<li><b>Age against site:</b> the sites do not overlap in age, so the age term also carries any site difference (scanner, protocol details, SNR: mdh is lower). Within bch alone (12 subjects, 20–57) the same model separates age from site, with less power.</li>
+<li><b>Multiple ROIs:</b> about 8 of 163 reach p &lt; 0.05 by chance. FDR q is across ROIs, per summary and term.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="d1210-values">
+<div class="wrap">
+<h2>Typical values, and the ROI fit now agrees with the voxel median</h2>
+<div class="tbl">
+<table>
+<thead><tr><th>Adjusted mean (median over ROIs)</th><th>Cortex</th><th>WM</th><th>Subcortical and other</th></tr></thead>
+<tbody>
+<tr><td>OEF, ROI fit / voxel median</td><td>0.245 / 0.243</td><td>0.231 / 0.230</td><td>0.248 / 0.252</td></tr>
+<tr><td>R2′ (s⁻¹), ROI fit / voxel median</td><td>6.3 / 6.0</td><td>5.5 / 5.5</td><td>7.3 / 7.5</td></tr>
+<tr><td>vCBV, ROI fit / voxel median</td><td>0.124 / 0.113</td><td>0.113 / 0.108</td><td>0.148 / 0.143</td></tr>
+</tbody>
+</table>
+</div>
+<ul style="margin-top:14px">
+<li><b>ROI fit over voxel median, per ROI:</b> OEF 1.007 (IQR 0.99–1.03), R2′ 1.04, vCBV 1.05. On 12/1, before the quality mask, the two differed by about 20% in OEF (open question 6 in decisions.md). With the mask, the region-averaged signal and the median of kept voxels give the same OEF.</li>
+<li><b>Both summaries give the same results below</b>: the same regions and directions, with the voxel median usually a little stronger (it has a value in more ROIs and less partial-volume noise).</li>
+</ul>
+</div>
+</section>
+
+<section class="band" id="d1210-age">
+<div class="wrap">
+<h2>Age: OEF falls in medial frontal cortex; R2′ and vCBV rise together in posterior cortex</h2>
+<div class="tbl">
+<table class="stack">
+<thead><tr><th>Summary</th><th>ROIs p &lt; 0.05 (ROI fit / median)</th><th>Direction</th><th>q &lt; 0.05</th><th>Where</th></tr></thead>
+<tbody>
+<tr><td data-l="Summary">OEF</td><td data-l="p &lt; 0.05">21 / 20</td><td data-l="Direction">18 of 21 lower with age</td><td data-l="q &lt; 0.05">0 / 0</td><td data-l="Where">Caudal and rostral anterior cingulate (both sides), superior and middle frontal, precuneus, paracentral, posterior and isthmus cingulate. Higher with age: right caudate, right putamen, right orbitofrontal WM</td></tr>
+<tr><td data-l="Summary">R2′</td><td data-l="p &lt; 0.05">18 / 24</td><td data-l="Direction">All but one higher</td><td data-l="q &lt; 0.05">0 / 0</td><td data-l="Where">Isthmus and posterior cingulate, lingual, fusiform, lateral occipital, parahippocampal, putamen. Lower: CC mid-posterior</td></tr>
+<tr><td data-l="Summary">vCBV</td><td data-l="p &lt; 0.05">24 / 45</td><td data-l="Direction">All but one higher</td><td data-l="q &lt; 0.05">7 / 17</td><td data-l="Where">The same posterior regions, plus frontal and temporal cortex in the median. Lower: CC mid-posterior</td></tr>
+</tbody>
+</table>
+</div>
+<div class="two" style="margin-top:8px">
+<figure><img src="figures/group/oef_age_frontal.png" alt="OEF against age in six medial frontal and parietal ROIs, with site and sex marked" loading="lazy"><figcaption>OEF (ROI fit) against age in the six strongest OEF ROIs. Blue bch, red mdh; circles men, squares women. Black: value ~ age + sex on all 18; dashed blue: the same within bch. Slopes per decade; p uncorrected. <code>Scripts/groupAgeFigure.m</code></figcaption></figure>
+<figure><img src="figures/group/vcbv_age_posterior.png" alt="vCBV voxel median against age in six posterior ROIs, with site and sex marked" loading="lazy"><figcaption>vCBV (voxel median) against age in six of the 17 ROIs significant after FDR. Same key as on the left.</figcaption></figure>
+</div>
+<ul style="margin-top:18px">
+<li><b>OEF decline:</b> about −0.006 to −0.010 per decade against regional values near 0.28, roughly 3% per decade. Both summaries show it, in the same regions on both sides. It is regional: the median OEF slope over all ROIs is flat (−0.001 per decade).</li>
+<li><b>It is not a site difference:</b> within bch alone it is steeper (anterior cingulate −0.014 per decade, against −0.009 on all 18). The older mdh subjects sit at or above the line extended from bch, so the decline does not continue at that rate past 57, or the mdh site reads slightly higher.</li>
+<li><b>R2′ and vCBV rise together in posterior regions</b>, so OEF there stays flat. Within bch the rise holds in cingulate and putamen (vCBV +0.006 to +0.015 per decade) and is weaker in lateral occipital and fusiform (+0.003 to +0.005), where part of it is site.</li>
+<li><b>Two different patterns:</b> the frontal OEF decline and the posterior R2′ / vCBV rise mostly involve different ROIs; they are not one effect counted three times.</li>
+<li><b>Atrophy</b> is the obvious confound for age: older brains have more CSF in each voxel, which the (CSF) bit removes only above 20%. CC mid-posterior, beside the ventricles, is the one ROI where R2′ and vCBV fall with age.</li>
+</ul>
+</div>
+</section>
+
+<section class="band panel" id="d1210-sex">
+<div class="wrap two">
+<div>
+<h2>Sex: OEF the same; R2′ and vCBV higher in women, in superior frontal cortex</h2>
+<div class="tbl">
+<table>
+<thead><tr><th>Summary</th><th>ROIs p &lt; 0.05 (ROI fit / median)</th><th>Women vs men</th><th>q &lt; 0.05</th></tr></thead>
+<tbody>
+<tr><td>OEF</td><td>7 / 6</td><td>Scattered, mostly lower; chance level</td><td>0 / 0</td></tr>
+<tr><td>R2′</td><td>10 / 11</td><td>18 of 21 higher, +0.4 to +1.1 s⁻¹</td><td>0 / 0</td></tr>
+<tr><td>vCBV</td><td>17 / 23</td><td>38 of 40 higher, mostly +0.013 to +0.024</td><td>4 / 1</td></tr>
+</tbody>
+</table>
+</div>
+<p style="margin-top:14px">The R2′ and vCBV differences sit in one cluster: superior frontal cortex and WM on both sides, extending into caudal and rostral middle frontal. The four vCBV ROIs at q &lt; 0.05 are left and right superior frontal cortex and WM.</p>
+</div>
+<div>
+<h3>The fit uses one haematocrit for everyone</h3>
+<ul>
+<li><b>The fit assumes Hct 0.42</b> (× 0.85 for small vessels) for every subject. Typical values are about 0.40 in women and 0.45 in men.</li>
+<li><b>Not the cause of the R2′ and vCBV difference:</b> lower Hct in women would lower their R2′, the opposite of what we see, and vCBV comes from the signal, not from Hct.</li>
+<li><b>But it biases OEF by sex:</b> in the model OEF scales as 1 / Hct, so with the shared value women's OEF reads about 5% low and men's about 7% high. With typical sex-specific values, the women-minus-men OEF difference would move from −0.003 to roughly +0.025.</li>
+<li>So “OEF does not differ by sex” holds only under a shared Hct. Measured Hct, if the cohort has it, would settle this; otherwise typical values by sex.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band" id="d1210-questions">
+<div class="wrap">
+<h2>Four questions to raise</h2>
+<ol class="qs">
+<li><b>Age against site:</b> is there any way to break the confound (older bch subjects, younger mdh controls, or another site's data), or do we report age within bch and the full group side by side?</li>
+<li><b>Haematocrit:</b> do we have measured Hct for these subjects? If not, use typical values by sex, keep one value, or report both?</li>
+<li><b>Atrophy:</b> adjust for the (CSF) fraction or brain volume per ROI, or restrict the age analysis to ROIs whose (CSF) fraction does not change with age?</li>
+<li><b>Which ROIs to test:</b> with 163 ROIs only vCBV survives FDR. Do we pre-specify a few regions (anterior cingulate, superior frontal, posterior cingulate) or use lobar summaries, to test the OEF effect with fewer comparisons?</li>
+</ol>
+</div>
+</section>
+
+<section class="band panel" id="d1210-next">
+<div class="wrap">
+<h2>Next</h2>
+<ul>
+<li>Paint the age and sex t-maps and adjusted means on the MDH templates (the 12/10 attempt failed on a missing option; the command is fixed).</li>
+<li>Age model within bch for all ROIs, next to the full group, as part of the group-statistics run.</li>
+<li>Check (CSF) fraction against age in the significant ROIs.</li>
+<li>Depending on the answers above: sex-specific or measured Hct, an atrophy covariate, and pre-specified or lobar ROIs.</li>
+</ul>
+<footer>Sources: <code>group_stats/20261210_131325_finalQuality</code> (group_ROI_Stats.csv, group_ROI_long.csv); within-bch slopes refitted from group_ROI_long.csv; docs/decisions.md; figures in docs/figures/group.</footer>
+</div>
+</section>
+</article>
+
 <article class="mtg" id="m-2026-12-09">
 <header class="band">
 <div class="wrap">
