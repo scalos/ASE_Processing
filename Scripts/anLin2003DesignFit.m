@@ -20,7 +20,7 @@ function T = anLin2003DesignFit(sessDir, gzFile, asegFile, opts)
 % Variants (rows of T): raw, smoothed, z-shim corrected (F^2-weighted, as the pipeline's
 % dBCorr), and both. Columns: voxel medians of vCBV / R2' / OEF in clean deep WM, cerebral WM
 % and cortex (tissue fraction > 0.9).
-% Needs CoreMatFiles and Aux_Mat_Functions on the path.
+% Needs matlab/ (with subfolders) on the path.
     arguments
         sessDir (1,:) char
         gzFile = []

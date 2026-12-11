@@ -4,8 +4,8 @@ This page defines every metric the calibration sweeps report: what each one meas
 
 | where | what |
 |---|---|
-| `CoreMatFiles/aseSweepCollect.m` | collects the metrics of a sweep (`aseSweep.sh --collect`); builds the comparison sets, the regions and the paired comparisons |
-| `CoreMatFiles/sweepMetrics/` | one function per metric group (`metricResidualCommon`, `metricRepMismatch`, `metricZshim`, `metricFrameUse`, `metricValues`, `metricRoiChange`); `sweepMetricInfo.m` lists every metric with its unit, role and comparison |
+| `matlab/sweeps/aseSweepCollect.m` | collects the metrics of a sweep (`aseSweep.sh --collect`); builds the comparison sets, the regions and the paired comparisons |
+| `matlab/sweeps/metrics/` | one function per metric group (`metricResidualCommon`, `metricRepMismatch`, `metricZshim`, `metricFrameUse`, `metricValues`, `metricRoiChange`); `sweepMetricInfo.m` lists every metric with its unit, role and comparison |
 | `Scripts/calibrateQuality.m` | stage 3: quality-threshold statistics, thresholds and flag rates (section 6) |
 | `Scripts/motionComparisonReport.m` | per-subject motion comparison for a meeting (section 7) |
 
@@ -33,7 +33,7 @@ When conditions use different echoes (e.g. echo 1 alone vs both echoes), the set
 **Remaining bias of exclusion.** Even on the same frames, a run fitted to fewer frames fits them more closely; the fit-size correction below removes most of it, not all. On bch046 (little motion), a condition that excluded 36 frames without real motion (`tight`) still scored −1.5% on the long-regime residual against `correct`. An exclusion gain of that order is no evidence that excluding helps.
 
 ### Regions
-Defined per subject on the ASE grid (`aseSweepCollect.m`, `Aux_Mat_Functions/asegOccupancy.m`; label codes also in `calibration/luts/README.md`):
+Defined per subject on the ASE grid (`aseSweepCollect.m`, `matlab/rois/asegOccupancy.m`; label codes also in `calibration/luts/README.md`):
 
 | region | definition |
 |---|---|

@@ -43,21 +43,21 @@ Implement voxel-quality exclusion before ROI analysis in scalos/ASE\_Processing,
 
 ## Phase 1 — Header metadata
 
-1. `BashFiles/asePreProcess.sh`, `build_header`: read `SliceThickness` (mm) from each echo's dcm2niix sidecar with `json_num`, and write it into each echo block of `ase_hdr.json` as `"SliceThickness_mm"`.
-2. `Aux_Mat_Functions/readASEHeader.m`: expose `info.SliceThickness_mm` (per echo), `info.zShimInds` (the trailing `nZshimming` frame indices) and `info.zMoments` (nZshim × nEchos, converted to T·s/m).
+1. `bin/asePreProcess.sh`, `build_header`: read `SliceThickness` (mm) from each echo's dcm2niix sidecar with `json_num`, and write it into each echo block of `ase_hdr.json` as `"SliceThickness_mm"`.
+2. `matlab/preproc/readASEHeader.m`: expose `info.SliceThickness_mm` (per echo), `info.zShimInds` (the trailing `nZshimming` frame indices) and `info.zMoments` (nZshim × nEchos, converted to T·s/m).
 3. Missing `SliceThickness_mm` is allowed: error only when z-shim correction is enabled.
 4. Regenerate the header for the test subjects with `asePreProcess.sh --regenHdr`.
 
 ## Phase 2 — Repetition noise
 
-1. New `Aux_Mat_Functions/estimateRepNoise.m`. Input: the stacked data for one echo plus `info.repInds`. Output: σ map (X × Y × Z) per echo.
+1. New `matlab/fit/estimateRepNoise.m`. Input: the stacked data for one echo plus `info.repInds`. Output: σ map (X × Y × Z) per echo.
 2. Method: d\_i = S\_rep1,i − S\_rep2,i over the nSweep points; subtract each voxel's mean d (drift); σ² = mean(d²)/2. For nReps > 2, pool per-point sample variances.
 3. In `ASE_fitting.m`, compute σ from the unaveraged data. When `averageReps` is true, load the stack separately for this step.
 4. Outputs: `_sigma_e1`, `_sigma_e2`, plus an SNR map (baseline signal / σ).
 
 ## Phase 3 — Z-shim gradient estimate and correction
 
-1. New `CoreMatFiles/fitZshimGradient.m`. Per echo, grid search for Gz (default −150 to +150 µT/m, 1 µT/m step):
+1. New `matlab/fit/fitZshimGradient.m`. Per echo, grid search for Gz (default −150 to +150 µT/m, 1 µT/m step):
    1. Template f\_j(M) = |sinc(γ·Δz·(Gz\_j·t\_deph − M)/2)| at the 8 shim moments.
    2. A\_j = Σ y·f\_j / Σ f\_j²; R\_j = Σ (y − A\_j·f\_j)², vectorized over all voxels.
    3. Best j per voxel, with parabolic refinement. Flag grid-edge results and peaks outside the sampled moment range.
@@ -81,7 +81,7 @@ Implement voxel-quality exclusion before ROI analysis in scalos/ASE\_Processing,
 
 ## Phase 6 — Quality module
 
-1. New `CoreMatFiles/computeVoxelQuality.m`. Inputs: the fit struct (raw, unclamped maps), σ maps, Gz outputs, the vCBV and R2′ consistency stats, the CSF fraction, and `opts.quality`. Outputs: logical `keep` (X × Y × Z) and a uint16 `flags` bitmask.
+1. New `matlab/quality/computeVoxelQuality.m`. Inputs: the fit struct (raw, unclamped maps), σ maps, Gz outputs, the vCBV and R2′ consistency stats, the CSF fraction, and `opts.quality`. Outputs: logical `keep` (X × Y × Z) and a uint16 `flags` bitmask.
 2. Each criterion has its own enable flag and threshold in `quality`. A disabled criterion never sets its bit.
 3. Bit definitions:
 

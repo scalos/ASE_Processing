@@ -33,7 +33,7 @@ class TestGUI(unittest.TestCase):
                      os.path.join(s, "ase_base.nii.gz"))
             here = os.path.dirname(os.path.abspath(__file__))
             repo = os.path.dirname(os.path.dirname(here))
-            subprocess.run([sys.executable, os.path.join(repo, "BashFiles", "aseProvenance.py"), "backfill", s],
+            subprocess.run([sys.executable, os.path.join(repo, "lib", "aseProvenance.py"), "backfill", s],
                            check=True, stdout=subprocess.DEVNULL)
             out = os.path.join(os.environ.get("ASE_GUI_OUT") or tmp, "res.json")
             fsl = os.path.join(os.path.dirname(sys.executable), "fsleyes")

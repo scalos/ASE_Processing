@@ -18,7 +18,7 @@ Today a pull means opening sftp, navigating to a path you have to remember, and 
 | Interface | Command line only; no Finder right-click actions planned | Quick Actions would need Terminal windows, absolute paths and extra permissions for little gain |
 | Mirror location | `ASE_Code/mirror/`, inside the repo, with `/mirror/` in `.gitignore` | Claude sessions working in the repo can read pulled results; Dropbox has room for the data |
 | Claude access | `docs/asesync.md` explains placeholders and `asepull` | So Claude treats a 0-byte file under `mirror/` as a placeholder and knows how to fetch it |
-| Code location | Scripts in the repo (`BashFiles/asesync.sh` and helpers); personal settings in `~/.config/asesync/config` | Collaborators reuse the scripts with their own host and paths |
+| Code location | Scripts in the repo (`tools/asesync/asesync.sh` and helpers); personal settings in `~/.config/asesync/config` | Collaborators reuse the scripts with their own host and paths |
 | Language | Bash entry point, Python 3 standard library for the bookkeeping, ssh and rsync calls; tests in Python | MATLAB start-up is too slow for a command-line tool; no extra dependencies |
 | Host | `guasha` (key login, no Duo; GNU find 4.8, rsync 3.2.7; login shell tcsh) | Checked Dec 2, 2026 |
 
@@ -144,7 +144,7 @@ Phase 1 is usable on its own; each later phase adds to it without changing the m
 
 **Phase 1: mirror and manual pulls**
 
-- [x] Config file (`BashFiles/asesync/install.sh`); ssh connection sharing not needed (key login)
+- [x] Config file (`tools/asesync/install.sh`); ssh connection sharing not needed (key login)
 - [x] Homebrew rsync 3.x installed: the rsync built into recent macOS versions may not support overall progress (`--info=progress2`)
 - [x] `asesync`: listing, placeholders, auto-pull, orphan and stale detection
 - [x] `asepull` by mirror path, cluster path or glob, with size, time estimate and progress

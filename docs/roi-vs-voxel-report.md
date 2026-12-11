@@ -13,7 +13,7 @@
 | summary | the fitted values | the median over the voxels |
 | bounds | applied to the fitted values | maps clipped to the physiological bounds (`physBd_*`); OEF NaN where vCBV ≤ 0 or R2′ ≤ 0 (left out) |
 
-Regions (aparc+aseg labels; also `calibration/luts/README.md`): WM 2, 41; GM cortex 3, 42, 1000–2999 plus deep GM 10, 11, 12, 13, 17, 18, 26, 28 / 49, 50, 51, 52, 53, 54, 58, 60; BS 16. The ROI fits use the extra segmentation `anat_fs_wmgmbs_ase` (`Scripts/makeRegionSeg.m`, codes 60001–60003); the voxel medians use the same labels via `Aux_Mat_Functions/asegOccupancy.m`. Both come from the same fit runs and data (quality mask off).
+Regions (aparc+aseg labels; also `calibration/luts/README.md`): WM 2, 41; GM cortex 3, 42, 1000–2999 plus deep GM 10, 11, 12, 13, 17, 18, 26, 28 / 49, 50, 51, 52, 53, 54, 58, 60; BS 16. The ROI fits use the extra segmentation `anat_fs_wmgmbs_ase` (`Scripts/makeRegionSeg.m`, codes 60001–60003); the voxel medians use the same labels via `matlab/rois/asegOccupancy.m`. Both come from the same fit runs and data (quality mask off).
 
 ## 2. Observations (mdh198, bch044, bch046; no motion correction)
 

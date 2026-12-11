@@ -32,11 +32,11 @@ _prov = None
 
 
 def provenance_module():
-    """BashFiles/aseProvenance.py of this repository (for current / stale), or None outside the repo."""
+    """lib/aseProvenance.py of this repository (for current / stale), or None outside the repo."""
     global _prov
     if _prov is None:
         repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        f = os.path.join(repo, "BashFiles", "aseProvenance.py")
+        f = os.path.join(repo, "lib", "aseProvenance.py")
         if os.path.isfile(f):
             spec = importlib.util.spec_from_file_location("aseProvenance", f)
             _prov = importlib.util.module_from_spec(spec)

@@ -54,7 +54,7 @@ flowchart TD
 
 **Anatomy.** Since 2026-11-24 the anatomy comes straight from the FreeSurfer recon (`anatSource = fsrecon`): `T1`, `aseg`, `aparc+aseg`, `wmparc` and the brainstem labels, all on FreeSurfer's own grid. The ASE base is registered once to the unifized T1 brain, and the labels are resampled once into ASE space. The old route (`anatSource = afni`) took BOLD-aligned copies from the o2co2 BOLD pipeline's `session_afni_nortc`; it is kept for reproducing old results. Evidence and figures: [anat-route-report.md](anat-route-report.md).
 
-**Settings** ([settings.md](settings.md)), in every script: `config/schema.json` (every key and its default) < the study file (`config/study.json`, or `--config`) < `--set key=value` and command-line flags. One loader, `BashFiles/aseConfig.py`, merges and checks them for bash, MATLAB and Python.
+**Settings** ([settings.md](settings.md)), in every script: `config/schema.json` (every key and its default) < the study file (`config/study.json`, or `--config`) < `--set key=value` and command-line flags. One loader, `lib/aseConfig.py`, merges and checks them for bash, MATLAB and Python.
 - Fit options are the `"fit"` section. Override them with `aseFit.sh --set fit.<key>=<value>` or `--fit key=value`.
 - Each fit run records the merged settings (`config_full.json`) next to MATLAB's `config_resolved.json`.
 
@@ -154,15 +154,15 @@ flowchart TD
 
 | step | file |
 |---|---|
-| preprocessing, stages 1–8 | `BashFiles/asePreProcess.sh` (dTE comments: `BashFiles/Siemens_ase_XA30.sh`; cohort link tree: `Scripts/linkO2co2Ase.sh`) |
-| batch fitting | `BashFiles/aseFit.sh` → `CoreMatFiles/runASEFromConfig.m` → `CoreMatFiles/ASE_fitting.m` |
-| calibration sweeps | `BashFiles/aseSweep.sh` (plan: `CoreMatFiles/aseSweepPlan.m`; specs in `calibration/sweeps/`) → `aseFit.sh` per condition |
-| header parsing | `Aux_Mat_Functions/readASEHeader.m` |
-| log-linear least squares | `CoreMatFiles/fitMultiRegressor.m` |
-| z-shim | `CoreMatFiles/fitZshimGradient.m`, `fitZshimGradientJoint.m`, `zshimAttenuation.m` |
-| noise, SEs, quality | `Aux_Mat_Functions/estimateRepNoise.m`, `CoreMatFiles/vcbvConsistency.m`, `computeVoxelQuality.m`, `Aux_Mat_Functions/qualityDefaults.m` |
-| ROI membership | `Aux_Mat_Functions/segToAseMembership.m`, `combineSegVols.m` |
-| viewing / painting / housekeeping | `BashFiles/aseView.sh` (FSLeyes plugin `fsleyes_ase/`; `--matlab`: `ASE_Viewer.m`), `paintStats.sh` (`ASE_paintROIStats.m`), `aseManageSessions.sh` |
-| group statistics | `BashFiles/aseGroupStats.sh` → `CoreMatFiles/ASE_groupROIStats.m` (helpers: `Aux_Mat_Functions/readCovTable.m`, `applyCovFilters.m`, `findFitRun.m`, `bhFDR.m`) |
+| preprocessing, stages 1–8 | `bin/asePreProcess.sh` (dTE comments: `lib/scanners/Siemens_ase_XA30.sh`; cohort link tree: `Scripts/linkO2co2Ase.sh`) |
+| batch fitting | `bin/aseFit.sh` → `matlab/entry/runASEFromConfig.m` → `matlab/fit/ASE_fitting.m` |
+| calibration sweeps | `bin/aseSweep.sh` (plan: `matlab/sweeps/aseSweepPlan.m`; specs in `calibration/sweeps/`) → `aseFit.sh` per condition |
+| header parsing | `matlab/preproc/readASEHeader.m` |
+| log-linear least squares | `matlab/fit/fitMultiRegressor.m` |
+| z-shim | `matlab/fit/fitZshimGradient.m`, `fitZshimGradientJoint.m`, `zshimAttenuation.m` |
+| noise, SEs, quality | `matlab/fit/estimateRepNoise.m`, `matlab/fit/vcbvConsistency.m`, `matlab/quality/computeVoxelQuality.m`, `qualityDefaults.m` |
+| ROI membership | `matlab/rois/segToAseMembership.m`, `combineSegVols.m` |
+| viewing / painting / housekeeping | `bin/aseView.sh` (FSLeyes plugin `fsleyes_ase/`), `paintStats.sh` (`ASE_paintROIStats.m`), `aseManageSessions.sh` |
+| group statistics | `bin/aseGroupStats.sh` → `matlab/group/ASE_groupROIStats.m` (helpers: `matlab/group/readCovTable.m`, `applyCovFilters.m`, `findFitRun.m`, `bhFDR.m`) |
 | analysis scripts | `Scripts/regimeBoundarySim.m` (regime-split bias, with noise), `Scripts/anLin2003DesignFit.m` (An & Lin 2003 design), `Scripts/compareAnatRoutes.m` (anatomy routes, [anat-route-report.md](anat-route-report.md)), `Scripts/makeDocFigures.m` (figures for these docs) |
-| tests | `Tests/` (run `runtests('Tests')` with `CoreMatFiles` and `Aux_Mat_Functions` on the path) |
+| tests | `tests/` (run `runtests('tests')` with `addpath(genpath('matlab'))`) |

@@ -22,7 +22,7 @@ function S = comparePreprocRegistration(oldDir, newDir, outDir, opts)
 %                    shift of the segmentation as a reference
 %   5 motion       : old per-repetition 3dvolreg parameters vs the new echo-1 run, per acquired
 %                    frame, both echoes; and the old vs new motion-corrected images
-% Needs AFNI (~/abin or on PATH), Aux_Mat_Functions on the MATLAB path.
+% Needs AFNI (~/abin or on PATH), matlab/ (with subfolders) on the MATLAB path.
     arguments
         oldDir (1,:) char
         newDir (1,:) char
