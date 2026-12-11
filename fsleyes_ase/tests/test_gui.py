@@ -126,6 +126,15 @@ class TestGUIGroup(unittest.TestCase):
             self.assertFalse(r["gplot_adj_age"])                               # Adjusted: categorical terms only
             self.assertTrue(r["gplot_adj_sex"])
             self.assertIn("adjusted mean", r["gplot_sex_lines"])
+            self.assertTrue(r["g3d_other_hidden"])                             # 3D off: no second axis choice
+            self.assertEqual(r["g3d_axes"], "3d")
+            self.assertEqual(r["g3d_other"], [True, ["age"], "age"])
+            self.assertTrue(r["g3d_adj"])
+            self.assertEqual(r["g3d_coords"], ["x_plotted", "y_plotted", "z_plotted", "z_slid_to_mean_age"])
+            self.assertEqual(r["g3d_default"], [30, -60])                      # matplotlib's standard view
+            self.assertEqual(r["g3d_kept"], [12, 40, True])                    # new axes, same rotation
+            self.assertEqual(r["g3d_home"], [30, -60])
+            self.assertEqual(r["g3d_off"], [True, False, True])                # 2D sex_2: Adjusted again
             self.assertTrue(r["gplot_set_run"])
             self.assertIn("age: p", r["gplot_readout"])
             self.assertEqual(r["gplot_to_panel"][0], r["gplot_to_panel"][1])   # plot -> panel in step

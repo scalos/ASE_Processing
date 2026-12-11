@@ -328,6 +328,68 @@ class TestGroupPresetAndLaunch(unittest.TestCase):
         for f in (fig, fig2, fig3):
             plt.close(f)
 
+    def test_group_3d(self):
+        """3D: the surface is the model (least squares); stems are residuals; the points slid to the mean of
+        a continuous axis are the 2D adjusted values; any columns, either order, three text levels."""
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from fsleyes_ase import groupplot as gpl
+        g = regions.GroupRun(self.g)
+        pts = g.points("Left-Putamen", "OEF")
+        terms, cov = ["age", "sex_2"], g.covariates()
+        self.assertEqual(gpl.model_columns(terms, cov), ["age", "sex"])
+        self.assertEqual(gpl.other_axes("sex_2", terms, cov), ["age"])
+        self.assertEqual(gpl.other_axes("age", terms, cov), ["sex"])
+        self.assertEqual(gpl.other_axes("age", ["age"], cov), [])
+        b = gpl.fit(pts, terms, cov)
+        fig = plt.figure()
+        ax = fig.add_subplot(projection="3d")
+        gp = gpl.draw3d(ax, pts, "L putamen", "OEF", "sex_2", "age", terms, cov, {"n": 8}, highlight="bch003_1")
+        X, Y, Z = gp.lines["model surface"]                   # x = sex level (0: men, 1: women), y = age
+        np.testing.assert_allclose(Z, b["(intercept)"] + b["age"] * Y + b["sex_2"] * (X == 1))
+        names = [n for n, _ in gp.coords]
+        self.assertEqual(names, ["x_plotted", "y_plotted", "z_plotted", "z_slid_to_mean_age"])
+        z = dict(gp.coords)["z_plotted"]
+        np.testing.assert_allclose(z, pts["value"])                    # no off-axis terms: the values
+        fig2, ax2 = plt.subplots()                                     # slid = the 2D adjusted values
+        gp2 = gpl.draw(ax2, pts, "L putamen", "OEF", "sex_2", terms, cov)
+        np.testing.assert_allclose(dict(gp.coords)["z_slid_to_mean_age"], gp2.y)
+        self.assertIn("bch003_1", gp.readout)
+        a, idx = gp.artists[0]
+        self.assertEqual(gpl.pick(gp, a, [0]), int(idx[0]))
+        f = os.path.join(self.tmp, "pts3d.csv")
+        gpl.export_csv(f, gp, "Left-Putamen", "OEF")
+        with open(f) as fh:
+            rows = fh.read().strip().splitlines()
+        self.assertTrue(rows[0].endswith("z_plotted,z_slid_to_mean_age"))
+        self.assertEqual(len(rows), 1 + 8 + 2 * 20)                    # subjects, then the 2 x 20 grid
+        # the other order (age on x, sex on y): no sliding along a categorical axis
+        fig3 = plt.figure()
+        ax3 = fig3.add_subplot(projection="3d")
+        gp3 = gpl.draw3d(ax3, pts, "L putamen", "OEF", "age", "sex", terms, cov)
+        self.assertEqual([n for n, _ in gp3.coords], ["x_plotted", "y_plotted", "z_plotted"])
+        # three text levels plus an off-axis term: points moved to its mean, stems stay residuals
+        n = len(pts["value"])
+        p3 = dict(pts)
+        p3["group"] = np.array(["a", "b", "c"] * 3, dtype=object)[:n]
+        cov3, terms3 = cov + ["group"], ["age", "sex_2", "group_b", "group_c"]
+        fig4 = plt.figure()
+        ax4 = fig4.add_subplot(projection="3d")
+        gp4 = gpl.draw3d(ax4, p3, "L putamen", "OEF", "group_b", "age", terms3, cov3, adjust=False)
+        b4 = gpl.fit(p3, terms3, cov3)
+        s2 = (p3["sex"] == 2).astype(float)
+        np.testing.assert_allclose(dict(gp4.coords)["z_plotted"], p3["value"] - b4["sex_2"] * (s2 - s2.mean()))
+        X4, Y4, Z4 = gp4.lines["model surface"]
+        self.assertEqual(sorted(set(X4)), [0.0, 1.0, 2.0])
+        self.assertIn("(adjusted to mean sex_2)", ax4.get_zlabel())
+        fig5 = plt.figure()                                            # no second column: a message
+        ax5 = fig5.add_subplot(projection="3d")
+        gp5 = gpl.draw3d(ax5, pts, "L putamen", "OEF", "age", None, ["age"], cov)
+        self.assertEqual(gp5.artists, [])
+        for fg in (fig, fig2, fig3, fig4, fig5):
+            plt.close(fg)
+
     def test_compare_by_name(self):
         g = regions.GroupRun(self.g)
         i = g.index_of("ctx-lh-caudalanteriorcingulate")

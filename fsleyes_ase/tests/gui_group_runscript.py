@@ -78,6 +78,26 @@ def step2():
         v._ASEPlotView__gTerm.SetSelection(1); v._ASEPlotView__onGroupChoice(); wx.Yield()   # sex_2
         res["gplot_adj_sex"] = v._ASEPlotView__gAdj.IsShown()
         res["gplot_sex_lines"] = sorted(v._ASEPlotView__gPanel.lines)
+        # 3D: sex_2 against age, the surface; a rotation is kept through a redraw; Home: the standard view
+        res["g3d_other_hidden"] = not v._ASEPlotView__gOther.IsShown()
+        v._ASEPlotView__g3d.SetValue(True); v._ASEPlotView__on3d(); wx.Yield()
+        ax3 = v._ASEPlotView__ax3d
+        res["g3d_axes"] = getattr(ax3, "name", None)
+        res["g3d_other"] = (v._ASEPlotView__gOther.IsShown(), list(v._ASEPlotView__gOther.GetItems()),
+                            v._ASEPlotView__gOther.GetStringSelection())
+        res["g3d_adj"] = v._ASEPlotView__gAdj.IsShown()                  # other axis age: slid points
+        res["g3d_coords"] = [n for n, _ in v._ASEPlotView__gPanel.coords]
+        res["g3d_default"] = [ax3.elev, ax3.azim]
+        ax3.view_init(elev=12, azim=40)
+        v._ASEPlotView__redraw(); wx.Yield()
+        a = v._ASEPlotView__ax3d
+        res["g3d_kept"] = [a.elev, a.azim, a is not ax3]
+        shot(frame, "group_3d.png")
+        v._ASEPlotView__toolbar.home(); wx.Yield()
+        res["g3d_home"] = [v._ASEPlotView__ax3d.elev, v._ASEPlotView__ax3d.azim]
+        v._ASEPlotView__g3d.SetValue(False); v._ASEPlotView__on3d(); wx.Yield()
+        res["g3d_off"] = (v._ASEPlotView__ax3d is None, v._ASEPlotView__gOther.IsShown(),
+                          v._ASEPlotView__gAdj.IsShown())
         res["gplot_set_run"] = v.setGroupRun(G)
         v._ASEPlotView__gTerm.SetSelection(0); v._ASEPlotView__onGroupChoice(); wx.Yield()
         # the plot's region choice moves the panel's selection too

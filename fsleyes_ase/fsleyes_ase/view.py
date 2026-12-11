@@ -10,7 +10,9 @@ It follows the FSLeyes cursor and volume slider:
   - Voxel / ROI: ROI mode plots the region under the cursor (the fit's membership and ROI table);
   - Group: each subject's value of a region in a group statistics run against the chosen model term
     (groupplot.py): the group run loaded, else the one the regions panel compares a subject with; the region
-    and summary/term follow the ASE regions panel; the subject last plotted (or clicked) is highlighted.
+    and summary/term follow the ASE regions panel; the subject last plotted (or clicked) is highlighted;
+    3D: the model as a surface over the term's column and a second model column (groupplot.draw3d), its
+    rotation kept through redraws until Home.
 """
 import logging
 import os
@@ -106,6 +108,9 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gRegion = None       # group mode: region (raw name)
         self.__subject = None       # group mode: the highlighted subject
         self.__gPanel = None
+        self.__ax3d = None          # group mode, 3D: the axes drawn last (its view angle is kept)
+        self.__angle = None         # (elev, azim, roll) of the 3D view; None: matplotlib's default
+        self.__wantOther = None     # 3D: the second axis column chosen
         self.__name = "ASEPlotView_{}".format(id(self))
 
         main = wx.Panel(self)
@@ -131,11 +136,16 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gAdj.SetValue(True)
         self.__gAdj.SetToolTip("Categorical term: values adjusted to the mean of the model's continuous terms "
                                "(age); off: raw values")
+        self.__g3d = wx.CheckBox(bar, label="3D")
+        self.__g3d.SetToolTip("The model as a surface over the term's column and a second model column; drag to "
+                              "rotate")
+        self.__gOther = wx.Choice(bar, choices=[], size=(90, -1))
+        self.__gOther.SetToolTip("3D: the second horizontal axis (another column of the model)")
         self.__gRun = wx.Button(bar, label="Group run...")
         self.__gRun.SetToolTip("The group statistics run the plot (and the regions panel's comparison) uses")
         bs = wx.BoxSizer(wx.HORIZONTAL)
         for w in (wx.StaticText(bar, label="Mode"), self.__mode, self.__region, self.__gStat, self.__gTerm,
-                  self.__gAdj, self.__gRun, self.__btnRoi, self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack,
+                  self.__gAdj, self.__g3d, self.__gOther, self.__gRun, self.__btnRoi, self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack,
                   self.__btnFig, self.__btnCsv):
             bs.Add(w, flag=wx.ALIGN_CENTER_VERTICAL | wx.ALL, border=2)
         bar.SetSizer(bs)
@@ -167,6 +177,8 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gStat.Bind(wx.EVT_CHOICE, lambda e: self.__onGroupChoice(stat=True))
         self.__gTerm.Bind(wx.EVT_CHOICE, lambda e: self.__onGroupChoice())
         self.__gAdj.Bind(wx.EVT_CHECKBOX, lambda e: self.__redraw())
+        self.__g3d.Bind(wx.EVT_CHECKBOX, lambda e: self.__on3d())
+        self.__gOther.Bind(wx.EVT_CHOICE, lambda e: self.__onOther())
         self.__gRun.Bind(wx.EVT_BUTTON, self.__onGroupRun)
         self.__region.Bind(wx.EVT_CHOICE, self.__onRegion)
         for cb in (self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack):
@@ -492,6 +504,8 @@ class ASEPlotView(viewpanel.ViewPanel):
             self.__zoom = [(ax.get_xlim(), ax.get_ylim()) for ax in self.__axes]
         else:
             self.__zoom = None
+            self.__angle = None                    # 3D: back to the standard view
+            self.__ax3d = None
             self.__redraw(keepRegions=True)
 
     def __onPick(self, ev):
@@ -585,7 +599,9 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gStat.Show(group)
         self.__gTerm.Show(group)
         self.__gRun.Show(group)
-        self.__gAdj.Show(group and self.__termIsCategorical())
+        self.__g3d.Show(group)
+        self.__gOther.Show(group and self.__g3d.GetValue())
+        self.__gAdj.Show(group and self.__adjApplies())
         if not group:
             self.__region.SetItems([])
             self.__region.Enable(False)
@@ -632,6 +648,25 @@ class ASEPlotView(viewpanel.ViewPanel):
     __wantStat = None
     __wantTerm = None
     __syncing = False
+
+    def __adjApplies(self):
+        """Adjusted means something: 2D, a categorical term; 3D, a continuous second axis (slid to its mean)."""
+        if self.__g3d.GetValue():
+            g = self.__groupRun() if self.__mode.GetSelection() == MODE_GROUP else None
+            o = self.__gOther.GetStringSelection()
+            k = groupplot.term_kind(o, g.covariates()) if (g is not None and o) else None
+            return bool(k and k[0] == "continuous")
+        return self.__termIsCategorical()
+
+    def __on3d(self):
+        self.__angle = None                        # each time 3D is turned on: the standard view
+        self.__ax3d = None
+        self.__showControls()
+        self.__redraw()
+
+    def __onOther(self):
+        self.__wantOther = self.__gOther.GetStringSelection() or None
+        self.__redraw()
 
     def __termIsCategorical(self):
         g = self.__groupRun() if self.__mode.GetSelection() == MODE_GROUP else None
@@ -682,6 +717,10 @@ class ASEPlotView(viewpanel.ViewPanel):
                 p.followPlot(g.dir, self.__gRegion, self.__wantStat, self.__wantTerm)
 
     def __drawGroup(self):
+        if self.__ax3d is not None:                # keep the user's rotation through redraws
+            a = self.__ax3d
+            self.__angle = (a.elev, a.azim, getattr(a, "roll", 0))
+            self.__ax3d = None
         self.__fig.clear()
         self.__panels, self.__axes, self.__sources = [], [], []
         self.__gPanel = None
@@ -734,13 +773,36 @@ class ASEPlotView(viewpanel.ViewPanel):
                 row["%s: q" % t] = g.col("%s_%s_q" % (st, t))[i]
             if pts is None:
                 msg = "%s has no %s (per-subject values): rerun aseGroupStats.sh" % (g.name, regions.GROUP_LONG)
-            self.__gPanel = groupplot.draw(ax, pts, g.nice[i], st, tm, terms, g.covariates(), row,
-                                           highlight=self.__subject, legend=self.__cbLeg.GetValue(),
-                                           adjust=self.__gAdj.GetValue())
+            others = groupplot.other_axes(tm, terms, g.covariates()) if tm else []
+            if list(self.__gOther.GetItems()) != others:
+                self.__gOther.SetItems(others)
+            if others:
+                self.__gOther.SetSelection(others.index(self.__wantOther) if self.__wantOther in others else 0)
+            if self.__g3d.GetValue() and pts is not None and others:
+                self.__fig.delaxes(ax)             # placed by hand: tight_layout does not handle 3D axes
+                ax = self.__fig.add_axes([0.0, 0.0, 0.7 if self.__cbLeg.GetValue() else 1.0, 0.94],
+                                         projection="3d")
+                if self.__angle is not None:
+                    e, az, r = self.__angle
+                    try:
+                        ax.view_init(elev=e, azim=az, roll=r)
+                    except TypeError:                  # matplotlib < 3.6: no roll
+                        ax.view_init(elev=e, azim=az)
+                self.__ax3d = ax
+                self.__gPanel = groupplot.draw3d(ax, pts, g.nice[i], st, tm, self.__gOther.GetStringSelection(),
+                                                 terms, g.covariates(), row, highlight=self.__subject,
+                                                 legend=self.__cbLeg.GetValue(), adjust=self.__gAdj.GetValue())
+            else:
+                if self.__g3d.GetValue() and not others:
+                    msg = msg or "3D needs a second column in the model of %s: showing 2D" % st
+                self.__gPanel = groupplot.draw(ax, pts, g.nice[i], st, tm, terms, g.covariates(), row,
+                                               highlight=self.__subject, legend=self.__cbLeg.GetValue(),
+                                               adjust=self.__gAdj.GetValue())
         except Exception as e:                     # noqa: BLE001
             log.exception("group plot failed")
             ax.text(0.5, 0.5, "cannot plot: %s" % e, transform=ax.transAxes, ha="center")
-        self.__gAdj.Show(self.__termIsCategorical())
+        self.__gAdj.Show(self.__adjApplies())
+        self.__gOther.Show(self.__g3d.GetValue())
         self.__bar.Layout()
         self.__finishGroup(msg or "Group run %s" % g.name, self.__gPanel.readout if self.__gPanel else "")
 
@@ -748,10 +810,11 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__status.SetLabel(status)
         self.__readout.SetLabel(readout)
         self.__toolbar.update()
-        try:
-            self.__fig.tight_layout()
-        except Exception:                          # noqa: BLE001
-            pass
+        if self.__ax3d is None:
+            try:
+                self.__fig.tight_layout()
+            except Exception:                      # noqa: BLE001
+                pass
         self.__canvas.draw_idle()
         self.centrePanel.Layout()
 
