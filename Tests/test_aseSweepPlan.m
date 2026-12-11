@@ -129,11 +129,11 @@ function testInvalidSpecs(tc)
 end
 
 function testMotionConditions(tc)
-    % config with motion defaults (stands in for BashFiles/ase_config.json)
-    p = struct('allSubjDir', fullfile(pwd,'subj'), 'motionThreshLow', 0.3, 'motionJumpRule', 'displacement', ...
+    % a study file with motion settings (merged with config/schema.json by aseLoadConfig)
+    p = struct('motionThreshLow', 0.3, 'motionJumpRule', 'displacement', ...
         'motionJumpThresh', 0.5, 'motionJumpTransMM', 2, 'motionJumpRotRad', 0.04, 'motionJumpAction', 'exclude', ...
         'motionThreshHigh', 1, 'motionHighAction', 'exclude', 'motionRepDropFrac', 0.5, 'motionApplyInterp', 'wsinc5');
-    writeSpec('cfg.json', struct('pipeline', p, 'fit', struct()));
+    writeSpec('cfg.json', struct('paths', struct('allSubjDir', fullfile(pwd,'subj')), 'preproc', p));
     s = struct('name','m1', 'subjects', {{'x'}}, 'baseline', struct('motion', struct('motionThreshHigh', 3)), ...
         'conditions', {{struct('name','none','fit',struct()), ...
                         struct('name','anlab','motion',struct('motionThreshLow',0,'motionJumpRule','parameters'))}}, ...
@@ -155,16 +155,14 @@ function testMotionConditions(tc)
     P = plan(struct('name','f1','subjects',{{'x'}},'conditions',{{struct('name','a','fit',struct('dBCorr',true))}}), ...
         'config', 'cfg.json');                                   % no motion block: plain fit sweep
     tc.verifyFalse(any(strcmp(P.units(1).args, '--aseProcName')));
-    % anchor windows (stage 1b): written to the condition's motion settings; without a config default
-    % the other conditions carry none (the session's window)
+    % anchor windows (stage 1b): written to the condition's motion settings; the other conditions carry
+    % the config's window (the schema default, 8 ms, here)
     P = plan(struct('name','w1','subjects',{{'x'}},'conditions',{{struct('name','correct'), ...
         struct('name','anchor4','motion',struct('motionAnchorMaxDTE',4))}}), 'config', 'cfg.json');
     tc.verifyEqual(P.units(2).motion.motionAnchorMaxDTE, 4);
-    tc.verifyFalse(isfield(P.units(1).motion, 'motionAnchorMaxDTE'));
     tc.verifyNotEmpty(strfind(fileread(fullfile('subj','sweeps','w1','units','anchor4.motion')), 'motionAnchorMaxDTE=4'));
-    p.motionAnchorMaxDTE = 8;  writeSpec('cfg8.json', struct('pipeline', p, 'fit', struct()));   % with a config default
     P = plan(struct('name','w2','subjects',{{'x'}},'conditions',{{struct('name','correct'), ...
-        struct('name','anchor13','motion',struct('motionAnchorMaxDTE',13))}}), 'config', 'cfg8.json');
+        struct('name','anchor13','motion',struct('motionAnchorMaxDTE',13))}}), 'config', 'cfg.json');
     tc.verifyEqual(P.units(1).motion.motionAnchorMaxDTE, 8);
     tc.verifyEqual(P.units(2).overrides, '{"fit":{},"motion":{"motionAnchorMaxDTE":13}}');
 end
