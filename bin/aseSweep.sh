@@ -481,7 +481,7 @@ run_collect() {
 	fi
 	log "Collecting metrics (aseSweepCollect.m) into $sweepDir/metrics"
 	if matlab_entry sweepCollect "$(json_obj sweep "$sweepDir" aseSubjDir "$aseSubjDir" fitsSubdir "$fitsSubdir" \
-		brainMaskName "$brainMaskName" xventName "$(ase_grid_name "$xventName")" asegName "$(ase_grid_name "${segNames%%,*}")")" \
+		brainMaskName "$brainMaskName" motionDecisionName "$motionDecisionName" xventName "$(ase_grid_name "$xventName")" asegName "$(ase_grid_name "${segNames%%,*}")")" \
 		>> "$sweepDir/logs/collect.log" 2>&1; then
 		log "Metrics written: $sweepDir/metrics (metrics.csv, summary.csv, sweep_metrics.png)"
 	else

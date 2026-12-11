@@ -1155,6 +1155,16 @@ def subject_rel(m: Mirror, arg: str) -> str:
     return base + rel[len(base):].split("/")[0]
 
 
+def session_subdirs():
+    """The session subfolders the pipeline settings name (lib/aseConfig.py session_dirs), or [] without them."""
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lib"))
+        import aseConfig
+        return aseConfig.session_dirs(aseConfig.load())
+    except Exception:
+        return []
+
+
 def fits_dir(m: Mirror, subj: str) -> str:
     return f"{subj}/{m.cfg['ase_subdir']}/{m.cfg['fits_subdir']}"
 
@@ -1262,11 +1272,21 @@ def shortcut_files(m: Mirror, a) -> tuple[list[str], list[str]] | None:
         if pos[1] == "preproc":
             if len(pos) > 2:
                 raise AseError("usage: asepull <subject> preproc")
-            want = [f"{subj}/{m.cfg['ase_subdir']}/{n}" for n in m.cfg["preproc_set"].split()]
-            entries, status = m.list_remote(want)
+            # each name at the session top level or in one of the session subfolders the pipeline settings
+            # name (raw/, preproc/, anat/ ...; docs/outputs.md, Session layout): the first that exists
+            sess = f"{subj}/{m.cfg['ase_subdir']}"
+            dirs = [""] + session_subdirs()
+            names = m.cfg["preproc_set"].split()
+            cands = dict((n, [f"{sess}/{d + '/' if d else ''}{n}" for d in dirs]) for n in names)
+            entries, status = m.list_remote([c for n in names for c in cands[n]])
             m.reconcile(entries, status, new_summary())
-            files = [w for w in want if w in m.index and m.index[w][0] == "f"]
-            notes += [f"not on the cluster: {w}" for w in want if w not in files]
+            files = []
+            for n in names:
+                hit = [c for c in cands[n] if c in m.index and m.index[c][0] == "f"]
+                if hit:
+                    files.append(hit[0])
+                else:
+                    notes.append(f"not on the cluster: {sess}/{n}")
             return files, notes
         if len(pos) > 3:
             raise AseError("usage: asepull <subject> latest [tag] [--maps A,B]")
