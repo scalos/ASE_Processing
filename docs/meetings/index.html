@@ -181,12 +181,14 @@ table{font-size:13px}
 </table>
 </div>
 <p style="margin-top:14px">Selection: groups ctrl and mdt, mdh186 out. bch047 has no data folder and is skipped.</p>
+<figure><img src="figures/group/snr_by_site.png" alt="Box and whisker plots of each subject's median voxel SNR by site, in brain and in clean deep white matter" loading="lazy"><figcaption>Median voxel SNR per subject by site, brain and clean deep WM, the 18 subjects of the statistics. Boxes: quartiles; whiskers: full range; circles men, squares women. From the 12/10 calibration run's stage 3 dB fits (<code>distributions.csv</code>, statistic snrMin). <code>Scripts/snrSiteFigure.py</code>.</figcaption></figure>
 </div>
 <div>
 <ul>
 <li><b>Model, per ROI:</b> value ~ 1 + age + sex, age centred at 45.7, sex categorical (men the reference). Fitted for six summaries: ROI fit and voxel median of OEF, R2′ and vCBV.</li>
 <li><b>ROIs:</b> 163 (aparc+aseg cortex and subcortex, wmparc white matter). A model needs at least 5 subjects with a value: the ROI fit has one in 151 ROIs, the voxel median in all 163. The 12 without are frontal pole, temporal pole and entorhinal, where the quality mask leaves too few voxels to fit.</li>
-<li><b>Age against site:</b> the sites do not overlap in age, so the age term also carries any site difference (scanner, protocol details, SNR: mdh is lower). Within bch alone (12 subjects, 20–57) the same model separates age from site, with less power.</li>
+<li><b>Age against site:</b> the sites do not overlap in age, so the age term also carries any site difference (scanner, protocol details, SNR). Within bch alone (12 subjects, 20–57) the same model separates age from site, with less power.</li>
+<li><b>SNR:</b> lower at mdh across the brain (median 38 vs 59, Mann-Whitney p = 0.04) but similar in clean deep WM (97 vs 114, p = 0.12), and the sites overlap subject by subject (figure). Part of the brain-wide gap may be age rather than site: atrophy puts more CSF into brain voxels, which clean deep WM excludes by construction. SNR here is the fit's repetition SNR, S0 / σ with σ from the difference between the two repetitions, per voxel, the lower of the two echoes; each point is a subject's median.</li>
 <li><b>Multiple ROIs:</b> about 8 of 163 reach p &lt; 0.05 by chance. FDR q is across ROIs, per summary and term.</li>
 </ul>
 </div>
@@ -313,12 +315,13 @@ table{font-size:13px}
 
 <section class="band panel" id="d1211-questions">
 <div class="wrap">
-<h2>Four questions to raise</h2>
+<h2>Five questions to raise</h2>
 <ol class="qs">
 <li><b>Age against site:</b> is there any way to break the confound (older bch subjects, younger mdh controls, or another site's data), or do we report age within bch and the full group side by side?</li>
 <li><b>Haematocrit:</b> do we have measured Hct for these subjects? If not, use typical values by sex, keep one value, or report both?</li>
 <li><b>Atrophy:</b> adjust for the (CSF) fraction or brain volume per ROI, or restrict the age analysis to ROIs whose (CSF) fraction does not change with age?</li>
 <li><b>Which ROIs to test:</b> with 163 ROIs only vCBV survives FDR. Do we pre-specify a few regions (anterior cingulate, superior frontal, posterior cingulate) or use lobar summaries, to test the OEF effect with fewer comparisons?</li>
+<li><b>SNR by site:</b> brain-wide SNR is lower at mdh (38 vs 59), less so in clean deep WM. How do we handle it: an SNR covariate per subject or ROI, noise weighting, a comparison restricted to clean tissue, or report it as part of the site and age confound?</li>
 </ol>
 </div>
 </section>
