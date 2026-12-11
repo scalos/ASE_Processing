@@ -210,6 +210,7 @@ table{font-size:13px}
 <li><b>ROI fit over voxel median, per ROI:</b> OEF 1.007 (IQR 0.99–1.03), R2′ 1.04, vCBV 1.05. On 12/1, before the quality mask, the two differed by about 20% in OEF (open question 6 in decisions.md). With the mask, the region-averaged signal and the median of kept voxels give the same OEF.</li>
 <li><b>Both summaries give the same results below</b>: the same regions and directions, with the voxel median usually a little stronger (it has a value in more ROIs and less partial-volume noise).</li>
 </ul>
+<figure><img src="figures/quality/roi_fit_vs_median_mask.png" alt="Scatter of ROI fit against the median of the ROI's voxel fits for OEF, vCBV and R2 prime, without and with the quality mask, 23 subjects" loading="lazy"><figcaption>From the 12/9 check-in (sweep <code>s3b-mask-onoff</code>, run 12/8: 23 subjects at the production settings, the quality mask on or off and nothing else changed). One point per ROI and subject (ROIs with at least 20 voxels, kept voxels with the mask); the line is identity. Without the mask the ROI fit runs high for OEF (+1.2 points) and scatters widely; with it, the two agree closely for all three parameters. The horizontal row at vCBV 0 without the mask: ROI fits clipped at the bound. <code>Scripts/roiFitVsMedianFigure.m</code>.</figcaption></figure>
 </div>
 </section>
 
