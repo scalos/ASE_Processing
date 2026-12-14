@@ -109,8 +109,18 @@ def expand(pattern, session, run=None, tokens=None):
         if run is None:
             return []
         pattern = os.path.join(os.path.relpath(run, session), m.group(1))
-    return sorted(os.path.relpath(f, session) for f in glob.glob(os.path.join(session, pattern))
-                  if os.path.isfile(f) or os.path.islink(f))
+    found = sorted(os.path.relpath(f, session) for f in glob.glob(os.path.join(session, pattern))
+                   if os.path.isfile(f) or os.path.islink(f))
+    if not found and not m:
+        # session files sit in subfolders (raw/, preproc/, anat/, anat_ase/ ...) since the 2026-12 layout:
+        # a pattern without its folder also matches one level down (not fit runs or provenance records)
+        found = sorted(r for r in (os.path.relpath(f, session) for f in glob.glob(os.path.join(session, "*", pattern))
+                                   if os.path.isfile(f) or os.path.islink(f))
+                       if r.split(os.sep)[0] not in SKIP_DIRS)
+    return found
+
+
+SKIP_DIRS = ("fits", "provenance", "sweeps")
 
 
 class Entry(object):

@@ -53,7 +53,9 @@ class TestProvenance(unittest.TestCase):
         self.assertEqual(rec["madeBy"], "stage 8")
         self.assertEqual(rec["code"], "abc123")
         self.assertEqual(rec["settings"], {"interp": "NN"})
-        self.assertEqual([i["file"] for i in rec["inputs"]], ["anat_fs_aparc_aseg.nii.gz", "ase_base_al_inv_mat.aff12.1D"])
+        self.assertEqual([i["file"] for i in rec["inputs"]],             # records hold absolute paths only
+                         [os.path.join(self.s, "anat_fs_aparc_aseg.nii.gz"), os.path.join(self.s, "ase_base_al_inv_mat.aff12.1D")])
+        self.assertEqual(rec["file"], os.path.join(self.s, "anat_fs_aparc_aseg_ase.nii.gz"))
         r = self.run_tool("check", "anat_fs_aparc_aseg_ase.nii.gz")
         self.assertTrue(r.stdout.startswith("current"))
 

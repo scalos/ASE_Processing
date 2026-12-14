@@ -365,7 +365,7 @@ class TestPrepSets(unittest.TestCase):
         # sessions as preprocessed with an 8 ms window; unit u2 asks for 4 ms
         for sub in ("sA", "sB"):
             sd = f"ase/{sub}/session_ase"
-            self.write(f"{sd}/ase_motion_decision.json",
+            self.write(f"{sd}/preproc/ase_motion_decision.json",
                        '{"motionMode": "anchors", "settings": {"anchorMaxDTE_ms": 8, "volregOpts": "-Fourier"}}')
             dte = list(range(0, 10)) * 2 + [9, 9]                            # 2 repetitions of dTE 0..9, 2 z-shim
             self.write(f"{sd}/ase_hdr.json", json.dumps({"echos": [{"echo": 1, "series": "022", "dTE_ms": dte,

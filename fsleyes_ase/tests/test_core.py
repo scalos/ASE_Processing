@@ -448,6 +448,18 @@ class TestSessionPresets(unittest.TestCase):
         self.assertTrue(entries[-1].under)
         self.assertEqual(missing, [])
 
+    def test_subfolder_layout(self):
+        # since 2026-12-11 session files sit in subfolders: patterns without a folder match one level down,
+        # never inside fit runs or provenance records; the top level still wins (older sessions)
+        os.makedirs(os.path.join(self.s, "preproc"))
+        os.rename(os.path.join(self.s, "ase_base.nii.gz"), os.path.join(self.s, "preproc", "ase_base.nii.gz"))
+        self.assertEqual(presets.expand("ase_base.nii.gz", self.s), [os.path.join("preproc", "ase_base.nii.gz")])
+        self.assertEqual(presets.expand("*_OEF.nii", self.s), [])                     # not fits/<run>/
+        entries, missing = presets.resolve(presets.get("Fit review"), self.s, self.run)
+        self.assertEqual(entries[-1].path, os.path.join(self.s, "preproc", "ase_base.nii.gz"))
+        open(os.path.join(self.s, "ase_base.nii.gz"), "w").close()
+        self.assertEqual(presets.expand("ase_base.nii.gz", self.s), ["ase_base.nii.gz"])
+
     def test_all_builtins_parse(self):
         ps = presets.list_presets()
         for n in ("Layout", "Fit review", "Quality", "Preprocessing QC", "Motion QC", "Z-shim"):
@@ -511,6 +523,25 @@ class TestSidecarAndPlaceholders(unittest.TestCase):
         self.assertEqual(fr.row(1), {"tau_ms": 5, "used": False})
         self.assertIsNone(fr.row(2))
         self.assertEqual(sidecar.manifest_path(f), os.path.join(self.tmp, "m.json"))
+
+    def test_absolute_manifest_found_in_mirror(self):
+        # a sidecar written on the cluster names the cluster path; in a mirror it is found under the mirror root
+        root = os.path.join(self.tmp, "mirror")
+        sess = os.path.join(root, "ase", "s1", "session_ase")
+        os.makedirs(os.path.join(root, ".asesync"))
+        os.makedirs(os.path.join(sess, "preproc", "provenance"))
+        f = os.path.join(sess, "preproc", "a.nii.gz")
+        open(f, "wb").close()
+        open(os.path.join(sess, "manifest.json"), "w").close()
+        remote = "/no/such/cluster/yen/ase/s1/session_ase/manifest.json"
+        with open(os.path.join(sess, "preproc", "provenance", "a.json"), "w") as fh:
+            json.dump({"file": "/no/such/cluster/yen/ase/s1/session_ase/preproc/a.nii.gz", "manifest": remote}, fh)
+        self.assertEqual(sidecar.manifest_path(f), os.path.join(sess, "manifest.json"))
+        # a recorded path found neither here nor in the mirror is returned as recorded
+        gone = "/no/such/cluster/elsewhere/other.json"
+        with open(os.path.join(sess, "preproc", "provenance", "a.json"), "w") as fh:
+            json.dump({"manifest": gone}, fh)
+        self.assertEqual(sidecar.manifest_path(f), gone)
 
     def test_placeholder(self):
         f = os.path.join(self.tmp, "p.nii.gz")

@@ -64,9 +64,10 @@ function [M, S] = aseSweepCollect(sweep, opts)
         opts.outDir (1,:) char = ''
         opts.aseSubjDir (1,:) char = 'session_ase'
         opts.fitsSubdir (1,:) char = 'fits'
-        opts.brainMaskName (1,:) char = 'ase_brain_mask.nii.gz'
-        opts.xventName (1,:) char = 'anat_fs_xvent_mask_ase.nii.gz'
-        opts.asegName (1,:) char = 'anat_fs_aparc_aseg_ase.nii.gz'
+        opts.brainMaskName (1,:) char = ''                 % session-relative names; empty: from the settings
+        opts.motionDecisionName (1,:) char = ''
+        opts.xventName (1,:) char = ''                     % the tissue mask on the ASE grid
+        opts.asegName (1,:) char = ''                      % aparc+aseg on the ASE grid (the first segNames entry)
         opts.common (1,:) char = ''
         opts.zshimRegions (1,1) logical = true
         opts.zshimQuality struct = struct()
@@ -79,6 +80,11 @@ function [M, S] = aseSweepCollect(sweep, opts)
         here = fileparts(mfilename('fullpath'));
         addpath(genpath(fileparts(here)));             % the whole matlab/ tree
     end
+
+    if isempty(opts.brainMaskName), opts.brainMaskName = aseSessionName('brainMaskName'); end
+    if isempty(opts.motionDecisionName), opts.motionDecisionName = aseSessionName('motionDecisionName'); end
+    if isempty(opts.xventName), g = aseSessionName('xventName_grid'); opts.xventName = g{1}; end
+    if isempty(opts.asegName), g = aseSessionName('segNames_grid'); opts.asegName = g{1}; end
 
     % ---------- the sweep ----------
     if isfolder(sweep), sweepDir = sweep;
@@ -126,7 +132,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
         t0 = tic;
         runs = {};
         for k = 1:numel(P.cond)
-            r = findRun(sd, opts.fitsSubdir, P.cond{k}, P.tag{k}, opts.pathMap);
+            r = findRun(sd, opts.fitsSubdir, P.cond{k}, P.tag{k}, opts.pathMap, opts.motionDecisionName);
             if isempty(r), miss(end+1,:) = {string(subj), string(P.cond{k})}; else, runs{end+1} = r; end %#ok<AGROW>
         end
         if isempty(runs), say('  %s: no completed run\n', subj); continue, end
@@ -212,7 +218,7 @@ function n = spec_name(spec, sweepDir)
     if isfield(spec, 'name'), n = spec.name; else, [~, n] = fileparts(sweepDir); end
 end
 
-function r = findRun(sd, fitsSubdir, cond, tag, pathMap)
+function r = findRun(sd, fitsSubdir, cond, tag, pathMap, decName)
     r = [];
     d = dir(fullfile(sd, fitsSubdir, ['*_' tag]));
     d = d([d.isdir]);
@@ -229,7 +235,7 @@ function r = findRun(sd, fitsSubdir, cond, tag, pathMap)
         'frameUseFile', remap(char(string(cfg.frameUseFile))), ...
         'use', [], 'long', [], 'short', [], 'decision', [], 'decisionFile', '', 'logS', {{}});
     dec = sweepSessionFile(sd, ['ase_motion_decision_' tag '.json']);
-    if isempty(dec), dec = fullfile(sd, 'ase_motion_decision.json'); end
+    if isempty(dec), dec = fullfile(sd, decName); end            % the session's own
     if isfile(dec), r.decision = jsondecode(fileread(dec));  r.decisionFile = dec; end
 end
 

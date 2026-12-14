@@ -19,8 +19,8 @@ function setupOnce(tc)
         s = struct('decision', dec, 'metric_vox', max(D(a+1)), 'metric_mm', 2*max(D), 'worstFrame', 85, ...
             'anchorFrames', a, 'anchorDisplacement_vox', D(a+1), 'anchorJump_vox', J, 'frameDisplacement_vox', D, ...
             'zShimFrames', zs, 'jumpFrames', [], 'highFrames', ex, 'repetitionsDropped', [], 'excludedFrames', ex, ...
-            'nExcluded', numel(ex), 'nFrames', nF, 'brainMask', 'ase_brain_mask.nii.gz', 'settings', st);
-        d = fullfile(ids{k}, 'session_ase');  mkdir(d);
+            'nExcluded', numel(ex), 'nFrames', nF, 'brainMask', 'preproc/ase_brain_mask.nii.gz', 'settings', st);
+        d = fullfile(ids{k}, 'session_ase', 'preproc');  mkdir(d);      % the settings' motionDecisionName
         fid = fopen(fullfile(d, 'ase_motion_decision.json'), 'w');  fprintf(fid, '%s', jsonencode(s));  fclose(fid);
     end
     fid = fopen('datalist_ase', 'w');  fprintf(fid, '#header\ns_low x\ns_high x\ns_missing x\ns_mid x\n');  fclose(fid);

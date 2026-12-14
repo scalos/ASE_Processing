@@ -15,7 +15,10 @@ The sidecar fields (description, manifest, frames, display) and the commands ses
 backfill and storage are in aseSidecars.py; docs/outputs.md (Sidecars) and docs/fsleyes.md.
 
 The record of <dir>/<name>.nii.gz is <dir>/provenance/<name>.json: the step that made it, when, the
-code version, its settings, and every input with its MD5 (paths relative to <dir> when inside it).
+code version, its settings, and every input with its MD5. Every path a record holds (the file itself, its
+inputs, its manifest) is absolute, as on the machine that wrote it: a reader elsewhere (an asesync mirror,
+a copy) maps the machine's part of the path to its own (Mirror.local below). Records written before
+2026-12-14 can hold paths relative to <dir>; they are still read.
 A file is
   current   its record matches: the file and every input are unchanged since it was made, and every
             input that has a record of its own is current too (checked down the chain);
@@ -65,10 +68,12 @@ def record_path(path):
     return os.path.join(os.path.dirname(os.path.abspath(path)), RECORD_DIR, stem(path) + ".json")
 
 
-def rel_or_abs(path, base):
-    a = os.path.abspath(path)
-    r = os.path.relpath(a, base)
-    return a if r.startswith("..") else r
+def absolute(path, base=None):
+    """path as records hold it: absolute and normalised (a relative path is taken from base, else from the
+    current folder). Records never hold relative paths."""
+    if not os.path.isabs(path) and base:
+        path = os.path.join(base, path)
+    return os.path.normpath(os.path.abspath(path))
 
 
 SIDECAR_KEYS = ("description", "manifest", "frames", "display", "encoding")
@@ -126,13 +131,14 @@ def read_frames_tsv(path):
     return {"fields": fields, "rows": rows}
 
 
-def sidecar_fields(args):
-    """The sidecar fields given on the command line (only those given)."""
+def sidecar_fields(args, base=None):
+    """The sidecar fields given on the command line (only those given); a manifest path relative to base
+    (the file's folder) is made absolute."""
     out = {}
     if getattr(args, "description", None) is not None:
         out["description"] = args.description
     if getattr(args, "manifest", None) is not None:
-        out["manifest"] = args.manifest
+        out["manifest"] = absolute(args.manifest, base) if args.manifest else args.manifest
     if getattr(args, "frames", None):
         out["frames"] = read_frames_tsv(args.frames)
     if getattr(args, "display", None):
@@ -150,8 +156,9 @@ def annotate(path, fields, create=True):
     if rec is None:
         if not create:
             return None
-        rec = {"file": os.path.basename(path), "provenance": "unknown", "madeBy": "unknown",
+        rec = {"file": absolute(path), "provenance": "unknown", "madeBy": "unknown",
                "made": None, "code": "unknown", "settings": {}, "inputs": []}
+    rec["file"] = absolute(path)          # records from before 2026-12-14 held the bare name
     for k, v in fields.items():
         if v is None:
             rec.pop(k, None)
@@ -170,12 +177,12 @@ def write(args):
     for i in args.input or []:
         if not os.path.isfile(i):
             sys.exit("aseProvenance write: input not found: %s" % i)
-        inputs.append({"file": rel_or_abs(i, base), "md5": md5(i)})
+        inputs.append({"file": absolute(i), "md5": md5(i)})
     settings = {}
     for s in args.setting or []:
         k, _, v = s.partition("=")
         settings[k] = v
-    rec = {"file": os.path.basename(f), "madeBy": args.madeBy,
+    rec = {"file": f, "madeBy": args.madeBy,
            "made": datetime.datetime.now().replace(microsecond=0).isoformat(),
            "code": args.code or "unknown", "settings": settings, "inputs": inputs,
            "output": {"md5": md5(f)}}
@@ -183,7 +190,7 @@ def write(args):
     for k in SIDECAR_KEYS:                 # a remade file keeps its description unless a new one is given
         if k in old:
             rec[k] = old[k]
-    rec.update(sidecar_fields(args))
+    rec.update(sidecar_fields(args, base))
     save_record(f, rec)
 
 
@@ -366,13 +373,16 @@ def check(args):
 
 def report(args):
     root = os.path.abspath(args.root)
-    sessions = [root] if glob.glob(os.path.join(root, "*%s.nii*" % args.suffix)) else \
-        sorted(glob.glob(os.path.join(root, "*", args.aseSubjDir)))
+    def grid_files(s):          # the session's ASE-grid files: top level (old layout) or one subfolder down
+        return sorted(glob.glob(os.path.join(s, "*%s.nii*" % args.suffix)) +
+                      [f for f in glob.glob(os.path.join(s, "*", "*%s.nii*" % args.suffix))
+                       if os.path.basename(os.path.dirname(f)) not in ("fits", "sweeps")])
+    sessions = [root] if grid_files(root) else sorted(glob.glob(os.path.join(root, "*", args.aseSubjDir)))
     if not sessions:
         sys.exit("aseProvenance report: no session folders with *%s files under %s" % (args.suffix, root))
     counts = {}
     for s in sessions:
-        for f in sorted(glob.glob(os.path.join(s, "*%s.nii*" % args.suffix))):
+        for f in grid_files(s):
             st, why = status(f)
             counts[st] = counts.get(st, 0) + 1
             if st != "current" or args.all:
@@ -383,7 +393,7 @@ def report(args):
 
 def add_sidecar_args(p):
     p.add_argument("--description", help="one line shown above everything else in the viewer")
-    p.add_argument("--manifest", help="the directory manifest this file belongs to (relative to the file)")
+    p.add_argument("--manifest", help="the directory manifest this file belongs to (a relative path is taken from the file's folder; stored absolute)")
     p.add_argument("--frames", help="TSV, one header line of field names and one row per volume")
     p.add_argument("--display", help='JSON, e.g. {"cmap": "hot", "displayRange": [0, 15]}')
 
@@ -418,7 +428,7 @@ def main():
     if a.cmd == "annotate":
         if not os.path.isfile(a.file):
             sys.exit("aseProvenance annotate: no such file: %s" % a.file)
-        annotate(os.path.abspath(a.file), sidecar_fields(a))
+        annotate(os.path.abspath(a.file), sidecar_fields(a, os.path.dirname(os.path.abspath(a.file))))
         return 0
     if hasattr(a, "func"):
         return a.func(a)

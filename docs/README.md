@@ -42,6 +42,7 @@ bash bin/aseSweep.sh --status <name> --collect                        # metrics,
 bash bin/aseManageSessions.sh --sweep <name>                          # what removing a sweep would free (add --delete)
 bash bin/aseManageSessions.sh --sweep <name> --keepRuns               # only its session files (sweeps/<name>/ per subject); fit runs kept
 bash bin/aseManageSessions.sh --legacy                                # the old afni route's anatomy files (anat_fs_*_al*): what removing them frees
+bash bin/aseManageSessions.sh --migrate                               # sessions in the old flat layout: what moving them into subfolders does (add --apply; docs/outputs.md)
 
 # 4. group statistics per ROI (subjects from cov_table_ase), painted onto a template
 bash bin/aseFit.sh --tag calib1                          # tag the runs to use

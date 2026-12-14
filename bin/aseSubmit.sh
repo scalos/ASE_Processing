@@ -42,6 +42,8 @@
 #                         config/schema.json into the run's config.json, which every job reads
 #   --allSubjDir <path>   subjects folder (default: the config's paths.allSubjDir)
 #   --subjects <a,b,...>  these subjects (default: every subject of the data list; not for sweeps)
+#                         (each must have its folder in allSubjDir, and fits its session folder: checked
+#                         before anything is made or submitted)
 #   --retry <file>        the subjects not listed as completed (+subject) in this run log (not for sweeps)
 #   --spec <file>         sweep: the sweep spec (calibration/sweeps/<name>.json)
 #   --only <c1,c2,...>    sweep: only these conditions
@@ -410,6 +412,8 @@ run_submit() {
 		ftime=$(cfg "$cfgSrc" slurm.sweepFinish.time)
 	fi
 	[[ $cpus =~ ^[1-9][0-9]*$ ]] || die "--cpus must be a positive integer"
+	[[ $mem =~ ^[1-9][0-9]*[KMGT]?$ ]] || die "--mem must be a size such as 8G or 500M (got '$mem')"
+	[[ $time =~ ^([0-9]+-)?[0-9]+(:[0-9]{2}){0,2}$ ]] || die "--time must be [d-]hh[:mm[:ss]], e.g. 0-02:00:00 (got '$time')"
 	[[ $maxc =~ ^[0-9]+$ ]] || die "--maxConcurrent must be a whole number (0: no limit)"
 	[[ $compiled == no && $maxc == 0 ]] && die "--compiled no needs a --maxConcurrent limit (MLSC: at most 5 MATLAB jobs)"
 	case $mail in END|FAIL|ALL|NONE) ;; *) die "--mail must be END, FAIL, ALL or NONE (got $mail)" ;; esac
@@ -433,6 +437,35 @@ run_submit() {
 	fi
 	[[ $kind == sweep ]] || ((${#list[@]} > 0)) || die "no subjects to process"
 	local n=${#list[@]}
+
+	# ---- every subject has its folder (fits: and its session folder), checked before anything is made ----
+	if [[ $kind != sweep ]]; then
+		local sessDir i a s bad=()
+		sessDir=$(cfg "$cfgSrc" session.aseSubjDir)
+		for ((i = 0; i < ${#prepArgs[@]}; i++)); do        # the script's own override, after --
+			a=${prepArgs[i]}
+			if [[ $a == --aseSubjDir ]] && ((i + 1 < ${#prepArgs[@]})); then sessDir=${prepArgs[i + 1]}
+			elif [[ $a == --set ]] && ((i + 1 < ${#prepArgs[@]})) && [[ ${prepArgs[i + 1]} =~ ^(session\.)?aseSubjDir=(.*)$ ]]; then
+				sessDir=${BASH_REMATCH[2]}
+			fi
+		done
+		for s in "${list[@]}"; do
+			if [[ -z $s || $s == */* || ! -d $allSubjDir/$s ]]; then bad+=("$s: no folder $allSubjDir/$s")
+			elif [[ $kind == fit && ! -d $allSubjDir/$s/$sessDir ]]; then bad+=("$s: no session folder $allSubjDir/$s/$sessDir")
+			fi
+		done
+		if ((${#bad[@]} > 0)); then
+			local msg hint=""
+			msg=$(printf '  %s\n' "${bad[@]}")
+			for s in "${list[@]}"; do
+				if [[ -f $s || -f $allSubjDir/$s ]]; then
+					hint=$'\n'"\"$s\" is a file: to submit the subjects a run log did not complete, use --retry <run log>"
+					break
+				fi
+			done
+			die "${#bad[@]} of $n subject(s) not found; nothing submitted:"$'\n'"$msg$hint"
+		fi
+	fi
 
 	# ---- the run folder ----
 	local stamp run

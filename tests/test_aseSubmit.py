@@ -219,6 +219,8 @@ class TestSubmit(unittest.TestCase):
                    '           "finish": {"cpus": 1, "mem": "4G", "time": "0-00:30:00"},\n'
                    '           "compile": {"cpus": 2, "mem": "8G", "time": "0-00:30:00"}}}\n' % (self.data, self.mroot))
         self.write("ase/datalist_ase", "#subj cols\nsubjA x\nbad1 x\nwarnC x\n")
+        for subj in ("subjA", "bad1", "warnC"):
+            os.makedirs(os.path.join(self.data, subj, "session_ase"))
         g = ["git", "-C", self.repo]
         subprocess.run(g + ["init", "-q"], check=True)
         subprocess.run(g + ["add", "-A"], check=True)
@@ -386,6 +388,31 @@ class TestSubmit(unittest.TestCase):
         self.assertIn("Metrics: not collected", summ)
         self.assertRegex(summ, r"condB\s+done")
         self.assertRegex(summ, r"condA\s+ended\s+.*TIMEOUT")
+
+    def test_subjects_checked_before_submitting(self):
+        def nothing_made():
+            slurm = os.path.join(self.data, "slurm")
+            self.assertEqual([d for d in (os.listdir(slurm) if os.path.isdir(slurm) else []) if d != "bin"], [])
+        r = self.submit("fit", "--subjects", "subjA,nosuch", rc=1)
+        self.assertIn("1 of 2 subject(s) not found; nothing submitted", r.stderr)
+        self.assertIn("nosuch: no folder", r.stderr)
+        nothing_made()
+        os.makedirs(os.path.join(self.data, "prepOnly"))                  # a subject folder, no session yet
+        r = self.submit("fit", "--subjects", "prepOnly", rc=1)
+        self.assertIn("prepOnly: no session folder", r.stderr)
+        r = self.submit("fit", "--subjects", "prepOnly", "--dryRun", "--", "--aseSubjDir", ".")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.write("ase/prepASE_failures_x.txt", "Run started: now\n")    # a run log given as a subject
+        r = self.submit("fit", "--subjects", "prepASE_failures_x.txt", rc=1)
+        self.assertIn("use --retry <run log>", r.stderr)
+        r = self.submit("preprocess", "--subjects", "prepOnly", "--dryRun")  # preprocessing makes the session
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_mem_time_checked(self):
+        r = self.submit("fit", "--subjects", "subjA", "--mem", "12GB", rc=1)
+        self.assertIn("--mem must be a size", r.stderr)
+        r = self.submit("fit", "--subjects", "subjA", "--time", "2h", rc=1)
+        self.assertIn("--time must be", r.stderr)
 
     def test_sweep_options_refused(self):
         spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")

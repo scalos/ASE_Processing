@@ -221,8 +221,12 @@ def _resolve(S, cfg, where):
     # names that follow the anatomy source (were resolved in asePreProcess.sh and aseFit.sh)
     s, p = cfg["session"], cfg["preproc"]
     if p["anatSource"] == "fsrecon":
-        auto = {"regBaseName": "anat_fs_brain.nii.gz",
-                "segNames": "anat_fs_aparc_aseg.nii.gz,anat_fs_wmparc.nii.gz,anat_fs_bstem.nii.gz",
+        # the segmentations are the session names fsVolumes gives aparc+aseg, wmparc and the brainstem
+        fsmap = dict(i.split("=", 1) for i in s["fsVolumes"].split(",") if "=" in i)
+        segs = [fsmap[k] for k in fsmap if k in ("aparc+aseg.mgz", "wmparc.mgz") or k.startswith("brainstemSsLabels")]
+        t1dir = os.path.dirname(fsmap.get("T1.mgz", ""))
+        auto = {"regBaseName": os.path.join(t1dir, "anat_fs_brain.nii.gz"),
+                "segNames": ",".join(segs),
                 "qualityMaskNames": s["xventName"]}
         if p["brainMaskSource"] == "auto":
             src = [i.split("=", 1)[1] for i in s["fsVolumes"].split(",") if i.startswith("brainmask.mgz=")]
@@ -252,6 +256,7 @@ def load(config=None, sets=(), resolve=True):
     _merge(S, cfg, _set_layer(S, sets), "--set")
     if resolve:
         _resolve(S, cfg, path)
+        cfg["_sessionFiles"] = session_files(cfg)
     cfg["_resolved"] = OrderedDict([
         ("by", "lib/aseConfig.py"), ("schemaVersion", S.get("schemaVersion")),
         ("study", path), ("sets", list(sets)), ("time", time.strftime("%Y-%m-%dT%H:%M:%S"))])
@@ -287,6 +292,54 @@ def _q(s):
     return "'" + s.replace("'", "'\\''") + "'"
 
 
+def grid_name(cfg, src):
+    """Session name of a segmentation or mask moved to the ASE grid: <aseGridDir>/<stem><segSuffix>.nii.gz."""
+    s = cfg["session"]
+    b = os.path.basename(src)
+    for ext in (".gz", ".nii"):
+        if b.endswith(ext):
+            b = b[:-len(ext)]
+    return os.path.join(s["aseGridDir"], b + s["segSuffix"] + ".nii.gz") if s["aseGridDir"] else \
+        os.path.join(os.path.dirname(src), b + s["segSuffix"] + ".nii.gz")
+
+
+def session_files(cfg):
+    """{setting: [session-relative names]} of every session file setting (schema "file"), with the
+    ASE-grid copies of segNames / qualityMaskNames / xventName under "<key>_grid". Patterns (%SERIES%, %ECHO%)
+    are kept. Written into resolved settings as _sessionFiles (MATLAB: cfg.x_sessionFiles)."""
+    S = schema()["sections"]["session"]["keys"]
+    s = cfg["session"]
+    out = OrderedDict()
+    for key, spec in S.items():
+        kind, v = spec.get("file"), s.get(key)
+        if not kind or not v or v == "auto":
+            continue
+        if kind == "one":
+            names = [v]
+        elif kind == "list":
+            names = [x.strip() for x in v.split(",") if x.strip()]
+        else:
+            names = [x.split("=", 1)[1].strip() for x in v.split(",") if "=" in x]
+        out[key] = names
+        if key in ("segNames", "qualityMaskNames", "xventName"):
+            out[key + "_grid"] = [grid_name(cfg, n) for n in names]
+    return out
+
+
+def session_dirs(cfg):
+    """The session subfolders the file settings name (raw, preproc, anat, ...), plus aseGridDir and motionQCDir."""
+    dirs = []
+    for names in session_files(cfg).values():
+        for n in names:
+            d = os.path.dirname(n)
+            if d and not os.path.isabs(d) and d not in dirs:
+                dirs.append(d)
+    for d in (cfg["session"]["aseGridDir"], cfg["session"]["motionQCDir"]):
+        if d and d not in dirs:
+            dirs.append(d)
+    return dirs
+
+
 def shell(cfg, sections=None):
     lines = []
     for sec in sections or SHELL_SECTIONS + ("slurm",):
@@ -300,6 +353,8 @@ def shell(cfg, sections=None):
                 lines.append("%s=%s" % (key, _q(text(v))))
             else:
                 lines.append("%s_%s=%s" % (sec, key, _q(text(v))))
+    if "session" in (sections or SHELL_SECTIONS):
+        lines.append("sessionDirs=(%s)" % " ".join(_q(d) for d in session_dirs(cfg)))
     if "_resolved" in cfg:
         lines.append("configStudy=%s" % _q(cfg["_resolved"]["study"]))
     return "\n".join(lines) + "\n"

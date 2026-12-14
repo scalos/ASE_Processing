@@ -22,12 +22,13 @@ function T = motionCohortReport(allSubjDir, opts)
         opts.dataList (1,:) char = 'datalist_ase'
         opts.subjects cell = {}
         opts.aseSubjDir (1,:) char = 'session_ase'
-        opts.decisionName (1,:) char = 'ase_motion_decision.json'
+        opts.decisionName (1,:) char = ''                  % session-relative; empty: from the settings
         opts.outFile (1,:) char = ''
         opts.threshLow double = []
         opts.jumpThresh double = []
         opts.threshHigh double = []
     end
+    if isempty(opts.decisionName), opts.decisionName = aseSessionName('motionDecisionName'); end
     if isempty(opts.outFile), opts.outFile = fullfile(allSubjDir, 'motion_cohort.png'); end
     subj = opts.subjects;
     if isempty(subj)

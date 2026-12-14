@@ -357,8 +357,7 @@ for x in "${subjlist[@]}"; do
 		segPthList=()
 		segMissing=""
 		for segName in "${segList[@]}"; do
-			base=${segName%.gz}; base=${base%.nii}
-			segOut="${base}${segSuffix}.nii.gz"
+			segOut=$(ase_grid_name "$segName")
 			if [[ -e "$subjBase/$segOut" ]]; then
 				segPthList+=("$subjBase/$segOut")
 			else
@@ -383,8 +382,7 @@ for x in "${subjlist[@]}"; do
 	if ((${#qmList[@]} > 0)); then
 		qmPthList=()
 		for qmName in "${qmList[@]}"; do
-			base=${qmName%.gz}; base=${base%.nii}
-			qmOut="${base}${segSuffix}.nii.gz"
+			qmOut=$(ase_grid_name "$qmName")
 			if [[ -e "$subjBase/$qmOut" ]]; then
 				qmPthList+=("$subjBase/$qmOut")
 			else

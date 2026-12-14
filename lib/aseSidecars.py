@@ -108,11 +108,34 @@ RAINBOW = "brain_colours_x_rain"              # in place of MATLAB's parula
 HOT = "hot"
 
 
+# ------------------------------------------------------------------ session file names (the settings)
+_CFG = None
+
+
+def use_settings(cfg):
+    """Use these merged settings (lib/aseConfig.py load) for the session file names."""
+    global _CFG
+    _CFG = cfg
+
+
+def settings():
+    global _CFG
+    if _CFG is None:
+        import aseConfig
+        _CFG = aseConfig.load()
+    return _CFG
+
+
+def name(key):
+    """A session file setting (session-relative), e.g. name("hdrFileName")."""
+    return settings()["session"][key]
+
+
 # ------------------------------------------------------------------ session files
 def _frames_from_header(session, echo):
     """One row per raw frame of an echo (acquisition order) from ase_hdr.json (+ ase_frame_use.1D)."""
     try:
-        with open(os.path.join(session, "ase_hdr.json")) as f:
+        with open(os.path.join(session, name("hdrFileName"))) as f:
             h = json.load(f)
     except (OSError, ValueError):
         return None
@@ -131,7 +154,7 @@ def _frames_from_header(session, echo):
         return None
     nReps = (len(dte) - len(dte) % nSweep) // nSweep      # readASEHeader: z-shim frames = the remainder
     use = None
-    fu = os.path.join(session, "ase_frame_use.1D")
+    fu = os.path.join(session, name("frameUseName"))
     if os.path.isfile(fu):
         with open(fu) as f:
             vals = [l.split()[0] for l in f if l.strip() and not l.lstrip().startswith("#")]
@@ -148,7 +171,7 @@ def _frames_from_header(session, echo):
 
 def _echo_of_series(session, series):
     try:
-        with open(os.path.join(session, "ase_hdr.json")) as f:
+        with open(os.path.join(session, name("hdrFileName"))) as f:
             h = json.load(f)
     except (OSError, ValueError):
         return None
@@ -211,25 +234,41 @@ def _rawmc(x):
 
 
 def describe_session_file(session, rel):
-    """(description, display, frames) for a session NIfTI, by its path relative to session_ase."""
+    """(description, display, frames) for a session NIfTI, by its path relative to session_ase, or else by
+    its name alone (files in the session subfolders: raw/, preproc/, anat/, ...)."""
     key = NIFTI_RE.sub("", rel.replace(os.sep, "/"))
-    for rx, fn in SESSION_RULES:
-        m = rx.match(key)
-        if m:
-            return fn(m, session)
+    qc = name("motionQCDir")
+    if qc and qc != "motion_qc" and key.startswith(qc + "/"):
+        key = "motion_qc/" + key[len(qc) + 1:]                 # the rules name the default folder
+    for k in (key, key.rsplit("/", 1)[-1]):
+        for rx, fn in SESSION_RULES:
+            m = rx.match(k)
+            if m:
+                return fn(m, session)
     return None, None, None
 
 
 def session_niftis(session):
-    """NIfTI files of a session folder: top level, motion_qc/ and sweeps/<name>/ (not fit runs)."""
+    """NIfTI files of a session folder: top level, each subfolder (raw/, preproc/, anat/, motion_qc/ ...)
+    and sweeps/<name>/ (not fit runs)."""
+    fits = settings()["session"]["fitsSubdir"]
     out = []
-    for pat in ("*.nii", "*.nii.gz", "motion_qc/*.nii", "motion_qc/*.nii.gz", "sweeps/*/*.nii", "sweeps/*/*.nii.gz"):
-        out += glob.glob(os.path.join(session, pat))
+    for pat in ("*.nii", "*.nii.gz", "*/*.nii", "*/*.nii.gz", "sweeps/*/*.nii", "sweeps/*/*.nii.gz"):
+        out += [f for f in glob.glob(os.path.join(session, pat))
+                if os.path.relpath(f, session).split(os.sep)[0] not in (fits, "provenance")]
     return sorted(set(out))
 
 
-def annotate_file(path, description, display, frames, manifest_rel, extra=None):
-    fields = {"manifest": manifest_rel}
+def _in_qc(session, f):
+    return os.path.dirname(f) == os.path.join(session, name("motionQCDir"))
+
+
+def _in_sweeps(session, f):
+    return os.path.relpath(f, session).split(os.sep)[0] == "sweeps"
+
+
+def annotate_file(path, description, display, frames, manifest, extra=None):
+    fields = {"manifest": prov.absolute(manifest, os.path.dirname(os.path.abspath(path)))}
     if description:
         fields["description"] = description
     if display:
@@ -259,15 +298,16 @@ def _read_json(path):
 
 def _settings_files(session):
     out = {}
-    for f in sorted(glob.glob(os.path.join(session, "*_settings.txt"))):
+    for f in sorted(glob.glob(os.path.join(session, "*_settings.txt")) +
+                    glob.glob(os.path.join(session, "*", "*_settings.txt"))):
         with open(f) as fh:
-            out[os.path.basename(f)] = [l.rstrip("\n") for l in fh if l.strip()]
+            out[prov.absolute(f)] = [l.rstrip("\n") for l in fh if l.strip()]
     return out
 
 
 def _file_entry(path, base):
     rec = prov.load_record(path) or {}
-    e = {"file": os.path.relpath(path, base), "bytes": os.path.getsize(path)}
+    e = {"file": prov.absolute(path), "bytes": os.path.getsize(path)}
     for k in ("description", "madeBy", "made"):
         if rec.get(k):
             e[k] = rec[k]
@@ -288,7 +328,7 @@ def write_manifest(path, man):
 
 
 def session_manifest(session, files):
-    hdr = _read_json(os.path.join(session, "ase_hdr.json")) or {}
+    hdr = _read_json(os.path.join(session, name("hdrFileName"))) or {}
     echos = hdr.get("echos")
     if isinstance(echos, dict):
         echos = [echos]
@@ -297,7 +337,7 @@ def session_manifest(session, files):
         acq = {"B0_T": hdr.get("B0_T"), "MagneticFieldStrength": hdr.get("MagneticFieldStrength"),
                "echos": [{k: e.get(k) for k in ("echo", "series", "EchoTime_ms", "nFrames", "MaxDTE_ms",
                                                  "StepDTE_ms", "SliceThickness_mm") if k in e} for e in echos or []]}
-    dec = _read_json(os.path.join(session, "ase_motion_decision.json"))
+    dec = _read_json(os.path.join(session, name("motionDecisionName")))
     motion = None
     if dec:
         motion = {k: dec.get(k) for k in ("motionMode", "decision", "applied", "reason", "metric_vox", "metric_mm",
@@ -310,22 +350,36 @@ def session_manifest(session, files):
         mb = rec.get("madeBy")
         if mb and mb != "unknown":
             st = stages.setdefault(mb, {"files": [], "last": None})
-            st["files"].append(os.path.relpath(f, session))
+            st["files"].append(prov.absolute(f))
             if rec.get("made") and (st["last"] is None or rec["made"] > st["last"]):
                 st["last"] = rec["made"]
-    fits = sorted(d for d in glob.glob(os.path.join(session, "fits", "*")) if os.path.isdir(d))
+    fits = sorted(d for d in glob.glob(os.path.join(session, settings()["session"]["fitsSubdir"], "*")) if os.path.isdir(d))
     return {"kind": "session", "written": now(), "session": os.path.basename(os.path.dirname(session)),
             "acquisition": acq, "stages": stages, "settings": _settings_files(session), "motion": motion,
-            "fitRuns": [os.path.relpath(d, session) for d in fits],
-            "files": [_file_entry(f, session) for f in files if os.path.dirname(f) == session]}
+            "fitRuns": [prov.absolute(d) for d in fits],
+            "layout": layout_record(session),
+            "files": [_file_entry(f, session) for f in files if not _in_qc(session, f) and not _in_sweeps(session, f)]}
+
+
+def layout_record(session):
+    """The session's layout for the manifest: its folders and the names the settings give each file (patterns
+    kept), plus what an earlier migration recorded (old -> new names) from the manifest already there."""
+    import aseConfig
+    cfg = settings()
+    rec = {"folders": aseConfig.session_dirs(cfg), "names": aseConfig.session_files(cfg)}
+    old = _read_json(os.path.join(session, "manifest.json")) or {}
+    mig = (old.get("layout") or {}).get("migrations")
+    if mig:
+        rec["migrations"] = mig
+    return rec
 
 
 def motion_qc_manifest(session, files):
-    dec = _read_json(os.path.join(session, "ase_motion_decision.json")) or {}
+    dec = _read_json(os.path.join(session, name("motionDecisionName"))) or {}
     return {"kind": "motion_qc", "written": now(),
             "anchorFrames": dec.get("anchorFrames"), "settings": dec.get("settings"),
             "decision": dec.get("decision"),
-            "files": [_file_entry(f, os.path.join(session, "motion_qc")) for f in files]}
+            "files": [_file_entry(f, os.path.join(session, name("motionQCDir"))) for f in files]}
 
 
 def do_session(session, quiet=False):
@@ -339,19 +393,17 @@ def do_session(session, quiet=False):
         desc, display, frames = describe_session_file(session, rel)
         if os.path.islink(f) and not desc:
             desc = "link to %s" % os.readlink(f)
-        man = "manifest.json"
-        if rel.startswith("motion_qc" + os.sep):
-            man = "manifest.json"                                  # motion_qc/manifest.json
-        elif os.path.dirname(rel):
-            man = os.path.relpath(os.path.join(session, "manifest.json"), os.path.dirname(f))
+        man = os.path.join(session, "manifest.json")
+        if _in_qc(session, f):
+            man = os.path.join(session, name("motionQCDir"), "manifest.json")
         annotate_file(f, desc, display, frames, man)
         n += 1
     write_manifest(os.path.join(session, "manifest.json"), session_manifest(session, files))
-    qc = [f for f in files if os.path.dirname(f) == os.path.join(session, "motion_qc")]
+    qc = [f for f in files if _in_qc(session, f)]
     if qc:
-        write_manifest(os.path.join(session, "motion_qc", "manifest.json"), motion_qc_manifest(session, qc))
+        write_manifest(os.path.join(session, name("motionQCDir"), "manifest.json"), motion_qc_manifest(session, qc))
     if not quiet:
-        print("%s: %d sidecar(s), manifest.json%s" % (session, n, " and motion_qc/manifest.json" if qc else ""))
+        print("%s: %d sidecar(s), manifest.json%s" % (session, n, " and %s/manifest.json" % name("motionQCDir") if qc else ""))
     return n
 
 
@@ -502,7 +554,7 @@ def do_fitrun(run, unknown=False, code=None, quiet=False, keep_real=False):
     if not unknown:
         for i in fit_inputs(man, cfg):
             if os.path.isfile(i):
-                inputs.append({"file": prov.rel_or_abs(i, run), "md5": md5_of(i)})
+                inputs.append({"file": prov.absolute(i, run), "md5": md5_of(i)})
             else:
                 print("note: fit input not found (left out of the records): %s" % i, file=sys.stderr)
     made = man.get("runTimestamp")
@@ -518,7 +570,7 @@ def do_fitrun(run, unknown=False, code=None, quiet=False, keep_real=False):
         if not f or not NIFTI_RE.search(f):
             continue
         desc, display = describe_fit_key(key)
-        fields = {"manifest": os.path.basename(mpath), "fitKey": key}
+        fields = {"manifest": prov.absolute(mpath), "fitKey": key}
         if desc:
             fields["description"] = desc
         if display:
@@ -535,7 +587,7 @@ def do_fitrun(run, unknown=False, code=None, quiet=False, keep_real=False):
                 fields["madeBy"] = "ASE_fitting"
             prov.annotate(f, fields)
         else:
-            rec = {"file": os.path.basename(f), "madeBy": "ASE_fitting", "made": made, "code": code or "unknown",
+            rec = {"file": prov.absolute(f), "madeBy": "ASE_fitting", "made": made, "code": code or "unknown",
                    "settings": {"run": os.path.basename(run)}, "inputs": inputs, "output": {"md5": md5_of(f)}}
             rec.update(fields)
             prov.save_record(f, rec)
@@ -592,7 +644,7 @@ def _relink_value(v, base, moved):
     p = os.path.normpath(p)
     key = p if p.endswith(".nii") else p + ".nii"
     if key in moved:
-        return (v[:-4] if v.endswith(".nii") else v) + ".nii.gz"
+        return prov.absolute((v[:-4] if v.endswith(".nii") else v) + ".nii.gz", base)
     return v
 
 
@@ -623,7 +675,7 @@ def _fix_records(session, moved):
             me = os.path.normpath(os.path.join(owner_dir, rec.get("file") or ""))
             if me in moved:
                 new, old, newmd5 = moved[me]
-                rec["file"] = os.path.basename(new)
+                rec["file"] = prov.absolute(new)
                 out = rec.get("output")
                 if isinstance(out, dict) and out.get("md5") == old:
                     out["md5"] = newmd5
@@ -635,7 +687,7 @@ def _fix_records(session, moved):
                 p = os.path.normpath(p)
                 if p in moved:
                     new, old, newmd5 = moved[p]
-                    inp["file"] = inp["file"] + ".gz"
+                    inp["file"] = prov.absolute(inp["file"] + ".gz", owner_dir)
                     if inp.get("md5") == old:
                         inp["md5"] = newmd5
                     changed = True
@@ -776,13 +828,20 @@ def do_storage(args):
         with open(args.csv, "w") as f:
             f.write("session," + ",".join(STORAGE_CLASSES) + ",total\n")
             for s, sz in rows:
-                f.write("%s,%s,%d\n" % (os.path.relpath(s, args.root), ",".join(str(sz[c]) for c in STORAGE_CLASSES),
+                f.write("%s,%s,%d\n" % (prov.absolute(s), ",".join(str(sz[c]) for c in STORAGE_CLASSES),
                                         sum(sz.values())))
     return 0
 
 
 # ------------------------------------------------------------------ command line
+def _settings_args(a):
+    if getattr(a, "config", None) or getattr(a, "sets", None):
+        import aseConfig
+        use_settings(aseConfig.load(a.config, a.sets or ()))
+
+
 def cmd_session(a):
+    _settings_args(a)
     do_session(a.session)
     return 0
 
@@ -806,6 +865,8 @@ def cmd_backfill(a):
 def add_commands(sub):
     s = sub.add_parser("session", help="sidecars for every NIfTI of a session folder, and its manifests")
     s.add_argument("session")
+    s.add_argument("--config", help="study file (lib/aseConfig.py); default $ASE_CONFIG or config/study.json")
+    s.add_argument("--set", action="append", dest="sets", default=[], help="key=value setting (repeatable)")
     s.set_defaults(func=cmd_session)
     f = sub.add_parser("fitrun", help="sidecars for the NIfTI files of a fit run (from its manifest)")
     f.add_argument("run")
