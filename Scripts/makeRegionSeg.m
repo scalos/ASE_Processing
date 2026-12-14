@@ -11,6 +11,8 @@ function makeRegionSeg(allSubjDir, subjects, opts)
 %   60003 BS : 16 (Brain-Stem)
 % Use it in a fit with aseFit.sh --segNames "...,anat_fs_wmgmbs" --segLUTs "...,<repo>/calibration/luts/wmgmbs_lut.txt".
 %
+% From the repository folder (it needs matlab/ on the path for the settings):
+%   matlab -batch "addpath(genpath('matlab')); addpath('Scripts'); makeRegionSeg('<allSubjDir>')"
 %   makeRegionSeg('/path/to/ase', ["mdh198_250412","bch044_250809","bch046_250816"])
 %   makeRegionSeg('/path/to/ase')            % every subject of <allSubjDir>/datalist_ase
     arguments

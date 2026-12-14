@@ -262,7 +262,7 @@ What to run, in order, and what each stage decides for the next. The sweeps them
 
 ```bash
 bash bin/asePreProcess.sh --set motionQC=true          # every subject of datalist_ase; motion_cohort.png at the end
-matlab -batch "addpath(genpath('Scripts')); makeRegionSeg('<allSubjDir>')"   # WM / GM / BS segmentation, from the new aparc+aseg
+matlab -batch "addpath(genpath('matlab')); addpath('Scripts'); makeRegionSeg('<allSubjDir>')"   # WM / GM / BS segmentation, from the new aparc+aseg
 bash bin/aseManageSessions.sh --sweep s1-motion        # the first stage 1 round (frame-0 base): what removing it frees
 bash bin/aseManageSessions.sh --sweep s1-motion --delete
 ```
