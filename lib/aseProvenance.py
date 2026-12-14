@@ -393,7 +393,7 @@ def report(args):
 
 def add_sidecar_args(p):
     p.add_argument("--description", help="one line shown above everything else in the viewer")
-    p.add_argument("--manifest", help="the directory manifest this file belongs to (relative to the file)")
+    p.add_argument("--manifest", help="the directory manifest this file belongs to (a relative path is taken from the file's folder; stored absolute)")
     p.add_argument("--frames", help="TSV, one header line of field names and one row per volume")
     p.add_argument("--display", help='JSON, e.g. {"cmap": "hot", "displayRange": [0, 15]}')
 
