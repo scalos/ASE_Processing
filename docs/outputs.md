@@ -225,7 +225,7 @@ A sweep with `"analysis": "sensitivity"` (aseSweepPlan.m) writes `axes.tsv` (eac
 | `sensitivity_main.png`, `sensitivity_lobes.png` | one axis (200 dpi): change against the setting (OEF and vCBV in %, so their changes in percentage points; R2′ and R2 in 1/s), per region and parameter, ROI fit and voxel median: median, IQR (dotted), each subject; the reference value above each panel; reference dashed; × where no subject has a value |
 | `sensitivity_roi_*.png`, `sensitivity_vox_*.png`, `sensitivity_slices.png` | two axes (200 dpi): heatmaps of the median change (units as above) per region and parameter (one color scale per parameter, the reference outlined with its value above the panel, values in the cells), and the lines through the reference along each axis |
 
-## Group statistics (`<outPath>/<timestamp>[_<fitTag>]/`, `aseGroupStats.sh`)
+## Group statistics (`<outPath>/<timestamp>[_<fitTag>][__<tag>]/`, `aseGroupStats.sh`)
 
 Since 2026-12-14 the tables are in `tables/` and the painting in `painted/`; `group_report.txt` and `group_manifest.json` stay at the top. Older runs are flat; neither the viewer nor `Scripts/groupAgeFigure.m` reads them (run the group statistics again).
 

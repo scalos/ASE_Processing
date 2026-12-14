@@ -9,7 +9,7 @@
 # is not used. Selected subjects without a usable fit, and subject folders with a fit but no row
 # in the table, are reported (group_report.txt).
 #
-# Output: <outPath>/<timestamp>[_<fitTag>]/ group_report.txt, group_manifest.json (absolute paths of
+# Output: <outPath>/<timestamp>[_<fitTag>][__<tag>]/ group_report.txt, group_manifest.json (absolute paths of
 #         everything below), tables/ (group_ROI_Stats.csv, group_ROI_long.csv, group_subjects.csv), and
 #         with --paint painted/ (painted_<column>.nii.gz, painted_regions, painted_manifest.json,
 #         painted_paint_report.txt). Runs before 2026-12-14 are flat.
@@ -59,6 +59,7 @@ catArr=("${categorical[@]+"${categorical[@]}"}")
 statArr=("${stats[@]+"${stats[@]}"}")
 paintStatsList=$(IFS=,; echo "${paintStats[*]-}")   # empty: <stat>_adjMean and every <stat>_<term>_t and _p
 fitTag=""
+tag=""
 fitsRelDir="$aseSubjDir/$fitsSubdir"
 tableName="${outPref}_ROI_Stats.csv"
 paint=0
@@ -96,7 +97,9 @@ Fits:
   --settingsCheck <m>     error | warn | off: fit settings must match across subjects [$settingsCheck]
 
 Output:
-  --outPath <path>        Results go to <outPath>/<timestamp>[_<fitTag>] [$outPath]
+  --tag <label>           Label this group run, to tell apart several runs on the same fits: the folder
+                          becomes <timestamp>[_<fitTag>]__<label>; also in group_manifest.json and the report
+  --outPath <path>        Results go to <outPath>/<timestamp>[_<fitTag>][__<tag>] [$outPath]
 
 Painting (optional; runs paintStats.sh --table on the result):
   --paint                 Paint the group table onto the template(s)
@@ -121,6 +124,7 @@ while [[ $# -gt 0 ]]; do
 		--categorical)   need_arg "$@"; catArr=(); [[ -n $2 ]] && IFS=',' read -r -a catArr <<< "$2"; shift 2 ;;
 		--stats)         need_arg "$@"; IFS=',' read -r -a statArr <<< "$2"; shift 2 ;;
 		--fitTag)        need_arg "$@"; fitTag=$2;        shift 2 ;;
+		--tag)           need_arg "$@"; tag=$2;           shift 2 ;;
 		--fitsRelDir)    need_arg "$@"; fitsRelDir=$2;    shift 2 ;;
 		--tableName)     need_arg "$@"; tableName=$2;     shift 2 ;;
 		--paint)         paint=1;                         shift ;;
@@ -147,6 +151,9 @@ fi
 for n in "$minVox" "$minN"; do
 	[[ $n =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "Error: --minVox/--minN must be non-negative numbers (got: $n)" >&2; exit 1; }
 done
+if [[ -n $tag && ! $tag =~ ^[A-Za-z0-9.-]+(_[A-Za-z0-9.-]+)*$ ]]; then
+	echo "Error: --tag may contain only letters, digits, \".\", \"-\" and single \"_\" between them (got: $tag)" >&2; exit 1
+fi
 case $settingsCheck in error|warn|off) ;; *) echo "Error: --settingsCheck must be error, warn or off" >&2; exit 1 ;; esac
 if ((${#selects[@]} == 0 && selectAll == 0)); then selects=("${selectDefault[@]+"${selectDefault[@]}"}"); fi
 if ((selectAll)) && ((${#selects[@]} > 0)); then
@@ -156,6 +163,7 @@ fi
 
 runName=$(date +%Y%m%d_%H%M%S)
 [[ -n $fitTag ]] && runName="${runName}_${fitTag}"
+[[ -n $tag ]] && runName="${runName}__${tag}"
 outDir="$outPath/$runName"
 mkdir -p "$outDir" || exit 1
 echo "Output: $outDir"
@@ -175,7 +183,7 @@ try
     ASE_groupROIStats('$(mq "$allSubjDir")', '$(mq "$covTable")', '$(mq "$outDir")', ...
         'select', $(make_str "${selects[@]}"), 'covariates', $(make_str "${covArr[@]}"), ...
         'categorical', $(make_str "${catArr[@]}"), 'stats', $(make_str "${statArr[@]}"), ...
-        'fitTag', "$(mq "$fitTag")", 'fitsSubdir', "$(mq "$fitsRelDir")", 'tableName', "$(mq "$tableName")", ...
+        'fitTag', "$(mq "$fitTag")", 'tag', "$(mq "$tag")", 'fitsSubdir', "$(mq "$fitsRelDir")", 'tableName', "$(mq "$tableName")", ...
         'minVox', $minVox, 'minN', $minN, 'settingsCheck', "$settingsCheck", ...
         'colorBy', "$(mq "$colorBy")", 'markerBy', "$(mq "$markerBy")", 'subsetLine', "$(mq "$subsetLine")");
 catch ME

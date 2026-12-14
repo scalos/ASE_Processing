@@ -176,7 +176,8 @@ Defaults from the `group` and `paths` sections; the flags replace them for one r
 | `--minN` | 5 | minimum subjects for a model (and ≥ coefficients + 2) |
 | `--fitTag` | none = latest run | each subject's latest run tagged `<label>`; no fallback to other runs |
 | `--settingsCheck` | `error` | `error` / `warn` / `off` when the chosen runs' `config_resolved.json` "fit" sections differ (output-only keys ignored) |
-| `--outPath` | `<allSubjDir>/group_stats` | results go to `<outPath>/<timestamp>[_<fitTag>]/` |
+| `--tag` | none | a label for this group run, to tell apart several runs on the same fits (other covariates, selection, …): the folder becomes `<timestamp>[_<fitTag>]__<label>` (double underscore), and the label is recorded in `group_manifest.json` (`tag`) and the report. Letters, digits, `.`, `-`, single `_`. |
+| `--outPath` | `<allSubjDir>/group_stats` | results go to `<outPath>/<timestamp>[_<fitTag>][__<tag>]/` |
 | `--colorBy` | `group.colorBy` (study file: `group`) | covariate-table column the group plots color subjects by, one color per level (`""` = one color). The viewer can switch to another column. |
 | `--markerBy` | `group.markerBy` (study file: `sex`) | column the plots choose marker shapes by, one per level in sorted order (`""` = circles) |
 | `--subsetLine` | `group.subsetLine` (none) | a filter in the `--select` form (`age<40`, `group=ctrl`): the plots add, dashed, the model refitted on those subjects. Off when empty. |

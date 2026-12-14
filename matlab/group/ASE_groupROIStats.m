@@ -39,6 +39,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         opts.categorical = strings(0,1)       % numeric columns to treat as categorical (e.g. sex)
         opts.stats = ["OEF","R2P","vCBV"]
         opts.fitTag = ""
+        opts.tag = ""                         % this group run's label (aseGroupStats.sh --tag): manifest and report
         opts.fitsSubdir = "session_ase/fits"  % relative to each subject folder
         opts.tableName = "ase_fit_results_ROI_Stats.csv"
         opts.minVox (1,1) double = 0
@@ -343,6 +344,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     R(end+1,1) = "created:        " + string(datetime('now','Format','yyyy-MM-dd HH:mm:ss'));
     R(end+1,1) = "allSubjDir:     " + allSubjDir;
     R(end+1,1) = "covariate table: " + string(covTableFile);
+    if strlength(string(opts.tag)) > 0, R(end+1,1) = "group run tag:  " + string(opts.tag); end
     R(end+1,1) = "fits:           <subj>/" + opts.fitsSubdir + ", tag: " + tern(strlength(string(opts.fitTag)) > 0, string(opts.fitTag), "(none: latest run)");
     R(end+1,1) = "ROI table:      " + opts.tableName;
     R(end+1,1) = "stats:          " + strjoin(stats, ', ');
@@ -426,6 +428,7 @@ function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile
     man.allSubjDir = abs(allSubjDir);
     man.covTable = abs(covTableFile);
     man.fitTag = string(opts.fitTag);
+    man.tag = string(opts.tag);
     man.settings = struct('select', {cellstr(string(opts.select))}, 'covariates', {cellstr(toStrings(opts.covariates))}, ...
         'categorical', {cellstr(toStrings(opts.categorical))}, 'stats', {cellstr(toStrings(opts.stats))}, ...
         'minVox', opts.minVox, 'minN', opts.minN, 'settingsCheck', string(opts.settingsCheck), ...
