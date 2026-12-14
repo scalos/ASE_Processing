@@ -43,15 +43,14 @@ dryRun=0
 collect=0
 saveSorted=0           # 1: sweep fits keep aseSorted (--saveSorted)
 keepImages=0           # 1: keep the per-window corrected image sets after collecting (--keepImages)
-configFile=""
-matlabBin=matlab
-matlabCompiled=""        # folder of a compiled build (aseCompile.sh): no MATLAB license used
-matlabRuntime=""         # MATLAB (or Runtime) root of that build's version
 plannedDir=""            # --sweepDir: run units of this planned sweep, without planning
 prepSubject=""           # --prepSets: only the image sets of this subject (no fitting)
-aseSubjDir=session_ase
-fitsSubdir=fits
-sweepRoot=sweeps
+# settings: config/schema.json < study file (--config) < --set and these flags; passed on to aseFit.sh.
+# allSubjDir is not one of them: --allSubjDir, else the spec's, else the config's (cfgAllSubjDir).
+configFlagKeys="aseSubjDir fitsSubdir matlabBin matlabCompiled matlabRuntime"
+source "$scriptDir/aseConfigLib.sh"
+ase_config_load "$configFlagKeys" "$@"
+cfgAllSubjDir=$allSubjDir; allSubjDir=""
 SQUEUE=${SQUEUE:-squeue}
 # this runner's SLURM job (an array task as <array job>_<task>), recorded with its locks and status
 slurmJob=""
@@ -76,7 +75,8 @@ Options:
   --collect              After the units: metrics, summaries and figure (aseSweepCollect.m) in
                          <sweepDir>/metrics. Alone with --status <name>: collect only, no fitting
   --status <name|dir>    Print the progress table of a sweep (name in <allSubjDir>/$sweepRoot, or its folder)
-  --config <file>        Config passed to aseSweepPlan.m and aseFit.sh (default: BashFiles/ase_config.json)
+  --config <file>        Study file (default: \$ASE_CONFIG, else config/study.json); with --set key=value,
+                         passed on to aseSweepPlan.m and aseFit.sh
   --matlabBin <path>     [$matlabBin]
   --matlabCompiled <dir> Run the MATLAB steps and fits with a compiled build (BashFiles/aseCompile.sh)
   --matlabRuntime <dir>  MATLAB (or Runtime) root of that build's version
@@ -99,17 +99,13 @@ while [[ $# -gt 0 ]]; do
 		--spec)        need_arg "$@"; specFile=$2;   shift 2 ;;
 		--sweepDir)    need_arg "$@"; plannedDir=$2; shift 2 ;;
 		--prepSets)    need_arg "$@"; prepSubject=$2; shift 2 ;;
-		--matlabCompiled) need_arg "$@"; matlabCompiled=$2; shift 2 ;;
-		--matlabRuntime)  need_arg "$@"; matlabRuntime=$2;  shift 2 ;;
+		--config|--set|--aseSubjDir|--fitsSubdir|--matlabBin|--matlabCompiled|--matlabRuntime)
+		               need_arg "$@"; shift 2 ;;     # settings: read by ase_config_load
 		--allSubjDir)  need_arg "$@"; allSubjDir=$2; shift 2 ;;
 		--only)        need_arg "$@"; only=$2;       shift 2 ;;
 		--dryRun)      dryRun=1; shift ;;
 		--collect)     collect=1; shift ;;
 		--status)      need_arg "$@"; statusOf=$2;   shift 2 ;;
-		--config)      need_arg "$@"; configFile=$2; shift 2 ;;
-		--matlabBin)   need_arg "$@"; matlabBin=$2;  shift 2 ;;
-		--aseSubjDir)  need_arg "$@"; aseSubjDir=$2; shift 2 ;;
-		--fitsSubdir)  need_arg "$@"; fitsSubdir=$2; shift 2 ;;
 		--saveSorted)  saveSorted=1; shift ;;
 		--keepImages)  keepImages=1; shift ;;
 		-h|--help)     usage; exit 0 ;;
@@ -278,10 +274,6 @@ rate_now() {
 	[[ -n $rateNow ]] || { rateNow=$expectedSec; rateSrc="spec's guess"; }
 }
 hm() { date -d "@$1" '+%H:%M' 2>/dev/null || date -r "$1" '+%H:%M'; }
-config_allSubjDir() {
-	local c=${configFile:-$scriptDir/ase_config.json}
-	[[ -e $c ]] && sed -n 's/^[[:space:]]*"allSubjDir"[[:space:]]*:[[:space:]]*"\(.*\)".*/\1/p' "$c" | head -n 1
-}
 
 # progress table: one row per planned unit, live counts of finished runs. A running unit's end comes
 # from its own measured time per subject (or the pooled one, marked ~, before its first subject).
@@ -373,18 +365,14 @@ ensure_set() {
 # session's motion decision and header (anchors: 0-based sweep frames with dTE <= W, as asePreProcess.sh's
 # motion_frames picks them); W in $1's second argument. python3: standard library only.
 win_info() {
-	python3 - "$allSubjDir/$1/$aseSubjDir" "$2" "${configFile:-$scriptDir/ase_config.json}" <<-'PY'
+	python3 - "$allSubjDir/$1/$aseSubjDir" "$2" "$rawNii" "$baseName" "$motionDecisionName" "$hdrFileName" <<-'PY'
 	import json, os, sys
-	sd, W, cfg = sys.argv[1], float(sys.argv[2]), sys.argv[3]
-	J = json.load(open(os.path.join(sd, "ase_motion_decision.json")))
-	h = json.load(open(os.path.join(sd, "ase_hdr.json")))
+	sd, W, rawNii, base, decName, hdrName = sys.argv[1], float(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
+	J = json.load(open(os.path.join(sd, decName)))
+	h = json.load(open(os.path.join(sd, hdrName)))
 	e = sorted(h["echos"], key=lambda x: x["echo"])[0]
 	d = e["dTE_ms"]; nSweep = int(round(e["MaxDTE_ms"] / e["StepDTE_ms"])) + 1; nReps = len(d) // nSweep
 	anchors = [f for f in range(nSweep * nReps) if d[f] <= W + 1e-9]
-	rawNii, base = "ase_%SERIES%.nii", "ase_base.nii.gz"
-	try:
-	    P = json.load(open(cfg))["pipeline"]; rawNii = P.get("rawNii", rawNii); base = P.get("baseName", base)
-	except Exception: pass
 	raw = rawNii.replace("%SERIES%", str(e["series"]))
 	print("%s|%s|%s|%s|%s" % (J["settings"]["anchorMaxDTE_ms"], ",".join(map(str, anchors)), raw, J["settings"]["volregOpts"], base))
 	PY
@@ -548,7 +536,7 @@ if [[ -n $statusOf ]]; then
 		sweepDir=$(cd "$statusOf" && pwd)
 		allSubjDir=$(cd "$sweepDir/../.." && pwd)
 	else
-		[[ -z $allSubjDir ]] && allSubjDir=$(config_allSubjDir)
+		[[ -z $allSubjDir ]] && allSubjDir=$cfgAllSubjDir
 		sweepDir="$allSubjDir/$sweepRoot/$statusOf"
 	fi
 	[[ -e $sweepDir/plan.tsv ]] || { echo "Error: no sweep plan in $sweepDir" >&2; exit 1; }
@@ -592,11 +580,12 @@ else
 	specFile=$(cd "$(dirname "$specFile")" && pwd)/$(basename "$specFile")
 	info=$(mktemp)
 	planArgs=(specFile "$specFile" allSubjDir "$allSubjDir" infoFile "$info" repo "$repoDir")
-	[[ -n $configFile ]] && planArgs+=(config "$configFile")
+	planCfg=$(mktemp); ase_config_resolve "$planCfg"; planArgs+=(config "$planCfg")
 	[[ -n $only ]] && planArgs+=(only "@list:$only")
 	echo "Planning the sweep (MATLAB)..."
 	matlab_entry sweepPlan "$(json_obj "${planArgs[@]}")" \
-		|| { echo "Error: planning failed (see above)" >&2; rm -f "$info"; exit 1; }
+		|| { echo "Error: planning failed (see above)" >&2; rm -f "$info" "$planCfg"; exit 1; }
+	rm -f "$planCfg"
 	sweepDir=$(kv "$info" sweepDir); allSubjDir=$(kv "$info" allSubjDir); name=$(kv "$info" name); sweepRel=$(kv "$info" sweepRel)
 	rm -f "$info"
 	[[ -n $sweepDir && -e $sweepDir/plan.tsv ]] || { echo "Error: the planner wrote no plan" >&2; exit 1; }
@@ -710,9 +699,7 @@ for cond in "${unitList[@]}"; do
 	[[ $isMotion == 1 ]] && prep_motion "$cond" "$tag"
 	args=()
 	while IFS= read -r a; do [[ -n $a ]] && args+=("$a"); done < "$ud/$cond.args"
-	cfg=(); [[ -n $configFile ]] && cfg=(--config "$configFile")
-	[[ -n $matlabCompiled ]] && cfg+=(--matlabCompiled "$matlabCompiled" --matlabRuntime "$matlabRuntime")
-	[[ -z $matlabCompiled && $matlabBin != matlab ]] && cfg+=(--matlabBin "$matlabBin")
+	cfg=(${configArgs[@]+"${configArgs[@]}"})      # the same settings (study file, --set, flags)
 	# sweeps do not keep the fitted data (aseSorted) unless asked: --saveSorted, or the condition sets it
 	case " ${args[*]-} " in *saveSorted*) ;; *) ((saveSorted == 1)) || cfg+=(--fit saveSorted=false) ;; esac
 	bash "$scriptDir/aseFit.sh" --allSubjDir "$allSubjDir" --dataList "$sweepRel/units/$cond.todo" \

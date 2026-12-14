@@ -25,7 +25,7 @@
 # 1. preprocess (convert, header, anatomy, registration, brain mask, motion correction, segmentations, quality masks)
 bash BashFiles/asePreProcess.sh --singleSubjID <id>          # or all subjects in datalist_ase
 
-# 2. fit (defaults from BashFiles/ase_config.json; override fit options with --fit)
+# 2. fit (settings: config/schema.json < config/study.json < --set / --fit; docs/settings.md)
 bash BashFiles/aseFit.sh --singleSubjID <id>
 bash BashFiles/aseFit.sh --singleSubjID <id> --fit dBCorr=true --fit 'quality={"enabled":true}'
 

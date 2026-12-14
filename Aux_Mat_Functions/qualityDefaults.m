@@ -4,7 +4,7 @@ function q = qualityDefaults(q)
 %   q = qualityDefaults(q)     -> user struct with missing fields filled in
 % Unknown fields raise an error (catches typos in the config).
 %
-% Every feature is OFF by default here (the pipeline's defaults are in BashFiles/ase_config.json).
+% Every feature is OFF by default here (the pipeline's defaults are in config/schema.json).
 % Thresholds marked "to calibrate" are placeholders until validation. The z-shim check values
 % (zshimEcho_maxDiff, zshimFrac_max, zshim_Fmin, zshim_GzRange, zshim_Fcut) are also the reference
 % zshimQCCheck compares a dB-corrected fit against.

@@ -11,7 +11,7 @@ function P = aseSweepPlan(specFile, opts)
 %   name                  sweep name: letters, digits, ".", "_", "-"
 %   description           free text (optional)
 %   subjects              list of subject IDs (optional; default: first column of dataList)
-%   dataList              subject list file in allSubjDir (default datalist_ase), used without subjects
+%   dataList              subject list file in allSubjDir (default: paths.dataList of the config), used without subjects
 %   expectedSecPerSubject time per subject for the ETA until one is measured (default 60)
 %   reference             condition the metrics compare against (aseSweepCollect; default: the first)
 %   aseFitArgs            extra aseFit.sh arguments for every unit, e.g. ["--segLUTs", "%ALLSUBJDIR%/x.txt"]
@@ -58,8 +58,9 @@ function P = aseSweepPlan(specFile, opts)
 % its existing runs (same tag) would no longer match. Rename the condition, or remove its runs and
 % the plan first.
 %
-% opts: allSubjDir (default: spec.allSubjDir, then pipeline.allSubjDir of the config), config
-% (default BashFiles/ase_config.json), sweepRoot ('sweeps'), only (condition names to keep),
+% opts: allSubjDir (default: spec.allSubjDir, then paths.allSubjDir of the config), config (a merged
+% settings file or a study file; default: the default study file, see aseLoadConfig), sweepRoot
+% (default: paths.sweepRoot of the config), only (condition names to keep),
 % infoFile (write sweepDir, allSubjDir, name and sweepRel as key=value lines, for aseSweep.sh),
 % write (false: plan without writing), repo (the repository that %REPO% and the default config refer
 % to; default: the one holding this file, which a compiled build does not know).
@@ -67,7 +68,7 @@ function P = aseSweepPlan(specFile, opts)
         specFile (1,:) char
         opts.allSubjDir (1,:) char = ''
         opts.config (1,:) char = ''
-        opts.sweepRoot (1,:) char = 'sweeps'
+        opts.sweepRoot (1,:) char = ''
         opts.only string = strings(0,1)
         opts.infoFile (1,:) char = ''
         opts.write (1,1) logical = true
@@ -81,19 +82,19 @@ function P = aseSweepPlan(specFile, opts)
     % ---------- name and allSubjDir ----------
     assert(isfield(spec, 'name') && isValidName(spec.name), ...
         'Spec %s: "name" must be letters, digits, ".", "_" or "-".', specFile);
-    cfgFile = opts.config;  if isempty(cfgFile), cfgFile = fullfile(repo, 'BashFiles', 'ase_config.json'); end
-    cfg = jsondecode(fileread(cfgFile));
+    [cfg, cfgFile] = aseLoadConfig(opts.config);   % merged settings (empty: the default study file)
     root = opts.allSubjDir;
     if isempty(root) && isfield(spec, 'allSubjDir'), root = spec.allSubjDir; end
-    if isempty(root), root = cfg.pipeline.allSubjDir; end
+    if isempty(root), root = cfg.paths.allSubjDir; end
     assert(isfolder(root), 'allSubjDir not found: %s', root);
+    if isempty(opts.sweepRoot), opts.sweepRoot = cfg.paths.sweepRoot; end
     sweepDir = fullfile(root, opts.sweepRoot, spec.name);
 
     % ---------- subjects ----------
     if isfield(spec, 'subjects') && ~isempty(spec.subjects)
         subj = cellstr(string(spec.subjects));
     else
-        dl = 'datalist_ase';  if isfield(spec, 'dataList'), dl = spec.dataList; end
+        dl = cfg.paths.dataList;  if isfield(spec, 'dataList'), dl = spec.dataList; end
         L = strtrim(splitlines(fileread(fullfile(root, dl))));
         L = L(~startsWith(L, '#') & strlength(L) > 0);
         subj = cellfun(@strtok, L, 'UniformOutput', false);
@@ -151,11 +152,10 @@ function P = aseSweepPlan(specFile, opts)
     motDefault = struct();
     if isMotion
         for key = motionKeys()
-            if strcmp(key{1}, 'motionAnchorMaxDTE') && ~isfield(cfg.pipeline, key{1}), continue, end   % optional: the session's window
-            assert(isfield(cfg.pipeline, key{1}), 'Config %s has no pipeline.%s (needed for motion sweeps).', cfgFile, key{1});
-            motDefault.(key{1}) = cfg.pipeline.(key{1});
+            assert(isfield(cfg.preproc, key{1}), 'Config %s has no preproc.%s (needed for motion sweeps).', cfgFile, key{1});
+            motDefault.(key{1}) = cfg.preproc.(key{1});
         end
-        motDefault.motionApplyInterp = cfg.pipeline.motionApplyInterp;
+        motDefault.motionApplyInterp = cfg.preproc.motionApplyInterp;
     end
     names = {conds.name};
     [u, ~, j] = unique(names);

@@ -2,37 +2,22 @@
 
 # Batch ASE fitting. Uses the outputs of the prep script (ase_e?_proc.nii.gz, ase_hdr.json,
 # <seg>_ase.nii.gz). No transforms are performed here.
-# Precedence: script defaults < config file ("pipeline" section) < command-line flags.
-# Fit options live in the config's "fit" section and are read by runASEFromConfig.m.
+# Settings: config/schema.json < study file (--config) < --set and flags (BashFiles/aseConfig.py). Each run
+# folder gets the merged settings (config_full.json); MATLAB reads its "fit" section (runASEFromConfig.m).
 # Written for basic bash (no mapfile, no associative arrays, no external dependencies).
 
 scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repoDir="$(cd "$scriptDir/.." && pwd)"
 
-# ---- defaults ----
-allSubjDir="/autofs/space/guasha_004/users/crbc/yen/ase"
+# ---- settings: config/schema.json < study file (--config) < --set and the flags below ----
+# Every key, its default and meaning: config/schema.json (docs/settings.md). Flags that set a key directly:
+configFlagKeys="allSubjDir dataList aseSubjDir nEchos aseProcName hdrFileName anatSource segNames segSuffix segLUTs \
+qualityMaskNames frameUseName brainMaskName fitsSubdir outPref matlabBin matlabCompiled matlabRuntime matdir B0"
+source "$scriptDir/aseConfigLib.sh"
+ase_config_load "$configFlagKeys" "$@"
+[[ -n $matdir ]] || matdir=$repoDir
 singleSubjID=""
-dataList="datalist_ase"
-nEchos=2
-aseSubjDir=session_ase
-aseProcName="ase_e%ECHO%_proc.nii.gz"
-hdrFileName=ase_hdr.json
-anatSource=fsrecon       # which anatomy asePreProcess.sh made: fsrecon | afni (sets the "auto" names below)
-segNames=auto            # auto: fsrecon anat_fs_{aparc_aseg,wmparc,bstem}; afni the same with "_al"
-segSuffix="_ase"
-segLUTs="/autofs/space/guasha_004/users/crbc/yen/ase/GM_WM_long.txt"
-qualityMaskNames=auto    # quality masks (before segSuffix); used only if present. auto: anat_fs_xvent_mask[_al]
-frameUseName=ase_frame_use.1D   # asePreProcess.sh per-frame use (motion exclusion); used if present
-brainMaskName=ase_brain_mask.nii.gz   # asePreProcess.sh brain mask: the fit's aseSorted is written inside it
-fitsSubdir=fits
-outPref=ase_fit_results
-matlabBin=matlab
-matlabCompiled=""        # folder of a compiled build (BashFiles/aseCompile.sh): no MATLAB license used
-matlabRuntime=""         # MATLAB (or Runtime) root of the build's version, for matlabCompiled
 failFileArg=""           # run log path (aseSubmit.sh: one per subject); default <allSubjDir>/<logPrefix>_<timestamp>.txt
-matdir=$repoDir
-B0=""                    # empty = read B0_T (actual field, from the imaging frequency) from each subject's header
-configFile=""
 fitTag=""                # optional run label: run folder becomes <timestamp>_<tag>
 fitOverrides=""          # accumulated "key":value items from --fit
 
@@ -59,8 +44,9 @@ cat <<EOF
 Usage: $0 [options]
 
 Config:
-  --config <file>             JSON config (default: ase_config.json next to this script, if present)
-                              "pipeline" keys are read here; "fit" keys are read by MATLAB.
+  --config <file>             Study file (default: \$ASE_CONFIG, else config/study.json); every key and
+                              its default: config/schema.json. "fit" keys are read by MATLAB.
+  --set key=value             Override any setting (repeatable), e.g. --set fit.Hct=0.4
   --fit key=value             Override a "fit" option (repeatable). Value is JSON; bare words are
                               quoted automatically (e.g. --fit physBdClipVal=NaN --fit Hct=0.4
                               --fit physBd_OEF=[0,1]). Nested blocks are merged key by key, e.g.
@@ -156,78 +142,22 @@ add_fit_override() {
 	fitOverrides+="${fitOverrides:+,}\"$k\":$v"
 }
 
-# cfg_get <pipeline-section-text> <key>: value, or return 1 if missing/null
-cfg_get() {
-	local line val
-	line=$(printf '%s\n' "$1" | grep "^[[:space:]]*\"$2\"[[:space:]]*:" | head -n 1)
-	[[ -n $line ]] || return 1
-	val=${line#*:}
-	val=$(printf '%s' "$val" | sed 's/^[[:space:]]*//; s/[[:space:]]*,[[:space:]]*$//; s/[[:space:]]*$//')
-	[[ $val == null ]] && return 1
-	if [[ $val == \"*\" ]]; then val=${val#\"}; val=${val%\"}; fi
-	printf '%s' "$val"
-}
-
 is_num() { [[ $1 =~ ^-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$ ]]; }
 
 log_raw() { if [[ -n $failFile && -e $failFile ]]; then printf '%s' "$1" >> "$failFile"; fi; }
 record_fail() { printf '%s' "$1"; failLog+=$1; ((nfail++)); }
 
-# ---- locate and load config (before flags, so flags win) ----
-args=("$@")
-for ((i = 0; i < ${#args[@]}; i++)); do
-	if [[ ${args[i]} == --config ]]; then
-		if ((i + 1 >= ${#args[@]})); then echo "Error: --config requires an argument" >&2; exit 1; fi
-		configFile=${args[i+1]}
-	fi
-done
-if [[ -z $configFile && -e $scriptDir/ase_config.json ]]; then
-	configFile="$scriptDir/ase_config.json"
-fi
-if [[ -n $configFile ]]; then
-	if [[ ! -e $configFile ]]; then echo "Error: config file not found: $configFile" >&2; exit 1; fi
-	configFile="$(cd "$(dirname "$configFile")" && pwd)/$(basename "$configFile")"
-	pipeSec=$(tr -d '\r' < "$configFile" | awk '/"pipeline"[[:space:]]*:/ {f=1; next} f && /^[[:space:]]*}/ {exit} f')
-	if [[ -z $pipeSec ]]; then
-		echo "Warning: no \"pipeline\" section found in $configFile (script defaults used)"
-	fi
-	for key in allSubjDir dataList nEchos aseSubjDir aseProcName hdrFileName anatSource segNames segSuffix \
-	           segLUTs qualityMaskNames frameUseName brainMaskName fitsSubdir outPref matlabBin matdir B0 matlabCompiled matlabRuntime; do
-		if val=$(cfg_get "$pipeSec" "$key"); then printf -v "$key" '%s' "$val"; fi
-	done
-	echo "Using config: $configFile"
-else
-	echo "No config file found; using script defaults (MATLAB defaults for fit options)."
-fi
+echo "Using config: $configStudy${configArgs[*]:+ (${configArgs[*]})}"
 
 # ---- parse flags ----
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		--config)         need_arg "$@"; shift 2 ;;     # already handled
+		--config|--set|--allSubjDir|--dataList|--aseSubjDir|--nEchos|--aseProcName|--hdrFileName|--anatSource|--segNames|--segSuffix|--segLUTs|--qualityMaskNames|--frameUseName|--brainMaskName|--fitsSubdir|--outPref|--matlabBin|--matlabCompiled|--matlabRuntime|--matdir|--B0)
+		                  need_arg "$@"; shift 2 ;;     # settings: read by ase_config_load
 		--fit)            need_arg "$@"; add_fit_override "$2"; shift 2 ;;
-		--allSubjDir)     need_arg "$@"; allSubjDir=$2;     shift 2 ;;
 		--singleSubjID)   need_arg "$@"; singleSubjID=$2;   shift 2 ;;
-		--dataList)       need_arg "$@"; dataList=$2;       shift 2 ;;
-		--aseSubjDir)     need_arg "$@"; aseSubjDir=$2;     shift 2 ;;
-		--nEchos)         need_arg "$@"; nEchos=$2;         shift 2 ;;
-		--aseProcName)    need_arg "$@"; aseProcName=$2;    shift 2 ;;
-		--hdrFileName)    need_arg "$@"; hdrFileName=$2;    shift 2 ;;
-		--anatSource)     need_arg "$@"; anatSource=$2;     shift 2 ;;
-		--segNames)       need_arg "$@"; segNames=$2;       shift 2 ;;
-		--segSuffix)      need_arg "$@"; segSuffix=$2;      shift 2 ;;
-		--segLUTs)        need_arg "$@"; segLUTs=$2;        shift 2 ;;
-		--qualityMaskNames) need_arg "$@"; qualityMaskNames=$2; shift 2 ;;
-		--frameUseName)   need_arg "$@"; frameUseName=$2;   shift 2 ;;
-		--brainMaskName)  need_arg "$@"; brainMaskName=$2;  shift 2 ;;
-		--fitsSubdir)     need_arg "$@"; fitsSubdir=$2;     shift 2 ;;
 		--tag)            need_arg "$@"; fitTag=$2;         shift 2 ;;
-		--outPref)        need_arg "$@"; outPref=$2;        shift 2 ;;
-		--matlabBin)      need_arg "$@"; matlabBin=$2;      shift 2 ;;
-		--matlabCompiled) need_arg "$@"; matlabCompiled=$2; shift 2 ;;
-		--matlabRuntime)  need_arg "$@"; matlabRuntime=$2;  shift 2 ;;
 		--failFile)       need_arg "$@"; failFileArg=$2;    shift 2 ;;
-		--matdir)         need_arg "$@"; matdir=$2;         shift 2 ;;
-		--B0)             need_arg "$@"; B0=$2;             shift 2 ;;
 		--retryFromFile)  need_arg "$@"; retryFromFile=$2;  shift 2 ;;
 		--retryMostRecent) retryMostRecent=1; shift ;;
 		--logPrefix)      need_arg "$@"; logPrefix=$2;      shift 2 ;;
@@ -260,13 +190,6 @@ fi
 overridesJson=""
 [[ -n $fitOverrides ]] && overridesJson="{${fitOverrides}}"
 
-case $anatSource in
-	fsrecon) alSfx="" ;;
-	afni)    alSfx="_al" ;;
-	*) echo "Error: anatSource must be fsrecon or afni (got: $anatSource)" >&2; exit 1 ;;
-esac
-[[ $segNames == auto ]] && segNames="anat_fs_aparc_aseg${alSfx}.nii.gz,anat_fs_wmparc${alSfx}.nii.gz,anat_fs_bstem${alSfx}.nii.gz"
-[[ $qualityMaskNames == auto ]] && qualityMaskNames="anat_fs_xvent_mask${alSfx}.nii.gz"
 echo "Anatomy: anatSource=$anatSource; segmentations: $segNames"
 
 segList=(); lutList=(); qmList=()
@@ -514,9 +437,9 @@ for x in "${subjlist[@]}"; do
 	queuedDirs+=("$runOutDir"); queuedSubjs+=("$x"); queuedSubjBases+=("$subjBase")
 	outPrefFull="$runOutDir/$outPref"
 
-	cfgArg=""; ovArg=""
-	[[ -n $configFile ]]    && cfgArg=",'cfgFile','$(mq "$configFile")'"
-	[[ -n $overridesJson ]] && ovArg=",'overrides','$(mq "$overridesJson")'"
+	# the run's settings: everything merged (its "fit" section is what MATLAB fits with, before --fit)
+	configFile="$runOutDir/config_full.json"
+	ase_config_resolve "$configFile"
 
 	segJ=(); qmJ=()
 	((nSeg > 0)) && segJ=("${segPthList[@]+"${segPthList[@]}"}")

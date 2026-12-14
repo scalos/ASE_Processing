@@ -7,7 +7,7 @@
 - **Login:** `ssh mlsc` (host `mlsc.nmr.mgh.harvard.edu`). Your Slurm account is shown by `sshare -U -u $USER`; the lab's is `yen`.
 - **Code:** the cluster checkout is `/autofs/space/guasha_004/users/crbc/yen/ASE_Processing` (`git pull` there). Commit before submitting: the jobs run a snapshot of the checkout's HEAD.
 - **Data:** compute nodes see `/autofs/space/guasha_004` (checked 2026-12-02), along with AFNI 26.0.10, `dcm2niix`, FreeSurfer, `matlab` and `mcc`.
-- **Settings:** the `slurm` section of `BashFiles/ase_config.json`:
+- **Settings:** the `slurm` section of the settings (defaults in `config/schema.json`, this study's account, partitions and MATLAB in `config/study.json`). Each run gets the merged settings as `<run>/config.json`, which every job reads:
 
 | key | default | meaning |
 |---|---|---|

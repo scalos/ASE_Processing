@@ -44,32 +44,35 @@ trap 'exit 130' INT TERM
 scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repoDir="$(cd "$scriptDir/.." && pwd)"
 
-allSubjDir="/autofs/space/guasha_004/users/crbc/yen/ase"
+# ---- settings: config/schema.json < study file (--config) < --set and the flags below ----
+# Templates, background and painting LUTs: paths.templateDir, templateNames, templateBackground, paintLUTs.
+configFlagKeys="allSubjDir dataList templateDir templateNames background:templateBackground LUTs:paintLUTs \
+fillValue:paintFillValue matDir:matdir matlabBin"
+source "$scriptDir/aseConfigLib.sh"
+ase_config_load "$configFlagKeys" "$@"
+[[ -n $matdir ]] || matdir=$repoDir
+background=$templateBackground
+LUTs=$paintLUTs
+fillValue=$paintFillValue
 singleSubjID=""
-dataList="datalist_ase"
-fitsRelDir="session_ase/fits"
-tableName="ase_fit_results_ROI_Stats.csv"
+fitsRelDir="$aseSubjDir/$fitsSubdir"
+tableName="${outPref}_ROI_Stats.csv"
 fitTag=""
 allRuns=0
 table=""
 outDir=""
-templateDir="/autofs/space/guasha_004/users/crbc/yen/templates"
-templateNames="MDH_aparc_aseg_brainstemSs_al.nii,MDH_wmparc_al.nii"
-background="MDH_brain_al.nii"
 targetStats=""
-LUTs="/autofs/space/guasha_004/users/crbc/yen/ase/GM_WM_long.txt"
-matDir=$repoDir
 outName="template_painted_%STAT%"
 omitCodes=""
 omitNames=""
-fillValue="NaN"
 v=false
-matlabBin=matlab
 
 usage() {
     cat << EOF
 Usage: $0 [options]
-Options:
+Options (defaults from the settings: config/schema.json < study file; flags replace them):
+  --config <file>          Study file (default: \$ASE_CONFIG, else config/study.json)
+  --set key=value          Override a setting (repeatable)
   --allSubjDir <path>      Directory containing all subjects [$allSubjDir]
   --singleSubjID <id>      Paint one subject only
   --dataList <name>        Subject list in allSubjDir (first column = subject ID; '#' lines skipped) [$dataList]
@@ -84,13 +87,13 @@ Options:
   --background <name>      Anatomy the maps belong on, in templateDir or a path; recorded in the manifest
                            for viewers, not used for painting ("" for none) [$background]
   --LUTs <a,b>             LUT file path(s) for the template(s); regions are placed in this order [$LUTs]
-  --targetStats <a,b>      Table columns to paint [per-subject: OEF,R2P,vCBV; --table: every column
+  --targetStats <a,b>      Table columns to paint [per-subject: group.stats; --table: every column
                            ending in _adjMean, _t or _p, e.g. OEF_adjMean,OEF_age_t,OEF_age_p]
   --outName <name>         Output name; %STAT% is replaced by the column name [$outName]
   --omitCodes <a,b>        LUT codes not to paint
   --omitNames <a,b>        LUT names not to paint
   --fillValue <x>          Value outside painted regions [$fillValue]
-  --matDir <path>          MATLAB code location [$matDir]
+  --matDir <path>          MATLAB code location [$matdir]
   --matlabBin <path>       MATLAB binary [$matlabBin]
   --verbose -v             Verbose
   -h, --help               Show this help and exit
@@ -99,26 +102,19 @@ EOF
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --allSubjDir)     need_arg "$@"; allSubjDir="$2"; shift 2;;
+        --config|--set|--allSubjDir|--dataList|--templateDir|--templateNames|--background|--LUTs|--fillValue|--matDir|--matlabBin)
+                          need_arg "$@"; shift 2;;      # settings: read by ase_config_load
         --singleSubjID)   need_arg "$@"; singleSubjID="$2"; shift 2;;
-        --dataList)       need_arg "$@"; dataList="$2"; shift 2;;
         --fitsRelDir|--tableRelDir) need_arg "$@"; fitsRelDir="$2"; shift 2;;
         --tableName)      need_arg "$@"; tableName="$2"; shift 2;;
         --fitTag)         need_arg "$@"; fitTag="$2"; shift 2;;
         --allRuns)        allRuns=1; shift;;
         --table)          need_arg "$@"; table="$2"; shift 2;;
         --outDir)         need_arg "$@"; outDir="$2"; shift 2;;
-        --templateDir)    need_arg "$@"; templateDir="$2"; shift 2;;
-        --templateNames)  need_arg "$@"; templateNames="$2"; shift 2;;
-        --background)     need_arg "$@"; background="$2"; shift 2;;
-        --LUTs)           need_arg "$@"; LUTs="$2"; shift 2;;
         --targetStats)    need_arg "$@"; targetStats="$2"; shift 2;;
         --outName)        need_arg "$@"; outName="$2"; shift 2;;
-        --matDir)         need_arg "$@"; matDir="$2"; shift 2;;
         --omitCodes)      need_arg "$@"; omitCodes="$2"; shift 2;;
         --omitNames)      need_arg "$@"; omitNames="$2"; shift 2;;
-        --fillValue)      need_arg "$@"; fillValue="$2"; shift 2;;
-        --matlabBin)      need_arg "$@"; matlabBin="$2"; shift 2;;
         --verbose|-v)     v=true; shift ;;
         -h|--help)        usage; exit 0 ;;
 		*)
@@ -161,7 +157,7 @@ if [[ -z $targetStats ]]; then
 		((${#cols[@]})) || { echo "Error: no _adjMean, _t or _p columns in $table (use --targetStats)" >&2; exit 1; }
 		targetStats=$(IFS=,; echo "${cols[*]}")
 	else
-		targetStats="OEF,R2P,vCBV"
+		targetStats=$(IFS=,; echo "${stats[*]}")      # group.stats
 	fi
 fi
 bgPath=""
@@ -185,7 +181,7 @@ optArgs="'stats',$(make_cell "${statArray[@]}"),'defaultVal',${fillValue},'verbo
 tmpDir=$(mktemp -d)
 matFile="$tmpDir/runPaint.m"
 {
-	printf "addpath(genpath('%s'));\n" "$(mq "$matDir")"
+	printf "addpath(genpath('%s'));\n" "$(mq "$matdir")"
 	printf "nFail = 0;\n"
 } > "$matFile"
 

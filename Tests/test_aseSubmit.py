@@ -190,9 +190,12 @@ class TestSubmit(unittest.TestCase):
         self.repo = os.path.join(self.tmp, "repo")
         self.data = os.path.join(self.tmp, "ase")
         os.makedirs(self.data)
-        for d in ("BashFiles", "CoreMatFiles", "Aux_Mat_Functions"):
+        for d in ("BashFiles", "CoreMatFiles", "Aux_Mat_Functions", "config"):
             os.makedirs(os.path.join(self.repo, d))
         shutil.copy(SUBMIT, os.path.join(self.repo, "BashFiles", "aseSubmit.sh"))
+        here = os.path.dirname(os.path.dirname(os.path.abspath(SUBMIT)))     # the real repository
+        shutil.copy(os.path.join(here, "BashFiles", "aseConfig.py"), os.path.join(self.repo, "BashFiles"))
+        shutil.copy(os.path.join(here, "config", "schema.json"), os.path.join(self.repo, "config"))
         self.write("repo/BashFiles/asePreProcess.sh", STUB)
         self.write("repo/BashFiles/aseCompile.sh", STUB_COMPILE)
         self.write("repo/BashFiles/aseFit.sh", STUB)                    # the same stub stands in for aseFit.sh
@@ -205,13 +208,14 @@ class TestSubmit(unittest.TestCase):
         os.makedirs(self.mroot)
         self.write("repo/CoreMatFiles/a.m", "% stub\n")
         self.write("repo/Aux_Mat_Functions/b.m", "% stub\n")
-        self.write("repo/BashFiles/ase_config.json",
-                   '{"pipeline": {"allSubjDir": "%s", "dataList": "datalist_ase"},\n'
+        self.write("repo/config/study.json",
+                   '{"paths": {"allSubjDir": "%s", "dataList": "datalist_ase"},\n'
                    ' "slurm": {"account": "yen", "partition": "basic", "runRoot": "slurm", "mailType": "END",\n'
                    '           "compiled": "auto", "matlabRoot": "%s", "binRoot": "slurm/bin", "maxConcurrent": 0,\n'
                    '           "maxMatlabJobs": 5, "matlabLicense": "matlab:1",\n'
                    '           "prep": {"cpus": 2, "mem": "8G", "time": "0-01:00:00"},\n'
                    '           "fit": {"cpus": 3, "mem": "12G", "time": "0-02:00:00"},\n'
+                   '           "sweep": {"cpus": 1, "mem": "12G", "time": "0-03:00:00"},\n'
                    '           "finish": {"cpus": 1, "mem": "4G", "time": "0-00:30:00"},\n'
                    '           "compile": {"cpus": 2, "mem": "8G", "time": "0-00:30:00"}}}\n' % (self.data, self.mroot))
         self.write("ase/datalist_ase", "#subj cols\nsubjA x\nbad1 x\nwarnC x\n")

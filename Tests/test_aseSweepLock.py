@@ -52,6 +52,17 @@ esac
 """
 
 
+
+def install_config(tmp):
+    """The settings files the copied scripts load (BashFiles/aseConfigLib.sh, aseConfig.py, the schema) and
+    a study file whose subjects folder is the test's ase/."""
+    shutil.copy(os.path.join(REPO, "BashFiles", "aseConfigLib.sh"), os.path.join(tmp, "repo", "BashFiles"))
+    shutil.copy(os.path.join(REPO, "BashFiles", "aseConfig.py"), os.path.join(tmp, "repo", "BashFiles"))
+    os.makedirs(os.path.join(tmp, "repo", "config"), exist_ok=True)
+    shutil.copy(os.path.join(REPO, "config", "schema.json"), os.path.join(tmp, "repo", "config"))
+    with open(os.path.join(tmp, "repo", "config", "study.json"), "w") as f:
+        f.write('{"paths": {"allSubjDir": "%s"}}\n' % os.path.join(tmp, "ase"))
+
 class TestUnitLock(unittest.TestCase):
     def setUp(self):
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="asesweep_lock_"))
@@ -59,6 +70,7 @@ class TestUnitLock(unittest.TestCase):
         bf = os.path.join(self.tmp, "repo", "BashFiles")
         os.makedirs(bf)
         shutil.copy(SWEEP, bf)
+        install_config(self.tmp)
         self.write("repo/BashFiles/aseFit.sh", STUB_FIT)
         self.write("bin/run_aseMatlab.sh", "#!/bin/bash\nexit 0\n", mode=0o755)
         os.makedirs(os.path.join(self.tmp, "runtime"))
@@ -275,6 +287,7 @@ class TestPrepSets(unittest.TestCase):
         bf = os.path.join(self.tmp, "repo", "BashFiles")
         os.makedirs(bf)
         shutil.copy(SWEEP, bf)
+        install_config(self.tmp)
         self.write("repo/BashFiles/aseFit.sh", STUB_FIT.replace("c1.lock", "u1.lock"))
         self.write("bin/run_aseMatlab.sh", FAKE_BUILD, 0o755)
         os.makedirs(os.path.join(self.tmp, "runtime"))

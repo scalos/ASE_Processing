@@ -1,11 +1,30 @@
 # Settings reference
 
-Every setting lives in `BashFiles/ase_config.json`. Precedence: script defaults < config < command-line flags.
+Settings come in three layers, the later winning:
 
-- **Pipeline keys** are read by `asePreProcess.sh` (override with `--set key=value`) and `aseFit.sh` (dedicated flags, e.g. `--segNames`).
-- **Fit keys** are read by `runASEFromConfig.m`. Override with `aseFit.sh --fit key=value`; values are JSON.
-- **The `quality` block** merges key by key, e.g. `--fit 'quality={"enabled":true}'` keeps every other quality key. Unknown quality keys raise an error.
-- **Every run records the full resolved configuration** in `fits/<timestamp>/config_resolved.json`.
+1. **`config/schema.json`**: every key, its section, type, default and meaning. Defaults live only here; the scripts keep none of their own.
+2. **The study file**: what this study changes, mostly where its data are (`paths`), its subject selection (`group.select`) and its cluster account (`slurm`). `config/study.json` by default; `--config <file>` or `$ASE_CONFIG` picks another, so another study or user needs no code changes.
+3. **`--set key=value`** (any script, repeatable; `section.key` or a key name that is unique) and the scripts' own flags (e.g. `aseFit.sh --segNames`), which become `--set` too.
+
+`BashFiles/aseConfig.py` merges the layers for every language: bash scripts load it through `BashFiles/aseConfigLib.sh`, MATLAB reads its merged JSON (`aseLoadConfig.m`, `jsondecode`), Python imports it. It refuses unknown sections or keys, wrong types, values outside a key's choices and a missing `paths.allSubjDir`. Relative paths in `paths` are taken from `allSubjDir`. `aseConfig.py docs` prints every key as tables; `aseConfig.py get <section.key>` one value; `aseConfig.py resolve` everything merged.
+
+| section | holds |
+|---|---|
+| `paths` | where the study's data are: `allSubjDir`, `dataList`, `covTable`, `segLUTs`, templates, `groupStatsDir`, `sweepRoot` |
+| `acquisition` | how the scanner data are laid out: `echo1Col`, `echoSpacing`, `nEchos`, `rawDataDir`, `dcmIndexFile`, `scannerCode`, `commentScript`, `B0` |
+| `session` | file and folder names inside a subject's session (every `*Name`, `rawNii`, `pattern_*`, `fitsSubdir`, `outPref`, `segNames`, …) |
+| `preproc` | preprocessing choices: motion, base frame, anatomy source, registration, brain mask |
+| `matlab` | `matlabBin`, `matdir`, `matlabCompiled`, `matlabRuntime` |
+| `group` | group statistics and painting: `select`, `covariates`, `categorical`, `stats`, `minVox`, `minN`, `settingsCheck`, `paintStats`, `paintFillValue` |
+| `fit` | fit options, read by `runASEFromConfig.m` |
+| `slurm` | cluster submission (slurm.md) |
+
+- **Fit keys** can also be overridden with `aseFit.sh --fit key=value` (values are JSON), as before.
+- **The `quality` block** merges key by key, e.g. `--fit 'quality={"enabled":true}'` or `--set fit.quality.snr_min=5` keeps every other quality key. Unknown quality keys raise an error.
+- **Every fit run records the merged settings** in `fits/<timestamp>/config_full.json`, and MATLAB's fit inputs in `config_resolved.json`. Submitted cluster runs keep theirs in `<run>/config.json`.
+- **"auto" names** (`segNames`, `regBaseName`, `qualityMaskNames`, `brainMaskSource`) are resolved from `preproc.anatSource` by the loader, once for every script.
+
+The tables below describe the keys by topic; the key names are unchanged, and the section each belongs to is in the table above (`aseConfig.py docs` lists them by section).
 
 "Changed" marks defaults that differ from the pre-November-2026 pipeline; the reasons are in [decisions.md](decisions.md).
 
@@ -13,7 +32,7 @@ Every setting lives in `BashFiles/ase_config.json`. Precedence: script defaults 
 
 | key | default | meaning |
 |---|---|---|
-| `allSubjDir` | `/autofs/…/yen/ase` | folder holding all subject folders and `dataList` |
+| `allSubjDir` | required (study file: `/autofs/…/yen/ase`) | folder holding all subject folders, `dataList` and `covTable` |
 | `dataList` | `datalist_ase` | subject list: column 1 is the subject ID, column `echo1Col` the echo-1 series |
 | `echo1Col`, `echoSpacing`, `nEchos` | 28, 2, 2 | echo-k series = echo-1 series + (k−1)·echoSpacing |
 | `aseSubjDir` | `session_ase` | per-subject working folder |
@@ -144,12 +163,12 @@ Kept as tissue: lesions, white-matter hypointensities and other intensity abnorm
 
 ## Group statistics (`aseGroupStats.sh` → `ASE_groupROIStats.m`)
 
-Command-line flags only (no config section).
+Defaults from the `group` and `paths` sections; the flags replace them for one run.
 
 | flag | default | meaning |
 |---|---|---|
-| `--covTable` | `<allSubjDir>/cov_table_ase` | **Defines the subjects.** Header line (may start with `#`), one row per subject, first column = subject ID. `#` rows are excluded; `NA` = missing. The data list is not used. |
-| `--select` (repeatable) | `group=ctrl,mdt` | row filters, all must hold: `col=a,b`, `col!=a`, `col>x`, `col>=x`, `col<x`, `col<=x`. `--selectAll` uses every row. |
+| `--covTable` | `paths.covTable` (`cov_table_ase`, in `allSubjDir`) | **Defines the subjects.** Header line (may start with `#`), one row per subject, first column = subject ID. `#` rows are excluded; `NA` = missing. The data list is not used. |
+| `--select` (repeatable) | `group.select` (study file: `group=ctrl,mdt`) | row filters, all must hold: `col=a,b`, `col!=a`, `col>x`, `col>=x`, `col<x`, `col<=x`. `--selectAll` uses every row. |
 | `--covariates` | `age` | covariate columns (`""` = none). Numeric ones are centred on the cohort mean. |
 | `--categorical` | none | numeric columns to treat as categorical (e.g. `sex`); text columns always are (reference = first level in sorted order) |
 | `--stats` | `OEF,R2P,vCBV` | ROI-table columns to model |
@@ -166,7 +185,7 @@ Model per ROI and stat: `value ~ 1 + covariates` (`fitlm`). A subject's value is
 
 | flag | default | meaning |
 |---|---|---|
-| `--templateDir`, `--templateNames` | `/autofs/…/yen/templates`, required | template segmentation(s) |
+| `--templateDir`, `--templateNames` | `paths.templateDir`, `paths.templateNames` (study file: `/autofs/…/yen/templates`, the MDH templates) | template segmentation(s) |
 | `--LUTs` | `GM_WM_long.txt` | **painting LUT(s).** Regions are placed in LUT order; a region that overlaps an earlier one is dropped whole (no trimming) and listed in the report. List only the regions to paint. |
 | `--targetStats` | `OEF,R2P,vCBV` | table columns to paint |
 | `--fitTag`, `--allRuns` | latest run | per-subject mode: which run(s) to paint |

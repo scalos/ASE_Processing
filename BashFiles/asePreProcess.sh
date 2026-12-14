@@ -34,110 +34,19 @@
 # Stages 4-6 come before motion correction because the motion decision needs the brain mask;
 # registration only uses ase_base, which is made before motion correction.
 # Existing outputs are skipped unless regenerated. Regenerating an upstream stage forces its
-# downstream stages (and overwrites). Settings: script defaults < config "pipeline" section < flags.
+# downstream stages (and overwrites). Settings: config/schema.json < study file < --set and flags.
 # Stages 4-6, 8 and 9 are skipped when segNames is empty.
 
 scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 startDir=$PWD                       # relative --failFile paths are taken from here
 
-# ---------------- defaults (all can be set in the config "pipeline" section) ----------------
-allSubjDir="/autofs/space/guasha_004/users/crbc/yen/ase"
+# ---------------- settings: config/schema.json < study file (--config) < --set and the flags below ----------------
+# Every key, its default and meaning: config/schema.json (docs/settings.md). Flags that set a key directly:
+configFlagKeys="allSubjDir dataList aseSubjDir nEchos"
+source "$scriptDir/aseConfigLib.sh"
+ase_config_load "$configFlagKeys" "$@"
+echo "Using config: $configStudy${configArgs[*]:+ (${configArgs[*]})}"
 singleSubjID=""
-dataList="datalist_ase"
-echo1Col=28
-echoSpacing=2
-nEchos=2
-aseSubjDir=session_ase
-rawDataDir=raw_data/dcm
-dcmIndexFile=dcm.index.dat          # subject-relative (sits next to session_ase)
-scannerCode=3
-commentScript=Siemens_ase_XA30.sh
-rawNii="ase_%SERIES%.nii"
-pattern_dicomHdr="dcm_hdr_%SERIES%.json"
-pattern_dteHdr="dcm_hdr_%SERIES%_dtes.txt"
-aseProcName="ase_e%ECHO%_proc.nii.gz"
-motionParamName="ase_e%ECHO%_mc.1D"
-hdrFileName=ase_hdr.json
-volregOpts="-Fourier -twopass -twodup"
-motionMode="anchors"                # anchors | echo1 (see stage 7)
-motionMatName="ase_e1_mc_mat.aff12.1D"   # per-frame echo-1 transforms (applied or not)
-motionApplyInterp="wsinc5"          # 3dAllineate -final when applying the transforms
-# ---- motionMode=anchors (thresholds in voxels: displacement components / voxel size; placeholders
-#      until calibrated, see docs/motion-correction-plan.md) ----
-motionAnchorMaxDTE=8                # anchor frames: sweep frames with dTE <= this (ms)
-motionThreshLow=0.3                 # largest displacement from frame 0 below this: no correction
-motionJumpRule=displacement         # jump between consecutive anchors: displacement (motionJumpThresh, voxels) |
-                                    # parameters (An's lab: any translation > motionJumpTransMM or rotation > motionJumpRotRad)
-motionJumpThresh=0.5                # displacement between consecutive anchors above this: in motion
-motionJumpTransMM=2                 # parameters rule: largest change of dS, dL, dP (mm)
-motionJumpRotRad=0.04               # parameters rule: largest change of roll, pitch, yaw (rad)
-motionJumpAction=exclude            # in-motion frames (strictly between the two anchors): exclude | correct
-motionThreshHigh=1.0                # displacement from frame 0 above this: high motion
-motionHighAction=exclude            # high-motion frames: exclude | correct
-motionRepDropFrac=0.5               # a repetition with more than this fraction excluded is dropped whole
-motionAnchorMatName="ase_e1_mc_anchor_mat.aff12.1D"   # 3dvolreg matrices of the anchor frames
-motionAnchorParName="ase_e1_mc_anchor.1D"             # 3dvolreg -dfile of the anchor frames
-motionDecisionName="ase_motion_decision.json"         # decision, its inputs and results
-frameUseName="ase_frame_use.1D"                       # one 0/1 per frame (1 = use), for aseFit
-motionReportName="motion_report.png"                  # per-subject motion figure (empty = none)
-motionCohortReportName="motion_cohort.png"            # cohort motion figure in allSubjDir after a multi-subject run (empty = none)
-motionReportFullReg=false            # true: also register every frame (~2 min) to show it in the report
-motionFullMatName="ase_e1_mc_full_mat.aff12.1D"       # every-frame registration (report only)
-motionFullParName="ase_e1_mc_full.1D"
-motionAfterMatName="ase_e1_mc_after_mat.aff12.1D"   # corrected anchor frames registered to the base again (report)
-motionAfterParName="ase_e1_mc_after.1D"
-motionAfterFullMatName="ase_e1_mc_after_full_mat.aff12.1D"   # motionReportFullReg: every corrected frame (report)
-motionAfterFullParName="ase_e1_mc_after_full.1D"
-motionQC=false                       # true: images for checking the correction in a viewer, in motionQCDir
-motionQCDir=motion_qc
-matlabBin=matlab                     # motionMode=anchors runs the decision and report in MATLAB
-matdir=""                            # MATLAB code location (empty = this repository)
-matlabCompiled=""                    # folder of a compiled build (BashFiles/aseCompile.sh): no MATLAB license used
-matlabRuntime=""                     # MATLAB (or Runtime) root of the build's version, for matlabCompiled
-baseName=ase_base.nii.gz
-baseSpinEcho=middle                  # the spin echo that becomes baseName: of repetition 1, 2, ... or middle (the
-                                     #     spin echo nearest the middle of the series; frame 45 of 98 with 2 repetitions)
-baseFrame=""                         # any echo-1 frame (0-based) instead; when set, it takes precedence
-baseAlName=ase_base_al.nii.gz
-# ---- anatomy (stage 4) ----
-anatSource=fsrecon                  # fsrecon | afni (legacy: BOLD-aligned volumes from transferSrcDir)
-# fsrecon: FreeSurfer subject folder, subject-relative or absolute; %SUBJ% is replaced by the subject ID
-fsSubjDir=fsrecon
-# fsrecon: <file in fsSubjDir/mri>=<name in aseSubjDir>, comma-separated. T1.mgz and aseg.mgz make the
-# registration target, aparc+aseg.mgz the xvent mask; the others are only segmentations.
-fsVolumes="T1.mgz=anat_fs_T1.nii.gz,aseg.mgz=anat_fs_aseg.nii.gz,aparc+aseg.mgz=anat_fs_aparc_aseg.nii.gz,wmparc.mgz=anat_fs_wmparc.nii.gz,brainstemSsLabels.v13.FSvoxelSpace.mgz=anat_fs_bstem.nii.gz,brainmask.mgz=anat_fs_brainmask.nii.gz"
-xventName=anat_fs_xvent_mask.nii.gz          # fsrecon: aparc+aseg > 0 minus xventExcludeLabels
-# every non-tissue label of FreeSurferColorLUT: CSF and ventricles, choroid plexus, vessels, exterior/undetermined,
-# head and other non-brain structures (groups in docs/settings.md). recon-all's aparc+aseg uses only 4,5,14,15,24,30,
-# 31,43,44,62,63,72 of them; the rest covers other segmenters. Lesions and hypointensities count as tissue.
-xventExcludeLabels="1,4,5,6,14,15,24,29,30,31,40,43,44,45,61,62,63,72,98,118,119,120,121,122,123,124,125,127,129,130,131,132,133,134,135,140,142,143,144,145,146,147,148,149,151,152,153,154,165,167,168,193,197,213,215,221,224,257,258,259,260,261,262,263,264,265,266,701,883,901,902,903,904,906,907,908,909,911,914,915,916,917,920,931,970,974,975"
-# "auto" = the names for anatSource (fsrecon: anat_fs_brain, anat_fs_aparc_aseg, anat_fs_wmparc,
-# anat_fs_bstem, anat_fs_xvent_mask; afni: the "_al" names). An empty segNames means no ROI stats.
-regBaseName=auto
-segNames=auto
-qualityMaskNames=auto                        # tissue fractions resampled to the ASE grid; empty = none
-registerDof=12                      # ase_base -> anatomy: 12 (affine, default), 9 (+ scale), 6 (rigid)
-allineateOpts="-twopass -cost lpa+ -autoweight -fineblur 1 -cmass"   # no -warp here: use registerDof
-tformName=ase_base_al_mat.aff12.1D
-tformApplyName=ase_base_al_inv_mat.aff12.1D
-# afni (legacy) only:
-transferSrcDir=session_afni_nortc
-transferNames="anat_fs_brain_al.nii.gz,anat_fs_brain_al_mask.nii.gz,anat_fs_xvent_mask_al.nii.gz,anat_fs_bstem_al.nii.gz"
-segSuffix="_ase"
-# Optional SynthSeg tissue fraction (off by default). To use it instead of xvent, set
-#   tissuePosteriorName=anat_fs_al_posteriors.nii.gz  and  qualityMaskNames=anat_fs_tissueFrac_al.nii.gz
-# (and qualityMaskNames for aseFit.sh). Note SynthSeg's cortex extends into FreeSurfer's sulcal CSF.
-tissuePosteriorName=""                             # SynthSeg posteriors (NIfTI) in transferSrcDir; empty = off (afni only)
-tissueFracName="anat_fs_tissueFrac_al.nii.gz"      # built from the posteriors (anatomical grid)
-posteriorNonTissueVols="0,3,4,11,12,16,21,22"      # 0-based sub-bricks: background, L lat/inf-lat vent,
-                                                   #   3rd, 4th vent, CSF (label 24), R lat/inf-lat vent
-posteriorNVols=33                                  # expected sub-bricks (SynthSeg standard label set)
-# ---- brain mask on the ASE grid (stage 6) ----
-brainMaskName=ase_brain_mask.nii.gz          # empty = not made
-brainMaskSource=auto                         # auto: the brainmask.mgz entry of fsVolumes (fsrecon) or anat_fs_brain_al_mask.nii.gz (afni)
-brainMaskThresh=0.5                          # brain fraction of an ASE voxel needed to count as brain
-
-pipelineKeys="allSubjDir dataList echo1Col echoSpacing nEchos aseSubjDir rawDataDir dcmIndexFile scannerCode commentScript rawNii pattern_dicomHdr pattern_dteHdr aseProcName motionParamName hdrFileName volregOpts motionMode motionMatName motionApplyInterp baseName baseFrame baseSpinEcho baseAlName anatSource fsSubjDir fsVolumes xventName xventExcludeLabels registerDof regBaseName allineateOpts tformName tformApplyName transferSrcDir transferNames segNames segSuffix qualityMaskNames tissuePosteriorName tissueFracName posteriorNonTissueVols posteriorNVols brainMaskName brainMaskSource brainMaskThresh motionAnchorMaxDTE motionThreshLow motionJumpRule motionJumpThresh motionJumpTransMM motionJumpRotRad motionJumpAction motionThreshHigh motionHighAction motionRepDropFrac motionAnchorMatName motionAnchorParName motionDecisionName frameUseName motionReportName motionCohortReportName motionReportFullReg motionFullMatName motionFullParName motionAfterMatName motionAfterParName motionAfterFullMatName motionAfterFullParName motionQC motionQCDir matlabBin matdir matlabCompiled matlabRuntime"
 
 # regeneration / logging / retry
 regenNifti=0; regenComments=0; regenHdr=0; regenMotion=0
@@ -145,7 +54,6 @@ regenTransfer=0; regenRegister=0; regenTransform=0
 omitFailLog=0; retryMostRecent=0; retryFromFile=""
 failFileArg=""; cohortOnly=0
 logPrefix="prepASE_failures"
-configFile=""
 
 seriesTok='%SERIES%'
 echoTok='%ECHO%'
@@ -156,10 +64,10 @@ usage() {
 cat <<EOF
 Usage: $0 [options]
 
-  --config <file>        JSON config; its "pipeline" section sets defaults
-                         (default: ase_config.json next to this script, if present)
-  --set key=value        Override any pipeline key (repeatable), e.g. --set segSuffix=_ase
-                         Keys: $pipelineKeys
+  --config <file>        Study file (default: \$ASE_CONFIG, else config/study.json); config/schema.json
+                         holds every key and its default
+  --set key=value        Override any setting (repeatable), e.g. --set segSuffix=_ase or
+                         --set preproc.motionQC=true
   --allSubjDir <path>    Top-level directory containing subject folders
   --singleSubjID <id>    Process one subject only (default: all in dataList)
   --dataList <file>      Subject list in allSubjDir
@@ -191,73 +99,12 @@ need_arg() {
 	if [[ $# -lt 2 ]]; then echo "Error: $1 requires an argument" >&2; exit 1; fi
 }
 
-# keys that no longer do anything (2026-11-20: Dimon removed, dcm2niix converts every series)
-removedKeys="dcm2niixMinFiles dimonOpts"
-
-set_key() {
-	local kv=$1 k v
-	if [[ $kv != *=* ]]; then echo "Error: --set expects key=value (got: $kv)" >&2; exit 1; fi
-	k=${kv%%=*}; v=${kv#*=}
-	case " $removedKeys " in
-		*" $k "*) echo "Warning: pipeline key $k was removed (dcm2niix now converts every series); ignored" >&2; return 0 ;;
-	esac
-	case " $pipelineKeys " in
-		*" $k "*) ;;
-		*) echo "Error: unknown pipeline key: $k" >&2; exit 1 ;;
-	esac
-	printf -v "$k" '%s' "$v"
-}
-
-# cfg_get <pipeline-section-text> <key>: value, or return 1 if missing/null
-cfg_get() {
-	local line val
-	line=$(printf '%s\n' "$1" | grep "^[[:space:]]*\"$2\"[[:space:]]*:" | head -n 1)
-	[[ -n $line ]] || return 1
-	val=${line#*:}
-	val=$(printf '%s' "$val" | sed 's/^[[:space:]]*//; s/[[:space:]]*,[[:space:]]*$//; s/[[:space:]]*$//')
-	[[ $val == null ]] && return 1
-	if [[ $val == \"*\" ]]; then val=${val#\"}; val=${val%\"}; fi
-	printf '%s' "$val"
-}
-
-# ---- locate and load config (before flags, so flags win) ----
-args=("$@")
-for ((i = 0; i < ${#args[@]}; i++)); do
-	if [[ ${args[i]} == --config ]]; then
-		if ((i + 1 >= ${#args[@]})); then echo "Error: --config requires an argument" >&2; exit 1; fi
-		configFile=${args[i+1]}
-	fi
-done
-if [[ -z $configFile && -e $scriptDir/ase_config.json ]]; then
-	configFile="$scriptDir/ase_config.json"
-fi
-if [[ -n $configFile ]]; then
-	if [[ ! -e $configFile ]]; then echo "Error: config file not found: $configFile" >&2; exit 1; fi
-	pipeSec=$(tr -d '\r' < "$configFile" | awk '/"pipeline"[[:space:]]*:/ {f=1; next} f && /^[[:space:]]*}/ {exit} f')
-	if [[ -z $pipeSec ]]; then
-		echo "Warning: no \"pipeline\" section found in $configFile (script defaults used)"
-	fi
-	for key in $pipelineKeys; do
-		if val=$(cfg_get "$pipeSec" "$key"); then printf -v "$key" '%s' "$val"; fi
-	done
-	for key in $removedKeys; do
-		if cfg_get "$pipeSec" "$key" > /dev/null; then
-			echo "Warning: config key $key was removed (dcm2niix now converts every series); ignored" >&2
-		fi
-	done
-	echo "Using config: $configFile"
-fi
-
 # ---- parse flags ----
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		--config)          need_arg "$@"; shift 2 ;;
-		--set)             need_arg "$@"; set_key "$2"; shift 2 ;;
-		--allSubjDir)      need_arg "$@"; allSubjDir=$2;     shift 2 ;;
+		--config|--set|--allSubjDir|--dataList|--aseSubjDir|--nEchos)
+		                   need_arg "$@"; shift 2 ;;     # settings: read by ase_config_load
 		--singleSubjID)    need_arg "$@"; singleSubjID=$2;   shift 2 ;;
-		--dataList)        need_arg "$@"; dataList=$2;       shift 2 ;;
-		--aseSubjDir)      need_arg "$@"; aseSubjDir=$2;     shift 2 ;;
-		--nEchos)          need_arg "$@"; nEchos=$2;         shift 2 ;;
 		--retryFromFile)   need_arg "$@"; retryFromFile=$2;  shift 2 ;;
 		--regenNifti)      regenNifti=1;      shift ;;
 		--regenComments)   regenComments=1;   shift ;;
@@ -307,21 +154,11 @@ done
 
 # anatomy source and the names that depend on it
 case $anatSource in
-	fsrecon)
-		[[ $regBaseName == auto ]] && regBaseName=anat_fs_brain.nii.gz
-		[[ $segNames == auto ]] && segNames="anat_fs_aparc_aseg.nii.gz,anat_fs_wmparc.nii.gz,anat_fs_bstem.nii.gz"
-		[[ $qualityMaskNames == auto ]] && qualityMaskNames=$xventName
-		if [[ -n $tissuePosteriorName ]]; then
-			echo "Error: tissuePosteriorName (SynthSeg tissue fraction) is only available with anatSource=afni" >&2; exit 1
-		fi
+	fsrecon)                         # "auto" names: resolved by aseConfig.py
 		if [[ ! $xventExcludeLabels =~ ^[0-9]+(,[0-9]+)*$ ]]; then
 			echo "Error: xventExcludeLabels must be comma-separated label numbers (got: $xventExcludeLabels)" >&2; exit 1
 		fi ;;
-	afni)
-		[[ $regBaseName == auto ]] && regBaseName=anat_fs_brain_al.nii.gz
-		[[ $segNames == auto ]] && segNames="anat_fs_aparc_aseg_al.nii.gz,anat_fs_wmparc_al.nii.gz"
-		[[ $qualityMaskNames == auto ]] && qualityMaskNames=anat_fs_xvent_mask_al.nii.gz
-		[[ $brainMaskSource == auto ]] && brainMaskSource=anat_fs_brain_al_mask.nii.gz ;;
+	afni) ;;
 	*) echo "Error: anatSource must be fsrecon or afni (got: $anatSource)" >&2; exit 1 ;;
 esac
 if [[ -n $brainMaskName && ! $brainMaskThresh =~ ^0?\.[0-9]+$ ]]; then

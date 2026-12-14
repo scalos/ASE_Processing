@@ -21,23 +21,38 @@ skips the rebuild, to chain stages (preprocess, then fit). Nothing in the workin
 
 Settings (asesync config): local_work_root, local_subjects (space-separated), local_skip (subject
 subfolders not copied, default session_ase/fits). Pipeline scripts get --config <root>/ase_config.local.json:
-BashFiles/ase_config.json with the cluster root replaced by the working copy's root. Full description:
+the merged settings (BashFiles/aseConfig.py: config/schema.json and the study file) with the cluster root
+replaced by the working copy's root. Full description:
 docs/asesync.md (Local working copy).
 """
 from __future__ import annotations
 
 import argparse
 import ctypes
+import json
 import os
 import shutil
 import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # BashFiles
 import asesync as A  # noqa: E402
+import aseConfig as C  # noqa: E402
 
 MARKER = ".aselocal"
-SHARED = ("datalist_ase", "GM_WM_long.txt", "cov_table_ase")   # files of the subjects folder the scripts read
+
+
+def shared_files() -> list[str]:
+    """Files of the subjects folder the scripts read, relative to it: the data list, the covariate table
+    and the segmentation LUTs (from the settings; those outside the subjects folder are not copied)."""
+    p = C.load()["paths"]
+    root = p["allSubjDir"].rstrip("/") + "/"
+    out = [p["dataList"]]
+    for f in [p["covTable"]] + p["segLUTs"].split(","):
+        if f.startswith(root):
+            out.append(f[len(root):])
+    return list(dict.fromkeys(f for f in out if f))
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
 
@@ -90,7 +105,7 @@ def wanted(m: A.Mirror, cfg: dict, subjs: list[str], offline: bool) -> list[str]
     offline (then the last listing is used)."""
     base = (m.subjdir + "/") if m.subjdir else ""
     roots = [base + s for s in subjs]
-    shared = [base + f for f in SHARED]
+    shared = [base + f for f in shared_files()]
     if offline:
         files, unlisted = [], set()
         for r in roots + shared:
@@ -189,11 +204,12 @@ def build(m: A.Mirror, cfg: dict, root: str) -> dict:
         copy_entry(queue.pop(0))
     sd = os.path.join(root, m.subjdir) if m.subjdir else root
     os.makedirs(sd, exist_ok=True)
-    for f in SHARED:
+    dataList = C.load()["paths"]["dataList"]
+    for f in shared_files():
         src = os.path.join(m.path(m.subjdir), f) if m.subjdir else m.path(f)
         if not os.path.isfile(src) or A.is_placeholder(src):
             continue
-        if f == "datalist_ase":                    # only the test subjects, so a run without
+        if f == dataList:                          # only the test subjects, so a run without
             with open(src) as fi, open(os.path.join(sd, f), "w") as fo:   # --singleSubjID stays local
                 for i, line in enumerate(fi):
                     if i == 0 or (line.split() and line.split()[0] in subjs):
@@ -205,13 +221,21 @@ def build(m: A.Mirror, cfg: dict, root: str) -> dict:
 
 
 def write_config(m: A.Mirror, root: str) -> str:
-    """BashFiles/ase_config.json with the cluster root replaced by the working copy's root."""
-    with open(os.path.join(REPO, "BashFiles", "ase_config.json")) as f:
-        txt = f.read()
+    """The merged settings with the cluster root replaced by the working copy's root."""
+    rr = m.rroot.rstrip("/")
+
+    def local(v):
+        if isinstance(v, str):
+            return root + v[len(rr):] if v == rr or v.startswith(rr + "/") else v
+        if isinstance(v, dict):
+            return {k: local(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [local(x) for x in v]
+        return v
+    cfg = local(C.load())
     out = os.path.join(root, "ase_config.local.json")
     with open(out, "w") as f:
-        f.write(txt.replace(m.rroot.rstrip("/") + "/", root + "/").replace('"' + m.rroot.rstrip("/") + '"',
-                                                                           '"' + root + '"'))
+        json.dump(cfg, f, indent=2)
     return out
 
 
