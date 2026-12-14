@@ -227,10 +227,11 @@ else
 				printf "    if runs == \"\", fprintf('%%s: %%s; skipped.\\\\n', '%s', info.reason); runs = strings(0,1); end\n" "$(mq "$subjID")"
 			fi
 			printf "    for r = runs(:).'\n"
-			printf "        tbl = fullfile(r, '%s');\n" "$(mq "$tableName")"
+			printf "        tbl = fullfile(r, 'tables', '%s'); od = fullfile(r, 'painted');\n" "$(mq "$tableName")"
+			printf "        if ~isfile(tbl), tbl = fullfile(r, '%s'); od = r; end\n" "$(mq "$tableName")"   # runs before 2026-12-14: flat
 			printf "        if ~isfile(tbl), fprintf('%%s: no %%s in %%s; skipped.\\\\n', '%s', '%s', r); continue; end\n" "$(mq "$subjID")" "$(mq "$tableName")"
 			printf "        fprintf('[%d/%d] %s: %%s\\\\n', r);\n" "$subjIdx" "$nSubj" "$(mq "$subjID")"
-			printf "        ASE_paintROIStats(%s, tbl, fullfile(r, '%s'), %s);\n" "$commonArgs" "$(mq "$outName")" "$optArgs"
+			printf "        ASE_paintROIStats(%s, tbl, fullfile(od, '%s'), %s);\n" "$commonArgs" "$(mq "$outName")" "$optArgs"
 			printf "    end\n"
 			printf "catch ME\n    fprintf(2, 'ERROR for %%s: %%s\\\\n', '%s', ME.message); nFail = nFail + 1;\nend\n" "$(mq "$subjID")"
 		} >> "$matFile"

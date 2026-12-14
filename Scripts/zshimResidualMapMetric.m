@@ -32,9 +32,9 @@ function T = zshimResidualMapMetric(run, ctx)
         assert(~isempty(lnF), 'metricResidualCommon: dBCorr run %s has no Gz maps.', run.dir);
     end
     drop = {};  if isfield(ctx, 'zshimDrop'), drop = ctx.zshimDrop; end
-    BL = readBrainMap(fullfile(run.dir, 'ase_fit_results_CoeffsLong.nii'), ctx);
-    BS = readBrainMap(fullfile(run.dir, 'ase_fit_results_CoeffsShort.nii'), ctx);
-    assert(~isempty(BL) && ~isempty(BS), 'metricResidualCommon: %s has no CoeffsLong / CoeffsShort (writeOpts "coeffs").', run.dir);
+    BL = readBrainMap(aseFitFile(run, 'CoeffsLong'), ctx);
+    BS = readBrainMap(aseFitFile(run, 'CoeffsShort'), ctx);
+    assert(~isempty(BL) && ~isempty(BS), 'metricResidualCommon: %s has no CoeffsLong / CoeffsShort (fitOutputs "model").', run.dir);
     info = ctx.info;  nE = numel(run.logS);                       % echoes the run used
     TE = info.TEs(:)' / 1000;
     if nE > 1, R2 = BL(:,2); else, R2 = zeros(size(BL,1),1); end

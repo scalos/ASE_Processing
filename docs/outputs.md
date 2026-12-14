@@ -94,44 +94,64 @@ The run folder is `<timestamp>` or, with `aseFit.sh --tag <label>`, `<timestamp>
 
 Images are written as `.nii.gz` since 2026-12-08 (`compressOutputs`; before, `.nii`, and the manifest paths had no extension). Readers in this repository accept either.
 
-**Always written:**
-- **`_manifest.json`:** the frame map (τ, TE, echo, source frame), which frames were used, t_crit, all fit options including the resolved `quality` block, and the path of every file below. With the quality mask on (since 2026-12-08): `qualityBits` (per bit: name, enabled, available, voxels flagged over the whole field of view) and `qualityInfo` (the vein reference and threshold), read by the viewer's Quality preset.
-- **`config_resolved.json`:** the full configuration that produced the run.
+**Layout (since 2026-12-14).** Each output group chosen in `fit.fitOutputs` has its own folder, with its own `provenance/`; file names keep the `ase_fit_results_` prefix. Runs written before then are flat (every file in the run folder) and stay so; readers accept both (they find files through the manifest's paths, or by name in the run folder and its group folders).
 
-**Maps** (`writeOpts` contains `maps`):
+```
+fits/<timestamp>[_<tag>]/
+  ase_fit_results_manifest.json  config_full.json  config_resolved.json
+  maps/     OEF R2P vCBV R2 (+ _raw)
+  model/    coefficients, RMS, imErr, alternative estimates (+ aseSorted)
+  quality/  quality mask and its diagnostics
+  zshim/    z-shim estimates
+  tables/   ROI_Stats.csv (+ roiMembership.csv.gz with sorted)
+```
+
+`fitOutputs` (default `["maps", "model", "sorted", "quality", "zshim", "tables"]`) lists the groups written; `raw` adds the unclipped maps and ROI columns. A group left out is still computed when another needs it (the quality mask feeds the ROI table), only not written. `overwriteOpts` lists the groups whose files may be replaced. Sweeps leave out `sorted` unless `aseSweep.sh --saveSorted` or the spec sets `fitOutputs`. These replace `writeOpts` (maps / coeffs / stats), `writeRawMaps` and `saveSorted`.
+
+**Always written** (run folder):
+- **`_manifest.json`:** the frame map (τ, TE, echo, source frame), which frames were used, t_crit, all fit options including the resolved `quality` block, and the absolute path of every file below. With the quality mask on (since 2026-12-08): `qualityBits` (per bit: name, enabled, available, voxels flagged over the whole field of view) and `qualityInfo` (the vein reference and threshold), read by the viewer's Quality preset.
+- **`config_resolved.json`**, **`config_full.json`:** the configuration that produced the run.
+
+**`maps/`** (`maps`):
 
 | file | content |
 |---|---|
 | `_OEF`, `_R2P`, `_vCBV`, `_R2` | parameter maps, clipped to `physBd_*` (R2, R2′ in 1/s) |
-| `_<map>_raw` | unclipped versions (`writeRawMaps`) |
-| `_aseSorted` | 4D: the data as fitted, one volume per frame in manifest order (`taus_full`, `TEs_full`, `frameEcho`, `frameSrc`), after the z-shim correction when `dBCorr`, before the frame mask (excluded frames are kept, `usePts_full` says which). `saveSorted` (default on; off in sweeps). Stored as int16 with a scale factor (`sortedEncoding`), 0 = no value (outside `brainMaskFile`, NaN, ≤ 0); the manifest's `aseSorted` block gives the encoding. What the FSLeyes plot shows |
-| `_roiMembership.csv.gz` | with `saveSorted` and ROI stats: one row per region and member voxel: `region` (row of the ROI table), `voxel` (1-based, column-major), `frac` (fraction inside the region) and `weight` (the weight the ROI fit gave it, after the quality, noise and z-shim weighting). With `_aseSorted` it reproduces each ROI's fitted curve |
-| `_imErr` | RMS misfit of the full Bessel ASE model over all used frames (no z-shim correction), normalized by mean signal when `normErr` |
+| `_<map>_raw` | unclipped versions (group `raw`) |
 
-**Coefficients** (`coeffs`):
+**`model/`** (`model`; `_aseSorted` with `sorted`):
 
 | file | content |
 |---|---|
 | `_CoeffsLong` | 4D: [intercept, R2, R2′] (2 echoes) |
 | `_CoeffsShort` | 4D: [intercept, k] |
 | `_RMS_L`, `_RMS_S` | log-space fit RMS per regime |
+| `_imErr` | RMS misfit of the full Bessel ASE model over all used frames (no z-shim correction), normalized by mean signal when `normErr` |
+| `_vCBV_quad`, `_vCBV_SE`, `_vCBVquad_SE` | fitExtensions: curvature-based vCBV and standard errors |
+| `_R2P_e1`, `_R2P_e2`, `_R2P_Fstat` | fitExtensions: per-echo long-regime R2′ and the joint-vs-split F statistic |
+| `_aseSorted` | 4D: the data as fitted, one volume per frame in manifest order (`taus_full`, `TEs_full`, `frameEcho`, `frameSrc`), after the z-shim correction when `dBCorr`, before the frame mask (excluded frames are kept, `usePts_full` says which). Group `sorted` (default on; off in sweeps), about 65 MB. Stored as int16 with a scale factor (`sortedEncoding`), 0 = no value (outside `brainMaskFile`, NaN, ≤ 0); the manifest's `aseSorted` block gives the encoding. What the FSLeyes plot shows |
 
-**Quality and correction diagnostics.** Written with `maps` when the matching feature is on:
+**`quality/`** (`quality`), each when the matching feature is on:
 
 | file | feature | content |
 |---|---|---|
-| `_sigma_e<k>`, `_SNR_e<k>` | repNoise | repetition-noise σ (signal units) and spin-echo SNR |
-| `_Gz_e<k>`, `_zshimAmp_e<k>`, `_zshimAtten_e<k>`, `_zshimEdge_e<k>` | z-shim | per-echo Gz (µT/m), z-shim profile amplitude, measured attenuation y(M=0)/A, edge bits (1 = grid edge, 2 = peak outside the sampled moments) |
-| `_GzJoint` | `zshim_jointGz` | joint Gz used for the correction |
-| `_zshimFracLow` | z-shim | fraction of used long frames with F < `zshim_Fmin` |
-| `_vCBV_quad`, `_vCBV_SE`, `_vCBVquad_SE`, `_vCBV_z` | fitExtensions | curvature-based vCBV, standard errors, z of the difference (k < 0 only) |
-| `_kZ` | fitExtensions | k / SE(k) (bit 1) |
-| `_R2P_e1`, `_R2P_e2`, `_R2P_Fstat` | fitExtensions | per-echo long-regime R2′ and the joint-vs-split F statistic |
-| `_imErrS0` | `repNoise` | imErr / S0: unnormalized full-model RMS misfit / echo-1 spin-echo signal (bit 10), whatever `normErr` |
-| `_csfFrac` | quality masks | (CSF) fraction: share of the voxel that is not brain tissue (1 − tissue fraction; mostly CSF, also vessel labels, choroid plexus, exterior) |
 | `_qualityMask`, `_qualityFlags` | `quality.enabled` | 1 = kept; 16-bit flag map (bit b = criterion b) |
+| `_sigma_e<k>`, `_SNR_e<k>` | repNoise | repetition-noise σ (signal units) and spin-echo SNR |
+| `_imErrS0` | `repNoise` | imErr / S0: unnormalized full-model RMS misfit / echo-1 spin-echo signal (bit 10), whatever `normErr` |
+| `_vCBV_z`, `_kZ` | fitExtensions | z of the vCBV difference (k < 0 only); k / SE(k) (bit 1) |
+| `_csfFrac` | quality masks | (CSF) fraction: share of the voxel that is not brain tissue (1 − tissue fraction; mostly CSF, also vessel labels, choroid plexus, exterior) |
 
-## ROI table (`_ROI_Stats.csv`; `stats`, requires segmentations)
+**`zshim/`** (`zshim`), with the z-shim estimate:
+
+| file | content |
+|---|---|
+| `_Gz_e<k>`, `_zshimAmp_e<k>`, `_zshimAtten_e<k>`, `_zshimEdge_e<k>` | per-echo Gz (µT/m), z-shim profile amplitude, measured attenuation y(M=0)/A, edge bits (1 = grid edge, 2 = peak outside the sampled moments) |
+| `_GzJoint` | joint Gz used for the correction (`zshim_jointGz`) |
+| `_zshimFracLow` | fraction of used long frames with F < `zshim_Fmin` |
+
+**`tables/`** (`tables`, requires segmentations): the ROI table below, and with `sorted` also `_roiMembership.csv.gz` (about 1 MB): one row per region and member voxel: `region` (row of the ROI table), `voxel` (1-based, column-major), `frac` (fraction inside the region) and `weight` (the weight the ROI fit gave it, after the quality, noise and z-shim weighting). With `_aseSorted` it reproduces each ROI's fitted curve.
+
+## ROI table (`tables/_ROI_Stats.csv`; group `tables`, requires segmentations)
 
 One row per region of the LUT. **The values come from fitting each region's averaged signal, not from averaging the voxel maps.** These differ: in GM the ROI-fit OEF is about 0.27 while voxel medians are about 0.22. Use the `_med` columns for voxel medians.
 
@@ -140,13 +160,13 @@ One row per region of the LUT. **The values come from fitting each region's aver
 | `OEF`, `R2P`, `vCBV`, `R2` | ROI-fit values, clipped to `physBd_*` |
 | `B_L_1..3`, `RMS_L`, `nFrames_L`, `B_S_1..2`, `RMS_S`, `nFrames_S` | long / short coefficients, fit RMS and frames used |
 | `nVox` | effective voxel count (occupancy-weighted) |
-| `<map>_raw` | unclipped ROI values (`writeRawMaps`) |
+| `<map>_raw` | unclipped ROI values (group `raw`) |
 | `nVox_kept`, `fracExcluded`, `fracExcl_b<k>_<name>` | with `quality.enabled`: kept voxels, total excluded fraction, and the fraction each criterion flags (overlapping) |
 | `OEF_med`, `R2P_med`, `vCBV_med`, `R2_med` | medians of the raw voxel maps over the region's voxels: kept voxels with `quality.enabled`, else every member voxel (`roiVoxelMedians`, default true since 2026-12-03) |
 
 ## Painted maps (`paintStats.sh`)
 
-- **`<outName>.nii.gz`** (default `template_painted_<stat>.nii.gz`, in the fit run folder; table mode: in `--outDir`): every voxel of a region holds that region's value; NaN outside painted regions and for regions without a value.
+- **`<outName>.nii.gz`** (default `template_painted_<stat>.nii.gz`, in the fit run's `painted/` folder, or the run folder for runs before 2026-12-14; table mode: in `--outDir`): every voxel of a region holds that region's value; NaN outside painted regions and for regions without a value.
 - **`<outName with %STAT% → paint_report>.txt`:** regions placed and dropped (overlap, not in the template, omitted), table rows not in the LUT, placed regions with no table row, and per column the regions whose value is NaN.
 - **`<outName with %STAT% → regions>.nii.gz`** (since 2026-12-10): the regions actually painted, as their LUT codes (int32, 0 elsewhere): dropped regions are absent, so it says exactly where each value was painted. **`<..regions>.lut`**: their names as an FSLeyes lookup table (`code r g b name`).
 - **`<outName with %STAT% → manifest>.json`** (since 2026-12-10): table, templates, LUTs, background (`--background`, default `MDH_brain_al.nii` in the template folder; recorded for viewers, not used for painting), fill value, the regions file and LUT, the regions dropped, and the file of each painted column. The FSLeyes Group statistics preset and regions panel read it.
@@ -207,10 +227,13 @@ A sweep with `"analysis": "sensitivity"` (aseSweepPlan.m) writes `axes.tsv` (eac
 
 ## Group statistics (`<outPath>/<timestamp>[_<fitTag>]/`, `aseGroupStats.sh`)
 
+Since 2026-12-14 the tables are in `tables/` and the painting in `painted/`; `group_report.txt` and `group_manifest.json` stay at the top. Older runs are flat; the viewer, `paintStats.sh` and the scripts read both.
+
 | file | content |
 |---|---|
-| `group_ROI_Stats.csv` | one row per ROI (row names as in the subject tables, so it can be painted). Per stat: `_n` (subjects used), `_mean`, `_sd`, `_adjMean` (mean at the cohort's mean covariates), and per model term `_<term>_beta`, `_se`, `_t`, `_p`, `_q` (FDR across ROIs). Term names follow `fitlm`: `age`, `sex_2`, `group_mdt`. |
-| `group_ROI_long.csv` | every value that entered: subject × ROI × stat, `nVox`, covariates (raw) |
-| `group_subjects.csv` | every selected subject: included or not, reason, fit run used, covariates |
+| `tables/group_ROI_Stats.csv` | one row per ROI (row names as in the subject tables, so it can be painted). Per stat: `_n` (subjects used), `_mean`, `_sd`, `_adjMean` (mean at the cohort's mean covariates), and per model term `_<term>_beta`, `_se`, `_t`, `_p`, `_q` (FDR across ROIs). Term names follow `fitlm`: `age`, `sex_2`, `group_mdt`. |
+| `tables/group_ROI_long.csv` | every value that entered: subject × ROI × stat, `nVox`, covariates (raw) |
+| `tables/group_subjects.csv` | every selected subject: included or not, reason, fit run used, covariates |
 | `group_report.txt` | inputs, filters, covariate coding and centring, subjects (run used or reason left out), subject folders with a matching fit but no table row, settings check, ROIs per stat and q < 0.05 counts, ROIs without a model |
-| `painted_<column>.nii.gz`, `painted_paint_report.txt` | with `--paint` |
+| `group_manifest.json` | the run: settings (selection, covariates, stats, minimum counts), the settings check, each included subject's fit run, and the tables, report and painting, every path absolute |
+| `painted/painted_<column>.nii.gz`, `painted_regions.nii.gz` / `.lut`, `painted_paint_report.txt`, `painted_manifest.json` | with `--paint`; the painting manifest names its table, templates, LUTs and maps by absolute path |

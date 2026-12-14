@@ -4,9 +4,9 @@ function T = metricRoiChange(run, ctx)
 % roiFinite_OEF, roiLost_OEF. From the runs' ROI tables (ROI fits of the region-mean signal). No rows
 % without a ROI table or without a reference run for the subject.
     T = table();
-    f = fullfile(run.dir, 'ase_fit_results_ROI_Stats.csv');
+    f = aseFitFile(run, 'ROI_Stats');
     if ~isfile(f) || isempty(ctx.ref), return, end
-    fr = fullfile(ctx.ref.dir, 'ase_fit_results_ROI_Stats.csv');
+    fr = aseFitFile(ctx.ref, 'ROI_Stats');
     if ~isfile(fr), return, end
     A = readtable(f, 'TextType', 'string');  B = readtable(fr, 'TextType', 'string');
     [~, ia, ib] = intersect(A.Row, B.Row, 'stable');

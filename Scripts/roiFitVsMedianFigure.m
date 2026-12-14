@@ -70,11 +70,14 @@ end
 
 function M = loadTag(root, tag)
     M = containers.Map();
-    d = dir(fullfile(root, '*', 'session_ase', 'fits', "*_" + tag, 'ase_fit_results_ROI_Stats.csv'));
-    d = d([d.bytes] > 0);                                  % skip asesync placeholders
-    [~, o] = sort({d.folder});  d = d(o);                  % newest run of a subject last: it wins
+    d = dir(fullfile(root, '*', 'session_ase', 'fits', "*_" + tag));
+    d = d([d.isdir]);
+    [~, o] = sort({d.name});  d = d(o);                    % newest run of a subject last: it wins
     for i = 1:numel(d)
-        p = split(string(d(i).folder), filesep);  s = p(end-3);
-        M(char(s)) = readtable(fullfile(d(i).folder, d(i).name), 'VariableNamingRule', 'preserve', 'ReadRowNames', false);
+        r = fullfile(d(i).folder, d(i).name);  f = aseFitFile(r, 'ROI_Stats');
+        if isempty(f), continue, end
+        if dir(f).bytes == 0, continue, end                % skip asesync placeholders
+        p = split(string(r), filesep);  s = p(end-3);
+        M(char(s)) = readtable(f, 'VariableNamingRule', 'preserve', 'ReadRowNames', false);
     end
 end

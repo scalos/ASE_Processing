@@ -111,6 +111,13 @@ def expand(pattern, session, run=None, tokens=None):
         pattern = os.path.join(os.path.relpath(run, session), m.group(1))
     found = sorted(os.path.relpath(f, session) for f in glob.glob(os.path.join(session, pattern))
                    if os.path.isfile(f) or os.path.islink(f))
+    if not found and m:
+        # fit runs since 2026-12-14 keep their files in group folders (maps/, model/, quality/, zshim/,
+        # tables/): fits/{run}/<name> also matches fits/{run}/<group>/<name> (not provenance records)
+        found = sorted(r for r in (os.path.relpath(f, session)
+                                   for f in glob.glob(os.path.join(run, "*", m.group(1)))
+                                   if os.path.isfile(f) or os.path.islink(f))
+                       if os.path.basename(os.path.dirname(r)) != "provenance")
     if not found and not m:
         # session files sit in subfolders (raw/, preproc/, anat/, anat_ase/ ...) since the 2026-12 layout:
         # a pattern without its folder also matches one level down (not fit runs or provenance records)

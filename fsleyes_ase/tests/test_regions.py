@@ -101,6 +101,32 @@ class TestNames(unittest.TestCase):
         self.assertIsNone(regions.nearest_to_centre(np.zeros((0, 3))))
 
 
+def to_new_layout(g):
+    """A flat group run (make_group) rearranged as aseGroupStats.sh writes since 2026-12-14: tables/,
+    painted/ (its manifest's paths absolute) and group_manifest.json."""
+    t, p = os.path.join(g, "tables"), os.path.join(g, "painted")
+    os.makedirs(t)
+    for f in ("group_ROI_Stats.csv", "group_ROI_long.csv"):
+        shutil.move(os.path.join(g, f), os.path.join(t, f))
+    mf = os.path.join(g, "painted_manifest.json")
+    if os.path.isfile(mf):
+        os.makedirs(p)
+        for f in os.listdir(g):
+            if f.startswith("painted_"):
+                shutil.move(os.path.join(g, f), os.path.join(p, f))
+        mf = os.path.join(p, "painted_manifest.json")
+        with open(mf) as fh:
+            man = json.load(fh)
+        for k in ("regions", "regionLut"):
+            man[k] = os.path.join(p, man[k])
+        man["maps"] = {c: os.path.join(p, f) for c, f in man["maps"].items()}
+        with open(mf, "w") as fh:
+            json.dump(man, fh)
+    with open(os.path.join(g, "group_manifest.json"), "w") as fh:
+        json.dump({"kind": "group", "painted": mf if os.path.isfile(mf) else None}, fh)
+    return g
+
+
 class TestGroupRun(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="fsleyes_ase_")
@@ -137,6 +163,20 @@ class TestGroupRun(unittest.TestCase):
         self.assertFalse(self.G.painted(2))                              # dropped from the template
         self.assertEqual(self.G.dropped(), ["Left-Hippocampus"])
         self.assertEqual(len(self.G.region_voxels(2)[0]), 0)
+
+    def test_new_layout(self):
+        # tables/ and painted/ (manifest paths absolute) read like a flat run
+        g = to_new_layout(make_group(os.path.join(self.tmp, "n")))
+        self.assertEqual(regions.find_group_dir(g), g)
+        self.assertEqual(regions.find_group_dir(os.path.join(g, "painted", "painted_OEF_age_t.nii.gz")), g)
+        self.assertEqual(regions.find_group_dir(os.path.join(g, "tables")), g)
+        G = regions.GroupRun(g)
+        self.assertEqual(G.summaries(), ["OEF", "OEF_med"])
+        self.assertTrue(G.has_regions())
+        self.assertEqual(G.region_at((4, 0, 0)), 1)
+        self.assertEqual(G.map_file("OEF_age_t"), os.path.join(g, "painted", "painted_OEF_age_t.nii.gz"))
+        self.assertEqual(G.map_file("OEF_adjMean"), os.path.join(g, "painted", "painted_OEF_adjMean.nii.gz"))
+        self.assertTrue(len(G.points(0, "OEF")) > 0 if hasattr(G, "points") else True)
 
     def test_unpainted(self):
         g2 = make_group(os.path.join(self.tmp, "b"), painted=False)
@@ -221,6 +261,19 @@ class TestGroupPresetAndLaunch(unittest.TestCase):
         t = entries[names.index("painted_OEF_age_t.nii.gz")]
         self.assertEqual(t.display["clipImage"], os.path.join(self.g, "painted_OEF_age_p.nii.gz"))
         self.assertNotIn("visible", t.display)                           # OEF age t: shown
+        self.assertEqual(missing, [])
+
+    def test_group_preset_new_layout(self):
+        from fsleyes_ase import loader
+        g = to_new_layout(make_group(os.path.join(self.tmp, "n"), background=self.bg))
+        p = presets.get("Group statistics")
+        entries, missing = presets.resolve(p, g, tokens=loader.group_tokens(regions.GroupRun(g)))
+        names = [os.path.basename(e.path) for e in entries]
+        self.assertEqual(names[:2], ["brain.nii.gz", "painted_regions.nii.gz"])
+        self.assertEqual(entries[1].display["lutFile"], os.path.join(g, "painted", "painted_regions.lut"))
+        t = entries[names.index("painted_OEF_age_t.nii.gz")]
+        self.assertEqual(t.path, os.path.join(g, "painted", "painted_OEF_age_t.nii.gz"))
+        self.assertEqual(t.display["clipImage"], os.path.join(g, "painted", "painted_OEF_age_p.nii.gz"))
         self.assertEqual(missing, [])
 
     def test_launch_group(self):

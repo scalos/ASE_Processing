@@ -42,7 +42,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         opts.minVox (1,1) double = 0
         opts.minN (1,1) double = 5
         opts.settingsCheck {mustBeMember(opts.settingsCheck,["error","warn","off"])} = "error"
-        opts.ignoreFitKeys = ["verbose","writeOpts","overwriteOpts","writeRawMaps"]
+        opts.ignoreFitKeys = ["verbose","fitOutputs","overwriteOpts","writeOpts","writeRawMaps","saveSorted"]   % output choices (the last three: runs before 2026-12-14)
         opts.overwrite (1,1) logical = false
         opts.verbose (1,1) logical = true
     end
@@ -53,7 +53,9 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     v = opts.verbose;
     assert(isfolder(allSubjDir), 'allSubjDir not found: %s', allSubjDir);
     assert(~isempty(stats), 'No stats requested.');
-    outFiles = fullfile(outDir, ["group_ROI_Stats.csv","group_ROI_long.csv","group_subjects.csv","group_report.txt"]);
+    % tables/ (stats, long, subjects), the report and group_manifest.json at the top (docs/outputs.md, Group runs)
+    outFiles = [fullfile(outDir, "tables", ["group_ROI_Stats.csv","group_ROI_long.csv","group_subjects.csv"]), ...
+                fullfile(outDir, "group_report.txt")];
     if ~opts.overwrite && any(isfile(outFiles))
         error('Output already exists in %s (set overwrite to replace it).', outDir);
     end
@@ -105,7 +107,8 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
             subj.included(i) = false;  subj.reason(i) = rinfo.reason;  continue
         end
         subj.runDir(i) = runDir;
-        tf = fullfile(runDir, opts.tableName);
+        tf = fullfile(runDir, "tables", opts.tableName);       % runs since 2026-12-14: tables/
+        if ~isfile(tf), tf = fullfile(runDir, opts.tableName); end   % older runs: flat
         if ~isfile(tf)
             subj.included(i) = false;  subj.reason(i) = "no " + opts.tableName + " in " + runDir;  continue
         end
@@ -301,7 +304,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     end
 
     %% ---- write ----
-    if ~isfolder(outDir), mkdir(outDir); end
+    if ~isfolder(fullfile(outDir, "tables")), mkdir(fullfile(outDir, "tables")); end
     writetable(out, outFiles(1), 'WriteRowNames', true);
     Lw = L;
     for k = find(~isCat).', Lw.(covVar(k)) = Lw.(covVar(k)) + centers(k); end   % write raw values
@@ -382,10 +385,45 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         R = [R; "  " + roiNotes];
     end
     writelines(R, outFiles(4));
-    if v, fprintf('%s\n', strjoin(R, newline)); fprintf('Wrote %s\n', strjoin(outFiles, ', ')); end
+    manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg);
+    if v, fprintf('%s\n', strjoin(R, newline)); fprintf('Wrote %s\n', strjoin([outFiles, manFile], ', ')); end
 
     res = struct('table', out, 'long', Lw, 'subjects', ST, 'unlisted', unlisted, ...
         'settingsMsg', settingsMsg, 'centers', centers, 'covariates', covVar, 'files', outFiles);
+end
+
+function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg)
+% group_manifest.json: what the run is made of, every path absolute (painting adds "painted")
+    abs = @(p) string(absPath(char(p)));
+    man = struct();
+    man.kind = "group";
+    man.created = string(datetime('now','Format','yyyy-MM-dd HH:mm:ss'));
+    man.allSubjDir = abs(allSubjDir);
+    man.covTable = abs(covTableFile);
+    man.fitTag = string(opts.fitTag);
+    man.settings = struct('select', {cellstr(string(opts.select))}, 'covariates', {cellstr(toStrings(opts.covariates))}, ...
+        'categorical', {cellstr(toStrings(opts.categorical))}, 'stats', {cellstr(toStrings(opts.stats))}, ...
+        'minVox', opts.minVox, 'minN', opts.minN, 'settingsCheck', string(opts.settingsCheck), ...
+        'fitsSubdir', string(opts.fitsSubdir), 'tableName', string(opts.tableName));
+    man.settingsCheck = string(settingsMsg);
+    man.tables = struct('stats', abs(outFiles(1)), 'long', abs(outFiles(2)), 'subjects', abs(outFiles(3)));
+    man.report = abs(outFiles(4));
+    runs = strings(0,1);  ids = strings(0,1);
+    for i = 1:numel(subj.id)
+        if subj.included(i), ids(end+1,1) = string(subj.id(i)); runs(end+1,1) = abs(subj.runDir(i)); end %#ok<AGROW>
+    end
+    man.fitRuns = struct('subject', cellstr(ids), 'run', cellstr(runs));
+    manFile = fullfile(string(outDir), "group_manifest.json");
+    writelines(string(jsonencode(man, 'PrettyPrint', true)), manFile);
+end
+
+function p = absPath(p)
+% p as an absolute path (relative ones from the current folder); empty stays empty
+    if isempty(p), return, end
+    if ~(startsWith(p, filesep) || ~isempty(regexp(p, '^[A-Za-z]:[\\/]', 'once')))
+        p = fullfile(pwd, p);
+    end
+    p = char(java.io.File(p).toPath().normalize().toString());   % links kept as given
 end
 
 function s = toStrings(x)

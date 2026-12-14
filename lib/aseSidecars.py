@@ -462,12 +462,16 @@ def describe_fit_key(key):
     return None, None
 
 
+FIT_GROUPS = ("maps", "model", "quality", "zshim", "tables")   # a fit run's folders (fit.fitOutputs)
+
+
 def resolve_nifti(path, base):
     """A manifest path as it exists here: relative paths from base; the fit wrote paths without extension
     before 2026-12-08 (niftiwrite added .nii) and with .nii.gz since; the run may also have moved (mirror),
     so the file name is looked up in base as well."""
     cands = [path] if os.path.isabs(path) else [os.path.join(base, path)]
     cands.append(os.path.join(base, os.path.basename(path)))
+    cands += [os.path.join(base, g, os.path.basename(path)) for g in FIT_GROUPS]   # runs since 2026-12-14
     for c in cands:
         b = NIFTI_RE.sub("", c)
         for x in (c, b + ".nii.gz", b + ".nii"):

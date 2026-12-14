@@ -166,7 +166,7 @@ One panel per main metric: `residualLong` (brain, CSF border, inferior third), `
 The between-subject spread of OEF is never used to choose a setting (OEF may differ with age and sex in the cohort).
 
 ## 6. Stage 3: quality-threshold calibration (`Scripts/calibrateQuality.m`)
-Run on one diagnostic fit per subject (every quality diagnostic, `writeRawMaps = true`, `normErr = false`); nothing is refitted: thresholds are applied to the saved maps with `computeVoxelQuality` itself.
+Run on one diagnostic fit per subject (every quality diagnostic, fit output group `raw`, `normErr = false`); nothing is refitted: thresholds are applied to the saved maps with `computeVoxelQuality` itself.
 
 **Tissues** (from the aparc+aseg occupancy on the ASE grid): `cleanDeepWM` (cerebral WM occupancy ≥ 0.9, eroded by a 3 × 3 × 3 cube, (CSF) fraction 0), `WM`, `cortex`, `deepGM`, `brain` (occupancy ≥ 0.5); since 2026-12-04 also `inferior` (brain voxels in the lowest third of the slices with brain), `suscCortex` (aparc inferior temporal, medial / lateral orbitofrontal, entorhinal, temporal pole, fusiform, parahippocampal) and `superiorCortex` (superior frontal, pre- / postcentral, superior parietal, paracentral, precuneus), occupancy ≥ 0.5. Only clean deep WM sets thresholds; the others show where flags fall.
 

@@ -6,7 +6,7 @@ function S = aseSweepSensitivity(sweep, opts)
 %   S = aseSweepSensitivity('<allSubjDir>/sweeps/<name>')
 %
 % Reads each subject's latest completed run of every condition: its ROI table only (no images), so a
-% sweep can write just the tables (fit writeOpts ["stats"]). Regions: WM, GM, BS (the WM / GM / BS
+% sweep can write just the tables (fit fitOutputs ["tables"]). Regions: WM, GM, BS (the WM / GM / BS
 % segmentation's rows) and the cortical lobes (frontal, parietal, temporal, occipital, cingulate,
 % insula: the aparc parcels of both hemispheres, as FreeSurfer groups them; a lobe's value is the
 % nVox-weighted mean of its parcels' values). Parameters OEF, R2P, vCBV, R2; summaries: the ROI fit
@@ -174,9 +174,9 @@ function T = roiTable(sd, tag)
     d = d(arrayfun(@(x) isfile(fullfile(x.folder, x.name, 'config_resolved.json')), d));
     if isempty(d), return, end
     [~, o] = sort(string({d.name}));  run = fullfile(d(o(end)).folder, d(o(end)).name);
-    f = dir(fullfile(run, '*_ROI_Stats.csv'));
+    f = aseFitFile(run, 'ROI_Stats');
     if isempty(f), return, end
-    T = readtable(fullfile(f(1).folder, f(1).name), 'ReadRowNames', true, 'VariableNamingRule', 'preserve');
+    T = readtable(f, 'ReadRowNames', true, 'VariableNamingRule', 'preserve');
 end
 
 %% ===================== slopes =====================

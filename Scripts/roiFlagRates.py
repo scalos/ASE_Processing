@@ -27,6 +27,15 @@ BITS = [(0, "implausible"), (1, "quadSign"), (2, "vcbvZ"), (3, "lowSNR"), (4, "c
 FIXED = ["cleanDeepWM", "brain", "inferior", "suscCortex", "superiorCortex"]
 
 
+def fit_file(run_dir, name):
+    """A fit run's file (ase_fit_results_<name>): in its group folders (runs since 2026-12-14) or flat."""
+    for g in ("", "maps", "model", "quality", "zshim", "tables"):
+        f = os.path.join(run_dir, g, "ase_fit_results_" + name)
+        if os.path.isfile(f):
+            return f
+    raise FileNotFoundError(f"no ase_fit_results_{name} in {run_dir}")
+
+
 def main(cal_dir, root, tag, out, run="dB"):
     subj = pd.read_csv(os.path.join(cal_dir, "subjects.csv"))
     valid = sorted(subj.loc[subj.role == "valid", "subject"].unique())
@@ -48,11 +57,10 @@ def main(cal_dir, root, tag, out, run="dB"):
     for s in valid:
         fits = sorted(glob.glob(os.path.join(root, s, "session_ase", "fits", "*_" + tag)))
         assert fits, f"no {tag} fit for {s}"
-        p = os.path.join(fits[-1], "ase_fit_results_")
-        q = np.asarray(nib.load(p + "qualityFlags.nii.gz").dataobj).astype(np.int64).ravel(order="F")
-        e = np.asarray(nib.load(p + "imErrS0.nii.gz").dataobj, dtype=float).ravel(order="F")
-        names = pd.read_csv(p + "ROI_Stats.csv").Row.tolist()
-        M = pd.read_csv(p + "roiMembership.csv.gz")
+        q = np.asarray(nib.load(fit_file(fits[-1], "qualityFlags.nii.gz")).dataobj).astype(np.int64).ravel(order="F")
+        e = np.asarray(nib.load(fit_file(fits[-1], "imErrS0.nii.gz")).dataobj, dtype=float).ravel(order="F")
+        names = pd.read_csv(fit_file(fits[-1], "ROI_Stats.csv")).Row.tolist()
+        M = pd.read_csv(fit_file(fits[-1], "roiMembership.csv.gz"))
         v = M.voxel.values - 1                                 # MATLAB linear index, column-major
         cols = {name: ((q[v] >> b) & 1) > 0 for b, name in BITS}
         cols["imErrS0"] = e[v] > thr

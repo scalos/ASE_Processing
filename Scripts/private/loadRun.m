@@ -1,6 +1,7 @@
 function R = loadRun(runDir)
 % Raw maps, quality diagnostics, bounds and quality options of one fit run (files looked up by
-% name in the run folder: the manifest's absolute paths may be from another machine).
+% name in the run folder and its group folders, mapFile: the manifest's absolute paths may be from
+% another machine).
     cfg = jsondecode(fileread(fullfile(runDir, 'config_resolved.json')));
     fit = cfg.fit;
     R.q = qualityDefaults(fit.quality);

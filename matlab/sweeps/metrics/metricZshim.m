@@ -7,7 +7,7 @@ function T = metricZshim(run, ctx)
     names = fieldnames(ctx.regions);
     G = [];
     for e = 1:numel(run.logS)                                      % echoes the run used
-        g = readBrainMap(fullfile(run.dir, sprintf('ase_fit_results_Gz_e%d.nii', e)), ctx);
+        g = readBrainMap(aseFitFile(run, sprintf('Gz_e%d', e)), ctx);
         if isempty(g), T = table(); return, end
         G = [G g]; %#ok<AGROW>
     end

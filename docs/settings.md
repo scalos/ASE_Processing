@@ -113,10 +113,9 @@ Kept as tissue: lesions, white-matter hypointensities and other intensity abnorm
 | `normErr` | true | normalize the error map by mean signal |
 | `nEchosUsed` | null (all) | fit only the first k echoes of the header (1: echo 1 alone, a single-echo reference); the other echo files are ignored, R2 is not estimated with one echo |
 | `minOverlapFrac` | 0.25 | minimum fraction of an ASE voxel inside a region for it to count as a member |
-| `writeOpts`, `overwriteOpts` | maps, coeffs, stats | what to write and what may be overwritten |
-| `writeRawMaps` | false | also write unclipped `_raw` maps |
+| `fitOutputs` | maps, model, sorted, quality, zshim, tables | output groups written, each in its own folder of the run (outputs.md, Fit run); add `raw` for unclipped `_raw` maps and ROI columns. `sorted` is `_aseSorted` (about 65 MB, the data as fitted, for the FSLeyes plot) and, with `tables`, `_roiMembership.csv.gz`; `aseSweep.sh` leaves it out unless `--saveSorted` or a condition sets `fitOutputs`. Replaces `writeOpts`, `writeRawMaps` and `saveSorted` (2026-12-14) |
+| `overwriteOpts` | every group | output groups whose files may be replaced |
 | `compressOutputs` | true | write the run's images as `.nii.gz` (added 2026-12-08; before, `.nii`) |
-| `saveSorted` | true | write `_aseSorted` (the data as fitted, for the FSLeyes plot) and, with ROI stats, `_roiMembership.csv.gz` (added 2026-12-08). About 65 MB per run as int16. `aseSweep.sh` turns it off unless `--saveSorted` or a condition sets it |
 | `sortedEncoding` | int16 | `int16`: scaled integers (slope in the header and the manifest), 0 = no value, only voxels in `brainMaskFile`; `single`: float32, NaN = no value |
 | `brainMaskFile` | `""` (`aseFit.sh`: the session's `brainMaskName`, `preproc/ase_brain_mask.nii.gz`) | voxels kept in `_aseSorted` with int16; empty = every voxel with a value |
 | `roiVoxelMedians` | true | the ROI table also gets the medians of the voxel maps (`OEF_med` …), even when no map is written (the voxel fits then run in memory); added 2026-12-03 |

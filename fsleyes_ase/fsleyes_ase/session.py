@@ -94,6 +94,7 @@ def fit_run_of(path):
     if mp and sidecar.is_fit_manifest(sidecar.read_json(mp)):
         return os.path.dirname(mp)
     d = os.path.dirname(os.path.abspath(path))
-    if os.path.basename(os.path.dirname(d)) == "fits" and fit_manifest(d):
-        return d
+    for c in (d, os.path.dirname(d)):               # the run folder, or one of its group folders (maps/ ...)
+        if os.path.basename(os.path.dirname(c)) == "fits" and fit_manifest(c):
+            return c
     return None

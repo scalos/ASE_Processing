@@ -13,7 +13,7 @@ from . import placeholders, sidecar
 
 
 class NoSortedData(Exception):
-    """The run has no aseSorted file (fitted before 2026-12-08, or with saveSorted off)."""
+    """The run has no aseSorted file (fitted before 2026-12-08, or without the fitOutputs group 'sorted')."""
 
 
 def _list(v):
@@ -137,7 +137,7 @@ class FitRun(object):
                 return
             f = self.sorted_file
             if f is None:
-                raise NoSortedData("%s has no aseSorted (fitted before 2026-12-08 or with saveSorted off): "
+                raise NoSortedData("%s has no aseSorted (fitted before 2026-12-08, or without the fitOutputs group 'sorted'): "
                                    "refit to see the 1D plot" % self.name)
             img = nib.load(f)
             sc = sidecar.load(f)

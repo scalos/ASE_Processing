@@ -20,8 +20,10 @@ function f = groupAgeFigure(groupDir, opts)
         opts.nCols (1,1) double = 3
         opts.out string = ""
     end
-    L = readtable(fullfile(groupDir, 'group_ROI_long.csv'), 'TextType', 'string', 'Delimiter', ',');
-    S = readtable(fullfile(groupDir, 'group_ROI_Stats.csv'), 'TextType', 'string', 'Delimiter', ',');
+    td = fullfile(groupDir, 'tables');                     % group runs since 2026-12-14; older ones flat
+    if ~isfile(fullfile(td, 'group_ROI_long.csv')), td = groupDir; end
+    L = readtable(fullfile(td, 'group_ROI_long.csv'), 'TextType', 'string', 'Delimiter', ',');
+    S = readtable(fullfile(td, 'group_ROI_Stats.csv'), 'TextType', 'string', 'Delimiter', ',');
     L = L(L.stat == opts.stat & isfinite(L.value), :);
     lab = opts.statLabel;  if lab == "", lab = opts.stat; end
     site = extractBefore(L.subject, 4);

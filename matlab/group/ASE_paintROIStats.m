@@ -63,6 +63,7 @@ function rep = ASE_paintROIStats(templateFile, segLUT, statsFile, outPath, opts,
     nVoxRegion = accumarray(regIdx(regIdx > 0), 1, [numel(lutCodes) 1]);
 
     [outDir, outBase] = fileparts(string(outPath));
+    if strlength(outDir) > 0 && ~isfolder(outDir), mkdir(outDir); end
     rep = struct('painted', strings(0,1), 'files', strings(0,1), 'segReport', segRep, ...
         'notInLUT', notInLUT, 'noTableRow', noValue, 'nanValues', struct());
     R = strings(0,1);
@@ -145,9 +146,9 @@ function rep = ASE_paintROIStats(templateFile, segLUT, statsFile, outPath, opts,
         man = struct();
         man.kind = "painted ROI table";
         man.created = string(datetime('now','Format','yyyy-MM-dd HH:mm:ss'));
-        man.table = string(statsFile);
-        man.templates = string(templateFile(:)).';
-        man.luts = string(segLUT(:)).';
+        man.table = fileName(statsFile);
+        man.templates = arrayfun(@fileName, string(templateFile(:))).';
+        man.luts = arrayfun(@fileName, string(segLUT(:))).';
         man.background = string(opts.background);
         man.fillValue = opts.defaultVal;
         man.regions = fileName(regFile);
@@ -173,8 +174,10 @@ function out = iif(c, a, b)
 end
 
 function n = fileName(p)
-    [~, a, b] = fileparts(string(p));
-    n = a + b;
+% a written file as the manifest records it: its absolute path (since 2026-12-14; the bare name before)
+    p = char(p);
+    if ~(startsWith(p, filesep) || ~isempty(regexp(p, '^[A-Za-z]:[\\/]', 'once'))), p = fullfile(pwd, p); end
+    n = string(char(java.io.File(p).toPath().normalize().toString()));   % links kept as given
 end
 
 function L = fsleyesLut(codes, names)

@@ -206,7 +206,10 @@ tmpDir=""; queuedDirs=(); queuedSubjs=(); queuedSubjBases=(); failFile=""
 cleanup() {
 	local d
 	if [[ -n $tmpDir && -d $tmpDir ]]; then rm -rf "$tmpDir"; fi
-	for d in "${queuedDirs[@]}"; do rmdir "$d" 2>/dev/null && echo "Removed empty run folder: $d"; done
+	for d in "${queuedDirs[@]}"; do
+		for g in maps model quality zshim tables; do rmdir "$d/$g" 2>/dev/null; done   # group folders left empty
+		rmdir "$d" 2>/dev/null && echo "Removed empty run folder: $d"
+	done
 	for d in "${queuedSubjBases[@]}"; do rmdir "$d/$fitsSubdir" 2>/dev/null; done
 	if [[ -n $failFile && -e $failFile && $omitFailLog -eq 1 ]]; then rm -f "$failFile"; fi
 }

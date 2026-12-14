@@ -40,11 +40,14 @@ end
 
 function M = loadTag(root, tag)
 M = containers.Map();
-d = dir(fullfile(root, '*', 'session_ase', 'fits', ['*_sw-' tag], 'ase_fit_results_ROI_Stats.csv'));
-[~, o] = sort({d.folder});  d = d(o);
+d = dir(fullfile(root, '*', 'session_ase', 'fits', ['*_sw-' tag]));
+d = d([d.isdir]);
+[~, o] = sort({d.name});  d = d(o);
 for i = 1:numel(d)
-    p = split(string(d(i).folder), filesep);  s = p(end-3);
-    M(char(s)) = readtable(fullfile(d(i).folder, d(i).name), 'VariableNamingRule', 'preserve');
+    r = fullfile(d(i).folder, d(i).name);  f = aseFitFile(r, 'ROI_Stats');
+    if isempty(f), continue, end
+    p = split(string(r), filesep);  s = p(end-3);
+    M(char(s)) = readtable(f, 'VariableNamingRule', 'preserve');
 end
 end
 

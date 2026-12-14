@@ -314,14 +314,14 @@ function ctx = addZshimRegions(ctx, runs, isRef, qOver)
     order = [find(isRef), find(~isRef)];
     for k = order
         r = runs{k};
-        G1 = readBrainMap(fullfile(r.dir, 'ase_fit_results_Gz_e1.nii'), ctx);
-        G2 = readBrainMap(fullfile(r.dir, 'ase_fit_results_Gz_e2.nii'), ctx);
-        E1 = readBrainMap(fullfile(r.dir, 'ase_fit_results_zshimEdge_e1.nii'), ctx);
-        E2 = readBrainMap(fullfile(r.dir, 'ase_fit_results_zshimEdge_e2.nii'), ctx);
-        FL = readBrainMap(fullfile(r.dir, 'ase_fit_results_zshimFracLow.nii'), ctx);
+        G1 = readBrainMap(aseFitFile(r, 'Gz_e1'), ctx);
+        G2 = readBrainMap(aseFitFile(r, 'Gz_e2'), ctx);
+        E1 = readBrainMap(aseFitFile(r, 'zshimEdge_e1'), ctx);
+        E2 = readBrainMap(aseFitFile(r, 'zshimEdge_e2'), ctx);
+        FL = readBrainMap(aseFitFile(r, 'zshimFracLow'), ctx);
         if any(cellfun(@isempty, {G1, G2, E1, E2, FL})), continue, end
         % a joint-Gz run's edge maps come from the joint fit: use them only if no other run has maps
-        if ~isempty(existingNifti(fullfile(r.dir, 'ase_fit_results_GzJoint.nii'))) && k ~= order(end), continue, end
+        if ~isempty(aseFitFile(r, 'GzJoint')) && k ~= order(end), continue, end
         q = struct();  if isfield(r.cfgFit, 'quality'), q = r.cfgFit.quality; end
         f = fieldnames(qOver);  for j = 1:numel(f), q.(f{j}) = qOver.(f{j}); end
         get = @(n, d) qget(q, n, d);

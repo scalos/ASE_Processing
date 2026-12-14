@@ -6,7 +6,7 @@
   "common": "pairwise",
   "aseFitArgs": ["--segNames", "anat_fs_aparc_aseg,anat_fs_wmparc,anat_fs_bstem,anat_fs_wmgmbs",
                  "--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt,%REPO%/calibration/luts/wmgmbs_lut.txt"],
-  "baseline": {"fit": {"writeOpts": ["stats"], "roiVoxelMedians": true}},
+  "baseline": {"fit": {"fitOutputs": ["tables"], "roiVoxelMedians": true}},
   "conditions": [
     {"name": "maskOn",  "fit": {}},
     {"name": "maskOff", "fit": {"quality": {"enabled": false}}}

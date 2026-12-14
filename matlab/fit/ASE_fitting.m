@@ -59,13 +59,15 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
                                     %   typical, not a maximal, venous Y (quality-mask-report.md, Q3)
 
         % Write options:
-        opts.outPref = './ase_fitting_results'
-        opts.writeOpts {mustBeMember(opts.writeOpts,{'maps','coeffs','stats'})} = {'maps','coeffs','stats'}; %outputs
-        opts.overwriteOpts {mustBeMember(opts.overwriteOpts,{'maps','coeffs','stats'})} = {'maps','coeffs','stats'}; %overwriting
-        opts.writeRawMaps = false;
+        opts.outPref = './ase_fitting_results'     % <run folder>/<prefix>: each output goes to <run folder>/<group>/
+        % output groups (folders of the run; docs/outputs.md, Fit runs): maps (OEF R2P vCBV R2), model
+        % (coefficients, RMS, imErr, alternative estimates), sorted (aseSorted, the data as fitted, written
+        % in model/), quality (mask, flags and their inputs), zshim (Gz and the z-shim diagnostics), tables
+        % (ROI_Stats, roiMembership), raw (the unclipped _raw maps and ROI columns)
+        opts.fitOutputs {mustBeMember(opts.fitOutputs,{'maps','model','sorted','quality','zshim','tables','raw'})} = {'maps','model','sorted','quality','zshim','tables'}
+        opts.overwriteOpts {mustBeMember(opts.overwriteOpts,{'maps','model','sorted','quality','zshim','tables','raw'})} = {'maps','model','sorted','quality','zshim','tables','raw'}
         opts.roiVoxelMedians (1,1) logical = true   % ROI table: also the medians of the voxel maps (_med)
         opts.compressOutputs (1,1) logical = true   % maps and coefficients as .nii.gz (before 2026-12-08: .nii)
-        opts.saveSorted (1,1) logical = true        % write <outPref>_aseSorted: the data the fit used (viewer)
         opts.sortedEncoding {mustBeMember(opts.sortedEncoding,{'int16','single'})} = 'int16'
                                                     % int16 + scale (0 = no value) or float32 (NaN = no value)
         opts.brainMaskFile = ''                     % ASE-grid brain mask (ase_brain_mask): aseSorted is
@@ -75,6 +77,7 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
         opts.verbose = false;
     end
     v = opts.verbose;
+    out = fitOutputGroups(opts.outPref, opts.fitOutputs, opts.overwriteOpts);   % out.has(g), out.pref(g), out.ow(g)
     q = qualityDefaults(opts.quality);
     opts.quality = q;          % resolved block is recorded in the manifest
     % which quality diagnostics are needed
@@ -87,14 +90,14 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     %ensure critical parameters
     assert(~isempty(hdr_file),'No header file was passed!');
     assert(~isempty(ase_files),'No ASE file(s) were passed!');
-    assert(~isempty(opts.writeOpts),'No write options selected');
+    assert(~isempty(opts.fitOutputs),'fitOutputs is empty: nothing would be written');
     
     if xor(isempty(opts.segFiles),isempty(opts.segLUTs))
         error("Both segFiles and segLUTs need to be provided for ROI analysis");
     end
 
     %warn but allow empty ROI's
-    if (isempty(opts.segFiles)) && any(contains(opts.writeOpts,'stats'))
+    if (isempty(opts.segFiles)) && out.has('tables')
         %stats were asked for but either no ROI files were passed, or no
         %seg files were passed. either way there is no ROI information.
         warning('ROI Statistics output was requested but no ROI''s were passed. No statistics will be written.');
@@ -421,7 +424,7 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
     %% the z-shim correction and its voxel x frame exclusions are in it)
     resolvedPaths = struct;
     sortedInfo = struct([]);
-    if opts.saveSorted && any(contains(opts.writeOpts,{'maps','coeffs'}))
+    if out.has('sorted')
         sMask = [];
         if ~isempty(opts.brainMaskFile)
             if isfile(opts.brainMaskFile)
@@ -432,9 +435,9 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
             end
         end
         [resolvedPaths.aseSorted, sortedInfo] = writeAseSorted(templateHdr, ase_sorted, ...
-            sprintf("%s_aseSorted", opts.outPref), 'encoding', opts.sortedEncoding, 'mask', sMask, ...
+            sprintf("%s_aseSorted", out.pref('model')), 'encoding', opts.sortedEncoding, 'mask', sMask, ...
             'maskFile', opts.brainMaskFile, 'compressed', true, ...
-            'overwrite', any(contains(opts.overwriteOpts,{'maps','coeffs'})), 'verbose', v);
+            'overwrite', out.ow('sorted'), 'verbose', v);
     end
 
     %handle optional further restrictions on fitting points:
@@ -469,9 +472,9 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
                      "R2P",opts.physBd_R2P,...
                      "vCBV",opts.physBd_vCBV,...
                      "OEF",opts.physBd_OEF);
-    wantStats = any(contains(opts.writeOpts,'stats')) && ~isempty(opts.segFiles);
-    if any(contains(opts.writeOpts,{'maps','coeffs'})) || (q.enabled && wantStats) || (opts.roiVoxelMedians && wantStats)
-        %If either maps or fit coeffs are asked for, do global fits.
+    wantStats = out.has('tables') && ~isempty(opts.segFiles);
+    if out.hasAny({'maps','model','sorted','quality','zshim','raw'}) || (q.enabled && wantStats) || (opts.roiVoxelMedians && wantStats)
+        %If any voxel output is asked for, do global fits.
         %The voxel quality mask also needs them, so they always run when it is applied to stats, and
         %so do the ROI table's voxel medians (roiVoxelMedians), even when no map is written.
         fitRes = fitASERegimes(ase_long, ase_short, taus_long, TEs_long, taus_short, TEs_short, nEchos, ...
@@ -532,10 +535,10 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
 
         maps = applyPhysBounds(rawMaps, physBds, opts.physBdClipVal);
         
-        if any(contains(opts.writeOpts,'coeffs'))
+        if out.has('model')
             %write fitting coefficients and RMS values:
-            overwriteCoeffs = any(contains(opts.overwriteOpts,'coeffs'));
-            cLong_path = sprintf("%s_CoeffsLong",opts.outPref);
+            overwriteCoeffs = out.ow('model');
+            cLong_path = sprintf("%s_CoeffsLong",out.pref('model'));
 
             resolvedPaths.CoeffsLong = writeVec(templateHdr,B_long,cLong_path,'verbose',v,...
                                                  'overwrite',overwriteCoeffs,...
@@ -543,7 +546,7 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
                                                  'vecDesc','Lin. Fit Coeffs.',...
                                                  'intent','LinFitParams', ...
                                                  'compressed',opts.compressOutputs);
-            cShort_path = sprintf("%s_CoeffsShort",opts.outPref);
+            cShort_path = sprintf("%s_CoeffsShort",out.pref('model'));
             resolvedPaths.CoeffsShort = writeVec(templateHdr,B_short,cShort_path,'verbose',v,...
                                                   'overwrite',overwriteCoeffs,...
                                                   'vecName','Short_Coeffs',...
@@ -551,40 +554,37 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
                                                   'intent','LinFitParams', ...
                                                   'compressed',opts.compressOutputs);
             % fit RMS (log space) per regime
-            resolvedPaths.RMS_L = writeMap(templateHdr, fitRes.rmsL, sprintf("%s_RMS_L",opts.outPref), ...
+            resolvedPaths.RMS_L = writeMap(templateHdr, fitRes.rmsL, sprintf("%s_RMS_L",out.pref('model')), ...
                                            'verbose',v, 'overwrite',overwriteCoeffs, 'mapName','RMS_L', 'compressed',opts.compressOutputs);
-            resolvedPaths.RMS_S = writeMap(templateHdr, fitRes.rmsS, sprintf("%s_RMS_S",opts.outPref), ...
+            resolvedPaths.RMS_S = writeMap(templateHdr, fitRes.rmsS, sprintf("%s_RMS_S",out.pref('model')), ...
                                            'verbose',v, 'overwrite',overwriteCoeffs, 'mapName','RMS_S', 'compressed',opts.compressOutputs);
         end
         %add error map to list of maps to write
         maps.imErr = imErr;
-        if any(contains(opts.writeOpts,'maps'))
-            %write maps:
-            overwriteMaps = any(contains(opts.overwriteOpts,'maps'));
-            outNames = fieldnames(maps);
-            for i = 1:numel(outNames)
-                nm = outNames{i};
-                map = maps.(nm);
-                if isempty(map), continue; end
-                pth_Bd = writeMap(templateHdr, map, sprintf("%s_%s", opts.outPref, nm), ...
-                         'verbose',v, 'overwrite',overwriteMaps, 'mapName',nm, 'compressed',opts.compressOutputs);
-                resolvedPaths.(nm) = pth_Bd;
-                if opts.writeRawMaps && isfield(rawMaps,nm) && ~isempty(rawMaps.(nm))
-                    pth_Raw = writeMap(templateHdr, rawMaps.(nm), sprintf("%s_%s_raw", opts.outPref, nm), ...
-                         'verbose',v, 'overwrite',overwriteMaps, 'mapName',nm, 'compressed',opts.compressOutputs);
-                    resolvedPaths.(sprintf("%s_raw",nm)) = pth_Raw;
-                end
+        %write maps (OEF R2P vCBV R2: maps/; imErr: model/), and their unclipped _raw versions (raw)
+        outNames = fieldnames(maps);
+        for i = 1:numel(outNames)
+            nm = outNames{i};
+            map = maps.(nm);
+            if isempty(map), continue; end
+            g = 'maps';  if strcmp(nm, 'imErr'), g = 'model'; end
+            if out.has(g)
+                resolvedPaths.(nm) = writeMap(templateHdr, map, sprintf("%s_%s", out.pref(g), nm), ...
+                         'verbose',v, 'overwrite',out.ow(g), 'mapName',nm, 'compressed',opts.compressOutputs);
+            end
+            if out.has('raw') && isfield(rawMaps,nm) && ~isempty(rawMaps.(nm))
+                resolvedPaths.(sprintf("%s_raw",nm)) = writeMap(templateHdr, rawMaps.(nm), sprintf("%s_%s_raw", out.pref(g), nm), ...
+                         'verbose',v, 'overwrite',out.ow('raw'), 'mapName',nm, 'compressed',opts.compressOutputs);
             end
         end
     end
     
     %% write quality diagnostic maps
-    if any(contains(opts.writeOpts,'maps')) && ~isempty(fieldnames(qual))
-        overwriteMaps = any(contains(opts.overwriteOpts,'maps'));
-        resolvedPaths = writeQualityMaps(qual, templateHdr, opts.outPref, nEchos, overwriteMaps, v, resolvedPaths, opts.compressOutputs);
+    if ~isempty(fieldnames(qual))
+        resolvedPaths = writeQualityMaps(qual, templateHdr, out, nEchos, v, resolvedPaths, opts.compressOutputs);
     end
 
-    if any(contains(opts.writeOpts,'stats')) && ~isempty(opts.segFiles)
+    if wantStats
         if v; fprintf('Organizing regions...\n'); end
         orig_state = warning;
         if ~opts.warnSegIssues, warning('off','all'); end
@@ -636,10 +636,11 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
             end
         end
 
-        % membership as fitted (fraction and final weights), for the viewer's ROI mode
-        if opts.saveSorted
+        % membership as fitted (fraction and final weights), for the viewer's ROI mode: in tables/, with
+        % aseSorted (group sorted), which it needs (about 1 MB; sweeps leave both out)
+        if out.has('sorted')
             resolvedPaths.roiMembership = writeRoiMembership(Mocc, M, ...
-                sprintf("%s_roiMembership.csv", opts.outPref), 'verbose', v);
+                sprintf("%s_roiMembership.csv", out.pref('tables')), 'verbose', v);
         end
         roiNames = cellstr(LUT.name);
 
@@ -671,7 +672,7 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
                         'VariableNames',{'OEF','R2P','vCBV','R2','B_L','RMS_L','nFrames_L', ...
                                          'B_S','RMS_S','nFrames_S','nVox'}, ...
                         'RowNames',LUT.name);
-        if opts.writeRawMaps
+        if out.has('raw')
             for f = {'OEF','R2P','vCBV','R2'}
                 roiData.([f{1} '_raw']) = roiRaw.(f{1})(:);
             end
@@ -682,8 +683,7 @@ function ASE_fitting(B0,hdr_file,ase_files,opts)
             roiData = voxelMedianColumns(roiData, Mmember, (1:numel(rawMaps.OEF))', rawMaps);   % every member voxel
         end
     
-        overwriteStats = any(contains(opts.overwriteOpts,'stats'));
-        ROI_Tbl_Name = findGoodPath(sprintf("%s_ROI_Stats.csv",opts.outPref),overwriteStats);
+        ROI_Tbl_Name = findGoodPath(sprintf("%s_ROI_Stats.csv",out.pref('tables')),out.ow('tables'));
         writetable(roiData, ROI_Tbl_Name, 'WriteRowNames', true, 'Delimiter', ',');
         resolvedPaths.ROI_Stats = ROI_Tbl_Name;
         if v; fprintf('Wrote ROI stats to %s\n',ROI_Tbl_Name); end
@@ -762,9 +762,14 @@ function roiData = voxelMedianColumns(roiData, Mk, idx, rawMaps)
     end
 end
 
-function resolvedPaths = writeQualityMaps(qual, templateHdr, outPref, nEchos, overwrite, v, resolvedPaths, compressed)
-% Write per-echo quality diagnostics (4th dim = echo) as <outPref>_<name>_e<k>,
-% and single maps as <outPref>_<name>. Every file gets a manifest entry.
+function resolvedPaths = writeQualityMaps(qual, templateHdr, out, nEchos, v, resolvedPaths, compressed)
+% Write per-echo quality diagnostics (4th dim = echo) as <group>/<prefix>_<name>_e<k>, and single maps
+% as <group>/<prefix>_<name>, for the groups out asks for. Every file gets a manifest entry.
+    groupOf = struct('sigma','quality', 'SNR','quality', 'qualityMask','quality', 'qualityFlags','quality', ...
+        'csfFrac','quality', 'imErrS0','quality', 'vCBV_z','quality', 'kZ','quality', ...
+        'Gz','zshim', 'GzJoint','zshim', 'zshimAmp','zshim', 'zshimAtten','zshim', 'zshimEdge','zshim', ...
+        'zshimFracLow','zshim', 'vCBV_quad','model', 'vCBV_SE','model', 'vCBVquad_SE','model', ...
+        'R2P_e1','model', 'R2P_e2','model', 'R2P_Fstat','model');
     if isfield(qual,'keep')
         qual.qualityMask  = double(qual.keep);     % 1 = kept
         qual.qualityFlags = double(qual.flags);    % uint16 bitmask, exact in single precision
@@ -772,19 +777,21 @@ function resolvedPaths = writeQualityMaps(qual, templateHdr, outPref, nEchos, ov
     perEcho = {'sigma','SNR','Gz','zshimAmp','zshimAtten','zshimEdge'};
     for i = 1:numel(perEcho)
         nm = perEcho{i};
-        if ~isfield(qual,nm) || isempty(qual.(nm)), continue; end
+        g = groupOf.(nm);
+        if ~isfield(qual,nm) || isempty(qual.(nm)) || ~out.has(g), continue; end
         for e = 1:nEchos
             key = sprintf('%s_e%d', nm, e);
-            resolvedPaths.(key) = writeMap(templateHdr, qual.(nm)(:,:,:,e), sprintf("%s_%s", outPref, key), ...
-                'verbose',v, 'overwrite',overwrite, 'mapName',key, 'compressed',compressed);
+            resolvedPaths.(key) = writeMap(templateHdr, qual.(nm)(:,:,:,e), sprintf("%s_%s", out.pref(g), key), ...
+                'verbose',v, 'overwrite',out.ow(g), 'mapName',key, 'compressed',compressed);
         end
     end
     single = {'qualityMask','qualityFlags','csfFrac','imErrS0','GzJoint','zshimFracLow','vCBV_quad','vCBV_SE','vCBVquad_SE','vCBV_z','kZ','R2P_e1','R2P_e2','R2P_Fstat'};
     for i = 1:numel(single)
         nm = single{i};
-        if ~isfield(qual,nm) || isempty(qual.(nm)), continue; end
-        resolvedPaths.(nm) = writeMap(templateHdr, qual.(nm), sprintf("%s_%s", outPref, nm), ...
-            'verbose',v, 'overwrite',overwrite, 'mapName',nm, 'compressed',compressed);
+        g = groupOf.(nm);
+        if ~isfield(qual,nm) || isempty(qual.(nm)) || ~out.has(g), continue; end
+        resolvedPaths.(nm) = writeMap(templateHdr, qual.(nm), sprintf("%s_%s", out.pref(g), nm), ...
+            'verbose',v, 'overwrite',out.ow(g), 'mapName',nm, 'compressed',compressed);
     end
 end
 

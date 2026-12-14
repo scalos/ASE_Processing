@@ -119,7 +119,7 @@ def quality_html(Q, ijk, bit=None):
             _esc(tuple(int(x) for x in ijk)), head, cells))
         if not any(k.endswith("_raw") for k in Q.run.paths):
             out.append("<p><font size=-1><i>Values from the clipped maps (this fit wrote no _raw maps, "
-                       "writeRawMaps); b0 and b5 tested the raw ones.</i></font></p>")
+                       "fitOutputs group 'raw'); b0 and b5 tested the raw ones.</i></font></p>")
     n, per, anyn = Q.counts()
     if n:
         names = dict(Q.bits)

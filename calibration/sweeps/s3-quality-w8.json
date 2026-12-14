@@ -12,7 +12,7 @@
   ],
   "baseline": {
     "fit": {
-      "writeRawMaps": true,
+      "fitOutputs": ["maps", "model", "quality", "zshim", "tables", "raw"],
       "normErr": false,
       "quality": {
         "enabled": true,
