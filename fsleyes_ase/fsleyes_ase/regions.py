@@ -19,8 +19,8 @@ GROUP_TABLE = "group_ROI_Stats.csv"
 PAINT_MANIFEST = "painted_manifest.json"
 GROUP_LONG = "group_ROI_long.csv"        # one row per subject, region and summary (aseGroupStats.sh)
 GROUP_MANIFEST = "group_manifest.json"
-# group runs since 2026-12-14 keep their tables in tables/ and the painting in painted/; older ones are flat
-GROUP_SUBDIR = {GROUP_TABLE: "tables", GROUP_LONG: "tables", "group_subjects.csv": "tables", PAINT_MANIFEST: "painted"}
+# a group run keeps its tables in tables/ and the painting in painted/, as its group_manifest.json records
+# (runs since 2026-12-14; older flat runs are not read: run the group statistics again)
 
 # ------------------------------------------------------------------ names
 _PARTS = sorted("""caudal rostral anterior posterior isthmus cingulate superior inferior middle frontal temporal
@@ -113,26 +113,53 @@ def nearest_to_centre(ijk, weights=None):
 
 
 # ------------------------------------------------------------------ files
+GROUP_KEYS = {GROUP_TABLE: ("tables", "stats"), GROUP_LONG: ("tables", "long"),
+              "group_subjects.csv": ("tables", "subjects"), PAINT_MANIFEST: ("painted",)}
+
+
+def group_manifest(d):
+    try:
+        with open(os.path.join(d, GROUP_MANIFEST)) as fh:
+            m = json.load(fh)
+        return m if isinstance(m, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def in_run(path, d):
+    """A path a run's record holds, as a path here: itself, the same place inside the run folder d (the
+    record's path after the run's own folder name: a run copied or mirrored), or under the asesync mirror."""
+    if not path:
+        return None
+    if os.path.lexists(path):
+        return path
+    parts = [p for p in path.replace("\\", "/").split("/") if p]
+    name = os.path.basename(os.path.normpath(d))
+    if name in parts:
+        c = os.path.join(d, *parts[len(parts) - parts[::-1].index(name):])
+        if os.path.lexists(c):
+            return c
+    return resolve_recorded(path, d)
+
+
 def group_file(d, name):
-    """A file of the group run d by name: in its tables/ or painted/ folder, or at the top of an older (flat)
-    run. A placeholder counts as there. The new place when the run has neither."""
-    new = os.path.join(d, GROUP_SUBDIR.get(name, ""), name)
-    if os.path.lexists(new):
-        return new
-    flat = os.path.join(d, name)
-    return flat if os.path.lexists(flat) else new
+    """A file of the group run d where its group_manifest.json records it, or None (no manifest, or a run
+    not painted); a placeholder counts as there."""
+    v = group_manifest(d)
+    for k in GROUP_KEYS.get(name, ()):
+        v = v.get(k) if isinstance(v, dict) else None
+    return in_run(v, d) if isinstance(v, str) else None
 
 
 def find_group_dir(path):
-    """The group statistics run a path belongs to (the folder holding group_ROI_Stats.csv, itself or in its
-    tables/), or None; a file in its tables/ or painted/ folder belongs to it too."""
+    """The group statistics run a path belongs to (a folder whose group_manifest.json names its table), or
+    None; a file in its tables/ or painted/ folder belongs to it too."""
     if not path:
         return None
     d = os.path.abspath(path if os.path.isdir(path) else os.path.dirname(path))
-    if os.path.isdir(path) and os.path.basename(d) in ("tables", "painted"):
-        d = os.path.dirname(d)                       # the run's own tables/ or painted/ folder
-    for c in (d, os.path.dirname(d)) if os.path.basename(d) in ("tables", "painted") else (d,):
-        if os.path.isfile(group_file(c, GROUP_TABLE)):
+    for c in (os.path.dirname(d), d) if os.path.basename(d) in ("tables", "painted") else (d,):   # the run first
+        f = group_file(c, GROUP_TABLE)
+        if f and os.path.isfile(f):
             return c
     return None
 
@@ -227,15 +254,17 @@ class GroupRun(object):
         self.dir = os.path.abspath(folder)
         self.name = os.path.basename(self.dir)
         self.table_file = group_file(self.dir, GROUP_TABLE)
+        if not self.table_file:
+            raise ValueError("%s: no group statistics run (no %s naming its %s; runs before 2026-12-14 are "
+                             "not read: run aseGroupStats.sh again)" % (self.dir, GROUP_MANIFEST, GROUP_TABLE))
         if placeholders.is_placeholder(self.table_file):
             raise ValueError("%s is not downloaded yet (asepull it, or open with --download)" % self.table_file)
         self.names, raw = _read_table(self.table_file)
         self.cols = {k: np.array([_num(x) for x in v]) for k, v in raw.items()}
         self.nice = [pretty(n) for n in self.names]
-        mf = group_file(self.dir, PAINT_MANIFEST)
-        self.manifest_dir = os.path.dirname(mf)       # older manifests name their files relative to it
+        mf = group_file(self.dir, PAINT_MANIFEST)       # None: not painted
         self.manifest = {}
-        if os.path.isfile(mf) and not placeholders.is_placeholder(mf):
+        if mf and os.path.isfile(mf) and not placeholders.is_placeholder(mf):
             with open(mf) as fh:
                 self.manifest = json.load(fh)
         self._regions = None
@@ -310,9 +339,9 @@ class GroupRun(object):
     def _read_long(self):
         import csv
         f = group_file(self.dir, GROUP_LONG)
-        if placeholders.is_placeholder(f):
+        if f and placeholders.is_placeholder(f):
             placeholders.pull([f])                   # about 1 MB: each subject's value per region
-        if not os.path.isfile(f):
+        if not f or not os.path.isfile(f):
             return {}
         by = {}
         with open(f, newline="") as fh:
@@ -361,22 +390,18 @@ class GroupRun(object):
 
     # files
     def _here(self, f):
-        """A path the painting manifest recorded, as a path here: absolute ones (since 2026-12-14) as they are,
-        else under the asesync mirror holding the run (resolve_recorded); older relative names from the
-        manifest's folder."""
-        if not f:
-            return None
-        if not os.path.isabs(f):
-            return os.path.join(self.manifest_dir, f)
-        return resolve_recorded(f, self.dir) or os.path.join(self.manifest_dir, os.path.basename(f))
+        """A path the painting manifest recorded (absolute), as a path here (in_run: the run folder, the
+        mirror), or None."""
+        return in_run(f, self.dir) if f and os.path.isabs(f) else None
 
     def file(self, key):
         """A painted file named in the manifest (regions, regionLut, report), or None."""
         return self._here(self.manifest.get(key))
 
     def map_file(self, column):
-        f = self._here((self.manifest.get("maps") or {}).get(column) or "painted_%s.nii.gz" % column)
-        return f if os.path.isfile(f) or os.path.islink(f) else None
+        """The painted map of a column, as the painting manifest records it, or None."""
+        f = self._here((self.manifest.get("maps") or {}).get(column))
+        return f if f and (os.path.isfile(f) or os.path.islink(f)) else None
 
     def background(self):
         return resolve_recorded(self.manifest.get("background"), self.dir)

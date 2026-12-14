@@ -585,7 +585,7 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
                 return
             path = dlg.GetPath()
         if not regions.find_group_dir(path):
-            wx.MessageBox("No group statistics run (group_ROI_Stats.csv) in %s." % path, "ASE regions")
+            wx.MessageBox("No group statistics run (group_manifest.json; runs since 2026-12-14) in %s." % path, "ASE regions")
             return
         self.setCompare(path)
 

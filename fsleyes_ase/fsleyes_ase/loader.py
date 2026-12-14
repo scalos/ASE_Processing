@@ -363,6 +363,7 @@ def open_group(frame, overlayList, displayCtx, group_dir, preset_name, download=
     show_plugins()
     p = presets.get(preset_name)
     small = [regions.group_file(group_dir, f) for f in (regions.GROUP_TABLE, regions.PAINT_MANIFEST)]
+    small = [f for f in small if f]
     if download and any(placeholders.is_placeholder(f) for f in small):
         placeholders.pull([f for f in small if placeholders.is_placeholder(f)])
     g = regions.GroupRun(group_dir)

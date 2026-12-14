@@ -199,6 +199,7 @@ def _load_group(parent, overlayList, displayCtx, frame, g, name):
     """Load preset for a group statistics run: replaces what is open with the painted maps."""
     from . import regions
     small = [regions.group_file(g, f) for f in (regions.GROUP_TABLE, regions.PAINT_MANIFEST)]
+    small = [f for f in small if f]
     if any(placeholders.is_placeholder(f) for f in small):        # a few kB: needed to know the files
         placeholders.pull([f for f in small if placeholders.is_placeholder(f)])
     try:

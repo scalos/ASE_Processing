@@ -423,7 +423,26 @@ class TestSessionPresets(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="fsleyes_ase_")
         self.s, self.run, self.pref, _, _ = make_session(self.tmp)
         os.makedirs(os.path.join(self.s, "fits", "20260101_000000_old"))     # older run without a manifest
-        nib.save(nib.Nifti1Image(np.zeros(SHAPE, np.float32), np.eye(4)), os.path.join(self.s, "ase_base.nii.gz"))
+        # the session's records: settings names (relative to the session) and a motion QC manifest
+        for d in ("preproc", "anat_ase", "motion_qc"):
+            os.makedirs(os.path.join(self.s, d))
+        self.base = os.path.join(self.s, "preproc", "ase_base.nii.gz")
+        img = nib.Nifti1Image(np.zeros(SHAPE, np.float32), np.eye(4))
+        for f in (self.base, os.path.join(self.s, "preproc", "ase_e1_proc.nii.gz"),
+                  os.path.join(self.s, "preproc", "ase_e2_proc.nii.gz"),
+                  os.path.join(self.s, "anat_ase", "anat_fs_aparc_aseg_ase.nii.gz"),
+                  os.path.join(self.s, "anat_ase", "anat_fs_wmparc_ase.nii.gz"),
+                  os.path.join(self.s, "motion_qc", "anchors_std_mc.nii.gz"),
+                  os.path.join(self.s, "motion_qc", "repdiff_rms_mc.nii.gz")):
+            nib.save(img, f)
+        names = {"baseName": ["preproc/ase_base.nii.gz"], "aseProcName": ["preproc/ase_e%ECHO%_proc.nii.gz"],
+                 "segNames_grid": ["anat_ase/anat_fs_aparc_aseg_ase.nii.gz", "anat_ase/anat_fs_wmparc_ase.nii.gz"],
+                 "brainMaskName": ["preproc/ase_brain_mask.nii.gz"]}            # not made: missing
+        with open(os.path.join(self.s, "manifest.json"), "w") as f:
+            json.dump({"kind": "session", "layout": {"folders": ["preproc", "anat_ase", "motion_qc"], "names": names}}, f)
+        with open(os.path.join(self.s, "motion_qc", "manifest.json"), "w") as f:     # cluster paths
+            json.dump({"kind": "motion_qc", "files": [{"file": "/cluster/x/session_ase/motion_qc/" + n} for n in
+                                                      ("anchors_std_mc.nii.gz", "repdiff_rms_mc.nii.gz")]}, f)
         os.environ["ASE_FSLEYES_PRESETS"] = os.path.join(self.tmp, "userpresets")
         presets.USER_DIR = os.environ["ASE_FSLEYES_PRESETS"]
 
@@ -443,22 +462,33 @@ class TestSessionPresets(unittest.TestCase):
         entries, missing = presets.resolve(p, self.s, self.run)
         names = [os.path.basename(e.path) for e in entries]
         self.assertEqual(names[0], "ase_fit_results_aseSorted.nii.gz")
-        self.assertIn("ase_fit_results_OEF.nii", names)
-        self.assertEqual(names[-1], "ase_base.nii.gz")
+        self.assertIn("ase_fit_results_OEF.nii", names)                   # manifest path without extension
+        self.assertEqual(entries[-1].path, self.base)                    # session:baseName
         self.assertTrue(entries[-1].under)
         self.assertEqual(missing, [])
 
-    def test_subfolder_layout(self):
-        # since 2026-12-11 session files sit in subfolders: patterns without a folder match one level down,
-        # never inside fit runs or provenance records; the top level still wins (older sessions)
-        os.makedirs(os.path.join(self.s, "preproc"))
-        os.rename(os.path.join(self.s, "ase_base.nii.gz"), os.path.join(self.s, "preproc", "ase_base.nii.gz"))
-        self.assertEqual(presets.expand("ase_base.nii.gz", self.s), [os.path.join("preproc", "ase_base.nii.gz")])
-        self.assertEqual(presets.expand("*_OEF.nii", self.s), [])                     # not fits/<run>/
-        entries, missing = presets.resolve(presets.get("Fit review"), self.s, self.run)
-        self.assertEqual(entries[-1].path, os.path.join(self.s, "preproc", "ase_base.nii.gz"))
+    def test_session_and_motion_keys(self):
+        r = lambda it: [os.path.relpath(f, self.s) for f in presets.expand(it, self.s)]
+        self.assertEqual(r({"key": "session:aseProcName", "echo": 2}), ["preproc/ase_e2_proc.nii.gz"])
+        self.assertEqual(r({"key": "session:aseProcName"}), [])                     # per echo: needs the echo
+        self.assertEqual(r({"key": "session:segNames_grid", "select": "aparc_aseg"}),
+                         ["anat_ase/anat_fs_aparc_aseg_ase.nii.gz"])
+        self.assertEqual(len(r({"key": "session:segNames_grid"})), 2)
+        self.assertEqual(r({"key": "motion_qc:anchors_*"}), ["motion_qc/anchors_std_mc.nii.gz"])
+        _, missing = presets.resolve(presets.get("Preprocessing QC"), self.s)
+        self.assertEqual(missing, [])                                          # the rest are optional
+
+    def test_records_only(self):
+        # nothing is searched for: a file the records do not name is not found, a pattern matches only where
+        # it says, and a session without a manifest has no session files
         open(os.path.join(self.s, "ase_base.nii.gz"), "w").close()
-        self.assertEqual(presets.expand("ase_base.nii.gz", self.s), ["ase_base.nii.gz"])
+        self.assertEqual(presets.expand({"pattern": "ase_base.nii.gz"}, self.s), [os.path.join(self.s, "ase_base.nii.gz")])
+        self.assertEqual(presets.expand({"pattern": "ase_e1_proc.nii.gz"}, self.s), [])         # not one level down
+        self.assertEqual(presets.expand({"key": "session:nope"}, self.s), [])
+        self.assertEqual(presets.expand({"key": "fit:nope"}, self.s, self.run), [])
+        os.remove(os.path.join(self.s, "manifest.json"))
+        _, missing = presets.resolve(presets.get("Motion QC"), self.s)
+        self.assertEqual(missing, ["session:aseProcName"])
 
     def test_all_builtins_parse(self):
         ps = presets.list_presets()
@@ -467,7 +497,8 @@ class TestSessionPresets(unittest.TestCase):
         self.assertEqual(list(ps)[0], "Layout")                          # first in the Load preset list
         self.assertEqual([n for n in ("Layout", "Fit review", "Quality", "Preprocessing QC", "Motion QC", "Z-shim")
                           if presets.needs_run(ps[n])], ["Fit review", "Quality", "Z-shim"])
-        self.assertTrue(presets.needs_run({"files": ["fits/latest:x/*_OEF.nii"]}))   # old saved presets ask too
+        self.assertTrue(presets.needs_run({"files": [{"key": "fit:OEF"}]}))
+        self.assertFalse(presets.needs_run({"files": [{"pattern": "fits/x/a.nii"}, {"key": "session:baseName"}]}))
 
     def test_runs(self):
         name = os.path.basename(self.run)
@@ -486,19 +517,35 @@ class TestSessionPresets(unittest.TestCase):
         self.assertIsNone(loader.fit_display_name(os.path.join(self.s, "ase_base.nii.gz")))
 
     def test_save_and_load_user_preset(self):
-        p = presets.from_loaded("My view", self.s, [self.pref + "_OEF.nii", os.path.join(self.s, "ase_base.nii.gz")],
-                                ["ASE plot"], {self.pref + "_OEF.nii": {"cmap": "hot"}})
-        self.assertEqual(p["files"][0], {"pattern": "fits/{run}/ase_fit_results_OEF.nii", "display": {"cmap": "hot"}})
+        e1 = os.path.join(self.s, "preproc", "ase_e1_proc.nii.gz")
+        other = os.path.join(self.s, "preproc", "mine.nii.gz")                     # no record names it
+        open(other, "w").close()
+        files = [self.pref + "_OEF.nii", self.base, e1, os.path.join(self.s, "anat_ase", "anat_fs_wmparc_ase.nii.gz"),
+                 os.path.join(self.s, "motion_qc", "repdiff_rms_mc.nii.gz"), other]
+        p = presets.from_loaded("My view", self.s, files, ["ASE plot"], {self.pref + "_OEF.nii": {"cmap": "hot"}})
+        self.assertEqual(p["files"], [{"key": "fit:OEF", "display": {"cmap": "hot"}}, {"key": "session:baseName"},
+                                      {"key": "session:aseProcName", "echo": 1},
+                                      {"key": "session:segNames_grid", "select": "anat_fs_wmparc_ase"},
+                                      {"key": "motion_qc:repdiff_rms_mc.nii.gz"},
+                                      {"pattern": os.path.join("preproc", "mine.nii.gz")}])
         f = presets.save(p)
         self.assertTrue(f.endswith("my_view.json"))
         self.assertTrue(presets.needs_run(presets.get("My view")))
-        entries, _ = presets.resolve(presets.get("My view"), self.s, self.run)
-        self.assertEqual(len(entries), 2)
+        entries, missing = presets.resolve(presets.get("My view"), self.s, self.run)
+        self.assertEqual([e.path for e in entries], files)
+        self.assertEqual(missing, [])
+
+    def test_fit_key_in_group_folder(self):
+        # a run's file in a group folder (maps/, since 2026-12-14) is saved by its key, not tied to the run
+        os.makedirs(os.path.join(self.run, "maps"))
+        os.rename(self.pref + "_OEF.nii", os.path.join(self.run, "maps", "ase_fit_results_OEF.nii"))
+        p = presets.from_loaded("x", self.s, [os.path.join(self.run, "maps", "ase_fit_results_OEF.nii")], [])
+        self.assertEqual(p["files"], [{"key": "fit:OEF"}])
 
     def test_missing_pattern(self):
-        _, missing = presets.resolve({"files": [{"pattern": "nothing*.nii"}, {"pattern": "no2", "optional": True}]},
-                                     self.s)
-        self.assertEqual(missing, ["nothing*.nii"])
+        _, missing = presets.resolve({"files": [{"pattern": "nothing*.nii"}, {"pattern": "no2", "optional": True},
+                                                {"key": "session:brainMaskName"}]}, self.s)
+        self.assertEqual(missing, ["nothing*.nii", "session:brainMaskName"])
 
 
 class TestSidecarAndPlaceholders(unittest.TestCase):

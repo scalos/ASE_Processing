@@ -227,7 +227,7 @@ A sweep with `"analysis": "sensitivity"` (aseSweepPlan.m) writes `axes.tsv` (eac
 
 ## Group statistics (`<outPath>/<timestamp>[_<fitTag>]/`, `aseGroupStats.sh`)
 
-Since 2026-12-14 the tables are in `tables/` and the painting in `painted/`; `group_report.txt` and `group_manifest.json` stay at the top. Older runs are flat; the viewer, `paintStats.sh` and the scripts read both.
+Since 2026-12-14 the tables are in `tables/` and the painting in `painted/`; `group_report.txt` and `group_manifest.json` stay at the top. Older runs are flat; the viewer does not read them (run the group statistics again); `Scripts/groupAgeFigure.m` reads both.
 
 | file | content |
 |---|---|

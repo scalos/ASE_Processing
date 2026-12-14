@@ -2,11 +2,11 @@
   "name": "Z-shim",
   "description": "Through-slice gradient maps, the fraction of long frames below Fmin, SNR, and the chosen fit run's R2'",
   "files": [
-    {"pattern": "fits/{run}/*_R2P.nii*"},
-    {"pattern": "fits/{run}/*_Gz*.nii*", "optional": true},
-    {"pattern": "fits/{run}/*_zshimFracLow.nii*", "optional": true},
-    {"pattern": "fits/{run}/*_SNR_e*.nii*", "optional": true},
-    {"pattern": "fits/{run}/*_aseSorted.nii*", "optional": true}
+    {"key": "fit:R2P"},
+    {"key": "fit:Gz*", "optional": true},
+    {"key": "fit:zshimFracLow", "optional": true},
+    {"key": "fit:SNR_e*", "optional": true},
+    {"key": "fit:aseSorted", "optional": true}
   ],
   "panels": ["ASE plot", "ASE file info"]
 }

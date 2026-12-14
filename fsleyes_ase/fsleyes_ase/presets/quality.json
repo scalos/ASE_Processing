@@ -2,18 +2,18 @@
   "name": "Quality",
   "description": "The chosen fit run's quality bits: one mask per criterion (shown: any bit), the maps each criterion tests (hidden), OEF; the info panel explains the bits at the cursor",
   "files": [
-    {"pattern": "fits/{run}/*_OEF.nii*"},
-    {"pattern": "fits/{run}/*_qualityMask.nii*", "optional": true, "display": {"visible": false}},
-    {"pattern": "fits/{run}/*_kZ.nii*", "optional": true, "display": {"visible": false}},
-    {"pattern": "fits/{run}/*_vCBV_z.nii*", "optional": true, "display": {"visible": false}},
-    {"pattern": "fits/{run}/*_SNR_e*.nii*", "optional": true, "display": {"visible": false}},
-    {"pattern": "fits/{run}/*_csfFrac.nii*", "optional": true, "display": {"visible": false}},
-    {"pattern": "fits/{run}/*_vCBV.nii*", "optional": true, "display": {"visible": false}},
-    {"pattern": "fits/{run}/*_zshimEdge_e*.nii*", "optional": true, "display": {"visible": false}},
-    {"pattern": "fits/{run}/*_Gz_e*.nii*", "optional": true, "display": {"visible": false}},
-    {"pattern": "fits/{run}/*_zshimFracLow.nii*", "optional": true, "display": {"visible": false}},
-    {"pattern": "fits/{run}/*_qualityFlags.nii*", "bits": true, "display": {"visible": false}},
-    {"pattern": "ase_base.nii.gz", "under": true, "optional": true}
+    {"key": "fit:OEF"},
+    {"key": "fit:qualityMask", "optional": true, "display": {"visible": false}},
+    {"key": "fit:kZ", "optional": true, "display": {"visible": false}},
+    {"key": "fit:vCBV_z", "optional": true, "display": {"visible": false}},
+    {"key": "fit:SNR_e*", "optional": true, "display": {"visible": false}},
+    {"key": "fit:csfFrac", "optional": true, "display": {"visible": false}},
+    {"key": "fit:vCBV", "optional": true, "display": {"visible": false}},
+    {"key": "fit:zshimEdge_e*", "optional": true, "display": {"visible": false}},
+    {"key": "fit:Gz_e*", "optional": true, "display": {"visible": false}},
+    {"key": "fit:zshimFracLow", "optional": true, "display": {"visible": false}},
+    {"key": "fit:qualityFlags", "bits": true, "display": {"visible": false}},
+    {"key": "session:baseName", "under": true, "optional": true}
   ],
   "panels": ["ASE file info", "ASE plot", "ASE session files"]
 }
