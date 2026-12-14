@@ -7,6 +7,7 @@ code path. Needs rsync 3.x and GNU find (gfind): brew install rsync findutils.
 Run: python3 tests/test_asesync.py   (or python3 -m unittest tests/test_asesync.py)
 """
 import fcntl
+import io
 import json
 import os
 import shutil
@@ -700,6 +701,44 @@ class TestConfig(unittest.TestCase):
         self.assertNotIn("# rsync_extra", txt)                 # replaced in place, not duplicated
         self.assertEqual(sorted(self.keys()), sorted(A.DEFAULTS))
         self.assertEqual(A.update_config(self.cfg, "/m"), [])  # a second run changes nothing
+
+
+class TestPipelineCheck(unittest.TestCase):
+    """A mirror inside an ASE pipeline repository: the settings asesync repeats are compared with the
+    pipeline's (warn only); a mirror elsewhere is not checked."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        for d in ("lib", "config", "mirror"):
+            os.makedirs(os.path.join(self.tmp, d))
+        open(os.path.join(self.tmp, "config", "schema.json"), "w").write("{}")
+        with open(os.path.join(self.tmp, "lib", "aseConfig.py"), "w") as f:      # a stand-in: resolve prints JSON
+            f.write("import json\nprint(json.dumps({'paths': {'allSubjDir': '/r/ase/'}, "
+                    "'session': {'aseSubjDir': 'session_ase', 'fitsSubdir': 'fits'}}))\n")
+        A._pipeline_checked = False
+        self.addCleanup(setattr, A, "_pipeline_checked", False)
+
+    def cfg(self, **kw):
+        c = dict(local_root=os.path.realpath(os.path.join(self.tmp, "mirror")), remote_root="/r",
+                 subjects_dir="ase", ase_subdir="session_ase", fits_subdir="fits")
+        c.update(kw)
+        return c
+
+    def test_match_and_mismatch(self):
+        with unittest.mock.patch.dict(os.environ, {"ASESYNC_NO_PIPELINE_CHECK": ""}):
+            self.assertEqual(A.pipeline_check(self.cfg()), [])
+            A._pipeline_checked = False
+            with unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                w = A.pipeline_check(self.cfg(subjects_dir="x", fits_subdir="fitz"))
+            self.assertEqual(len(w), 2)
+            self.assertIn("paths.allSubjDir is /r/ase", err.getvalue())
+            self.assertEqual(A.pipeline_check(self.cfg(fits_subdir="fitz")), [])      # once per command
+
+    def test_no_repo_or_off(self):
+        self.assertIsNone(A.pipeline_repo(os.path.join(tempfile.gettempdir(), "nowhere", "mirror")))
+        with unittest.mock.patch.dict(os.environ, {"ASESYNC_NO_PIPELINE_CHECK": "1"}):
+            self.assertEqual(A.pipeline_check(self.cfg(fits_subdir="fitz")), [])
 
 
 class TestSpeedtestUnits(unittest.TestCase):

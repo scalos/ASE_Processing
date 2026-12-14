@@ -142,6 +142,8 @@ asefree --dry-run 'bch*/session_ase/fits/*_sw-*'
 | `local_subjects` | `bch046_250816` | aselocal test subjects (space-separated) |
 | `local_skip` | `session_ase/fits` | subject subfolders aselocal does not copy |
 
+**Check against the pipeline's settings (2026-12-14).** Three settings repeat the pipeline's: the subjects folder `remote_root/subjects_dir` (the pipeline's `paths.allSubjDir`), `ase_subdir` (`session.aseSubjDir`) and `fits_subdir` (`session.fitsSubdir`). When the mirror (`local_root`) is inside an ASE pipeline checkout (a folder above it holds `lib/aseConfig.py` and `config/schema.json`), each command compares them with that checkout's settings (its schema and study file, or `$ASE_CONFIG`) and, if any differs, prints once which, with both values. It only warns: asesync never reads the pipeline's settings, so it keeps working on its own (and will as a standalone tool). `ASESYNC_NO_PIPELINE_CHECK=1` turns the check off; a mirror outside a checkout is not checked.
+
 ### Throttled networks: `asesync speedtest`
 
 Some networks throttle a fast transfer into Martinos: on the MGB Wi-Fi (2026-12-09), a download at several MB/s ran for about 40 MB, then all traffic between the laptop and every Martinos host (guasha, mlsc) fell to about 80 kB/s, uploads included, while the internet stayed fast. The throttle released after about 2 minutes of quiet. A transfer capped at 1 MiB/s (`rsync_extra=--bwlimit=1m`) ran steadily, about 12 times faster than uncapped.

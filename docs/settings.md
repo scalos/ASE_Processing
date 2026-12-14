@@ -34,6 +34,7 @@ The tables below describe the keys by topic; the key names are unchanged, and th
 | key | default | meaning |
 |---|---|---|
 | `allSubjDir` | required (study file: `/autofs/…/yen/ase`) | folder holding all subject folders, `dataList` and `covTable` |
+| `logDir` | `logs` (in `allSubjDir`) | run logs (`prepASE_failures_<timestamp>.txt`, `fitASE_failures_<timestamp>.txt`): preprocessing, fitting and `aseSubmit.sh` write them here and `--retryMostRecent` looks here; empty: `allSubjDir` itself. Since 2026-12-14; older logs stay where they were. Sweeps keep theirs in the sweep's `logs/`. |
 | `dataList` | `datalist_ase` | subject list: column 1 is the subject ID, column `echo1Col` the echo-1 series |
 | `echo1Col`, `echoSpacing`, `nEchos` | 28, 2, 2 | echo-k series = echo-1 series + (k−1)·echoSpacing |
 | `aseSubjDir` | `session_ase` | per-subject working folder |

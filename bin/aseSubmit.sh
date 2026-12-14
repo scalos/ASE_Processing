@@ -23,7 +23,7 @@
 #      output in logs/<subject>.log and its result (completed / failed, with the reasons) in
 #      status/<subject>.txt;
 #   3. submits a final job that starts when every task has ended (whatever their outcome): the cohort
-#      motion figure (preprocessing), the run log <allSubjDir>/prepASE_failures_<timestamp>.txt
+#      motion figure (preprocessing), the run log <paths.logDir>/prepASE_failures_<timestamp>.txt (default <allSubjDir>/logs)
 #      (fitting: fitASE_failures_<timestamp>.txt; merged from the status files, so --retry and the
 #      scripts' --retryFromFile work as before) and summary.txt
 #      (per subject: outcome, time, memory, from sacct). SLURM mails the final job's end (mailType).
@@ -385,6 +385,10 @@ run_submit() {
 	[[ -n $allSubjDir ]] || allSubjDir=$(cfg "$cfgSrc" paths.allSubjDir)
 	[[ -d $allSubjDir ]] || die "allSubjDir not found: $allSubjDir"
 	allSubjDir=$(cd "$allSubjDir" && pwd)
+	local logDir                                     # run logs (paths.logDir: relative to this allSubjDir)
+	logDir=$(python3 "$repoDir/lib/aseConfig.py" get paths.logDir ${config:+--config "$config"} \
+		--set "paths.allSubjDir=$allSubjDir") || die "cannot read paths.logDir"
+	[[ -n $logDir ]] || logDir=$allSubjDir           # empty: allSubjDir itself
 	local account partition runRoot license dataList
 	account=$(cfg "$cfgSrc" slurm.account);       [[ -n $account ]] || die "no slurm.account in $cfgSrc"
 	partition=${partitionArg:-$(cfg "$cfgSrc" slurm.partition)}
@@ -706,7 +710,7 @@ bash \"$run/code/bin/$script\" --config \"$run/config.json\" --allSubjDir \"$all
 	fi
 	arr=${arr%%;*}
 	[[ -z $cmp ]] && cmp=$cmpDone                     # a sweep's build, made above while this command waited
-	{ [[ -n $cmp ]] && echo "compile=$cmp"; [[ -n $sets ]] && echo "sets=$sets"; printf 'array=%s\nsubmitted=%s\n' "$arr" "$(date)"; } > "$run/jobs.txt"   # before the final job can start
+	{ [[ -n $cmp ]] && echo "compile=$cmp"; [[ -n $sets ]] && echo "sets=$sets"; printf 'array=%s\nsubmitted=%s\nlogDir=%s\n' "$arr" "$(date)" "$logDir"; } > "$run/jobs.txt"   # before the final job can start
 	fin=$("$SBATCH" --parsable --dependency=afterany:"$arr" "$run/finish.sbatch") || die "sbatch (final job) failed; array $arr is submitted"
 	fin=${fin%%;*}
 	printf 'finish=%s\n' "$fin" >> "$run/jobs.txt"
@@ -794,7 +798,10 @@ run_finish() {
 	stamp=$(basename "$run"); local kind=${stamp##*_}; stamp=${stamp%_*}
 	local logName=prepASE_failures; [[ $kind == fit ]] && logName=fitASE_failures
 	arr=$(sed -n 's/^array=//p' "$run/jobs.txt" 2>/dev/null)
-	out=$allSubjDir/${logName}_${stamp}.txt
+	local logDir; logDir=$(sed -n 's/^logDir=//p' "$run/jobs.txt" 2>/dev/null)
+	[[ -n $logDir ]] || logDir=$allSubjDir           # runs submitted before 2026-12-14 kept no logDir
+	mkdir -p "$logDir" || die "cannot create the run log folder $logDir"
+	out=$logDir/${logName}_${stamp}.txt
 	sum=$run/summary.txt
 	# task index | state | elapsed | memory (memory is reported on the batch step)
 	acct=$run/.acct.txt

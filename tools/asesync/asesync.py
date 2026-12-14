@@ -285,7 +285,65 @@ def load_config() -> dict:
         raise AseError(f"{path}: local_root is not set")
     cfg["local_root"] = os.path.realpath(os.path.expanduser(cfg["local_root"]))
     cfg["remote_root"] = cfg["remote_root"].rstrip("/") or "/"
+    pipeline_check(cfg)
     return cfg
+
+
+# Settings asesync repeats from the ASE pipeline whose mirror it keeps: (asesync value, pipeline key).
+PIPELINE_KEYS = (("subjects folder (remote_root/subjects_dir)", "paths.allSubjDir"),
+                 ("ase_subdir", "session.aseSubjDir"),
+                 ("fits_subdir", "session.fitsSubdir"))
+
+
+_pipeline_checked = False               # once per command
+
+
+def pipeline_repo(local_root: str) -> str | None:
+    """The ASE pipeline repository holding the mirror: the nearest folder above local_root with
+    lib/aseConfig.py and config/schema.json; None when the mirror is not inside one."""
+    d = os.path.dirname(local_root)
+    while d and d != os.path.dirname(d):
+        if os.path.isfile(os.path.join(d, "lib", "aseConfig.py")) and \
+                os.path.isfile(os.path.join(d, "config", "schema.json")):
+            return d
+        d = os.path.dirname(d)
+    return None
+
+
+def pipeline_check(cfg: dict) -> list[str]:
+    """When the mirror sits in an ASE pipeline repository, compare the settings asesync repeats with the
+    pipeline's (its own lib/aseConfig.py: schema, study file or $ASE_CONFIG): warn, once, on stderr,
+    with the values to set. asesync never reads them; ASESYNC_NO_PIPELINE_CHECK=1 turns this off.
+    Returns the warnings."""
+    global _pipeline_checked
+    if os.environ.get("ASESYNC_NO_PIPELINE_CHECK") or _pipeline_checked:
+        return []
+    _pipeline_checked = True
+    repo = pipeline_repo(cfg["local_root"])
+    if repo is None:
+        return []
+    try:
+        r = subprocess.run([sys.executable, os.path.join(repo, "lib", "aseConfig.py"), "resolve"],
+                           capture_output=True, text=True, timeout=30)
+        pc = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pc = None
+    if pc is None:
+        return []                                  # the pipeline's own commands report its setting errors
+    sub = cfg["subjects_dir"].strip("/")
+    ours = {"paths.allSubjDir": cfg["remote_root"].rstrip("/") + ("/" + sub if sub else ""),
+            "session.aseSubjDir": cfg["ase_subdir"].strip("/"),
+            "session.fitsSubdir": cfg["fits_subdir"].strip("/")}
+    out = []
+    for label, key in PIPELINE_KEYS:
+        sec, k = key.split(".")
+        theirs = str((pc.get(sec) or {}).get(k) or "").rstrip("/")
+        if theirs and ours[key] != theirs:
+            out.append(f"  {label}: {ours[key]}  but the pipeline's {key} is {theirs}")
+    if out:
+        print(f"asesync: {config_path()} differs from the ASE pipeline settings in {repo}:\n" + "\n".join(out) +
+              "\n  (set asesync's values to match; ASESYNC_NO_PIPELINE_CHECK=1 silences this)", file=sys.stderr)
+    return out
 
 
 def config_line(k: str, v: str, note: str) -> str:

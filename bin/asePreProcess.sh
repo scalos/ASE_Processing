@@ -88,7 +88,8 @@ Regeneration (overwrites; downstream stages are forced too):
 Logging / retry:
   --omitFailLog | --retryMostRecent | --retryFromFile <file> | --help
   --failFile <file>      write the run log (completed subjects, failures) here instead of
-                         <allSubjDir>/prepASE_failures_<timestamp>.txt (aseSubmit.sh: one per subject)
+                         <paths.logDir>/prepASE_failures_<timestamp>.txt (default <allSubjDir>/logs;
+                         aseSubmit.sh: one per subject)
   --cohortOnly           process no subject: only the cohort motion figure (aseSubmit.sh's final job)
 
 On a SLURM node, AFNI uses the job's cores (OMP_NUM_THREADS = SLURM_CPUS_PER_TASK unless set), and
@@ -1473,9 +1474,10 @@ fi
 nsubj=${#subjlist[@]}
 if ((cohortOnly == 1)); then subjlist=(); nsubj=0; omitFailLog=1; fi
 
+[[ -n ${logDir-} ]] || logDir=$allSubjDir     # paths.logDir empty: allSubjDir
 retryFile=""
 if ((retryMostRecent == 1)); then
-	retryFile=$(ls -1t "$allSubjDir"/${logPrefix}_*.txt 2>/dev/null | head -n 1)
+	retryFile=$(ls -1t "$logDir"/${logPrefix}_*.txt 2>/dev/null | head -n 1)
 fi
 if [[ -n $retryFromFile ]]; then
 	if [[ -n $retryFile && $retryFile != "$retryFromFile" ]]; then
@@ -1496,7 +1498,7 @@ if [[ -n $retryFile ]]; then
 	for subj in "${completedSubjs[@]}"; do printf '  - %s\n' "$subj"; done
 fi
 
-failFile=${failFileArg:-"$allSubjDir/${logPrefix}_${runTimestamp}.txt"}
+failFile=${failFileArg:-"$logDir/${logPrefix}_${runTimestamp}.txt"}
 [[ $failFile == /* ]] || failFile="$startDir/$failFile"
 if ((omitFailLog == 0)); then
 	mkdir -p "$(dirname "$failFile")" || { echo "Error: cannot create the folder of $failFile" >&2; exit 1; }

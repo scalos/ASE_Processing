@@ -283,7 +283,7 @@ class TestSubmit(unittest.TestCase):
         self.assertIn(f"--set matlabCompiled={bins[0]} --set matlabRuntime={self.mroot}", calls)
         self.assertIn(f"--dependency=afterany:", self.read(self.env["FAKE_DB"] + ".calls"))
         # the merged run log and the summary
-        log = os.path.join(self.data, "prepASE_failures_" + os.path.basename(run)[:-5] + ".txt")
+        log = os.path.join(self.data, "logs", "prepASE_failures_" + os.path.basename(run)[:-5] + ".txt")
         txt = self.read(log)
         self.assertIn("+subjA", txt)
         self.assertIn("+warnC", txt)
@@ -313,7 +313,7 @@ class TestSubmit(unittest.TestCase):
         calls = self.read(os.path.join(self.data, "calls.txt"))
         self.assertIn("--tag init --fit normErr=false --matlabCompiled", calls)
         self.assertNotIn("--cohortOnly", calls)                          # no cohort figure for fits
-        log = os.path.join(self.data, "fitASE_failures_" + os.path.basename(run)[:-4] + ".txt")
+        log = os.path.join(self.data, "logs", "fitASE_failures_" + os.path.basename(run)[:-4] + ".txt")
         txt = self.read(log)
         self.assertIn("+subjA", txt)
         self.assertIn("Failed bad1:", txt)
@@ -656,7 +656,7 @@ class TestSubmit(unittest.TestCase):
         run = self.run_dir(r)
         summ = self.read(os.path.join(run, "summary.txt"))
         self.assertRegex(summ, r"subjA\s+ended\s+01:00:00\s+7\.9G\s+basic\s+no result: the task ended early \(TIMEOUT\)")
-        log = os.path.join(self.data, "prepASE_failures_" + os.path.basename(run)[:-5] + ".txt")
+        log = os.path.join(self.data, "logs", "prepASE_failures_" + os.path.basename(run)[:-5] + ".txt")
         self.assertIn("Failed subjA:\n  - the SLURM task ended without a result (state TIMEOUT)", self.read(log))
         r = self.submit("preprocess", "--retry", log)
         self.assertIn("Retry: 1 of 3 subjects completed", r.stdout)
