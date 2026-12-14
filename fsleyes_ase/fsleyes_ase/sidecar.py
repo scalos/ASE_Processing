@@ -95,15 +95,26 @@ def frames(sc):
     return Frames(t) if t else None
 
 
+FIT_GROUPS = ("maps", "model", "quality", "zshim", "tables")   # a fit run's folders since 2026-12-14
+
+
+def _candidates(path, base):
+    """Where a recorded file may be here: the path itself (relative ones from base), then by its name in
+    base and in base's group folders (a run copied, mirrored or moved: its recorded paths are another
+    machine's)."""
+    out = [path if os.path.isabs(path) or base is None else os.path.join(base, path)]
+    if base:
+        name = os.path.basename(path)
+        out += [os.path.join(base, name)] + [os.path.join(base, g, name) for g in FIT_GROUPS]
+    return out
+
+
 def resolve_nifti(path, base=None):
     """A path as it exists here: relative to base, with .nii / .nii.gz / no extension (fit runs before
-    2026-12-08 stored paths without one), or the same file name inside base (a run copied elsewhere)."""
+    2026-12-08 stored paths without one), or the same file name inside base or one of its group folders."""
     if not path:
         return None
-    cands = [path if os.path.isabs(path) or base is None else os.path.join(base, path)]
-    if base:
-        cands.append(os.path.join(base, os.path.basename(path)))
-    for c in cands:
+    for c in _candidates(path, base):
         b = NIFTI_RE.sub("", c)
         for x in (c, b + ".nii.gz", b + ".nii"):
             if os.path.isfile(x):
@@ -112,9 +123,13 @@ def resolve_nifti(path, base=None):
 
 
 def resolve_file(path, base=None):
-    """Any file (CSV, ...) by its recorded path, or by its name inside base."""
+    """Any file (CSV, ...) by its recorded path, or by its name inside base or one of its group folders."""
     if not path:
         return None
+    for c in _candidates(path, base):
+        if os.path.isfile(c):
+            return c
+    return None
     for c in ([path] if os.path.isabs(path) else []) + ([os.path.join(base, path),
                                                          os.path.join(base, os.path.basename(path))] if base else []):
         if os.path.isfile(c):

@@ -82,9 +82,11 @@ function testRegionsLutManifest(tc)
     tc.verifyEqual(numel(L), 3);
     tc.verifyTrue(startsWith(L(1), "10 ") && endsWith(L(1), " RegA"));
     m = jsondecode(fileread(rep.manifestFile));
-    tc.verifyEqual(m.regions, 'painted_regions.nii.gz');
-    tc.verifyEqual(m.regionLut, 'painted_regions.lut');
-    tc.verifyEqual(m.maps.OEF, 'painted_OEF.nii.gz');
+    % every path absolute (since 2026-12-14)
+    tc.verifyEqual(string(m.regions), string(rep.regionsFile));
+    tc.verifyEqual(string(m.regionLut), string(fullfile(d, 'painted_regions.lut')));
+    tc.verifyEqual(string(m.maps.OEF), string(fullfile(d, 'painted_OEF.nii.gz')));
+    tc.verifyTrue(all(startsWith(string([{m.table}; cellstr(m.templates)]), filesep)));
     tc.verifyEqual(m.background, '/somewhere/brain.nii');
     tc.verifyEqual(string(m.dropped), "RegOver");
 end

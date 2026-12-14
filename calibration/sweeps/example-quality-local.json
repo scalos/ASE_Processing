@@ -4,7 +4,7 @@
   "subjects": ["bch046_250816"],
   "expectedSecPerSubject": 40,
   "aseFitArgs": ["--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt"],
-  "baseline": {"fit": {"writeRawMaps": true,
+  "baseline": {"fit": {"fitOutputs": ["maps", "model", "quality", "zshim", "tables", "raw"],
                        "quality": {"enabled": true, "repNoise": true, "zshimEstimate": true, "fitExtensions": true}}},
   "conditions": [
     {"name": "diag",     "fit": {"normErr": false}},

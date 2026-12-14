@@ -56,9 +56,8 @@ function [P, Q] = motionComparisonReport(sweepDir, opts)
         for k = 1:numel(conds)
             d = latestRun(fullfile(allSubjDir, s, opts.aseSubjDir, opts.fitsSubdir), tags(k));
             T = table();
-            if d ~= "" && isfile(fullfile(d, 'ase_fit_results_ROI_Stats.csv'))
-                T = readtable(fullfile(d, 'ase_fit_results_ROI_Stats.csv'), 'TextType', 'string');
-            end
+            if d ~= "", f = aseFitFile(d, 'ROI_Stats'); else, f = ''; end
+            if ~isempty(f), T = readtable(f, 'TextType', 'string'); end
             for r = 1:numel(regs)
                 for p = params
                     v = NaN;

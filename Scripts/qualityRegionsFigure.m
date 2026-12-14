@@ -15,7 +15,8 @@ function counts = qualityRegionsFigure(sessDir, fitDir, outFile)
     end
     baseInfo = niftiinfo(fullfile(sessDir, 'ase_base.nii.gz'));
     base = double(niftiread(baseInfo));  base = mean(base, 4);
-    csf = double(niftiread(fullfile(fitDir, 'ase_fit_results_csfFrac.nii.gz')));
+    f = aseFitFile(fitDir, 'csfFrac');  assert(~isempty(f), 'No csfFrac map in %s.', fitDir);
+    csf = double(niftiread(f));
     M = tissueMasks(fullfile(sessDir, 'anat_fs_aparc_aseg_ase.nii.gz'), baseInfo, csf);
 
     names = {'cleanDeepWM', 'Clean deep WM', '#1f9e5a'

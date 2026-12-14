@@ -9,9 +9,10 @@
 # is not used. Selected subjects without a usable fit, and subject folders with a fit but no row
 # in the table, are reported (group_report.txt).
 #
-# Output: <outPath>/<timestamp>[_<fitTag>]/ group_ROI_Stats.csv, group_ROI_long.csv,
-#         group_subjects.csv, group_report.txt (+ painted_<column>.nii.gz and painted_paint_report.txt
-#         with --paint).
+# Output: <outPath>/<timestamp>[_<fitTag>]/ group_report.txt, group_manifest.json (absolute paths of
+#         everything below), tables/ (group_ROI_Stats.csv, group_ROI_long.csv, group_subjects.csv), and
+#         with --paint painted/ (painted_<column>.nii.gz, painted_regions, painted_manifest.json,
+#         painted_paint_report.txt). Runs before 2026-12-14 are flat.
 
 need_arg() {
 	if [[ $# -lt 2 ]]; then
@@ -183,7 +184,7 @@ if ((paint)); then
 		# <stat>_adjMean, and t and p of every model term (<stat>_<term>_t, _p), read from the result's
 		# header; each column once (OEF_*_t also matches OEF_med_age_t)
 		cols=()
-		IFS=',' read -r -a header < <(head -n 1 "$outDir/group_ROI_Stats.csv" | tr -d '\r"')
+		IFS=',' read -r -a header < <(head -n 1 "$outDir/tables/group_ROI_Stats.csv" | tr -d '\r"')
 		for s in "${statArr[@]}"; do
 			for h in "${header[@]}"; do
 				if [[ $h == "${s}_adjMean" || $h == "${s}_"*"_t" || $h == "${s}_"*"_p" ]] \
@@ -195,8 +196,20 @@ if ((paint)); then
 		paintStatsList=$(IFS=,; echo "${cols[*]}")
 	fi
 	echo "Painting: $paintStatsList"
-	bash "$scriptDir/paintStats.sh" --table "$outDir/group_ROI_Stats.csv" --outDir "$outDir" \
+	bash "$scriptDir/paintStats.sh" --table "$outDir/tables/group_ROI_Stats.csv" --outDir "$outDir/painted" \
 		--targetStats "$paintStatsList" --outName "painted_%STAT%" \
 		${configArgs[@]+"${configArgs[@]}"} "${paintArgs[@]}" || { echo "Painting failed (statistics were written)." >&2; exit 1; }
+	# the group manifest names the painting (absolute, like everything it holds)
+	python3 - "$outDir/group_manifest.json" "$outDir/painted/painted_manifest.json" <<'PY' || echo "note: group_manifest.json not updated with the painting" >&2
+import json, os, sys
+m, p = sys.argv[1], os.path.abspath(sys.argv[2])
+with open(m) as f:
+    man = json.load(f)
+man["painted"] = p if os.path.isfile(p) else None
+with open(m + ".tmp", "w") as f:
+    json.dump(man, f, indent=2)
+    f.write("\n")
+os.replace(m + ".tmp", m)
+PY
 fi
 echo "Done: $outDir"

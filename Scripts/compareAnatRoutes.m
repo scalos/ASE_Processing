@@ -301,10 +301,10 @@ function S = compareAnatRoutes(sessDir, afniDir, fsDir, lutFile, outDir, opts)
         V = struct();
         for k = 1:numel(fitR)
             r = fitR{k};  od = P_(['fit_' r]);  if ~isfolder(od), mkdir(od); end
-            csv = fullfile(od, 'ase_ROI_Stats.csv');
+            csv = fullfile(od, 'tables', 'ase_ROI_Stats.csv');
             if ~(opts.reuse && isfile(csv))
                 ASE_fitting(B0, P_(I.hdr), {P_(I.e1), P_(I.e2)}, 'segFiles', seg.(r), 'segLUTs', {lutFile}, ...
-                    'writeOpts', {'stats'}, 'overwriteOpts', {'stats'}, 'outPref', fullfile(od, 'ase'), 'warnSegIssues', false);
+                    'fitOutputs', {'tables'}, 'overwriteOpts', {'tables'}, 'outPref', fullfile(od, 'ase'), 'warnSegIssues', false);
             end
             V.(r) = readtable(csv, 'ReadRowNames', true, 'VariableNamingRule', 'preserve');
         end

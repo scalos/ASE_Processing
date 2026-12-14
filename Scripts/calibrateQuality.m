@@ -7,7 +7,7 @@ function out = calibrateQuality(rootDir, opts)
 %
 % For every subject folder in rootDir, reads the latest fit run with each tag in runTags
 % (aseFit.sh --tag; default calDiag-dB and calDiag-noDB, written with every quality diagnostic
-% and writeRawMaps=true) and the subject's segmentation on the ASE side (segName). Nothing is
+% and the fitOutputs group "raw") and the subject's segmentation on the ASE side (segName). Nothing is
 % refitted: thresholds are applied to the saved diagnostic maps with computeVoxelQuality itself,
 % so the flags are exactly what the pipeline would produce.
 %
@@ -192,7 +192,7 @@ function out = calibrateQuality(rootDir, opts)
                 continue
             end
             if ~R.rawUsed
-                subjNote(i) = addNote(subjNote(i), opts.runTags(t) + ": no _raw maps (writeRawMaps off); bit 0 uses clipped maps");
+                subjNote(i) = addNote(subjNote(i), opts.runTags(t) + ": no _raw maps (fitOutputs without raw); bit 0 uses clipped maps");
             end
             if isempty(masks{i})
                 if ~isfile(segFile)

@@ -7,7 +7,7 @@
   "aseFitArgs": ["--segNames", "anat_fs_aparc_aseg,anat_fs_wmparc,anat_fs_bstem,anat_fs_wmgmbs",
                  "--segLUTs", "%ALLSUBJDIR%/GM_WM_long.txt,%REPO%/calibration/luts/wmgmbs_lut.txt"],
   "baseline": {
-    "fit": {"writeRawMaps": true, "normErr": false,
+    "fit": {"fitOutputs": ["maps", "model", "quality", "zshim", "tables", "raw"], "normErr": false,
             "quality": {"enabled": true, "repNoise": true, "zshimEstimate": true, "fitExtensions": true}},
     "motion": {"motionAnchorMaxDTE": 17, "motionThreshLow": 0, "motionThreshHigh": 3, "motionJumpAction": "correct", "motionJumpThresh": 10}
   },

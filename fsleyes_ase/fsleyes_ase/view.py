@@ -381,7 +381,7 @@ class ASEPlotView(viewpanel.ViewPanel):
         for s in sources:
             if s.kind == "fit":
                 if not s.run.has_sorted():
-                    msgs.append("%s has no aseSorted (fitted before 2026-12-08, or saveSorted off): no 1D plot."
+                    msgs.append("%s has no aseSorted (fitted before 2026-12-08, or without the fitOutputs group 'sorted'): no 1D plot."
                                 % s.run.name)
                     continue
                 if not s.run.loaded:

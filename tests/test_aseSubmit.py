@@ -302,7 +302,7 @@ class TestSubmit(unittest.TestCase):
         self.assertRegex(r.stdout, r"FAILED\s+1")
 
     def test_fit_run(self):
-        r = self.submit("fit", "--", "--tag", "init", "--fit", "writeRawMaps=true")
+        r = self.submit("fit", "--", "--tag", "init", "--fit", "normErr=false")
         run = self.run_dir(r)
         self.assertTrue(run.endswith("_fit"))
         arr = self.read(os.path.join(run, "prep_array.sbatch"))
@@ -311,7 +311,7 @@ class TestSubmit(unittest.TestCase):
         self.assertIn("--mem=12G", arr)
         self.assertIn("bin/aseFit.sh", arr)
         calls = self.read(os.path.join(self.data, "calls.txt"))
-        self.assertIn("--tag init --fit writeRawMaps=true --matlabCompiled", calls)
+        self.assertIn("--tag init --fit normErr=false --matlabCompiled", calls)
         self.assertNotIn("--cohortOnly", calls)                          # no cohort figure for fits
         log = os.path.join(self.data, "fitASE_failures_" + os.path.basename(run)[:-4] + ".txt")
         txt = self.read(log)

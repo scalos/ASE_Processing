@@ -63,7 +63,7 @@
 #   --mail <type>         END, FAIL, ALL or NONE, for the final job (slurm.mailType)
 #   --dryRun              make the run folder and print the sbatch commands; submit nothing
 # Everything after -- goes to asePreProcess.sh (e.g. -- --set motionQC=true --regenMotion) or aseFit.sh
-# (e.g. -- --tag init --fit writeRawMaps=true).
+# (e.g. -- --tag init --fit normErr=false).
 # Test hooks: SBATCH, SACCT, SQUEUE, SINFO, SCONTROL (commands used instead of the SLURM ones).
 
 set -u

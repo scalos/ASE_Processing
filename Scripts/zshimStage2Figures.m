@@ -80,7 +80,7 @@ function d = runDir(sd, sweep, cond)
     d = fullfile(d(end).folder, d(end).name);
 end
 function V = rd(d, m)
-    V = double(niftiread(existingNifti(fullfile(d, ['ase_fit_results_' m '.nii']))));  V = V(:,:,:,1);
+    V = double(niftiread(aseFitFile(d, m)));  V = V(:,:,:,1);
 end
 function V = vol(v, A)
     V = nan(A.gridSize);  V(A.brainIdx) = v;
@@ -166,9 +166,11 @@ function roiFigure(allSubjDir, sweep, conds, file)
     for c = 1:numel(conds)
         cnt = zeros(3, 2);  vals = {[], []};  n = 0;
         for s = 1:numel(subs)
-            d = dir(fullfile(allSubjDir, subs{s}, 'session_ase', 'fits', ['*_sw-' sweep '-' conds{c}], 'ase_fit_results_ROI_Stats.csv'));
-            if isempty(d) || d(end).bytes == 0, continue, end
-            T = readtable(fullfile(d(end).folder, d(end).name), 'TextType', 'string');  n = n + 1;
+            d = dir(fullfile(allSubjDir, subs{s}, 'session_ase', 'fits', ['*_sw-' sweep '-' conds{c}]));
+            d = d([d.isdir]);  if isempty(d), continue, end
+            f = aseFitFile(fullfile(d(end).folder, d(end).name), 'ROI_Stats');
+            if isempty(f) || dir(f).bytes == 0, continue, end
+            T = readtable(f, 'TextType', 'string');  n = n + 1;
             for g = 1:2
                 in = startsWith(T.Row, "ctx-") & endsWith(T.Row, "-" + string(sets{g}));
                 o = T.OEF(in);

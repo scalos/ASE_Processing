@@ -86,8 +86,8 @@ Options:
                          successful --collect of a sweep with no subjects left. Default: deleted then
                          (about 0.5 GB per subject and window; a rerun rebuilds them)
   --saveSorted           Keep each fit's aseSorted (the data as fitted, for the viewer; about 65 MB per
-                         run). Default: not written in sweeps, unless a condition's fit overrides set
-                         saveSorted (e.g. "saveSorted": true in the spec)
+                         run; fitOutputs group "sorted"). Default: not written in sweeps, unless a
+                         condition's fit overrides set fitOutputs (e.g. "fitOutputs": [..., "sorted"])
   -h | --help
 EOF
 }
@@ -703,8 +703,13 @@ for cond in "${unitList[@]}"; do
 	args=()
 	while IFS= read -r a; do [[ -n $a ]] && args+=("$a"); done < "$ud/$cond.args"
 	cfg=(${configArgs[@]+"${configArgs[@]}"})      # the same settings (study file, --set, flags)
-	# sweeps do not keep the fitted data (aseSorted) unless asked: --saveSorted, or the condition sets it
-	case " ${args[*]-} " in *saveSorted*) ;; *) ((saveSorted == 1)) || cfg+=(--fit saveSorted=false) ;; esac
+	# sweeps do not keep the fitted data (aseSorted, fitOutputs group "sorted") unless asked: --saveSorted,
+	# or the condition sets fitOutputs itself
+	case " ${args[*]-} " in
+		*fitOutputs=*) ;;
+		*) ((saveSorted == 1)) || cfg+=(--fit "fitOutputs=$(python3 "$aseLibDir/aseConfig.py" get fit.fitOutputs \
+			${configArgs[@]+"${configArgs[@]}"} | tr ',' '\n' | grep -vx sorted | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().split()))')") ;;
+	esac
 	bash "$scriptDir/aseFit.sh" --allSubjDir "$allSubjDir" --dataList "$sweepRel/units/$cond.todo" \
 		--logPrefix "$sweepRel/logs/fitASE_failures_$cond" "${cfg[@]}" "${args[@]}" 2>&1 \
 		| tee -a "$unitLog" \

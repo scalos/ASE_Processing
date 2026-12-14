@@ -68,7 +68,7 @@ Inside the jobs, AFNI uses the job's cores (`OMP_NUM_THREADS`), and MATLAB runs 
 ## Fitting
 
 ```bash
-bash bin/aseSubmit.sh fit -- --tag init --fit writeRawMaps=true    # every subject, aseFit.sh options after --
+bash bin/aseSubmit.sh fit -- --tag init --fit normErr=false    # every subject, aseFit.sh options after --
 bash bin/aseSubmit.sh fit --subjects bch046_250816 -- --tag test
 bash bin/aseSubmit.sh fit --retry /autofs/space/guasha_004/users/crbc/yen/ase/fitASE_failures_<run>.txt -- --tag init
 ```

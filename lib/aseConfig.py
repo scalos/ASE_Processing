@@ -87,6 +87,11 @@ def _check(name, spec, v):
         raise ConfigError("%s must be %s (got %s)" % (name, t, json.dumps(v)))
     if "enum" in spec and v not in spec["enum"]:
         raise ConfigError("%s must be one of %s (got %s)" % (name, ", ".join(map(str, spec["enum"])), json.dumps(v)))
+    if "itemEnum" in spec:                          # a list whose every item is one of these
+        bad = [x for x in (v if isinstance(v, list) else [v]) if x not in spec["itemEnum"]]
+        if bad:
+            raise ConfigError("%s: items must be among %s (got %s)"
+                              % (name, ", ".join(map(str, spec["itemEnum"])), json.dumps(bad)))
 
 
 def _parse_value(text, spec):
