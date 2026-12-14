@@ -29,8 +29,9 @@ class TestGUI(unittest.TestCase):
         tmp = tempfile.mkdtemp(prefix="fsleyes_ase_gui_")
         try:
             s, run, pref, data, aff = test_core.make_session(tmp)
+            os.makedirs(os.path.join(s, "preproc"))                     # where the settings put it (backfill records it)
             nib.save(nib.Nifti1Image(np.random.rand(*test_core.SHAPE).astype(np.float32), aff),
-                     os.path.join(s, "ase_base.nii.gz"))
+                     os.path.join(s, "preproc", "ase_base.nii.gz"))
             here = os.path.dirname(os.path.abspath(__file__))
             repo = os.path.dirname(os.path.dirname(here))
             subprocess.run([sys.executable, os.path.join(repo, "lib", "aseProvenance.py"), "backfill", s],

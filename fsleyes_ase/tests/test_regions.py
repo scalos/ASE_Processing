@@ -70,7 +70,7 @@ def make_group(root, painted=True, background=None):
             nib.save(nib.Nifti1Image(np.zeros(GSHAPE, np.float32), GAFF), os.path.join(g, "painted_%s.nii.gz" % c))
         man = {"kind": "painted ROI table", "regions": "painted_regions.nii.gz", "regionLut": "painted_regions.lut",
                "background": background or "", "dropped": "Left-Hippocampus",
-               "maps": {"OEF_age_t": "painted_OEF_age_t.nii.gz"}}
+               "maps": {c: "painted_%s.nii.gz" % c for c in ("OEF_age_t", "OEF_age_p", "OEF_adjMean")}}
         with open(os.path.join(g, "painted_manifest.json"), "w") as f:
             json.dump(man, f)
     return g
@@ -123,7 +123,9 @@ def to_new_layout(g):
         with open(mf, "w") as fh:
             json.dump(man, fh)
     with open(os.path.join(g, "group_manifest.json"), "w") as fh:
-        json.dump({"kind": "group", "painted": mf if os.path.isfile(mf) else None}, fh)
+        json.dump({"kind": "group", "painted": mf if os.path.isfile(mf) else None,
+                   "tables": {"stats": os.path.join(t, "group_ROI_Stats.csv"), "long": os.path.join(t, "group_ROI_long.csv"),
+                              "subjects": os.path.join(t, "group_subjects.csv")}}, fh)
     return g
 
 
@@ -176,7 +178,21 @@ class TestGroupRun(unittest.TestCase):
         self.assertEqual(G.region_at((4, 0, 0)), 1)
         self.assertEqual(G.map_file("OEF_age_t"), os.path.join(g, "painted", "painted_OEF_age_t.nii.gz"))
         self.assertEqual(G.map_file("OEF_adjMean"), os.path.join(g, "painted", "painted_OEF_adjMean.nii.gz"))
-        self.assertTrue(len(G.points(0, "OEF")) > 0 if hasattr(G, "points") else True)
+        self.assertIsNone(G.map_file("nope"))                             # a column the painting does not name
+        # copied elsewhere: the recorded (absolute) paths still lead to the run's own files
+        g2 = os.path.join(self.tmp, "copy", os.path.basename(g))
+        shutil.copytree(g, g2)
+        shutil.rmtree(g)
+        G2 = regions.GroupRun(g2)
+        self.assertEqual(G2.table_file, os.path.join(g2, "tables", "group_ROI_Stats.csv"))
+        self.assertEqual(G2.map_file("OEF_age_t"), os.path.join(g2, "painted", "painted_OEF_age_t.nii.gz"))
+        self.assertTrue(G2.has_regions())
+
+    def test_new_layout_unpainted(self):
+        g = to_new_layout(make_group(os.path.join(self.tmp, "u"), painted=False))
+        G = regions.GroupRun(g)
+        self.assertEqual(G.manifest, {})
+        self.assertFalse(G.has_regions())
 
     def test_unpainted(self):
         g2 = make_group(os.path.join(self.tmp, "b"), painted=False)
