@@ -25,7 +25,7 @@ bash tools/install-shortcuts.sh        # aseFit, aseSubmit, aseView, ... without
 bash tools/asesync/install.sh          # laptop only: the mirror commands (docs/asesync.md)
 ```
 
-The shortcuts go to `~/.local/bin` or `~/bin`, whichever is already on `PATH` (`--bin <dir>` to choose); each runs this checkout's `bin/<name>.sh`, so a `git pull` or a branch change reaches them. Below, `aseFit` means `bash bin/aseFit.sh` if you skip them.
+The shortcuts go to `~/.local/bin` or `~/bin`, whichever is already on `PATH` (`--bin <dir>` to choose); each runs this checkout's `bin/<name>.sh`, so a `git pull` or a branch change reaches them. In tcsh (the cluster's login shell), run `rehash` once in shells already open, or log in again. Below, `aseFit` means `bash bin/aseFit.sh` if you skip them.
 
 **Settings.** `config/schema.json` holds every setting and its default; the study file (`config/study.json`, or `--config <file>`, or `$ASE_CONFIG`) holds what this study changes: where the data are (`paths.allSubjDir`), the subject selection, the cluster account. `--set section.key=value` changes one setting for one run. See [settings](settings.md).
 

@@ -52,6 +52,12 @@ else
 	(cd "$repoDir/bin" && ls *.sh | sed 's/\.sh$//' | tr '\n' ' '); echo
 	on_path "$binDir" || echo "Add $binDir to PATH, e.g. in ~/.zshrc or ~/.bashrc:  export PATH=\"$binDir:\$PATH\"
 (tcsh, ~/.cshrc:  setenv PATH $binDir:\$PATH)"
+	# csh / tcsh keep a table of the commands on PATH, made when the shell starts: an open shell does not
+	# see new commands until 'rehash' (a new login does)
+	parent=$(ps -o comm= -p "$PPID" 2>/dev/null)
+	case "${parent##*/} ${SHELL##*/}" in
+		*csh*) echo "csh / tcsh: run 'rehash' in each open shell so it finds the new commands (new logins do)" ;;
+	esac
 fi
 for f in ${skipped[@]+"${skipped[@]}"}; do echo "Left alone (not written by this script): $f" >&2; done
 exit 0
