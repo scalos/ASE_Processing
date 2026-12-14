@@ -25,7 +25,9 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
 %   group_ROI_Stats.csv  one row per ROI (row names = ROI names, like the per-subject tables);
 %                        columns <stat>_n, _mean, _sd, _adjMean, and <stat>_<term>_beta/_se/_t/_p/_q
 %                        for each model term. Can be painted with ASE_paintROIStats.
-%   group_ROI_long.csv   every value used: subject x ROI x stat, with nVox and the covariates
+%   group_ROI_long.csv   every value used: subject x ROI x stat, with nVox and the covariates; also the
+%                        columns the plots color and mark by (opts.colorBy, opts.markerBy) and, with
+%                        opts.subsetLine, inSubset (1 = the subject passes that filter)
 %   group_subjects.csv   every selected subject: included or not (reason), fit run, covariates
 %   group_report.txt     inputs, cohort, exclusions, settings check, centring values, ROI counts
     arguments
@@ -37,12 +39,16 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         opts.categorical = strings(0,1)       % numeric columns to treat as categorical (e.g. sex)
         opts.stats = ["OEF","R2P","vCBV"]
         opts.fitTag = ""
+        opts.tag = ""                         % this group run's label (aseGroupStats.sh --tag): manifest and report
         opts.fitsSubdir = "session_ase/fits"  % relative to each subject folder
         opts.tableName = "ase_fit_results_ROI_Stats.csv"
         opts.minVox (1,1) double = 0
         opts.minN (1,1) double = 5
         opts.settingsCheck {mustBeMember(opts.settingsCheck,["error","warn","off"])} = "error"
         opts.ignoreFitKeys = ["verbose","fitOutputs","overwriteOpts","writeOpts","writeRawMaps","saveSorted"]   % output choices (the last three: runs before 2026-12-14)
+        opts.colorBy (1,1) string = ""       % covariate-table column the plots color points by ("" = one color)
+        opts.markerBy (1,1) string = ""       % column the plots choose marker shapes by ("" = circles)
+        opts.subsetLine (1,1) string = ""     % filter (as select): the plots add the model on these subjects
         opts.overwrite (1,1) logical = false
         opts.verbose (1,1) logical = true
     end
@@ -80,6 +86,20 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         catCols(k) = vn(hit);
     end
     isCat = ismember(covVar, catCols) | arrayfun(@(c) ~isnumeric(C.(c)), covVar);
+    % plot columns (checked here, before any work): written to the long table for the viewer and figures
+    plotCols = strings(0,1);
+    for nm = [opts.colorBy, opts.markerBy]
+        if strlength(nm) == 0, continue; end
+        hit = find(strcmpi(vn, nm) | strcmpi(vn, matlab.lang.makeValidName(nm)), 1);
+        assert(~isempty(hit) && hit > 1, 'Plot column "%s" (colorBy / markerBy) is not a column of %s (columns: %s).', ...
+            nm, covTableFile, strjoin(vn(2:end), ', '));
+        plotCols(end+1,1) = vn(hit); %#ok<AGROW>
+    end
+    plotCols = unique(plotCols, 'stable');
+    inSubsetAll = [];
+    if strlength(strtrim(opts.subsetLine)) > 0
+        inSubsetAll = applyCovFilters(C, opts.subsetLine);       % errors on a bad filter or column
+    end
 
     S = C(keep, :);
     nSel = height(S);
@@ -308,6 +328,12 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     writetable(out, outFiles(1), 'WriteRowNames', true);
     Lw = L;
     for k = find(~isCat).', Lw.(covVar(k)) = Lw.(covVar(k)) + centers(k); end   % write raw values
+    extra = setdiff(plotCols, covVar, 'stable');                  % plot columns that are not covariates
+    if ~isempty(extra), Lw = join(Lw, S(inc, ["subject", extra(:).']), 'Keys', 'subject'); end
+    if ~isempty(inSubsetAll)
+        sub = C.subject(inSubsetAll);
+        Lw.inSubset = double(ismember(Lw.subject, sub));
+    end
     writetable(Lw, outFiles(2));
     ST = table(subj.id, subj.included, subj.reason, subj.runDir, 'VariableNames', {'subject','included','reason','runDir'});
     ST = [ST, S(:, 2:end)];
@@ -318,6 +344,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     R(end+1,1) = "created:        " + string(datetime('now','Format','yyyy-MM-dd HH:mm:ss'));
     R(end+1,1) = "allSubjDir:     " + allSubjDir;
     R(end+1,1) = "covariate table: " + string(covTableFile);
+    if strlength(string(opts.tag)) > 0, R(end+1,1) = "group run tag:  " + string(opts.tag); end
     R(end+1,1) = "fits:           <subj>/" + opts.fitsSubdir + ", tag: " + tern(strlength(string(opts.fitTag)) > 0, string(opts.fitTag), "(none: latest run)");
     R(end+1,1) = "ROI table:      " + opts.tableName;
     R(end+1,1) = "stats:          " + strjoin(stats, ', ');
@@ -401,11 +428,14 @@ function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile
     man.allSubjDir = abs(allSubjDir);
     man.covTable = abs(covTableFile);
     man.fitTag = string(opts.fitTag);
+    man.tag = string(opts.tag);
     man.settings = struct('select', {cellstr(string(opts.select))}, 'covariates', {cellstr(toStrings(opts.covariates))}, ...
         'categorical', {cellstr(toStrings(opts.categorical))}, 'stats', {cellstr(toStrings(opts.stats))}, ...
         'minVox', opts.minVox, 'minN', opts.minN, 'settingsCheck', string(opts.settingsCheck), ...
         'fitsSubdir', string(opts.fitsSubdir), 'tableName', string(opts.tableName));
     man.settingsCheck = string(settingsMsg);
+    man.plot = struct('colorBy', string(opts.colorBy), 'markerBy', string(opts.markerBy), ...
+        'subsetLine', string(opts.subsetLine));                   % the plots' defaults (group_ROI_long.csv columns)
     man.tables = struct('stats', abs(outFiles(1)), 'long', abs(outFiles(2)), 'subjects', abs(outFiles(3)));
     man.report = abs(outFiles(4));
     runs = strings(0,1);  ids = strings(0,1);

@@ -77,7 +77,7 @@ The fit splits the frames by τ around t_crit = 1.5 · t_c:
 
 ![How the default fit uses each acquired frame](figures/frame_layout.png)
 
-*Figure: every frame of one repetition (each τ is acquired twice), placed on the τ axis and coloured by how the default fit uses it.*
+*Figure: every frame of one repetition (each τ is acquired twice), placed on the τ axis and colored by how the default fit uses it.*
 - **Short regime:** echo-1 frames with τ ≤ t_crit − 3 ms.
 - **Excluded:** the transition band.
 - **Long regime:** τ > t_crit + 12 ms. That covers both echoes; echo 2 lies entirely in the long regime, because its τ starts at TE₂ − TE₁ = 32 ms.

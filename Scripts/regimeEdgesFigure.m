@@ -125,7 +125,7 @@ function drawMaps(D, V, Lv, Uv, ref, path, anLab, regs, units, summary, sub, fil
     W = x0 + nP*pw + (nP-1)*gapX + 40;  H = top + nR*ph + (nR-1)*gapY + 150;
     lab = "ROI fit (region-averaged signal)";  if summary == "vox", lab = "voxel median"; end
     f = newFigure(W, H, sprintf('Regime boundaries: change against [%g, %g] ms, %s', ref(1), ref(2), lab), ...
-        sprintf('%s; colour: median change (OEF, vCBV in percentage points; R2'', R2 in 1/s), one scale per parameter; numbers right of each panel: StO2_max of the path points', sub));
+        sprintf('%s; color: median change (OEF, vCBV in percentage points; R2'', R2 in 1/s), one scale per parameter; numbers right of each panel: StO2_max of the path points', sub));
     cmap = divergingMap(129);
     for p = 1:nP
         M = D(:,:,:,p);  Lim = max([abs(M(isfinite(M))); eps]);  fmt = fmtFor(Lim);

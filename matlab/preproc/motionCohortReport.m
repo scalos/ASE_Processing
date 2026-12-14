@@ -8,7 +8,7 @@ function T = motionCohortReport(allSubjDir, opts)
 % Writes <outFile> (default <allSubjDir>/motion_cohort.png) and a table with one row per subject
 % (<outFile> with .csv; also returned):
 %   - per subject, sorted by motion: the largest displacement from the base frame and the largest jump
-%     between consecutive anchors, against the thresholds, coloured by the decision. With the
+%     between consecutive anchors, against the thresholds, colored by the decision. With the
 %     parameters jump rule (An's lab) jumps are still drawn in voxels, the voxel jump threshold is
 %     not drawn, and subjects with a jump over the mm / rad limits are filled;
 %   - per subject and frame: displacement from the base frame (heatmap), excluded frames marked;

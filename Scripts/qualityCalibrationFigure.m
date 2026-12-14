@@ -48,7 +48,7 @@ function T = qualityCalibrationFigure(calDir, outFile, opts)
                'suscCortex', 'Susceptibility cortex';  'superiorCortex', 'Superior cortex'};
     nR = size(crit,1);  nC = size(regions,1);
     % criterion groups of the combined mask's composition (calibrateQuality exclusiveGroups), each with a
-    % categorical colour (reference palette, slots 1-6 in order); every row's pies use its group's colour
+    % categorical color (reference palette, slots 1-6 in order); every row's pies use its group's color
     grp = struct('key', {'implausible', 'quadSign', 'vcbvZ', 'vein', 'zshim', 'other'}, ...
                  'label', {'implausible', 'curvature sign', 'vCBV consistency', 'high vCBV', 'z-shim (bits 6-8)', 'SNR / (CSF)'}, ...
                  'color', {hex('#257de0'), hex('#f47230'), hex('#00b894'), hex('#f2a600'), hex('#ee7fac'), hex('#008a17')});
@@ -280,7 +280,7 @@ function s = pctText(p)
 end
 
 function drawSegments(ax, cx, cy, r, fr, colors, cKeep)
-% pie of consecutive segments (fractions fr, one colour row each) clockwise from 12 o'clock on a
+% pie of consecutive segments (fractions fr, one color row each) clockwise from 12 o'clock on a
 % background disc in cKeep (the remainder)
     th = linspace(0, 2*pi, 181);
     patch(ax, cx + r*cos(th), cy + r*sin(th), cKeep, 'EdgeColor', 'none');

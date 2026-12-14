@@ -95,7 +95,7 @@ function counts = qualityRegionsFigure(sessDir, fitDir, outFile)
 end
 
 function img = overlay(img, get, names, cInf)
-% inferior third as a tint, the cortical and WM regions as solid colour on top
+% inferior third as a tint, the cortical and WM regions as solid color on top
     a = get('inferior');
     for ch = 1:3, s = img(:,:,ch);  s(a) = 0.55*s(a) + 0.45*cInf(ch);  img(:,:,ch) = s; end
     for k = 1:size(names, 1)

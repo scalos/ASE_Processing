@@ -1,6 +1,6 @@
 """The 1D plot, drawn with matplotlib on any Axes (the FSLeyes view, or a file for tests and export).
 
-Fit-run panel (aseSorted): log signal against tau; short / long / excluded frames coloured as the MATLAB
+Fit-run panel (aseSorted): log signal against tau; short / long / excluded frames colored as the MATLAB
 viewer, one marker shape per echo; the fit curves; the 1.5x t_crit line and its buffer window; the
 current frame; a readout of the parameter values and fit RMS. Any other 4D file whose sidecar names
 a frame axis gets a plain panel (value against that axis, excluded frames marked).

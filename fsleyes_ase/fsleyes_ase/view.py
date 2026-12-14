@@ -152,6 +152,9 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__btnRoi.Enable(False)
         self.__gStat = wx.Choice(bar, choices=[], size=(110, -1))
         self.__gTerm = wx.Choice(bar, choices=[], size=(90, -1))
+        self.__gColor = wx.Choice(bar, choices=[], size=(110, -1))
+        self.__gColor.SetToolTip("Color the subjects by a column of the group run (group.colorBy sets the "
+                                  "default; marker shapes follow group.markerBy)")
         self.__gAdj = wx.CheckBox(bar, label="Adjusted")
         self.__gAdj.SetValue(True)
         self.__gAdj.SetToolTip("Categorical term: values adjusted to the mean of the model's continuous terms "
@@ -165,7 +168,7 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gRun.SetToolTip("The group statistics run the plot (and the regions panel's comparison) uses")
         bs = wx.WrapSizer(wx.HORIZONTAL)
         for w in (wx.StaticText(bar, label="Mode"), self.__mode, self.__region, self.__gStat, self.__gTerm,
-                  self.__gAdj, self.__g3d, self.__gOther, self.__gRun, self.__btnRoi, self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack,
+                  self.__gColor, self.__gAdj, self.__g3d, self.__gOther, self.__gRun, self.__btnRoi, self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack,
                   self.__btnFig, self.__btnCsv):
             bs.Add(w, flag=wx.ALIGN_CENTER_VERTICAL | wx.ALL, border=2)
 
@@ -194,6 +197,7 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gStat.Bind(wx.EVT_CHOICE, lambda e: self.__onGroupChoice(stat=True))
         self.__gTerm.Bind(wx.EVT_CHOICE, lambda e: self.__onGroupChoice())
         self.__gAdj.Bind(wx.EVT_CHECKBOX, lambda e: self.__redraw())
+        self.__gColor.Bind(wx.EVT_CHOICE, lambda e: self.__onColor())
         self.__g3d.Bind(wx.EVT_CHECKBOX, lambda e: self.__on3d())
         self.__gOther.Bind(wx.EVT_CHOICE, lambda e: self.__onOther())
         self.__gRun.Bind(wx.EVT_BUTTON, self.__onGroupRun)
@@ -574,7 +578,8 @@ class ASEPlotView(viewpanel.ViewPanel):
                 self.__status.SetLabel("%s: %s %s" % (self.__subject, self.__gStat.GetStringSelection(),
                                                        groupplot._fmt(pts["value"][i])) +
                                        "".join(", %s %s" % (c, groupplot._fmt(pts[c][i]))
-                                               for c in ("age", "sex", "nVox") if c in pts))
+                                               for c in pts if c not in ("subject", "value", "roi", "stat",
+                                                                         groupplot.SUBSET)))
                 wx.CallAfter(self.__redraw)
             return
         for p, s in zip(self.__panels, self.__sources):
@@ -654,6 +659,7 @@ class ASEPlotView(viewpanel.ViewPanel):
             w.Show(not group)
         self.__gStat.Show(group)
         self.__gTerm.Show(group)
+        self.__gColor.Show(group)
         self.__gRun.Show(group)
         self.__g3d.Show(True)
         self.__gOther.Show(group and self.__g3d.GetValue())
@@ -719,6 +725,26 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__ax3d = None
         self.__showControls()
         self.__redraw()
+
+    ONE_COLOR = "(one color)"
+    __wantColor = None                            # the user's color column; None: the run's group.colorBy
+
+    def __onColor(self):
+        c = self.__gColor.GetStringSelection()
+        self.__wantColor = "" if c == self.ONE_COLOR else c
+        self.__redraw()
+
+    def __groupStyle(self, g):
+        """The plot style: the run's settings, the color column as chosen here (the list kept in step)."""
+        st = g.plot_style()
+        cols = g.plot_columns()
+        if self.__wantColor is not None and (self.__wantColor in cols or self.__wantColor == ""):
+            st["colorBy"] = self.__wantColor
+        items = [self.ONE_COLOR] + cols
+        if list(self.__gColor.GetItems()) != items:
+            self.__gColor.SetItems(items)
+        self.__gColor.SetSelection(items.index(st["colorBy"]) if st["colorBy"] in items else 0)
+        return st
 
     def __onOther(self):
         self.__wantOther = self.__gOther.GetStringSelection() or None
@@ -836,13 +862,14 @@ class ASEPlotView(viewpanel.ViewPanel):
                 ax = self.__new3d()
                 self.__gPanel = groupplot.draw3d(ax, pts, g.nice[i], st, tm, self.__gOther.GetStringSelection(),
                                                  terms, g.covariates(), row, highlight=self.__subject,
-                                                 legend=self.__cbLeg.GetValue(), adjust=self.__gAdj.GetValue())
+                                                 legend=self.__cbLeg.GetValue(), adjust=self.__gAdj.GetValue(),
+                                                 style=self.__groupStyle(g))
             else:
                 if self.__g3d.GetValue() and not others:
                     msg = msg or "3D needs a second column in the model of %s: showing 2D" % st
                 self.__gPanel = groupplot.draw(ax, pts, g.nice[i], st, tm, terms, g.covariates(), row,
                                                highlight=self.__subject, legend=self.__cbLeg.GetValue(),
-                                               adjust=self.__gAdj.GetValue())
+                                               adjust=self.__gAdj.GetValue(), style=self.__groupStyle(g))
         except Exception as e:                     # noqa: BLE001
             log.exception("group plot failed")
             ax.text(0.5, 0.5, "cannot plot: %s" % e, transform=ax.transAxes, ha="center")

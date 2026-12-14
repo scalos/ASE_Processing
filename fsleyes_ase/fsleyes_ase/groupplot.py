@@ -3,28 +3,24 @@
 
   - a continuous term (age): value against it; the group model's line (all of its terms, refitted here on
     the same points, so it matches the table; categorical terms at the sample's mix) and, dashed, the same
-    model fitted on one site's subjects only (bch: all young, so age is not confounded with site);
+    model fitted on a subset (style "subset": the subjects with inSubset = 1, group.subsetLine; off by default);
   - a categorical term (any covariate with levels: sex_2, group_mdt, ...; numbers or text, two or more
     levels): one column per level of its column, with a box (median, quartiles), and each level's mean with
     its 95% confidence interval. Values are adjusted to the mean of the model's continuous terms (the
     level means are then the model's estimates), or raw (adjust=False).
   - 3D (draw3d): the model as a surface over two of its columns, each subject with a stem to it (its
     residual); optionally slid along the surface to the mean of the second axis (the 2D Adjusted view).
-Points: colour = site (the subject name's letters: mdh, bch), filled circle = sex 2 (women), open square =
-sex 1 (men); the highlighted subject larger, with its name. Kept free of wx so it can be tested.
+Points: color by one column and marker shape by another (style "colorBy", "markerBy": columns of
+group_ROI_long.csv; group.colorBy and group.markerBy record the run's choice), one per level in sorted
+order; nothing is read from subject names. The highlighted subject larger, with its name. Kept free of wx
+so it can be tested.
 """
-import re
-
 import numpy as np
 
-SITE_COLOURS = {"mdh": "#d95f02", "bch": "#1b9e77"}
-OTHER_COLOUR = "#7570b3"
-SITE_ONLY = "bch"              # the dashed line: the model fitted on this site's subjects alone
-
-
-def site_of(subject):
-    m = re.match(r"^([A-Za-z]+)", str(subject))
-    return m.group(1).lower() if m else ""
+COLORS = ["#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#66a61e", "#e6ab02", "#a6761d", "#666666"]
+ONE_COLOR = "#1b9e77"
+MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*"]
+SUBSET = "inSubset"            # long-table column: 1 = the subject is in group.subsetLine
 
 
 def term_kind(term, covariates):
@@ -141,10 +137,12 @@ def t975(df):
 
 
 def draw(ax, pts, region, stat, term, terms, covariates, stats_row=None, highlight=None, legend=True,
-         adjust=True):
+         adjust=True, style=None):
     """Draw the group plot on ax; returns a GroupPanel. stats_row: the group table's values for the readout
     ({label: value}); highlight: a subject to mark; adjust: a categorical term's values adjusted to the mean
-    of the continuous terms (else raw)."""
+    of the continuous terms (else raw); style: {"colorBy", "markerBy": columns, "subset": the subset line's
+    label, its subjects marked by the inSubset column}."""
+    style = style or {}
     gp = GroupPanel()
     gp.points = pts
     ylab = stat.replace("_med", " (voxel median)") if stat.endswith("_med") else stat + " (ROI fit)"
@@ -157,7 +155,7 @@ def draw(ax, pts, region, stat, term, terms, covariates, stats_row=None, highlig
                 ha="center")
         return gp
     beta = fit(pts, terms, covariates)
-    subj, site, sex = _site_sex(pts)
+    subj = np.asarray(pts["subject"], dtype=object)
     y = np.asarray(pts["value"], float)
     if k[0] == "continuous":
         x = np.asarray(pts[k[1]], float)
@@ -190,7 +188,7 @@ def draw(ax, pts, region, stat, term, terms, covariates, stats_row=None, highlig
             ax.set_xticks(range(len(levels)))
             ax.set_xticklabels([_level_label(col, v) for v in levels])
     gp.x, gp.y = x, y
-    _scatter(gp, site, sex, lambda sel, **kw: ax.scatter(x[sel], y[sel], **kw))
+    _scatter(gp, pts, style, lambda sel, **kw: ax.scatter(x[sel], y[sel], **kw))
     # model lines
     if beta is not None:
         if k[0] == "continuous":
@@ -198,16 +196,16 @@ def draw(ax, pts, region, stat, term, terms, covariates, stats_row=None, highlig
             ys = predict(beta, pts, terms, covariates, {term: xs})
             ax.plot(xs, ys, "-", color="k", lw=1.6, label="model (all subjects)", zorder=2)
             gp.lines["model"] = (xs, ys)
-            one = site == SITE_ONLY
-            if one.sum() >= 4:
+            one = _in_subset(pts) if style.get("subset") else None
+            if one is not None and one.sum() >= 4:
                 sub = {c: np.asarray(v)[one] for c, v in pts.items()}
                 b1 = fit(sub, terms, covariates)
                 if b1 is not None and term in b1:
                     xs1 = np.linspace(np.nanmin(x[one]), np.nanmax(x[one]), 50)
                     ys1 = predict(b1, sub, terms, covariates, {term: xs1})
-                    ax.plot(xs1, ys1, "--", color=SITE_COLOURS.get(SITE_ONLY, "k"), lw=1.4,
-                            label="model, %s only (n=%d)" % (SITE_ONLY, one.sum()), zorder=2)
-                    gp.lines["model_" + SITE_ONLY] = (xs1, ys1)
+                    ax.plot(xs1, ys1, "--", color="#555555", lw=1.4,
+                            label="model, %s (n=%d)" % (style["subset"], one.sum()), zorder=2)
+                    gp.lines["model_subset"] = (xs1, ys1)
     if k[0] == "categorical":
         # each level's mean (adjusted: the model's estimate) with its 95% confidence interval
         name = "%s mean" % ("adjusted" if adjusted else "raw")
@@ -247,27 +245,42 @@ def draw(ax, pts, region, stat, term, terms, covariates, stats_row=None, highlig
     return gp
 
 
-def _scatter(gp, site, sex, scatter):
-    """The subjects' points: colour by site, filled circle women (sex 2), open square men (sex 1);
-    scatter(sel, **style) draws the selected points (2D or 3D) and returns the artist."""
-    for s in sorted(set(site)):
-        for sx, marker, filled in ((2.0, "o", True), (1.0, "s", False), (None, "^", True)):
-            sel = (site == s) & ((sex == sx) if sx is not None else ~np.isin(sex, [1.0, 2.0]))
+def _levels_by(pts, col):
+    """(level per point as text, sorted levels) of a column; one level "" without the column."""
+    n = len(pts["value"])
+    if not col or col not in pts:
+        return np.array([""] * n, dtype=object), [""]
+    lv = np.array([norm_level(v) for v in pts[col]], dtype=object)
+    return lv, levels_of(pts[col])
+
+
+def _in_subset(pts):
+    """Points in the subset line's subjects (inSubset = 1), or None without the column."""
+    if SUBSET not in pts:
+        return None
+    v = np.asarray(pts[SUBSET], float)
+    return np.isfinite(v) & (v == 1)
+
+
+def _scatter(gp, pts, style, scatter):
+    """The subjects' points: one color per level of style["colorBy"], one marker per level of
+    style["markerBy"] (sorted levels; missing values last); scatter(sel, **kw) draws the selected points
+    (2D or 3D) and returns the artist."""
+    cb, mb = style.get("colorBy") or "", style.get("markerBy") or ""
+    clv, cl = _levels_by(pts, cb)
+    mlv, ml = _levels_by(pts, mb)
+    cl = cl + [v for v in sorted(set(clv) - set(cl), key=str)]           # missing values ("") last
+    ml = ml + [v for v in sorted(set(mlv) - set(ml), key=str)]
+    for i, c in enumerate(cl):
+        for j, m in enumerate(ml):
+            sel = (clv == c) & (mlv == m)
             if not sel.any():
                 continue
-            c = SITE_COLOURS.get(s, OTHER_COLOUR)
-            lab = "%s, %s" % (s or "?", {2.0: "women", 1.0: "men"}.get(sx, "sex ?"))
-            a = scatter(sel, s=36, marker=marker, facecolors=c if filled else "none", edgecolors=c,
+            color = COLORS[i % len(COLORS)] if cb else ONE_COLOR
+            lab = ", ".join(_level_label(col, v) for col, v in ((cb, c), (mb, m)) if col) or "subjects"
+            a = scatter(sel, s=36, marker=MARKERS[j % len(MARKERS)], facecolors=color, edgecolors=color,
                         linewidths=1.4, label=lab, picker=5, zorder=3)
             gp.artists.append((a, np.flatnonzero(sel)))
-
-
-def _site_sex(pts):
-    subj = np.asarray(pts["subject"], dtype=object)
-    site = np.array([site_of(s) for s in subj])
-    sex = np.array([float(norm_level(v)) if norm_level(v).replace(".", "", 1).isdigit() else np.nan
-                    for v in pts["sex"]]) if "sex" in pts else np.full(len(subj), np.nan)
-    return subj, site, sex
 
 
 def _term_values(pts, t, covariates):
@@ -353,7 +366,7 @@ class _Axis(object):
 
 
 def draw3d(ax, pts, region, stat, term, other, terms, covariates, stats_row=None, highlight=None,
-           legend=True, adjust=True):
+           legend=True, adjust=True, style=None):
     """The group model as a surface over two of its columns: the chosen term's column (x) and `other`
     (y), the summary vertical; each subject at its own values, with a stem to the surface (its residual).
     The surface is the model refitted on the same points (it matches the table); terms not on the axes are
@@ -382,7 +395,8 @@ def draw3d(ax, pts, region, stat, term, other, terms, covariates, stats_row=None
         ax.text2D(0.5, 0.5, msg, transform=ax.transAxes, ha="center")
         ax.set_axis_off()
         return gp
-    subj, site, sex = _site_sex(pts)
+    style = style or {}
+    subj = np.asarray(pts["subject"], dtype=object)
     ax_x = _Axis(k[1], pts, terms, covariates)
     ax_y = _Axis(other, pts, terms, covariates)
     x, yv = ax_x.pos.copy(), ax_y.pos.copy()
@@ -419,7 +433,7 @@ def draw3d(ax, pts, region, stat, term, other, terms, covariates, stats_row=None
     # residual stems, then the points
     for i in range(len(z)):
         ax.plot([x[i], x[i]], [yv[i], yv[i]], [fitted[i], z[i]], "-", color="#999999", lw=0.8, zorder=2)
-    _scatter(gp, site, sex, lambda sel, **kw: ax.scatter(x[sel], yv[sel], z[sel], depthshade=False, **kw))
+    _scatter(gp, pts, style, lambda sel, **kw: ax.scatter(x[sel], yv[sel], z[sel], depthshade=False, **kw))
     gp.coords = [("x_plotted", x), ("y_plotted", yv), ("z_plotted", z)]
     extra = []
     # adjusted: slide each point along the surface to the mean of the other (continuous) axis
@@ -468,11 +482,9 @@ def draw3d(ax, pts, region, stat, term, other, terms, covariates, stats_row=None
     return gp
 
 
-LEVEL_NAMES = {"sex": {"1": "men (1)", "2": "women (2)"}}     # cov_table_ase codes
-
-
 def _level_label(col, v):
-    return LEVEL_NAMES.get(col, {}).get(norm_level(v), "%s %s" % (col, v) if norm_level(v) else "?")
+    """A level as the column names it: "sex 2", "group ctrl"; "?" for a missing value."""
+    return "%s %s" % (col, norm_level(v)) if norm_level(v) else "%s ?" % col
 
 
 def _fmt(v):

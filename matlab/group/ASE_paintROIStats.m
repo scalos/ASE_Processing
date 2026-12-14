@@ -181,7 +181,7 @@ function n = fileName(p)
 end
 
 function L = fsleyesLut(codes, names)
-% FSLeyes lookup table: one line per label, "code r g b name" with colours in 0..1, spread over hues
+% FSLeyes lookup table: one line per label, "code r g b name" with colors in 0..1, spread over hues
 % so neighbouring codes differ
     n = numel(codes);
     L = strings(n, 1);

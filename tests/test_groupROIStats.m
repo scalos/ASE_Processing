@@ -155,3 +155,25 @@ function testFilters(tc)
     tc.verifyError(@() applyCovFilters(T, "nope=1"), ?MException);
     tc.verifyEqual(bhFDR([0.01 0.04 NaN 0.03]), [0.03 0.04 NaN 0.04], 'AbsTol', 1e-12);
 end
+
+function testPlotColumns(tc)
+    % colorBy / markerBy columns go to the long table even when not covariates; subsetLine marks its
+    % subjects (inSubset); all three are recorded in group_manifest.json; a bad column fails before any work
+    root = makeCohort(tc);
+    out = fullfile(root, 'out');
+    ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), out, 'fitTag','calib', 'select',"group=ctrl,mdt", ...
+        'covariates',"age", 'colorBy',"group", 'markerBy',"sex", 'subsetLine',"age<50", 'verbose',false);
+    L = readtable(fullfile(out, 'tables', 'group_ROI_long.csv'), 'TextType', 'string');
+    tc.verifyTrue(all(ismember(["group","sex","inSubset"], string(L.Properties.VariableNames))));
+    r = L(L.roi == "Left-Caudate" & L.stat == "OEF", :);
+    tc.verifyEqual(r.inSubset, double(r.age < 50));
+    tc.verifyEqual(sort(unique(r.group)), ["ctrl"; "mdt"]);
+    m = jsondecode(fileread(fullfile(out, 'group_manifest.json')));
+    tc.verifyEqual(string(m.plot.colorBy), "group");
+    tc.verifyEqual(string(m.plot.subsetLine), "age<50");
+    tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out2'), ...
+        'fitTag','calib', 'colorBy',"site", 'verbose',false), ?MException);
+    tc.verifyFalse(isfolder(fullfile(root, 'out2', 'tables')));
+    tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out3'), ...
+        'fitTag','calib', 'subsetLine',"age<<5", 'verbose',false), ?MException);
+end

@@ -327,7 +327,7 @@ end
 function drawHeat(Dl, Vm, X, axNames, iRef, R, params, regs, summary, name, ref, file)
     % two axes: per region (row) and parameter (column), the median over subjects of the change
     % against the reference (%), one cell per grid point; the reference outlined; values written in
-    % the cells. One colour scale per parameter (symmetric, blue = lower, red = higher).
+    % the cells. One color scale per parameter (symmetric, blue = lower, red = higher).
     C = colors();
     xv = unique(X(:,1));  yv = unique(X(:,2));  nR = numel(regs);  nP = numel(params);
     cell_ = max(18, min(40, floor(300 / max(numel(xv), numel(yv)))));
@@ -339,7 +339,7 @@ function drawHeat(Dl, Vm, X, axNames, iRef, R, params, regs, summary, name, ref,
     y0top = H - top;
     for p = 1:nP
         Mx = squeeze(median(Dl(:, :, regs, p), 1, 'omitnan'));  if isvector(Mx), Mx = Mx(:); end
-        L = max([abs(Mx(isfinite(Mx))); eps]);            % this parameter's colour limit
+        L = max([abs(Mx(isfinite(Mx))); eps]);            % this parameter's color limit
         fmt = sprintf('%%.%df', max(0, 1 - floor(log10(L))));   % 2 significant digits of the largest change
         for r = 1:nR
             Z = nan(numel(yv), numel(xv));
@@ -374,7 +374,7 @@ function drawHeat(Dl, Vm, X, axNames, iRef, R, params, regs, summary, name, ref,
             text(ax, 0.5, numel(yv) + 0.62, sprintf('reference %s', valueStr(rv)), 'FontSize', 8, 'Color', C.ink2, ...
                 'VerticalAlignment', 'bottom', 'Interpreter', 'none');
         end
-        % this parameter's colour scale, above its column
+        % this parameter's color scale, above its column
         cax = axes(f, 'Units', 'pixels', 'Position', [x0 + (p-1)*(pw + gapX), y0top + 42, pw, 10]);
         image(cax, 'XData', [-L L], 'YData', [0 1], 'CData', reshape(cmap, 1, [], 3));
         set(cax, 'XLim', [-L L], 'YLim', [0 1], 'YTick', [], 'TickDir', 'out', 'FontSize', 8, 'XColor', C.ink2, 'Box', 'off');

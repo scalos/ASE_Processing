@@ -50,7 +50,7 @@ def _esc(x):
     return html.escape("%s" % (x,))
 
 
-STATUS_COLOURS = {"current": "#1a7f37", "unverified": "#6e7781", "probably stale": "#bf8700", "stale": "#cf222e"}
+STATUS_COLORS = {"current": "#1a7f37", "unverified": "#6e7781", "probably stale": "#bf8700", "stale": "#cf222e"}
 STATUS_NOTES = {
     "current": "file and inputs unchanged",
     "unverified": "nothing found changed, but some files are not downloaded here (or older than the cluster's) "
@@ -62,7 +62,7 @@ STATUS_NOTES = {
 def _status_html(st):
     """The result of aseProvenance.status: the state, a note, and one line per reason."""
     state, why = st
-    col = STATUS_COLOURS.get(state, "#000000")
+    col = STATUS_COLORS.get(state, "#000000")
     note = STATUS_NOTES.get(state, "")
     items = "".join("<li>%s</li>" % _esc(w) for w in why)
     return '<br><font color="%s"><b>%s</b></font>%s%s' % (col, _esc(state), (": " + _esc(note)) if note else "",

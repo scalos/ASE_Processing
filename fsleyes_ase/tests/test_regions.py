@@ -49,16 +49,18 @@ def make_flat_group(root, painted=True, background=None):
                 else:
                     vals.append("%g" % (0.25 + k))
             f.write(name + "," + ",".join(vals) + "\n")
-    # each subject's values (group_ROI_long.csv): 8 subjects at two sites, OEF falling with age
+    # each subject's values (group_ROI_long.csv): 8 subjects, OEF falling with age; covariates age and sex, a
+    # plot column (group, not in the model) and inSubset (group.subsetLine age<60: 5 subjects)
     subj = [("bch001_1", 20, 2), ("bch002_1", 30, 1), ("bch003_1", 40, 2), ("bch004_1", 50, 1),
             ("bch005_1", 25, 2), ("mdh001_1", 70, 1), ("mdh002_1", 75, 2), ("mdh003_1", 80, 1)]
     with open(os.path.join(g, "group_ROI_long.csv"), "w") as f:
-        f.write("subject,roi,stat,value,nVox,age,sex\n")
+        f.write("subject,roi,stat,value,nVox,age,sex,group,inSubset\n")
         for name in rows:
             for st in ("OEF", "OEF_med"):
                 for k, (s, age, sex) in enumerate(subj):
                     v = 0.32 - 0.001 * age + 0.004 * (sex == 2) + 0.002 * ((k * 7) % 5 - 2)
-                    f.write("%s,%s,%s,%g,%d,%d,%d\n" % (s, name, st, v, 100 + k, age, sex))
+                    f.write("%s,%s,%s,%g,%d,%d,%d,%s,%d\n" % (s, name, st, v, 100 + k, age, sex,
+                                                             "ctrl" if k % 3 else "mdt", age < 60))
     if painted:
         R = np.zeros(GSHAPE, np.int32)
         R[0:2] = 1002
@@ -124,6 +126,8 @@ def to_new_layout(g):
             json.dump(man, fh)
     with open(os.path.join(g, "group_manifest.json"), "w") as fh:
         json.dump({"kind": "group", "painted": mf if os.path.isfile(mf) else None,
+                   "settings": {"covariates": ["age", "sex"], "categorical": ["sex"]},
+                   "plot": {"colorBy": "group", "markerBy": "sex", "subsetLine": "age<60"},
                    "tables": {"stats": os.path.join(t, "group_ROI_Stats.csv"), "long": os.path.join(t, "group_ROI_long.csv"),
                               "subjects": os.path.join(t, "group_subjects.csv")}}, fh)
     return g
@@ -346,7 +350,9 @@ class TestGroupPresetAndLaunch(unittest.TestCase):
         X = np.column_stack([np.ones(8), pts["age"], pts["sex"] == 2])          # the same least squares
         ref = np.linalg.lstsq(X, pts["value"], rcond=None)[0]
         np.testing.assert_allclose([b["(intercept)"], b["age"], b["sex_2"]], ref)
-        self.assertEqual(gpl.site_of("mdh001_1"), "mdh")
+        self.assertEqual(g.plot_columns(), ["age", "sex", "group"])          # not inSubset
+        st = g.plot_style()
+        self.assertEqual(st, {"colorBy": "group", "markerBy": "sex", "subset": "age<60"})
         for term in ("age", "sex_2"):
             fig, ax = plt.subplots()
             gp = gpl.draw(ax, pts, "L putamen", "OEF", term, ["age", "sex_2"], g.covariates(),
@@ -358,7 +364,20 @@ class TestGroupPresetAndLaunch(unittest.TestCase):
             plt.close(fig)
         fig, ax = plt.subplots()
         gp = gpl.draw(ax, pts, "L putamen", "OEF", "age", ["age", "sex_2"], g.covariates())
-        self.assertIn("model_bch", gp.lines)                                   # 5 bch subjects: the site line
+        self.assertNotIn("model_subset", gp.lines)                             # no style: no subset line
+        self.assertEqual(len(gp.artists), 1)                                   # one color, one marker
+        plt.close(fig)
+        fig, ax = plt.subplots()
+        gp = gpl.draw(ax, pts, "L putamen", "OEF", "age", ["age", "sex_2"], g.covariates(), style=st)
+        self.assertIn("model_subset", gp.lines)                                # the 5 subjects aged < 60
+        self.assertEqual(len(gp.artists), 4)                                   # group 2 levels x sex 2 levels
+        labels = sorted(a.get_label() for a, _ in gp.artists)
+        self.assertEqual(labels[0], "group ctrl, sex 1")
+        self.assertEqual(sum(len(i) for _, i in gp.artists), 8)
+        sub = {c: np.asarray(v)[np.asarray(pts["age"]) < 60] for c, v in pts.items()}
+        b1 = gpl.fit(sub, ["age", "sex_2"], g.covariates())                     # the line is that model
+        xs, ys = gp.lines["model_subset"]
+        np.testing.assert_allclose(ys, gpl.predict(b1, sub, ["age", "sex_2"], g.covariates(), {"age": xs}))
         f = os.path.join(self.tmp, "pts.csv")
         gpl.export_csv(f, gp, "Left-Putamen", "OEF")
         with open(f) as fh:

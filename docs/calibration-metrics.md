@@ -154,7 +154,7 @@ From the runs' ROI tables (`_ROI_Stats.csv`: each ROI's parameters from a **fit 
 The reference condition itself gives 0 for the differences.
 
 ## 4. The figure (`sweep_metrics.png`)
-One panel per main metric: `residualLong` (brain, CSF border, inferior third), `residualShort` (brain), `repMismatch_e1` (brain), `gzEchoDiff` (brain), `nExcluded`, `roiAbsDiff_OEF`. Rows are conditions; each subject is one symbol (the same colour, marker and height within every row and panel; key at the top); the black bar is the median over subjects. Relative metrics are shown as % change against the reference, difference metrics in their unit, absolute ones as values.
+One panel per main metric: `residualLong` (brain, CSF border, inferior third), `residualShort` (brain), `repMismatch_e1` (brain), `gzEchoDiff` (brain), `nExcluded`, `roiAbsDiff_OEF`. Rows are conditions; each subject is one symbol (the same color, marker and height within every row and panel; key at the top); the black bar is the median over subjects. Relative metrics are shown as % change against the reference, difference metrics in their unit, absolute ones as values.
 
 ## 5. Metric roles per stage
 | stage | decision metrics | context |

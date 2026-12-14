@@ -15,7 +15,7 @@ Settings come in three layers, the later winning:
 | `session` | file and folder names inside a subject's session (every `*Name`, `rawNii`, `pattern_*`, `fitsSubdir`, `outPref`, `segNames`, …). The file names include their subfolder (`preproc/ase_e%ECHO%_proc.nii.gz`): the session layout is these defaults (outputs.md, Session layout) |
 | `preproc` | preprocessing choices: motion, base frame, anatomy source, registration, brain mask |
 | `matlab` | `matlabBin`, `matdir`, `matlabCompiled`, `matlabRuntime` |
-| `group` | group statistics and painting: `select`, `covariates`, `categorical`, `stats`, `minVox`, `minN`, `settingsCheck`, `paintStats`, `paintFillValue` |
+| `group` | group statistics, painting and the group plots: `select`, `covariates`, `categorical`, `stats`, `minVox`, `minN`, `settingsCheck`, `paintStats`, `paintFillValue`, `colorBy`, `markerBy`, `subsetLine` |
 | `fit` | fit options, read by `runASEFromConfig.m` |
 | `slurm` | cluster submission (slurm.md) |
 
@@ -63,7 +63,7 @@ The tables below describe the keys by topic; the key names are unchanged, and th
 | **`anatSource`** | **`fsrecon`** (changed) | where the anatomy comes from. `fsrecon`: the FreeSurfer recon, converted with `mri_convert` (needs FreeSurfer on PATH). `afni`: the legacy BOLD-aligned `_al` copies in `transferSrcDir` (`session_afni_nortc`), kept to reproduce old results. Also read by `aseFit.sh` (`--anatSource`) to resolve `auto` names. See [anat-route-report.md](anat-route-report.md). |
 | `fsSubjDir` | `fsrecon` | FreeSurfer subject folder (`fsrecon`): subject-relative, or absolute with `%SUBJ%` for the subject ID, e.g. `/autofs/…/fsrecon/%SUBJ%`. `Scripts/linkO2co2Ase.sh` links `<subj>/fsrecon`. |
 | `fsVolumes` | T1, aseg, aparc+aseg, wmparc, brainstemSsLabels.v13.FSvoxelSpace | `<file in fsSubjDir/mri>=<name>` pairs (names in `anat/` by default), converted into the session (`fsrecon`). `T1.mgz` and `aseg.mgz` are required (registration target); `aparc+aseg.mgz` is required when the xvent mask is used. A missing segmentation (e.g. no brainstem module) is left out with a warning. |
-| `xventName`, `xventExcludeLabels` | `anat/anat_fs_xvent_mask.nii.gz`, every non-tissue label of FreeSurfer's colour table (below) | tissue mask built from aparc+aseg (`fsrecon`): labelled voxels minus these labels. Unlabelled voxels (sulcal CSF, outside the brain) are 0 too. (CSF) fraction (quality bit 4) = 1 − this mask on the ASE grid: not only CSF, every non-tissue label. A mask made with other labels is rebuilt on the next run (its provenance records them). |
+| `xventName`, `xventExcludeLabels` | `anat/anat_fs_xvent_mask.nii.gz`, every non-tissue label of FreeSurfer's color table (below) | tissue mask built from aparc+aseg (`fsrecon`): labelled voxels minus these labels. Unlabelled voxels (sulcal CSF, outside the brain) are 0 too. (CSF) fraction (quality bit 4) = 1 − this mask on the ASE grid: not only CSF, every non-tissue label. A mask made with other labels is rebuilt on the next run (its provenance records them). |
 | `regBaseName` | `auto` | registration target. `auto`: `anat_fs_brain.nii.gz` in the folder of the `T1.mgz` entry of `fsVolumes` (`fsrecon`: T1 × step(aseg), 3dUnifize, built in stage 4) or `anat_fs_brain_al.nii.gz` (`afni`) |
 | **`registerDof`** | **12** | parameters of the ASE → anatomy registration: 12 (affine), 9 (shift, rotation, scale) or 6 (rigid). 12 matches the old route; a rigid fit misses the ~3–4% anterior–posterior compression of the EPI (report §3). Changing it re-registers on the next run. |
 | `baseAlName`, `allineateOpts` | `anat/ase_base_al.nii.gz`, `-twopass -cost lpa+ -autoweight -fineblur 1 -cmass` | registered ASE base on the anatomy grid; 3dAllineate options (no `-warp`: set `registerDof`) |
@@ -176,8 +176,14 @@ Defaults from the `group` and `paths` sections; the flags replace them for one r
 | `--minN` | 5 | minimum subjects for a model (and ≥ coefficients + 2) |
 | `--fitTag` | none = latest run | each subject's latest run tagged `<label>`; no fallback to other runs |
 | `--settingsCheck` | `error` | `error` / `warn` / `off` when the chosen runs' `config_resolved.json` "fit" sections differ (output-only keys ignored) |
-| `--outPath` | `<allSubjDir>/group_stats` | results go to `<outPath>/<timestamp>[_<fitTag>]/` |
+| `--tag` | none | a label for this group run, to tell apart several runs on the same fits (other covariates, selection, …): the folder becomes `<timestamp>[_<fitTag>]__<label>` (double underscore), and the label is recorded in `group_manifest.json` (`tag`) and the report. Letters, digits, `.`, `-`, single `_`. |
+| `--outPath` | `<allSubjDir>/group_stats` | results go to `<outPath>/<timestamp>[_<fitTag>][__<tag>]/` |
+| `--colorBy` | `group.colorBy` (study file: `group`) | covariate-table column the group plots color subjects by, one color per level (`""` = one color). The viewer can switch to another column. |
+| `--markerBy` | `group.markerBy` (study file: `sex`) | column the plots choose marker shapes by, one per level in sorted order (`""` = circles) |
+| `--subsetLine` | `group.subsetLine` (none) | a filter in the `--select` form (`age<40`, `group=ctrl`): the plots add, dashed, the model refitted on those subjects. Off when empty. |
 | `--paint` + `--templateDir`, `--templateNames`, `--LUTs`, … | off | paint the result with `paintStats.sh --table`; columns default to every `<stat>_adjMean` and `<stat>_<term>_t` (`--paintStats` to choose) |
+
+The three plot settings change no statistics: their columns are checked against the covariate table before any work, written to `group_ROI_long.csv` (with `inSubset` for the subset line) and recorded in `group_manifest.json` (`plot`), so the viewer and `Scripts/groupAgeFigure.m` need nothing else. Nothing is read from subject names.
 
 Model per ROI and stat: `value ~ 1 + covariates` (`fitlm`). A subject's value is used when finite and above `minVox`; subjects with a missing covariate are left out. q = Benjamini–Hochberg FDR across ROIs, per stat and term.
 

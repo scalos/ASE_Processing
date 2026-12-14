@@ -28,7 +28,7 @@ Voxel median relative to the ROI fit (`Scripts/roiVsVoxelFigure.m`; table: [figu
 
 ![ROI fit vs voxel median, no correction](figures/roi_vs_voxel/roi_vs_voxel_noMC.png)
 
-*Filled circles: ROI fit; open squares: voxel median; one colour per subject; labels: voxel median relative to the ROI fit.*
+*Filled circles: ROI fit; open squares: voxel median; one color per subject; labels: voxel median relative to the ROI fit.*
 
 - The pattern is the same in all three subjects, and it **does not depend on motion correction**: with every frame corrected the gaps move by a point or two ([figure](figures/roi_vs_voxel/roi_vs_voxel_MC.png)). It is a property of the summaries, not of motion.
 - The **voxel-median OEF is nearly constant**: 0.216–0.223 in WM and GM in all three subjects. The ROI-fit OEF ranges from 0.25 to 0.39 and is higher in GM than in WM by 0.06–0.11.
