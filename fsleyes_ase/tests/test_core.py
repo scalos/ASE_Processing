@@ -524,6 +524,25 @@ class TestSidecarAndPlaceholders(unittest.TestCase):
         self.assertIsNone(fr.row(2))
         self.assertEqual(sidecar.manifest_path(f), os.path.join(self.tmp, "m.json"))
 
+    def test_absolute_manifest_found_in_mirror(self):
+        # a sidecar written on the cluster names the cluster path; in a mirror it is found under the mirror root
+        root = os.path.join(self.tmp, "mirror")
+        sess = os.path.join(root, "ase", "s1", "session_ase")
+        os.makedirs(os.path.join(root, ".asesync"))
+        os.makedirs(os.path.join(sess, "preproc", "provenance"))
+        f = os.path.join(sess, "preproc", "a.nii.gz")
+        open(f, "wb").close()
+        open(os.path.join(sess, "manifest.json"), "w").close()
+        remote = "/no/such/cluster/yen/ase/s1/session_ase/manifest.json"
+        with open(os.path.join(sess, "preproc", "provenance", "a.json"), "w") as fh:
+            json.dump({"file": "/no/such/cluster/yen/ase/s1/session_ase/preproc/a.nii.gz", "manifest": remote}, fh)
+        self.assertEqual(sidecar.manifest_path(f), os.path.join(sess, "manifest.json"))
+        # a recorded path found neither here nor in the mirror is returned as recorded
+        gone = "/no/such/cluster/elsewhere/other.json"
+        with open(os.path.join(sess, "preproc", "provenance", "a.json"), "w") as fh:
+            json.dump({"manifest": gone}, fh)
+        self.assertEqual(sidecar.manifest_path(f), gone)
+
     def test_placeholder(self):
         f = os.path.join(self.tmp, "p.nii.gz")
         open(f, "wb").close()

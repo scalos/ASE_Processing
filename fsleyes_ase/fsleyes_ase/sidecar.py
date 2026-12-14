@@ -38,12 +38,20 @@ def load(path):
 
 
 def manifest_path(path, sc=None):
-    """Absolute path of the directory manifest the file's sidecar names (None if it names none)."""
+    """The directory manifest the file's sidecar names, as a path here (None if it names none).
+    Sidecars hold absolute paths of the machine that wrote them (since 2026-12-14; relative before):
+    one that does not exist here is looked up in the asesync mirror holding path."""
     sc = load(path) if sc is None else sc
     m = sc.get("manifest")
     if not m:
         return None
-    return os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(path)), m))
+    here = os.path.dirname(os.path.abspath(path))
+    if not os.path.isabs(m):
+        return os.path.normpath(os.path.join(here, m))
+    if os.path.exists(m):
+        return m
+    from .regions import resolve_recorded               # here: sidecar itself needs only the standard library
+    return resolve_recorded(m, here) or m
 
 
 def is_fit_manifest(man):

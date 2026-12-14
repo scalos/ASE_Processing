@@ -137,10 +137,17 @@ def _rewrite_records(session, moved, record_moves):
             me = _session_rel(os.path.join(old_owner, rec.get("file") or ""), session)
             if me in moved:
                 new, old_md5, new_md5 = moved[me]
-                rec["file"] = os.path.basename(new)
+                rec["file"] = os.path.join(session, new)
                 out = rec.get("output")
                 if old_md5 and isinstance(out, dict) and out.get("md5") == old_md5:
                     out["md5"] = new_md5
+                changed = True
+            elif rec.get("file") and not os.path.isabs(rec["file"]):
+                rec["file"] = prov.absolute(rec["file"], os.path.dirname(os.path.dirname(new_rp)))
+                changed = True
+            man = rec.get("manifest")
+            if man and not os.path.isabs(man):              # records hold absolute paths only
+                rec["manifest"] = prov.absolute(man, old_owner)
                 changed = True
             for inp in rec.get("inputs") or []:
                 if not isinstance(inp, dict) or not inp.get("file"):
@@ -151,14 +158,15 @@ def _rewrite_records(session, moved, record_moves):
                 if r in moved:
                     new, old_md5, new_md5 = moved[r]
                     newp = os.path.join(session, new)
-                    if was_abs:                     # keep the style: absolute stays absolute (same root)
+                    if was_abs:                     # an absolute path keeps its root (e.g. the cluster's)
                         newp = os.path.join(os.path.normpath(p)[:-len(r)], new)
-                    inp["file"] = newp if was_abs else prov.rel_or_abs(newp, new_owner)
+                    inp["file"] = newp
                     if old_md5 and inp.get("md5") == old_md5:
                         inp["md5"] = new_md5
                     changed = True
-                elif changed and not was_abs:       # the record moved: its relative inputs from the new place
-                    inp["file"] = prov.rel_or_abs(os.path.normpath(p), new_owner)
+                elif not was_abs:                   # records hold absolute paths only
+                    inp["file"] = prov.absolute(p)
+                    changed = True
             if changed:
                 os.makedirs(os.path.dirname(new_rp), exist_ok=True)
                 tmp = new_rp + ".tmp"
@@ -185,7 +193,7 @@ def _relink(x, run, session, moved):
         new = moved[r][0]
         if os.path.isabs(x):
             return os.path.join(os.path.normpath(x)[:-len(r)], new)
-        return os.path.relpath(os.path.join(session, new), run)
+        return os.path.join(session, new)
     return x
 
 

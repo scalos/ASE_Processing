@@ -267,8 +267,8 @@ def _in_sweeps(session, f):
     return os.path.relpath(f, session).split(os.sep)[0] == "sweeps"
 
 
-def annotate_file(path, description, display, frames, manifest_rel, extra=None):
-    fields = {"manifest": manifest_rel}
+def annotate_file(path, description, display, frames, manifest, extra=None):
+    fields = {"manifest": prov.absolute(manifest, os.path.dirname(os.path.abspath(path)))}
     if description:
         fields["description"] = description
     if display:
@@ -301,13 +301,13 @@ def _settings_files(session):
     for f in sorted(glob.glob(os.path.join(session, "*_settings.txt")) +
                     glob.glob(os.path.join(session, "*", "*_settings.txt"))):
         with open(f) as fh:
-            out[os.path.relpath(f, session)] = [l.rstrip("\n") for l in fh if l.strip()]
+            out[prov.absolute(f)] = [l.rstrip("\n") for l in fh if l.strip()]
     return out
 
 
 def _file_entry(path, base):
     rec = prov.load_record(path) or {}
-    e = {"file": os.path.relpath(path, base), "bytes": os.path.getsize(path)}
+    e = {"file": prov.absolute(path), "bytes": os.path.getsize(path)}
     for k in ("description", "madeBy", "made"):
         if rec.get(k):
             e[k] = rec[k]
@@ -350,13 +350,13 @@ def session_manifest(session, files):
         mb = rec.get("madeBy")
         if mb and mb != "unknown":
             st = stages.setdefault(mb, {"files": [], "last": None})
-            st["files"].append(os.path.relpath(f, session))
+            st["files"].append(prov.absolute(f))
             if rec.get("made") and (st["last"] is None or rec["made"] > st["last"]):
                 st["last"] = rec["made"]
     fits = sorted(d for d in glob.glob(os.path.join(session, settings()["session"]["fitsSubdir"], "*")) if os.path.isdir(d))
     return {"kind": "session", "written": now(), "session": os.path.basename(os.path.dirname(session)),
             "acquisition": acq, "stages": stages, "settings": _settings_files(session), "motion": motion,
-            "fitRuns": [os.path.relpath(d, session) for d in fits],
+            "fitRuns": [prov.absolute(d) for d in fits],
             "layout": layout_record(session),
             "files": [_file_entry(f, session) for f in files if not _in_qc(session, f) and not _in_sweeps(session, f)]}
 
@@ -393,11 +393,9 @@ def do_session(session, quiet=False):
         desc, display, frames = describe_session_file(session, rel)
         if os.path.islink(f) and not desc:
             desc = "link to %s" % os.readlink(f)
-        man = "manifest.json"
+        man = os.path.join(session, "manifest.json")
         if _in_qc(session, f):
-            man = "manifest.json"                                  # motion_qc/manifest.json
-        elif os.path.dirname(rel):
-            man = os.path.relpath(os.path.join(session, "manifest.json"), os.path.dirname(f))
+            man = os.path.join(session, name("motionQCDir"), "manifest.json")
         annotate_file(f, desc, display, frames, man)
         n += 1
     write_manifest(os.path.join(session, "manifest.json"), session_manifest(session, files))
@@ -556,7 +554,7 @@ def do_fitrun(run, unknown=False, code=None, quiet=False, keep_real=False):
     if not unknown:
         for i in fit_inputs(man, cfg):
             if os.path.isfile(i):
-                inputs.append({"file": prov.rel_or_abs(i, run), "md5": md5_of(i)})
+                inputs.append({"file": prov.absolute(i, run), "md5": md5_of(i)})
             else:
                 print("note: fit input not found (left out of the records): %s" % i, file=sys.stderr)
     made = man.get("runTimestamp")
@@ -572,7 +570,7 @@ def do_fitrun(run, unknown=False, code=None, quiet=False, keep_real=False):
         if not f or not NIFTI_RE.search(f):
             continue
         desc, display = describe_fit_key(key)
-        fields = {"manifest": os.path.basename(mpath), "fitKey": key}
+        fields = {"manifest": prov.absolute(mpath), "fitKey": key}
         if desc:
             fields["description"] = desc
         if display:
@@ -589,7 +587,7 @@ def do_fitrun(run, unknown=False, code=None, quiet=False, keep_real=False):
                 fields["madeBy"] = "ASE_fitting"
             prov.annotate(f, fields)
         else:
-            rec = {"file": os.path.basename(f), "madeBy": "ASE_fitting", "made": made, "code": code or "unknown",
+            rec = {"file": prov.absolute(f), "madeBy": "ASE_fitting", "made": made, "code": code or "unknown",
                    "settings": {"run": os.path.basename(run)}, "inputs": inputs, "output": {"md5": md5_of(f)}}
             rec.update(fields)
             prov.save_record(f, rec)
@@ -646,7 +644,7 @@ def _relink_value(v, base, moved):
     p = os.path.normpath(p)
     key = p if p.endswith(".nii") else p + ".nii"
     if key in moved:
-        return (v[:-4] if v.endswith(".nii") else v) + ".nii.gz"
+        return prov.absolute((v[:-4] if v.endswith(".nii") else v) + ".nii.gz", base)
     return v
 
 
@@ -677,7 +675,7 @@ def _fix_records(session, moved):
             me = os.path.normpath(os.path.join(owner_dir, rec.get("file") or ""))
             if me in moved:
                 new, old, newmd5 = moved[me]
-                rec["file"] = os.path.basename(new)
+                rec["file"] = prov.absolute(new)
                 out = rec.get("output")
                 if isinstance(out, dict) and out.get("md5") == old:
                     out["md5"] = newmd5
@@ -689,7 +687,7 @@ def _fix_records(session, moved):
                 p = os.path.normpath(p)
                 if p in moved:
                     new, old, newmd5 = moved[p]
-                    inp["file"] = inp["file"] + ".gz"
+                    inp["file"] = prov.absolute(inp["file"] + ".gz", owner_dir)
                     if inp.get("md5") == old:
                         inp["md5"] = newmd5
                     changed = True
@@ -830,7 +828,7 @@ def do_storage(args):
         with open(args.csv, "w") as f:
             f.write("session," + ",".join(STORAGE_CLASSES) + ",total\n")
             for s, sz in rows:
-                f.write("%s,%s,%d\n" % (os.path.relpath(s, args.root), ",".join(str(sz[c]) for c in STORAGE_CLASSES),
+                f.write("%s,%s,%d\n" % (prov.absolute(s), ",".join(str(sz[c]) for c in STORAGE_CLASSES),
                                         sum(sz.values())))
     return 0
 

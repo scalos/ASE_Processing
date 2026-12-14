@@ -131,12 +131,12 @@ class TestMigrate(unittest.TestCase):
         self.assertEqual(dec["brainMask"], "preproc/ase_brain_mask.nii.gz")
         self.assertIn("raw=%s;" % self.md5("raw/ase_022.nii.gz"), dec["sigA"])
         self.assertEqual(json.loads(self.read("ase_hdr.json"))["echos"][0]["file"], "preproc/ase_e1_proc.nii.gz")
-        # records moved, inputs relative to the new folder, MD5s of the gzipped file updated
+        # records moved, every path absolute, MD5s of the gzipped file updated
         r = self.rec("anat_ase/anat_fs_bstem_ase.nii.gz")
         self.assertEqual([i["file"] for i in r["inputs"]],
-                         ["../anat/anat_fs_bstem.nii.gz", "../preproc/ase_base_al_inv_mat.aff12.1D"])
-        self.assertEqual(self.rec("raw/ase_022.nii.gz")["file"], "ase_022.nii.gz")
-        self.assertEqual(self.rec("preproc/ase_e1_proc.nii.gz")["inputs"][0]["file"], "../raw/ase_022.nii.gz")
+                         [os.path.join(s, "anat", "anat_fs_bstem.nii.gz"), os.path.join(s, "preproc", "ase_base_al_inv_mat.aff12.1D")])
+        self.assertEqual(self.rec("raw/ase_022.nii.gz")["file"], os.path.join(s, "raw", "ase_022.nii.gz"))
+        self.assertEqual(self.rec("preproc/ase_e1_proc.nii.gz")["inputs"][0]["file"], os.path.join(s, "raw", "ase_022.nii.gz"))
         self.assertEqual(os.listdir(os.path.join(s, "provenance")), ["anat_fs_T1.json"])   # only the file left
         chk = subprocess.run([sys.executable, PROV, "check", os.path.join(s, "anat_ase", "anat_fs_bstem_ase.nii.gz"),
                               os.path.join(s, "preproc", "ase_e1_proc.nii.gz"),
