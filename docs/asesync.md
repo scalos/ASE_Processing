@@ -44,13 +44,13 @@ The bookkeeping in `mirror/.asesync/` decides what is real, not file sizes, so a
 
 ## Commands
 
-Every command accepts a mirror path (absolute, or relative to the current folder), a cluster path pasted from a cluster terminal, or a path relative to the mirror. A bare path that doesn't start with `ase/` or `o2co2_ase/` is read in `ase/`, so `bch046` means `ase/bch046`.
+Every command accepts a mirror path (absolute, or relative to the current folder), a cluster path pasted from a cluster terminal, or a path relative to the mirror root (`ase/bch046`). The usual way of working: browse the placeholders, `cd` into a folder and pull what you need by its path. (The pipeline shortcuts `latest`, `--maps`, `--all`, `--sweep`, `preproc` and bare subject names were removed 2026-12-14, with their settings.)
 
 ### asesync: update the mirror
 
 ```bash
 asesync                     # whole mirror
-asesync bch046              # one subject
+asesync ase/bch046          # one subject
 asesync --dry-run           # what would change
 ```
 
@@ -62,7 +62,7 @@ asesync --dry-run           # what would change
 asesync --prune             # delete downloaded files that are gone from the cluster (orphaned)
 asesync --prune --force     # ... including orphans changed locally since download
 asesync --exact             # make the mirror match the cluster exactly (warns first)
-asesync bch046 --exact      # the same, for one subject only
+asesync ase/bch046 --exact  # the same, for one subject only
 ```
 
 - **`--prune`** deletes orphaned files, and folders left empty that are no longer on the cluster. Orphans changed locally are kept unless `--force` is given. Files you made in the mirror stay.
@@ -75,9 +75,10 @@ asesync bch046 --exact      # the same, for one subject only
 ### asepull: download
 
 ```bash
-asepull bch046/session_ase/fits/20261201_120000_calib1          # a folder
-asepull 'bch046/session_ase/fits/*_calib1/*OEF*'                # a pattern (quote it, or use noglob)
-asepull bch046/fsrecon/mri/aseg.mgz                             # through a link: lands in o2co2_ase/
+asepull ase/bch046/session_ase/fits/20261201_120000_calib1      # a folder
+asepull 'ase/bch046/session_ase/fits/*_calib1/maps/*OEF*'       # a pattern (quote it, or use noglob)
+asepull ase/bch046/fsrecon/mri/aseg.mgz                         # through a link: lands in o2co2_ase/
+cd mirror/ase/bch046/session_ase/preproc && asepull ase_base.nii.gz   # from the current folder
 asepull /autofs/space/guasha_004/users/crbc/yen/ase/bch046/session_ase/ase_hdr.json   # a cluster path
 ```
 
@@ -85,24 +86,11 @@ asepull /autofs/space/guasha_004/users/crbc/yen/ase/bch046/session_ase/ase_hdr.j
 
 Ctrl-C stops safely: finished files are recorded, the interrupted file stays a placeholder, and the same command resumes. A file changed locally since download is not overwritten without `--force`. `--dry-run` prints the count and size only.
 
-**Shortcuts for the pipeline** (layout in [outputs.md](outputs.md)):
-
-| command | downloads |
-| --- | --- |
-| `asepull bch046 latest` | the newest untagged fit run of the subject |
-| `asepull bch046 latest calib1` | the newest run tagged `calib1` |
-| `asepull bch046 latest calib1 --maps OEF,R2P,qualityMask` | only those maps of that run, found through its `_manifest.json` |
-| `asepull --all latest calib1 --maps OEF` | that map from every subject's newest `calib1` run |
-| `asepull --sweep s1-motion --maps OEF` | that map from the newest run of every condition `sw-s1-motion-<condition>` of every subject |
-| `asepull bch046 preproc` | the files for checking preprocessing (`preproc_set` in the config) |
-
-A run folder without a `_manifest.json` is still being written (the fit writes the manifest last), so the shortcuts skip it and say so. When `latest` finds nothing, the message lists the tags that exist. Map names are the keys of the manifest's `paths` (`OEF`, `R2P`, `vCBV`, `R2`, `OEF_raw`, `qualityMask`, `ROI_Stats`, …). An unknown name lists them.
-
 ### asestatus: what is where
 
 ```bash
 asestatus                   # counts and sizes for the whole mirror
-asestatus bch046            # one subject
+asestatus ase/bch046        # one subject
 asestatus --stale           # every stale file
 asestatus --list orphaned   # every file of one kind (placeholder, downloaded, stale, orphaned, edited, conflict, missing, local)
 ```
@@ -112,7 +100,7 @@ asestatus --list orphaned   # every file of one kind (placeholder, downloaded, s
 ### asefree: give disk space back
 
 ```bash
-asefree bch046/session_ase/fits
+asefree ase/bch046/session_ase/fits
 asefree --dry-run 'bch*/session_ase/fits/*_sw-*'
 ```
 
@@ -127,13 +115,10 @@ asefree --dry-run 'bch*/session_ase/fits/*_sw-*'
 | `host` | `guasha` | ssh alias from `~/.ssh/config` |
 | `remote_root` | `/autofs/space/guasha_004/users/crbc/yen` | the cluster folder the mirror is relative to |
 | `include` | `ase o2co2_ase` | folders of `remote_root` to mirror; empty means all of it |
-| `subjects_dir` | `ase` | where subject folders live, for the shortcuts and bare paths |
 | `remote_aliases` | | other spellings of `remote_root` accepted in pasted paths |
 | `local_root` | `<repo>/mirror` | the mirror; must be git-ignored if inside a repo |
 | `auto_pull_types` | `json csv tsv txt 1D png log md mat` | extensions `asesync` downloads by itself… |
 | `auto_pull_max_mb` | `5` | …when not larger than this |
-| `preproc_set` | `ase_base_al.nii.gz anat_fs_brain.nii.gz ase_brain_mask.nii.gz motion_report.png` | files for `asepull <subject> preproc` |
-| `ase_subdir`, `fits_subdir` | `session_ase`, `fits` | the subject layout |
 | `ssh_cmd` | `ssh` | ssh command for listings and rsync |
 | `rsync` | first rsync 3.x found | local rsync |
 | `rsync_extra` | | extra rsync options, e.g. `--bwlimit=20m` |
@@ -141,8 +126,6 @@ asefree --dry-run 'bch*/session_ase/fits/*_sw-*'
 | `local_work_root` | `~/ase_local` | aselocal working copy; outside the mirror and any git repo (`ASE_LOCAL` overrides) |
 | `local_subjects` | `bch046_250816` | aselocal test subjects (space-separated) |
 | `local_skip` | `session_ase/fits` | subject subfolders aselocal does not copy |
-
-**Check against the pipeline's settings (2026-12-14).** Three settings repeat the pipeline's: the subjects folder `remote_root/subjects_dir` (the pipeline's `paths.allSubjDir`), `ase_subdir` (`session.aseSubjDir`) and `fits_subdir` (`session.fitsSubdir`). When the mirror (`local_root`) is inside an ASE pipeline checkout (a folder above it holds `lib/aseConfig.py` and `config/schema.json`), each command compares them with that checkout's settings (its schema and study file, or `$ASE_CONFIG`) and, if any differs, prints once which, with both values. It only warns: asesync never reads the pipeline's settings, so it keeps working on its own (and will as a standalone tool). `ASESYNC_NO_PIPELINE_CHECK=1` turns the check off; a mirror outside a checkout is not checked.
 
 ### Throttled networks: `asesync speedtest`
 
@@ -200,7 +183,7 @@ aselocal status | refresh | reset | clean
 - **The working copy** (`local_work_root`, default `~/ase_local`; `ASE_LOCAL` overrides) has the cluster's layout and is rebuilt from the mirror for each run with APFS clones: as fast as links and no extra disk space, but a write changes only the clone, never the mirror. So each run starts clean and the previous run's outputs are discarded; nothing there is kept. Its `datalist_ase` lists only the test subjects.
 - **Pipeline settings:** scripts get `--config <root>/ase_config.local.json`: the merged settings (`config/schema.json` and the study file) with the cluster root replaced by the working copy's root (`allSubjDir`, `segLUTs`, templates). Pass your own `--config` to override.
 - **Safety:** the working copy must be outside the mirror and outside any git repo, and `aselocal` only deletes a folder it made (marked by its `.aselocal` file). It is outside Dropbox by default, so sync can't interfere with runs.
-- **Settings** (asesync config, see Settings): `local_work_root`, `local_subjects`, `local_skip`.
+- **Settings** (asesync config, see Settings): `local_work_root`, `local_subjects`, `local_skip`. The subjects folder is the pipeline's `paths.allSubjDir` (it must be under `remote_root`).
 - **Example sweeps** `calibration/sweeps/example*-local.json` are the local smoke tests of the sweep machinery.
 
 Anything worth keeping goes to the cluster or into a git-tracked folder, not here. (This replaces `testData/`, removed 2026-12-08.)
@@ -211,7 +194,7 @@ Agreed 2026-12-09, to be done after the `cleanup` branch is merged. The mirrorin
 
 **What moves and what stays.** About three quarters of `asesync.py` is already generic and moves: placeholders and their attributes, the `.asesync/` bookkeeping, listing and reconciling, `pull`, `free`, `status`, `--prune`/`--exact`, links, globs, the lock, the git-ignore check, the config machinery and `speedtest`. The ASE-specific parts don't move:
 
-- **Shortcuts are dropped** (`latest [tag]`, `--maps`, `--sweep`, `preproc`, `--all`), with the settings that only serve them (`subjects_dir` and bare subject names, `ase_subdir`, `fits_subdir`, `preproc_set`). The usual way of working is to browse the placeholders and pull files by path, which needs none of them. If "newest folder matching a pattern" is ever missed, a generic `--newest` on pulls covers it.
+- **Shortcuts are dropped** (done 2026-12-14: `latest [tag]`, `--maps`, `--sweep`, `preproc`, `--all`, with `subjects_dir` and bare subject names, `ase_subdir`, `fits_subdir`, `preproc_set`; `install.sh` removes those settings from an existing config). The usual way of working is to browse the placeholders and pull files by path, which needs none of them. If "newest folder matching a pattern" is ever missed, a generic `--newest` on pulls covers it.
 - **`aselocal` stays in ASE_Code.** Its generic step (clone a subset of a mirror into a disposable working copy) could become a core command; rewriting `ase_config.json`, trimming `datalist_ase` and running pipeline scripts stay here as a thin layer on the package's API.
 
 **Design changes in the new repo:**
