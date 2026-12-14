@@ -15,7 +15,7 @@ Settings come in three layers, the later winning:
 | `session` | file and folder names inside a subject's session (every `*Name`, `rawNii`, `pattern_*`, `fitsSubdir`, `outPref`, `segNames`, …). The file names include their subfolder (`preproc/ase_e%ECHO%_proc.nii.gz`): the session layout is these defaults (outputs.md, Session layout) |
 | `preproc` | preprocessing choices: motion, base frame, anatomy source, registration, brain mask |
 | `matlab` | `matlabBin`, `matdir`, `matlabCompiled`, `matlabRuntime` |
-| `group` | group statistics and painting: `select`, `covariates`, `categorical`, `stats`, `minVox`, `minN`, `settingsCheck`, `paintStats`, `paintFillValue` |
+| `group` | group statistics, painting and the group plots: `select`, `covariates`, `categorical`, `stats`, `minVox`, `minN`, `settingsCheck`, `paintStats`, `paintFillValue`, `colourBy`, `markerBy`, `subsetLine` |
 | `fit` | fit options, read by `runASEFromConfig.m` |
 | `slurm` | cluster submission (slurm.md) |
 
@@ -177,7 +177,12 @@ Defaults from the `group` and `paths` sections; the flags replace them for one r
 | `--fitTag` | none = latest run | each subject's latest run tagged `<label>`; no fallback to other runs |
 | `--settingsCheck` | `error` | `error` / `warn` / `off` when the chosen runs' `config_resolved.json` "fit" sections differ (output-only keys ignored) |
 | `--outPath` | `<allSubjDir>/group_stats` | results go to `<outPath>/<timestamp>[_<fitTag>]/` |
+| `--colourBy` | `group.colourBy` (study file: `group`) | covariate-table column the group plots colour subjects by, one colour per level (`""` = one colour). The viewer can switch to another column. |
+| `--markerBy` | `group.markerBy` (study file: `sex`) | column the plots choose marker shapes by, one per level in sorted order (`""` = circles) |
+| `--subsetLine` | `group.subsetLine` (none) | a filter in the `--select` form (`age<40`, `group=ctrl`): the plots add, dashed, the model refitted on those subjects. Off when empty. |
 | `--paint` + `--templateDir`, `--templateNames`, `--LUTs`, … | off | paint the result with `paintStats.sh --table`; columns default to every `<stat>_adjMean` and `<stat>_<term>_t` (`--paintStats` to choose) |
+
+The three plot settings change no statistics: their columns are checked against the covariate table before any work, written to `group_ROI_long.csv` (with `inSubset` for the subset line) and recorded in `group_manifest.json` (`plot`), so the viewer and `Scripts/groupAgeFigure.m` need nothing else. Nothing is read from subject names.
 
 Model per ROI and stat: `value ~ 1 + covariates` (`fitlm`). A subject's value is used when finite and above `minVox`; subjects with a missing covariate are left out. q = Benjamini–Hochberg FDR across ROIs, per stat and term.
 

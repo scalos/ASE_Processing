@@ -8,7 +8,9 @@
     "templateBackground": "MDH_brain_al.nii"
   },
   "group": {
-    "select": ["group=ctrl,mdt"]
+    "select": ["group=ctrl,mdt"],
+    "colourBy": "group",
+    "markerBy": "sex"
   },
   "slurm": {
     "account": "yen",

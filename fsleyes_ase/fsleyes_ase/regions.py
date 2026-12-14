@@ -330,11 +330,33 @@ class GroupRun(object):
 
     _long = None
 
-    def covariates(self):
-        """Covariate columns of group_ROI_long.csv (age, sex, ...)."""
+    def columns(self):
+        """The subject columns of group_ROI_long.csv: the covariates, the plot columns, inSubset."""
         if self._long is None:
             self._long = self._read_long()
         return [c for c in (self._long or {}).get("cols", []) if c not in ("subject", "roi", "stat", "value", "nVox")]
+
+    def covariates(self):
+        """The model's covariate columns (age, sex, ...): the run's settings (group_manifest.json), as
+        group_ROI_long.csv spells them."""
+        cols = self.columns()
+        want = ((group_manifest(self.dir) or {}).get("settings") or {}).get("covariates") or []
+        want = [want] if isinstance(want, str) else want
+        low = {c.lower(): c for c in cols}
+        return [low[w.lower()] for w in want if w.lower() in low]
+
+    def plot_columns(self):
+        """Columns the plot can colour or mark by: every subject column but inSubset."""
+        return [c for c in self.columns() if c != "inSubset"]
+
+    def plot_style(self):
+        """The run's plot settings (group.colourBy, markerBy, subsetLine) as groupplot's style; a column the
+        long table lacks is dropped."""
+        p = (group_manifest(self.dir) or {}).get("plot") or {}
+        low = {c.lower(): c for c in self.plot_columns()}
+        st = {k: low.get(str(p.get(k) or "").lower(), "") for k in ("colourBy", "markerBy")}
+        st["subset"] = str(p.get("subsetLine") or "") if "inSubset" in self.columns() else ""
+        return st
 
     def _read_long(self):
         import csv

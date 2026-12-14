@@ -47,7 +47,7 @@ repoDir="$(cd "$scriptDir/.." && pwd)"
 # ---- settings: config/schema.json < study file (--config) < --set and the flags below ----
 # Model defaults (group.select, covariates, categorical, stats, minVox, minN, settingsCheck, paintStats)
 # and paths (paths.covTable, paths.groupStatsDir) come from the settings; flags replace them.
-configFlagKeys="allSubjDir covTable outPath:groupStatsDir minVox minN settingsCheck matDir:matdir matlabBin"
+configFlagKeys="allSubjDir covTable outPath:groupStatsDir minVox minN settingsCheck colourBy markerBy subsetLine matDir:matdir matlabBin"
 source "$scriptDir/../lib/aseConfigLib.sh"
 ase_config_load "$configFlagKeys" "$@"
 [[ -n $matdir ]] || matdir=$repoDir
@@ -84,6 +84,11 @@ Defaults below come from the settings (config/schema.json < study file); flags r
   --minVox <n>            Use an ROI value only if its nVox >= n [$minVox]
   --minN <n>              Minimum subjects for a model (also >= coefficients + 2) [$minN]
 
+Plots (recorded in group_manifest.json; their columns written to group_ROI_long.csv):
+  --colourBy <col>        Covariate-table column to colour subjects by ("" = one colour) [$colourBy]
+  --markerBy <col>        Column to choose marker shapes by ("" = circles) [$markerBy]
+  --subsetLine <filter>   A filter like --select: the plots add the model on those subjects ("" = off) [$subsetLine]
+
 Fits:
   --fitTag <label>        Use each subject's latest run tagged <label> (aseFit.sh --tag) [latest run]
   --fitsRelDir <path>     Fits folder relative to each subject [$fitsRelDir]
@@ -108,7 +113,7 @@ EOF
 selectAll=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		--config|--set|--allSubjDir|--covTable|--outPath|--minVox|--minN|--settingsCheck|--matDir|--matlabBin)
+		--config|--set|--allSubjDir|--covTable|--outPath|--minVox|--minN|--settingsCheck|--colourBy|--markerBy|--subsetLine|--matDir|--matlabBin)
 		                 need_arg "$@"; shift 2 ;;        # settings: read by ase_config_load
 		--select)        need_arg "$@"; selects+=("$2");  shift 2 ;;
 		--selectAll)     selectAll=1;                     shift ;;
@@ -171,7 +176,8 @@ try
         'select', $(make_str "${selects[@]}"), 'covariates', $(make_str "${covArr[@]}"), ...
         'categorical', $(make_str "${catArr[@]}"), 'stats', $(make_str "${statArr[@]}"), ...
         'fitTag', "$(mq "$fitTag")", 'fitsSubdir', "$(mq "$fitsRelDir")", 'tableName', "$(mq "$tableName")", ...
-        'minVox', $minVox, 'minN', $minN, 'settingsCheck', "$settingsCheck");
+        'minVox', $minVox, 'minN', $minN, 'settingsCheck', "$settingsCheck", ...
+        'colourBy', "$(mq "$colourBy")", 'markerBy', "$(mq "$markerBy")", 'subsetLine', "$(mq "$subsetLine")");
 catch ME
     fprintf(2, 'ERROR: %s\n', ME.message);
     exit(1);
