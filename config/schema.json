@@ -122,7 +122,8 @@
         "select": {"type": "list", "default": [], "doc": "Covariate-table row filters, all must hold: col=a,b  col!=a  col>x  col>=x  col<x  col<=x. Empty: every uncommented row."},
         "covariates": {"type": "list", "default": ["age"], "doc": "Covariate-table columns used as covariates."},
         "categorical": {"type": "list", "default": [], "doc": "Numeric covariate columns treated as categorical (text columns always are)."},
-        "stats": {"type": "list", "default": ["OEF", "R2P", "vCBV"], "doc": "ROI-table columns to model."},
+        "stats": {"type": "list", "default": ["OEF", "R2P", "vCBV"], "doc": "Measures to model: fit ROI-table columns (OEF, OEF_med, ...) and regional-source measures as <source>.<measure> (ncrc.RERt), named <source>_<measure> in the results."},
+        "regionalCovariates": {"type": "list", "default": [], "doc": "Regional-source measures (<source>.<measure>) added to every model as a covariate with a value per subject and region: value ~ covariates + ncrc_RERt, using that region's value. Centred per region; a subject without it is left out of that region's models."},
         "minVox": {"type": "number", "default": 0, "doc": "Use a subject's ROI value only if its nVox >= this."},
         "minN": {"type": "int", "default": 5, "doc": "Fewest subjects for a model (and >= coefficients + 2)."},
         "settingsCheck": {"type": "string", "default": "error", "enum": ["error", "warn", "off"], "doc": "When the chosen runs' fit settings differ: error, warn or off."},
@@ -131,6 +132,12 @@
         "colorBy": {"type": "string", "default": "", "doc": "Covariate-table column the group plots color subjects by (one color per level; the viewer can switch). Empty: one color."},
         "markerBy": {"type": "string", "default": "", "doc": "Covariate-table column the group plots choose marker shapes by (one shape per level). Empty: circles."},
         "subsetLine": {"type": "string", "default": "", "doc": "A filter in the form of select (age<40, group=ctrl): the group plots add the model refitted on those subjects (dashed). Empty: off."}
+      }
+    },
+    "regional": {
+      "doc": "Regional sources: per-subject volumes from outside the ASE pipeline, cut into regions by labels on their own grid (aseRegionStats.sh), for group statistics (group.stats, group.regionalCovariates). docs/regional-sources.md.",
+      "keys": {
+        "sources": {"type": "object", "default": {}, "doc": "Named sources, each {\"doc\": text, \"measures\": {name: pattern or [patterns]}, \"labels\": [patterns], \"luts\": LUT paths (comma-separated; empty: paths.segLUTs)}. A pattern is a path, absolute or from allSubjDir, with {subj} for the subject and * for any text; it must match one file (a list: the first pattern that does). Labels must share the volumes' grid."}
       }
     },
     "fit": {

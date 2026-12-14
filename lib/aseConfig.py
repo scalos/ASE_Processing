@@ -115,8 +115,10 @@ def _defaults(S):
     for sec, sd in S["sections"].items():
         out[sec] = OrderedDict()
         for key, spec in sd["keys"].items():
-            if spec["type"] == "object":
+            if spec["type"] == "object" and "keys" in spec:
                 out[sec][key] = OrderedDict((k, v.get("default")) for k, v in spec["keys"].items())
+            elif spec["type"] == "object":                 # a map: named entries, checked by its user
+                out[sec][key] = OrderedDict(spec.get("default") or {})
             else:
                 out[sec][key] = spec.get("default")
     return out
@@ -138,7 +140,11 @@ def _merge(S, cfg, layer, where):
             if key not in keys:
                 raise ConfigError("%s: unknown key %s.%s%s" % (where, sec, key, _suggest(key, keys)))
             spec = keys[key]
-            if spec["type"] == "object":
+            if spec["type"] == "object" and "keys" not in spec:     # a map: entries merge by name
+                if not isinstance(v, dict):
+                    raise ConfigError("%s: %s.%s must be an object" % (where, sec, key))
+                cfg[sec][key].update(v)
+            elif spec["type"] == "object":
                 if not isinstance(v, dict):
                     raise ConfigError("%s: %s.%s must be an object" % (where, sec, key))
                 for sub, sv in v.items():
@@ -193,6 +199,8 @@ def _set_layer(S, sets):
                 layer.setdefault(sec, OrderedDict()).setdefault(parts[1], OrderedDict()).update(v)
             else:
                 layer.setdefault(sec, OrderedDict())[parts[1]] = v
+        elif len(parts) == 3 and spec["type"] == "object" and "keys" not in spec:
+            layer.setdefault(sec, OrderedDict()).setdefault(parts[1], OrderedDict())[parts[2]] = _parse_value(text, None)
         elif len(parts) == 3 and spec["type"] == "object":
             v = _parse_value(text, spec["keys"].get(parts[2]))
             layer.setdefault(sec, OrderedDict()).setdefault(parts[1], OrderedDict())[parts[2]] = v
@@ -371,7 +379,7 @@ def docs():
     for sec, sd in S["sections"].items():
         out += ["", "## %s" % sec, "", sd["doc"], "", "| key | type | default | meaning |", "|---|---|---|---|"]
         for key, spec in sd["keys"].items():
-            rows = [(key, spec)] if spec["type"] != "object" else \
+            rows = [(key, spec)] if spec["type"] != "object" or "keys" not in spec else \
                 [("%s.%s" % (key, k), v) for k, v in spec["keys"].items()]
             for name, sp in rows:
                 d = "required" if sp.get("required") else ("`%s`" % json.dumps(sp.get("default")) if "default" in sp else "")

@@ -172,7 +172,8 @@ Defaults from the `group` and `paths` sections; the flags replace them for one r
 | `--select` (repeatable) | `group.select` (study file: `group=ctrl,mdt`) | row filters, all must hold: `col=a,b`, `col!=a`, `col>x`, `col>=x`, `col<x`, `col<=x`. `--selectAll` uses every row. |
 | `--covariates` | `age` | covariate columns (`""` = none). Numeric ones are centred on the cohort mean. |
 | `--categorical` | none | numeric columns to treat as categorical (e.g. `sex`); text columns always are (reference = first level in sorted order) |
-| `--stats` | `OEF,R2P,vCBV` | ROI-table columns to model |
+| `--stats` | `OEF,R2P,vCBV` | measures to model: fit ROI-table columns, and regional-source measures `<source>.<measure>` (`ncrc.RERt`; [regional sources](regional-sources.md)) |
+| `--regionalCovariates` | `group.regionalCovariates` (none) | regional-source measures added to every model with the subject's value of the same region (`OEF ~ age + ncrc_RERt` per region); centred per region ([regional sources](regional-sources.md)) |
 | `--minVox` | 0 | use a subject's ROI value only if its `nVox` ≥ this |
 | `--minN` | 5 | minimum subjects for a model (and ≥ coefficients + 2) |
 | `--fitTag` | none = latest run | each subject's latest run tagged `<label>`; no fallback to other runs |
@@ -187,6 +188,10 @@ Defaults from the `group` and `paths` sections; the flags replace them for one r
 The three plot settings change no statistics: their columns are checked against the covariate table before any work, written to `group_ROI_long.csv` (with `inSubset` for the subset line) and recorded in `group_manifest.json` (`plot`), so the viewer and `Scripts/groupAgeFigure.m` need nothing else. Nothing is read from subject names.
 
 Model per ROI and stat: `value ~ 1 + covariates` (`fitlm`). A subject's value is used when finite and above `minVox`; subjects with a missing covariate are left out. q = Benjamini–Hochberg FDR across ROIs, per stat and term.
+
+## Regional sources (`regional.sources`; `aseRegionStats.sh`)
+
+Per-subject volumes from outside the pipeline (NCRC coupling maps, …), cut into regions by the source's own labels: each source names its measures' and labels' files by path patterns (`{subj}`, `*`). Definition, outputs and use in group statistics: [regional-sources.md](regional-sources.md). `aseRegionStats.sh` flags: `--source <name>`, `--subjects`, `--overwrite`, `--dryRun`, `--list`.
 
 ## Painting (`paintStats.sh` → `ASE_paintROIStats.m`)
 

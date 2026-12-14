@@ -21,6 +21,13 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
 % and its nVox >= opts.minVox. ROIs with fewer than max(opts.minN, nCoefficients+2) usable
 % subjects get NaN results. q = Benjamini-Hochberg FDR across ROIs, per stat and term.
 %
+% Regional sources (docs/regional-sources.md; aseRegionStats.sh): a stat named <source>.<measure>
+% (ncrc.RERt) is read from each subject's <subj>/session_<source>/tables/<source>_ROI_Stats.csv (its
+% nVox for minVox) and is named <source>_<measure> in the results. opts.regionalCovariates adds such
+% measures to every model as a covariate with a value per subject and region (that region's value),
+% centred per region on the subjects in its model; a row without it is left out of that region's
+% models. A stat is never its own covariate (ncrc.RERt as a stat is modelled without it).
+%
 % Outputs in outDir:
 %   group_ROI_Stats.csv  one row per ROI (row names = ROI names, like the per-subject tables);
 %                        columns <stat>_n, _mean, _sd, _adjMean, and <stat>_<term>_beta/_se/_t/_p/_q
@@ -38,6 +45,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         opts.covariates = strings(0,1)        % covariate table columns used as covariates
         opts.categorical = strings(0,1)       % numeric columns to treat as categorical (e.g. sex)
         opts.stats = ["OEF","R2P","vCBV"]
+        opts.regionalCovariates = strings(0,1) % <source>.<measure>: per-region covariates
         opts.fitTag = ""
         opts.tag = ""                         % this group run's label (aseGroupStats.sh --tag): manifest and report
         opts.fitsSubdir = "session_ase/fits"  % relative to each subject folder
@@ -54,11 +62,16 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     end
     allSubjDir = string(allSubjDir);  outDir = string(outDir);
     covs = toStrings(opts.covariates);  catCols = toStrings(opts.categorical);
-    stats = toStrings(opts.stats);
+    statsGiven = toStrings(opts.stats);
+    [stats, statSrc, statMeas] = parseMeasures(statsGiven, "stats");
+    [rcNames, rcSrc, rcMeas] = parseMeasures(toStrings(opts.regionalCovariates), "regionalCovariates");
+    srcUsed = unique([statSrc(strlength(statSrc) > 0); rcSrc], 'stable');
+    fitStats = stats(strlength(statSrc) == 0);
     select = string(opts.select);  select = select(:);   % filters contain commas: never split
     v = opts.verbose;
     assert(isfolder(allSubjDir), 'allSubjDir not found: %s', allSubjDir);
     assert(~isempty(stats), 'No stats requested.');
+    assert(numel(unique(stats)) == numel(stats), 'A stat is listed twice: %s.', strjoin(statsGiven, ', '));
     % tables/ (stats, long, subjects), the report and group_manifest.json at the top (docs/outputs.md, Group runs)
     outFiles = [fullfile(outDir, "tables", ["group_ROI_Stats.csv","group_ROI_long.csv","group_subjects.csv"]), ...
                 fullfile(outDir, "group_report.txt")];
@@ -86,6 +99,8 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         catCols(k) = vn(hit);
     end
     isCat = ismember(covVar, catCols) | arrayfun(@(c) ~isnumeric(C.(c)), covVar);
+    clash = intersect(lower(rcNames), lower(vn));
+    assert(isempty(clash), 'Regional covariate name %s is also a column of %s.', strjoin(clash, ', '), covTableFile);
     % plot columns (checked here, before any work): written to the long table for the viewer and figures
     plotCols = strings(0,1);
     for nm = [opts.colorBy, opts.markerBy]
@@ -116,6 +131,8 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
 
     %% ---- find fit runs and read tables ----
     tbls = cell(nSel,1);  fitCfg = cell(nSel,1);
+    srcT = repmat({struct()}, nSel, 1);          % per subject: source -> its region table
+    srcFile = strings(nSel, numel(srcUsed));      % "" = the subject has no table of that source
     for i = 1:nSel
         if ~subj.included(i), continue; end
         sdir = fullfile(allSubjDir, subj.id(i));
@@ -133,9 +150,16 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
             subj.included(i) = false;  subj.reason(i) = "no " + opts.tableName + " in " + runDir;  continue
         end
         t = readtable(tf, 'ReadRowNames', true, 'VariableNamingRule', 'preserve');
-        missStats = setdiff(stats, string(t.Properties.VariableNames), 'stable');
-        if numel(missStats) == numel(stats)
+        missStats = setdiff(fitStats, string(t.Properties.VariableNames), 'stable');
+        if ~isempty(fitStats) && numel(missStats) == numel(fitStats)
             subj.included(i) = false;  subj.reason(i) = "ROI table has none of the stats";  continue
+        end
+        for k = 1:numel(srcUsed)
+            sf = fullfile(sdir, "session_" + srcUsed(k), "tables", srcUsed(k) + "_ROI_Stats.csv");
+            if isfile(sf)
+                srcT{i}.(srcUsed(k)) = readtable(sf, 'ReadRowNames', true, 'VariableNamingRule', 'preserve');
+                srcFile(i,k) = sf;
+            end
         end
         if opts.minVox > 0 && ~ismember("nVox", string(t.Properties.VariableNames))
             error('minVox is set but %s has no nVox column.', tf);
@@ -216,22 +240,50 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     assert(~isempty(inc), 'No subjects left to analyse. Reasons:\n  %s', ...
         strjoin(subj.id + ": " + subj.reason, newline + "  "));
     roiNames = strings(0,1);
-    for i = inc.', roiNames = union(roiNames, string(tbls{i}.Properties.RowNames), 'stable'); end
+    for i = inc.'
+        roiNames = union(roiNames, string(tbls{i}.Properties.RowNames), 'stable');
+        for f = string(fieldnames(srcT{i})).', roiNames = union(roiNames, string(srcT{i}.(f).Properties.RowNames), 'stable'); end
+    end
     L = cell(numel(inc),1);
     for j = 1:numel(inc)
-        i = inc(j);  t = tbls{i};
-        rn = string(t.Properties.RowNames);
-        nv = NaN(numel(rn),1);
-        if ismember("nVox", string(t.Properties.VariableNames)), nv = t.nVox; end
+        i = inc(j);
         parts = cell(numel(stats),1);
         for s = 1:numel(stats)
-            if ismember(stats(s), string(t.Properties.VariableNames)), val = t.(stats(s)); else, val = NaN(numel(rn),1); end
-            parts{s} = table(repmat(subj.id(i),numel(rn),1), rn, repmat(stats(s),numel(rn),1), val, nv, ...
+            if strlength(statSrc(s)) == 0
+                t = tbls{i};  col = stats(s);
+            elseif isfield(srcT{i}, statSrc(s))
+                t = srcT{i}.(statSrc(s));  col = statMeas(s);
+            else
+                continue                                   % no table of that source: no values
+            end
+            rn = string(t.Properties.RowNames);
+            nv = NaN(numel(rn),1);
+            if ismember("nVox", string(t.Properties.VariableNames)), nv = t.nVox; end
+            if ismember(col, string(t.Properties.VariableNames)), val = t.(col); else, val = NaN(numel(rn),1); end
+            parts{s} = table(repmat(subj.id(i),numel(rn),1), rn, repmat(stats(s),numel(rn),1), double(val), nv, ...
                 'VariableNames', {'subject','roi','stat','value','nVox'});
         end
         L{j} = vertcat(parts{:});
     end
     L = vertcat(L{:});
+    assert(~isempty(L), 'No values of %s for the included subjects.', strjoin(statsGiven, ', '));
+    % regional covariates: each subject's value of the same region (NaN where it has none)
+    for k = 1:numel(rcNames)
+        R0 = cell(numel(inc),1);
+        for j = 1:numel(inc)
+            i = inc(j);
+            if ~isfield(srcT{i}, rcSrc(k)), continue; end
+            t = srcT{i}.(rcSrc(k));
+            if ~ismember(rcMeas(k), string(t.Properties.VariableNames)), continue; end
+            rn = string(t.Properties.RowNames);
+            R0{j} = table(repmat(subj.id(i),numel(rn),1), rn, double(t.(rcMeas(k))), 'VariableNames', {'subject','roi',char(rcNames(k))});
+        end
+        R0 = vertcat(R0{:});
+        if isempty(R0), R0 = table(strings(0,1), strings(0,1), zeros(0,1), 'VariableNames', {'subject','roi',char(rcNames(k))}); end
+        L.(rcNames(k)) = NaN(height(L),1);
+        [hit, loc] = ismember(L.subject + "|" + L.roi, R0.subject + "|" + R0.roi);
+        L.(rcNames(k))(hit) = R0.(rcNames(k))(loc(hit));
+    end
     Ccov = S(inc, ["subject", covVar(:).']);
     L = join(L, Ccov, 'Keys', 'subject');
 
@@ -260,6 +312,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     end
     formula = "value ~ 1";
     if ~isempty(covVar), formula = formula + " + " + strjoin(covVar, " + "); end
+    baseTerms = expTerms;  baseFormula = formula;
     nR = numel(roiNames);
     out = table('RowNames', cellstr(roiNames));
     termCols = struct();       % per stat: list of term names seen
@@ -268,6 +321,10 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     cleanupWarn = onCleanup(@() warning(ws));
     for s = 1:numel(stats)
         st = stats(s);
+        rcUse = rcNames(rcNames ~= st);              % a stat is not its own covariate
+        expTerms = [baseTerms; rcUse];
+        formula = baseFormula;
+        if ~isempty(rcUse), formula = formula + " + " + strjoin(rcUse, " + "); end
         n = zeros(nR,1);  mu = NaN(nR,1);  sd = NaN(nR,1);  adj = NaN(nR,1);
         coef = struct();       % term -> [beta se t p] per ROI; every expected term gets a column
         for tn = expTerms.', coef.(tn) = NaN(nR,4); end
@@ -276,11 +333,13 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
             d = Ls(Ls.roi == roiNames(r), :);
             use = isfinite(d.value);
             if opts.minVox > 0, use = use & d.nVox >= opts.minVox; end
+            for rc = rcUse.', use = use & isfinite(d.(rc)); end
             d = d(use, :);
+            for rc = rcUse.', d.(rc) = d.(rc) - mean(d.(rc)); end   % centred per region
             n(r) = height(d);
             if n(r) > 0, mu(r) = mean(d.value); end
             if n(r) > 1, sd(r) = std(d.value); end
-            nCoef = 1;
+            nCoef = 1 + numel(rcUse);
             for k = 1:numel(covVar)
                 if isCat(k), nCoef = nCoef + max(numel(categories(removecats(d.(covVar(k))))) - 1, 0);
                 else, nCoef = nCoef + 1; end
@@ -300,6 +359,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
             end
             dc = d;
             for k = find(~isCat).', dc.(covVar(k)) = zeros(height(dc),1); end
+            for rc = rcUse.', dc.(rc) = zeros(height(dc),1); end
             adj(r) = mean(predict(mdl, dc));
             ct = mdl.Coefficients;
             names = string(ct.Properties.RowNames);
@@ -336,6 +396,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     end
     writetable(Lw, outFiles(2));
     ST = table(subj.id, subj.included, subj.reason, subj.runDir, 'VariableNames', {'subject','included','reason','runDir'});
+    for k = 1:numel(srcUsed), ST.(srcUsed(k) + "Table") = srcFile(:,k); end
     ST = [ST, S(:, 2:end)];
     writetable(ST, outFiles(3));
 
@@ -347,8 +408,11 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     if strlength(string(opts.tag)) > 0, R(end+1,1) = "group run tag:  " + string(opts.tag); end
     R(end+1,1) = "fits:           <subj>/" + opts.fitsSubdir + ", tag: " + tern(strlength(string(opts.fitTag)) > 0, string(opts.fitTag), "(none: latest run)");
     R(end+1,1) = "ROI table:      " + opts.tableName;
-    R(end+1,1) = "stats:          " + strjoin(stats, ', ');
-    R(end+1,1) = "model:          " + formula;
+    R(end+1,1) = "stats:          " + strjoin(statsGiven, ', ');
+    R(end+1,1) = "model:          " + baseFormula + strjoin(" + " + rcNames(:).', "");
+    if ~isempty(rcNames)
+        R(end+1,1) = "regional covariates: " + strjoin(rcNames, ', ') + " (centred per region; a stat is not its own covariate)";
+    end
     R(end+1,1) = "minVox: " + opts.minVox + ", minN: " + opts.minN + ", settings check: " + opts.settingsCheck;
     R(end+1,1) = "";
     R(end+1,1) = "Selection (" + height(C) + " uncommented rows):";
@@ -394,6 +458,18 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     elseif isempty(settingsMsg), R(end+1,1) = "  all included runs have the same fit settings";
     else, R = [R; "  WARNING: " + settingsMsg];
     end
+    if ~isempty(srcUsed)
+        R(end+1,1) = "";
+        R(end+1,1) = "Regional sources (<subj>/session_<source>/tables/<source>_ROI_Stats.csv):";
+        incl = subj.included;
+        for k = 1:numel(srcUsed)
+            have = incl & strlength(srcFile(:,k)) > 0;
+            R(end+1,1) = sprintf('  %s: %d of %d included subjects have a table', srcUsed(k), nnz(have), nnz(incl)); %#ok<AGROW>
+            if any(incl & ~have)
+                R(end+1,1) = "    without (left out of models using it): " + strjoin(subj.id(incl & ~have), ', '); %#ok<AGROW>
+            end
+        end
+    end
     if ~isempty(report), R(end+1,1) = ""; R = [R; report]; end
     R(end+1,1) = "";
     for s = 1:numel(stats)
@@ -412,14 +488,14 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         R = [R; "  " + roiNotes];
     end
     writelines(R, outFiles(4));
-    manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg);
+    manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg, srcUsed, srcFile);
     if v, fprintf('%s\n', strjoin(R, newline)); fprintf('Wrote %s\n', strjoin([outFiles, manFile], ', ')); end
 
     res = struct('table', out, 'long', Lw, 'subjects', ST, 'unlisted', unlisted, ...
         'settingsMsg', settingsMsg, 'centers', centers, 'covariates', covVar, 'files', outFiles);
 end
 
-function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg)
+function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg, srcUsed, srcFile)
 % group_manifest.json: what the run is made of, every path absolute (painting adds "painted")
     abs = @(p) string(absPath(char(p)));
     man = struct();
@@ -431,6 +507,7 @@ function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile
     man.tag = string(opts.tag);
     man.settings = struct('select', {cellstr(string(opts.select))}, 'covariates', {cellstr(toStrings(opts.covariates))}, ...
         'categorical', {cellstr(toStrings(opts.categorical))}, 'stats', {cellstr(toStrings(opts.stats))}, ...
+        'regionalCovariates', {cellstr(toStrings(opts.regionalCovariates))}, ...
         'minVox', opts.minVox, 'minN', opts.minN, 'settingsCheck', string(opts.settingsCheck), ...
         'fitsSubdir', string(opts.fitsSubdir), 'tableName', string(opts.tableName));
     man.settingsCheck = string(settingsMsg);
@@ -443,6 +520,16 @@ function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile
         if subj.included(i), ids(end+1,1) = string(subj.id(i)); runs(end+1,1) = abs(subj.runDir(i)); end %#ok<AGROW>
     end
     man.fitRuns = struct('subject', cellstr(ids), 'run', cellstr(runs));
+    st = struct('subject', {}, 'source', {}, 'table', {});           % the regional-source tables used
+    for i = 1:numel(subj.id)
+        if ~subj.included(i), continue; end
+        for k = 1:numel(srcUsed)
+            if strlength(srcFile(i,k)) > 0
+                st(end+1) = struct('subject', char(subj.id(i)), 'source', char(srcUsed(k)), 'table', char(abs(srcFile(i,k)))); %#ok<AGROW>
+            end
+        end
+    end
+    man.sourceTables = st;
     manFile = fullfile(string(outDir), "group_manifest.json");
     writelines(string(jsonencode(man, 'PrettyPrint', true)), manFile);
 end
@@ -454,6 +541,21 @@ function p = absPath(p)
         p = fullfile(pwd, p);
     end
     p = char(java.io.File(p).toPath().normalize().toString());   % links kept as given
+end
+
+function [names, src, meas] = parseMeasures(x, what)
+% "OEF" -> fit column (src ""); "ncrc.RERt" -> source ncrc, measure RERt, named ncrc_RERt
+    names = x;  src = strings(size(x));  meas = strings(size(x));
+    for k = 1:numel(x)
+        tok = regexp(x(k), '^([A-Za-z][A-Za-z0-9]*)\.([A-Za-z][A-Za-z0-9_]*)$', 'tokens', 'once');
+        if ~isempty(tok)
+            src(k) = tok(1);  meas(k) = tok(2);  names(k) = tok(1) + "_" + tok(2);
+        elseif what == "regionalCovariates"
+            error('regionalCovariates: "%s" is not <source>.<measure> (e.g. ncrc.RERt).', x(k));
+        elseif contains(x(k), ".")
+            error('stats: "%s" is not <source>.<measure> (letters and digits, then letters, digits and _).', x(k));
+        end
+    end
 end
 
 function s = toStrings(x)
