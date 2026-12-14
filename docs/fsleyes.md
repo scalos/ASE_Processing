@@ -18,15 +18,15 @@ $FSLDIR/bin/python -m pip install -e /path/to/ASE_Processing/fsleyes_ase
 ## Open a session
 
 ```bash
-bash BashFiles/aseView.sh <subject>                         # views and panels, no volumes ("Layout")
-bash BashFiles/aseView.sh <subject> --preset "Fit review"   # asks which fit run (nothing preselected)
-bash BashFiles/aseView.sh <subject> --preset "Fit review" --run finalQuality   # the run by tag or folder name
-bash BashFiles/aseView.sh <subject>/session_ase/fits/<run>  # that run, "Fit review"
-bash BashFiles/aseView.sh <file.nii.gz>                     # "Layout" with the file loaded
-bash BashFiles/aseView.sh <subject> --preset "Motion QC"
-bash BashFiles/aseView.sh <subject> --download              # fetch placeholders the preset needs (asepull)
-bash BashFiles/aseView.sh --list-presets                    # the presets, built-in and your own
-bash BashFiles/aseView.sh <allSubjDir>/group_stats/<run>    # a painted group statistics run ("Group statistics")
+bash bin/aseView.sh <subject>                         # views and panels, no volumes ("Layout")
+bash bin/aseView.sh <subject> --preset "Fit review"   # asks which fit run (nothing preselected)
+bash bin/aseView.sh <subject> --preset "Fit review" --run finalQuality   # the run by tag or folder name
+bash bin/aseView.sh <subject>/session_ase/fits/<run>  # that run, "Fit review"
+bash bin/aseView.sh <file.nii.gz>                     # "Layout" with the file loaded
+bash bin/aseView.sh <subject> --preset "Motion QC"
+bash bin/aseView.sh <subject> --download              # fetch placeholders the preset needs (asepull)
+bash bin/aseView.sh --list-presets                    # the presets, built-in and your own
+bash bin/aseView.sh <allSubjDir>/group_stats/<run>    # a painted group statistics run ("Group statistics")
 ```
 
 `aseView.sh` calls `fsleyes-ase` (or, when that is not on PATH, the plugin in FSLeyes' own Python: `$FSLDIR/bin/fsleyes-ase`), which starts FSLeyes with `--showAllPlugins` and a small runscript that loads the preset. Inside FSLeyes the plugin is also reachable without the launcher:
@@ -99,7 +99,7 @@ cd fsleyes_ase && $FSLDIR/bin/python -m unittest tests.test_core tests.test_regi
 
 `test_core`: unit tests on a synthetic session (fit run reading, plot, the 3D fit plot (its echo lines are the 2D curves, each stem is the frame's residual to its regime's surface, the vCBV gap, picking, one echo refused), presets and the chosen fit run, quality bits, launcher and `--run`). `test_regions`: region names and search, group runs (summaries, terms, rows, details, the painted region image, the background found in the mirror, per-subject values), a fit run's per-bit shares, the comparison by region name, the group plot (fit equals least squares, categorical terms: adjusted means equal the model's estimates, text and three-level columns, picking, CSV), the 3D plot (the surface is the model, points moved off the terms not on the axes, the slid points equal the 2D adjusted values, either axis order, three text levels, CSV), the group preset and launcher. `test_gui`: FSLeyes on the same session: Fit review (panels, voxel and ROI plots, readout, zoom kept and Home, 3D in Voxel and ROI mode (a rotation kept as the cursor moves, Stack still one run, back to 2D), Show region, frames row, session-files panel), the preset loaded again into open views (no display errors, nothing left over), the fit run dialog (nothing preselected, OK disabled until a run is chosen); and on a synthetic group run: the Group statistics preset (clipping by p, NaN p-values), the regions panel (filter, outline, cursor, click, Keep; Show with a fit run and a group run loaded, the choice kept, a group run whose files are removed listed without outline or cursor move), the plot's Group mode in step with the panel, its 3D view (second-axis choice, Adjusted shown, the standard angle, a rotation kept through a redraw, Home, back to 2D), a subject's region in the ASE plot with the group's results, and the Load preset dialog for both kinds of folder. It runs under `xvfb-run` on Linux; on macOS set `DISPLAY=:0` (a window opens briefly) and give `ASE_GUI_OUT` an existing folder for its screenshots. Under xvfb FSLeyes does not exit on Close (plain FSLeyes too), so the test ends with `os._exit`.
 
-The MATLAB side is tested by `Tests/test_fitViewerOutputs.m` (`_aseSorted` int16 / single, ROI membership file, compressed maps); the provenance mirror check by `Tests/test_aseProvenance.py`.
+The MATLAB side is tested by `tests/test_fitViewerOutputs.m` (`_aseSorted` int16 / single, ROI membership file, compressed maps); the provenance mirror check by `tests/test_aseProvenance.py`.
 
 ## Decisions (2026-12-08)
 
@@ -120,14 +120,14 @@ Made during the build without input, then reviewed with the user at the check-in
 | Launcher uses a FSLeyes runscript (`-r`) | a saved FSLeyes layout | Layout strings are FSLeyes-internal and version-dependent |
 | Per-window sweep image sets deleted after a successful `--collect` with no subjects left (`--keepImages`) | keep | ≈ 0.5 GB per subject and window; rebuilt if needed. Fit sidecars then report them as a missing input (stale), which is accurate |
 | `compress` gzips only old fit runs, not the raw series (`ase_<series>.nii`) | also raw | `rawNii` (`ase_%SERIES%.nii`) is fixed in `asePreProcess.sh`, `aseSweep.sh` and `aseSweepMotionDecide.m`; gzipped raw files would be reconverted from DICOM. Raw stays `.nii` |
-| `aseView.sh` opens FSLeyes; the MATLAB viewer is behind `--matlab` | keep MATLAB default | `ASE_Viewer.m` and `--matlab` are to be retired once FSLeyes has been used on real data for a while |
+| `aseView.sh` opens FSLeyes; the MATLAB viewer is behind `--matlab` | keep MATLAB default | retired 2026-12-11: `ASE_Viewer.m` and `--matlab` removed (git history keeps them) |
 | Default preset "Layout" (no volumes); a fit run folder opens with Fit review | Fit review always | Load only what is needed, from the session-files panel |
 | Plot: black fit lines behind the points, points at 60% opacity, current frame's point in green | coloured dashed lines in front, opaque points | Lines visible through dense points; chosen from mock-ups |
 | Quality bits decoded into in-memory masks inside the brain mask | write per-bit files; a colour map of the flags | Nothing written; readable; the fit flags the whole field of view |
 
 ## Validation (2026-12-08)
 
-- **MATLAB:** `runtests('Tests')`, 90 passed (R2025b, macOS), including `test_fitViewerOutputs`.
+- **MATLAB:** `runtests('tests')`, 90 passed (R2025b, macOS), including `test_fitViewerOutputs`.
 - **A real fit** (bch046, run `20261208_100720_test`): every expected output written; `_aseSorted` int16, 32 MB, exactly the 97,637 voxels of `ase_brain_mask`; maps `.nii.gz`; a provenance record per file. Read with `fitrun.FitRun`: 196 frames as in the manifest; in all 156 fitted regions the ROI signal from `_roiMembership` uses the fit's long frames (`nFrames_L` equal) and its mean residual against the ROI fit is ≈ 0 (max 6e-4 in log S); the RMS differs from `RMS_L` by 3% (median) because the ROI fit weights frames by z-shim F², which are not saved. The fit's maps cover more voxels than the brain mask (bch046: 44k outside it); there the voxel plot says the voxel is outside the brain mask.
 - **On macOS** (FSLeyes 1.18), bch046: Layout, Fit review and Quality presets, plot (zoom, current frame, ROI mode), panels, provenance check in the mirror.
 - **Not yet tried on real data:** the Motion QC, Preprocessing QC and Z-shim presets; Save ASE preset.

@@ -190,7 +190,7 @@ What it buys:
 ## Reproduce
 
 ```matlab
-addpath(genpath('CoreMatFiles'), genpath('Aux_Mat_Functions'), 'Scripts');
+addpath(genpath('matlab'), 'Scripts');
 S = compareAnatRoutes('mirror/ase/bch046_250816/session_ase', 'mirror/ase/bch046_250816/session_afni_nortc', ...
     'mirror/ase/bch046_250816/fsrecon/mri/bch046_fs_nii', 'mirror/ase/GM_WM_long.txt', 'docs/figures/anat_route');
 ```

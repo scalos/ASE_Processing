@@ -15,7 +15,7 @@ rather than guessing silently.
 - **All 10 phases (0–9) are implemented and committed** on `quality-mask`.
   - Every feature sits behind `fit.quality.*` (or `dBCorr`) and is off by default.
   - Default outputs are bit-identical to the baseline at every phase.
-  - 14 MATLAB unit tests (`Tests/`) all pass.
+  - 14 MATLAB unit tests (`tests/`) all pass.
 - **Unit tests confirm three estimators:**
   - The z-shim gradient estimator recovers Gz within 2 µT/m at realistic SNR.
   - The repetition-noise estimator recovers σ within 3%.
@@ -83,7 +83,7 @@ the action plan plus the code.
 
 **Command:**
 ```
-/usr/bin/time -l bash BashFiles/aseFit.sh --allSubjDir <localTest>/scratch/qm \
+/usr/bin/time -l bash bin/aseFit.sh --allSubjDir <localTest>/scratch/qm \
     --singleSubjID bch046_250816 --segLUTs $PWD/<localTest>/scratch/qm/GM_WM_long.txt
 ```
 
@@ -138,11 +138,11 @@ Deleted: nothing.
 ## Phase 1 — Header metadata
 
 **Changes:**
-- `BashFiles/asePreProcess.sh`, `build_header`: reads `SliceThickness` from each echo's dcm2niix
+- `bin/asePreProcess.sh`, `build_header`: reads `SliceThickness` from each echo's dcm2niix
   sidecar using `json_num`, and writes `"SliceThickness_mm"` into each echo block, right after
   `EchoTime_ms`. If the value is missing, the field is left out and a warning is added; this is
   not an error.
-- `Aux_Mat_Functions/readASEHeader.m`: new fields `info.zShimInds` (trailing frame indices),
+- `matlab/preproc/readASEHeader.m`: new fields `info.zShimInds` (trailing frame indices),
   `info.zMoments` (nZshim × nEchos, Tms/m × 1e-3 → T·s/m) and `info.SliceThickness_mm`
   (nEchos × 1, NaN if absent).
 - `readASEHeader.m` also gets a small robustness fix. If the echo blocks have different optional
@@ -179,7 +179,7 @@ it is the input for later phases.
 ## Phase 2 — Repetition noise
 
 **Changes:**
-- **New `Aux_Mat_Functions/estimateRepNoise.m`:** estimates σ as the residual of the additive
+- **New `matlab/fit/estimateRepNoise.m`:** estimates σ as the residual of the additive
   rep × point model, with (nSweep−1)(nReps−1) degrees of freedom.
   - For 2 reps this equals Σ(d − d̄)² / (2(nSweep−1)), where d = rep1 − rep2. That is the plan's
     formula, except I divide by n−1 rather than n, because the mean drift d̄ has been subtracted.
@@ -188,10 +188,10 @@ it is the input for later phases.
     the plan asks.
   - It also returns S0, the rep-mean signal at the dTE = 0 sweep positions. The SNR map is S0/σ.
     "Baseline signal" was not defined further in the plan, so I chose the spin-echo frames.
-- **New `Aux_Mat_Functions/qualityDefaults.m`:** the single source of the `quality` block
+- **New `matlab/quality/qualityDefaults.m`:** the single source of the `quality` block
   defaults, covering every flag and threshold for Phases 2–9. Everything is off by default,
   unknown keys raise an error, and partial blocks are filled in.
-- **`CoreMatFiles/ASE_fitting.m`:**
+- **`matlab/fit/ASE_fitting.m`:**
   - New `opts.quality`.
   - σ is computed from the unaveraged data. In stacked mode it is sliced from the stack; with
     `averageReps` each echo file is read again.
@@ -199,7 +199,7 @@ it is the input for later phases.
     manifest entries.
   - σ is needed when any of `quality.repNoise`, `fitExtensions`, `noiseWeighting`, or
     (`enabled` and `useSNR`) is set.
-- **New `Tests/test_estimateRepNoise.m`:** 4 tests, all passing.
+- **New `tests/test_estimateRepNoise.m`:** 4 tests, all passing.
   - Known σ with rep drift: recovered within 3%.
   - 3 reps: recovered within 3%.
   - The 2-rep pooled form matches the plan formula exactly.
@@ -238,14 +238,14 @@ it is the input for later phases.
 ## Phase 3 — Z-shim gradient estimate and correction
 
 **Changes:**
-- **New `CoreMatFiles/fitZshimGradient.m`:**
+- **New `matlab/fit/fitZshimGradient.m`:**
   - Vectorized grid search: one matrix product Y·F gives R_j for all voxels and all 301 grid
     points.
   - Parabolic refinement, then the amplitude is recomputed at the refined Gz.
   - Outputs Gz, A, R, the attenuation ratio y(M=0)/A, and an `edge` bitmask
     (1 = grid edge, 2 = peak outside the sampled moments).
   - Uses the unnormalized `sin(x)./x` with `x==0 → 1`, never MATLAB's `sinc`.
-- **New `CoreMatFiles/zshimAttenuation.m`:** F = |sinc(γΔz·Gz·t/2)|.
+- **New `matlab/fit/zshimAttenuation.m`:** F = |sinc(γΔz·Gz·t/2)|.
 - **`ASE_fitting.m`:**
   - The `dBCorr` error is gone. Frames with nonzero z-moment are now always excluded from the
     regime fits.
@@ -260,7 +260,7 @@ it is the input for later phases.
   - New per-echo outputs `_Gz`, `_zshimAmp`, `_zshimAtten` and `_zshimEdge`, plus
     `_zshimFracLow`: the fraction of the used long frames with F < Fmin, which feeds bit 8. All
     are in the manifest.
-- **New `Tests/test_fitZshimGradient.m`** (5 tests, all passing; Phase 2 tests still pass):
+- **New `tests/test_fitZshimGradient.m`** (5 tests, all passing; Phase 2 tests still pass):
   - Gz ∈ {−30, −10, 0, 12.3, 40, 75} µT/m at peak SNR 80, using the real echo-1 moments, 44 ms
     and 4.8 mm: median and p90 error under 2 µT/m, amplitude within 2%.
   - Noiseless recovery is exact (to 0.1).
@@ -344,7 +344,7 @@ will be deleted at the end.
     the short design has a τ² column.
   - It also returns its design matrices, so the error propagation uses exactly the fitted design.
   - The ROI path gets the same fields; they aren't used there yet.
-- **New `CoreMatFiles/vcbvConsistency.m`:** analytic standard errors of vCBV_int and vCBV_quad,
+- **New `matlab/fit/vcbvConsistency.m`:** analytic standard errors of vCBV_int and vCBV_quad,
   and the z-score of their difference.
   - It uses per-voxel OLS projection rows P = (XᵀWX)⁻¹XᵀW, built with `pageinv`/`pagemtimes` in
     voxel chunks, so each voxel's own valid-frame set (z-shim NaNs included) is respected.
@@ -360,7 +360,7 @@ will be deleted at the end.
 - **Outputs:** `_vCBV_quad`, `_vCBV_z`, `_vCBV_SE`, `_vCBVquad_SE`, `_R2P_e1`, `_R2P_e2`,
   `_R2P_Fstat`, all in the manifest. They run when `quality.fitExtensions` is set, or when
   `quality.enabled` is set with any criterion that needs them.
-- **New `Tests/test_vcbvConsistency.m`:** Monte Carlo over 20,000 voxels with the real protocol
+- **New `tests/test_vcbvConsistency.m`:** Monte Carlo over 20,000 voxels with the real protocol
   (2 reps, 2 echoes, σ = 4/3.5).
 
 | quantity | Monte Carlo | analytic |
@@ -478,7 +478,7 @@ phases.
 ## Phase 6 — Quality module
 
 **Changes:**
-- **New `CoreMatFiles/computeVoxelQuality.m`:** `[keep, flags, bitInfo]`, with a uint16 bitmask
+- **New `matlab/quality/computeVoxelQuality.m`:** `[keep, flags, bitInfo]`, with a uint16 bitmask
   using the plan's bits 0–9.
   - Each bit has its own `use*` flag and threshold in `quality` (`qualityDefaults.m`).
   - A disabled criterion never sets its bit.
@@ -497,7 +497,7 @@ phases.
 - **`ASE_fitting.m`:** with `quality.enabled`, it computes `qual.keep`/`qual.flags` from the raw
   maps and prints the bit table when verbose. **This phase has no effect on outputs** (ROI use is
   Phase 7, writing is Phase 8).
-- **New `Tests/test_computeVoxelQuality.m`:** 4 tests, and all 18 repo tests pass.
+- **New `tests/test_computeVoxelQuality.m`:** 4 tests, and all 18 repo tests pass.
   - 11 synthetic voxels, each breaking exactly one criterion: each sets exactly its own bit.
   - Disabling each criterion in turn never sets its bit.
   - A missing input warns and skips.
@@ -934,7 +934,7 @@ change.
   28 keys.
 
 **Tests:**
-- New `Tests/test_fitMultiRegressor.m`.
+- New `tests/test_fitMultiRegressor.m`.
 - New Monte Carlo test with attenuated frames:
   - The analytic SE is 0.01452, against an MC SD of 0.01451.
   - The weighted fit has SD 0.0145, against 0.0181 unweighted.

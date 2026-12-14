@@ -2,13 +2,13 @@
 
 `asesync` keeps `ASE_Code/mirror/` in step with the cluster's data tree. Every cluster file appears there under the same path. Small review files download by themselves; anything else downloads with one command. Copying runs one way only, cluster to Mac: nothing is ever copied to the cluster or deleted there.
 
-Design and decisions: [asesync-cluster-mirror-plan.md](asesync-cluster-mirror-plan.md). Code: `BashFiles/asesync.sh` (entry point) and `BashFiles/asesync/asesync.py`. Tests: `python3 Tests/test_asesync.py`.
+Design and decisions: [asesync-cluster-mirror-plan.md](asesync-cluster-mirror-plan.md). Code: `tools/asesync/asesync.sh` (entry point) and `tools/asesync/asesync.py`. Tests: `python3 tests/test_asesync.py`.
 
 ## Setup
 
 ```bash
 brew install rsync                     # rsync 3.x; the macOS rsync has no overall progress
-BashFiles/asesync/install.sh           # config + commands in ~/.local/bin; prints lines for ~/.zshrc
+tools/asesync/install.sh           # config + commands in ~/.local/bin; prints lines for ~/.zshrc
 ```
 
 Add the printed alias line to `~/.zshrc`:
@@ -228,7 +228,7 @@ Agreed 2026-12-09, to be done after the `cleanup` branch is merged. The mirrorin
 
 **Requirements to state in the new repo:** the remote needs ssh key login, rsync 3.x and GNU `find` (listings use `find -printf`); the local side is macOS (extended attributes, Finder tags, APFS clones). For scanner consoles: keep `include` narrow and a `--bwlimit` cap so listings and pulls don't load the console during acquisitions, and agree on use with whoever runs the scanners. The tool never writes to the remote.
 
-**Follow-up in ASE_Code once it exists:** depend on the package, reduce `BashFiles/asesync/` to the `aselocal` layer, move this mirror's settings into its own config, and update `CLAUDE.md` and this page.
+**Follow-up in ASE_Code once it exists:** depend on the package, reduce `tools/asesync/` to the `aselocal` layer, move this mirror's settings into its own config, and update `CLAUDE.md` and this page.
 
 ## For Claude
 

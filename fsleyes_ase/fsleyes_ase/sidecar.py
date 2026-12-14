@@ -1,4 +1,4 @@
-"""Per-file sidecars and directory manifests, as written by BashFiles/aseSidecars.py.
+"""Per-file sidecars and directory manifests, as written by lib/aseSidecars.py.
 
 The sidecar of <dir>/<name>.nii[.gz] is <dir>/provenance/<name>.json: the provenance record plus
 description, manifest, frames, display (and encoding for aseSorted). The viewer reads it and nothing

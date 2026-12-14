@@ -27,7 +27,7 @@
         "rawDataDir": {"type": "string", "default": "raw_data/dcm", "doc": "DICOM folder, subject-relative: one folder per series, named by the zero-padded series number."},
         "dcmIndexFile": {"type": "string", "default": "dcm.index.dat", "doc": "DICOM index, subject-relative; passed to the comment script."},
         "scannerCode": {"type": "int", "default": 3, "doc": "Passed to the comment script."},
-        "commentScript": {"type": "string", "default": "Siemens_ase_XA30.sh", "doc": "Script in BashFiles that decodes dTE and z-moments from the DICOM image comments."},
+        "commentScript": {"type": "string", "default": "Siemens_ase_XA30.sh", "doc": "Script in lib/scanners that decodes dTE and z-moments from the DICOM image comments."},
         "B0": {"type": "number", "default": null, "null": true, "doc": "Field strength (T). null: the actual field from each subject's header (B0_T)."}
       }
     },
@@ -159,7 +159,7 @@
         "sortedEncoding": {"type": "string", "default": "int16", "enum": ["int16", "single"], "doc": "int16 (scaled, inside the brain mask) or single."},
         "roiVoxelMedians": {"type": "bool", "default": true, "doc": "The ROI table also gets the medians of the voxel maps."},
         "verbose": {"type": "bool", "default": true, "doc": "Progress messages."},
-        "quality": {"type": "object", "doc": "Voxel quality mask (Aux_Mat_Functions/qualityDefaults.m). Overrides merge key by key.", "keys": {
+        "quality": {"type": "object", "doc": "Voxel quality mask (matlab/quality/qualityDefaults.m). Overrides merge key by key.", "keys": {
           "enabled": {"type": "bool", "default": true, "doc": "Build the voxel quality mask and apply it to ROI stats."},
           "repNoise": {"type": "bool", "default": false, "doc": "Write sigma / SNR maps."},
           "zshimEstimate": {"type": "bool", "default": false, "doc": "Write Gz maps without correcting."},

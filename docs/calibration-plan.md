@@ -97,8 +97,8 @@ Two runs per subject, identical except for `dBCorr`. Both are analysed in full, 
 
 ```bash
 Q='quality={"enabled":true,"repNoise":true,"zshimEstimate":true,"fitExtensions":true}'
-bash BashFiles/aseFit.sh --allSubjDir <o2co2_ase_proc> --tag calDiag-dB   --fit dBCorr=true  --fit writeRawMaps=true --fit "$Q"
-bash BashFiles/aseFit.sh --allSubjDir <o2co2_ase_proc> --tag calDiag-noDB --fit dBCorr=false --fit writeRawMaps=true --fit "$Q"
+bash bin/aseFit.sh --allSubjDir <o2co2_ase_proc> --tag calDiag-dB   --fit dBCorr=true  --fit writeRawMaps=true --fit "$Q"
+bash bin/aseFit.sh --allSubjDir <o2co2_ase_proc> --tag calDiag-noDB --fit dBCorr=false --fit writeRawMaps=true --fit "$Q"
 ```
 
 Check the `fitASE_failures_*.txt` log after each run and resolve any failures before exporting.

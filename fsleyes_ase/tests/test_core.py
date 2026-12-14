@@ -15,7 +15,7 @@ import nibabel as nib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "BashFiles"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "lib"))
 
 from fsleyes_ase import fitrun, plotting, presets, session, sidecar, placeholders  # noqa: E402
 

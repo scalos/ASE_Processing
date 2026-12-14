@@ -80,7 +80,7 @@ def pull_command(paths):
     if os.path.isfile(exe) and os.access(exe, os.X_OK):
         return [exe] + list(paths)
     here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    script = os.path.join(here, "BashFiles", "asesync", "asesync.py")
+    script = os.path.join(here, "tools", "asesync", "asesync.py")
     return [sys.executable, script, "pull"] + list(paths)
 
 

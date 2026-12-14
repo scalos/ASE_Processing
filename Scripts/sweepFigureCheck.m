@@ -2,7 +2,7 @@ function sweepFigureCheck(outFile, opts)
 % sweepFigureCheck  Draw the calibration sweep figure (aseSweepCollect's sweep_metrics.png) from
 % made-up values, to check how it renders on a machine (e.g. the cluster) without any fits.
 %
-%   matlab -batch "addpath('Scripts','CoreMatFiles'); sweepFigureCheck('sweep_check.png')"
+%   matlab -batch "addpath('Scripts', genpath('matlab')); sweepFigureCheck('sweep_check.png')"
 %
 % Uses the real drawing code (aseSweepCollect with 'redraw') on a temporary sweep folder: 23 invented
 % subjects, the 16 condition names of calibration/sweeps/s1-motion.json, random values. The title
@@ -13,7 +13,7 @@ function sweepFigureCheck(outFile, opts)
         opts.seed (1,1) double = 1
     end
     here = fileparts(mfilename('fullpath'));
-    addpath(fullfile(fileparts(here), 'CoreMatFiles'));
+    addpath(genpath(fullfile(fileparts(here), 'matlab')));
     rng(opts.seed);
     conds = ["motionThreshLow-0_motionJumpThresh-0.3", "motionThreshLow-0_motionJumpThresh-0.5", ...
              "motionThreshLow-0_motionJumpThresh-0.75", "motionThreshLow-0_motionJumpThresh-1", ...

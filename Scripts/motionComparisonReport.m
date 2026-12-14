@@ -25,7 +25,7 @@ function [P, Q] = motionComparisonReport(sweepDir, opts)
         opts.motionReports (1,1) logical = true
     end
     here = fileparts(mfilename('fullpath'));  repo = fileparts(here);
-    addpath(fullfile(repo, 'CoreMatFiles'), fullfile(repo, 'CoreMatFiles', 'sweepMetrics'), fullfile(repo, 'Aux_Mat_Functions'));
+    addpath(genpath(fullfile(repo, 'matlab')));
     if ~startsWith(sweepDir, filesep), sweepDir = fullfile(pwd, sweepDir); end
     sweepDir = regexprep(sweepDir, '[/\\]+$', '');
     allSubjDir = fileparts(fileparts(sweepDir));

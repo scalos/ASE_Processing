@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Tests for the settings loader (lib/aseConfig.py) and its bash wrapper (lib/aseConfigLib.sh).
+Run: python3 -m unittest Tests.test_aseConfig"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "lib"))
+import aseConfig as C  # noqa: E402
+
+BASH = shutil.which("bash")
+
+
+class TestLoader(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="aseconfig_test_")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def study(self, d):
+        p = os.path.join(self.tmp, "study.json")
+        with open(p, "w") as f:
+            json.dump(d, f)
+        return p
+
+    def test_schema_defaults_and_study(self):
+        c = C.load(self.study({"paths": {"allSubjDir": "/data/ase"}, "preproc": {"motionQC": True}}))
+        self.assertEqual(c["paths"]["allSubjDir"], "/data/ase")
+        self.assertTrue(c["preproc"]["motionQC"])
+        self.assertEqual(c["session"]["aseSubjDir"], "session_ase")              # schema default
+        self.assertEqual(c["fit"]["quality"]["snr_min"], 10)                     # nested default
+        self.assertEqual(c["paths"]["covTable"], "/data/ase/cov_table_ase")     # relative to allSubjDir
+        self.assertEqual(c["_resolved"]["study"], os.path.join(self.tmp, "study.json"))
+
+    def test_every_schema_key_has_type_and_doc(self):
+        S = C.schema()
+        for sec, sd in S["sections"].items():
+            for key, spec in sd["keys"].items():
+                specs = spec["keys"].items() if spec["type"] == "object" else [(key, spec)]
+                for k, sp in specs:
+                    self.assertIn(sp["type"], ("string", "path", "pathlist", "int", "number", "bool", "list"), k)
+                    self.assertTrue(sp.get("doc"), k)
+                    self.assertTrue("default" in sp or sp.get("required"), k)
+                    if "default" in sp and sp["default"] is not None:
+                        C._check(k, sp, sp["default"])                          # defaults fit their own type
+
+    def test_shell_sections_have_unique_names(self):
+        S = C.schema()
+        seen = set()
+        for sec in C.SHELL_SECTIONS:
+            for key in S["sections"][sec]["keys"]:
+                self.assertNotIn(key, seen, key)
+                seen.add(key)
+
+    def test_errors(self):
+        base = {"paths": {"allSubjDir": "/d"}}
+        for bad, msg in ((dict(base, preproc={"motionThreshHig": 1}), "unknown key preproc.motionThreshHig"),
+                         (dict(base, pipeline={}), "unknown section"),
+                         (dict(base, preproc={"motionMode": "foo"}), "must be one of"),
+                         (dict(base, preproc={"registerDof": "12"}), "must be int"),
+                         (dict(base, fit={"quality": {"snr_mn": 3}}), "unknown key fit.quality.snr_mn"),
+                         ({"paths": {}}, "paths.allSubjDir is required")):
+            with self.assertRaises(C.ConfigError) as e:
+                C.load(self.study(bad))
+            self.assertIn(msg, str(e.exception))
+
+    def test_sets(self):
+        p = self.study({"paths": {"allSubjDir": "/d"}})
+        c = C.load(p, ["motionQC=true", "preproc.registerDof=9", "fit.quality.snr_min=5", "baseFrame=3",
+                       'fit.quality={"csf_max":0.3}', "covariates=[\"age\",\"sex\"]"])
+        self.assertTrue(c["preproc"]["motionQC"])
+        self.assertEqual(c["preproc"]["registerDof"], 9)
+        self.assertEqual(c["fit"]["quality"]["snr_min"], 5)
+        self.assertEqual(c["fit"]["quality"]["csf_max"], 0.3)
+        self.assertEqual(c["fit"]["quality"]["useSNR"], True)                     # rest of the block kept
+        self.assertEqual(c["preproc"]["baseFrame"], "3")                          # text key stays text
+        self.assertEqual(c["group"]["covariates"], ["age", "sex"])
+        with self.assertRaises(C.ConfigError):
+            C.load(p, ["nosuch=1"])
+
+    def test_auto_names(self):
+        c = C.load(self.study({"paths": {"allSubjDir": "/d"}}))
+        self.assertEqual(c["session"]["segNames"], "anat_fs_aparc_aseg.nii.gz,anat_fs_wmparc.nii.gz,anat_fs_bstem.nii.gz")
+        self.assertEqual(c["session"]["qualityMaskNames"], "anat_fs_xvent_mask.nii.gz")
+        self.assertEqual(c["preproc"]["brainMaskSource"], "anat_fs_brainmask.nii.gz")
+        c = C.load(self.study({"paths": {"allSubjDir": "/d"}, "preproc": {"anatSource": "afni"}}))
+        self.assertEqual(c["session"]["regBaseName"], "anat_fs_brain_al.nii.gz")
+        self.assertEqual(c["preproc"]["brainMaskSource"], "anat_fs_brain_al_mask.nii.gz")
+        c = C.load(self.study({"paths": {"allSubjDir": "/d"}, "session": {"segNames": ""}}))
+        self.assertEqual(c["session"]["segNames"], "")                            # explicit: no ROI stats
+
+    def test_merged_file_reloads_unchanged(self):
+        c = C.load(self.study({"paths": {"allSubjDir": "/d", "segLUTs": "a.txt,/x/b.txt"}}))
+        self.assertEqual(c["paths"]["segLUTs"], "/d/a.txt,/x/b.txt")
+        merged = os.path.join(self.tmp, "merged.json")
+        with open(merged, "w") as f:
+            json.dump(c, f)
+        c2 = C.load(merged)                            # a merged file is a valid study file
+        for sec in C.SHELL_SECTIONS + ("fit", "slurm"):
+            self.assertEqual(c[sec], c2[sec], sec)
+
+    def test_cli_get_and_errors(self):
+        p = self.study({"paths": {"allSubjDir": "/d"}})
+        r = subprocess.run([sys.executable, os.path.join(REPO, "lib", "aseConfig.py"), "get",
+                            "fit.physBd_R2", "--config", p], capture_output=True, text=True)
+        self.assertEqual(r.stdout.strip(), "0,Inf")
+        r = subprocess.run([sys.executable, os.path.join(REPO, "lib", "aseConfig.py"), "get",
+                            "paths.x", "--config", p], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("Config error", r.stderr)
+
+
+@unittest.skipIf(BASH is None, "no bash")
+class TestBashWrapper(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="aseconfig_sh_")
+        self.study = os.path.join(self.tmp, "study.json")
+        with open(self.study, "w") as f:
+            json.dump({"paths": {"allSubjDir": "/d"}, "session": {"outPref": "it's"}}, f)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def sh(self, body):
+        script = 'set -u\nsource "%s/lib/aseConfigLib.sh"\n%s\n' % (REPO, body)
+        return subprocess.run([BASH, "-c", script], capture_output=True, text=True,
+                              env=dict(os.environ, ASE_CONFIG=self.study))
+
+    def test_load_flags_and_quoting(self):
+        r = self.sh('ase_config_load "allSubjDir outPath:groupStatsDir" --allSubjDir /e --outPath /g --other x '
+                    '--set motionQC=true\n'
+                    'echo "$allSubjDir|$groupStatsDir|$covTable|$motionQC|$outPref|${stats[*]}|$slurm_prep_cpus|$configStudy"\n'
+                    'echo "${configArgs[*]}"')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout.splitlines()
+        self.assertEqual(out[0], "/e|/g|/e/cov_table_ase|true|it's|OEF R2P vCBV|4|" + self.study)
+        self.assertEqual(out[1], "--set allSubjDir=/e --set groupStatsDir=/g --set motionQC=true")
+
+    def test_config_error_exits(self):
+        r = self.sh('ase_config_load "" --set motionMode=foo\necho reached')
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn("reached", r.stdout)
+        self.assertIn("must be one of", r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

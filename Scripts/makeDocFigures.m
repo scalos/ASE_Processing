@@ -7,7 +7,7 @@ function makeDocFigures(hdrFile, outDir, opts)
 %
 % Writes frame_layout.png: every acquired frame on the tau axis, coloured by how the default fit
 % uses it (short regime / excluded / long regime / z-shim block), with t_crit and the buffer.
-% Needs Aux_Mat_Functions on the path (readASEHeader).
+% Needs matlab/ (with subfolders) on the path (readASEHeader).
     arguments
         hdrFile (1,:) char
         outDir (1,:) char

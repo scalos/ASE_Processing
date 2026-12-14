@@ -25,7 +25,7 @@ function S = compareAnatRoutes(sessDir, afniDir, fsDir, lutFile, outDir, opts)
 % Every transform is applied by AFNI itself (3dAllineate -1Dmatrix_apply); the route-A composite
 % (ASE <- FreeSurfer) is cat_matvec of the stored matrices and is checked against the pipeline's own
 % ASE-space segmentation before it is used.
-% Needs AFNI (~/abin or on PATH), CoreMatFiles and Aux_Mat_Functions on the MATLAB path.
+% Needs AFNI (~/abin or on PATH), matlab/ (with subfolders) on the MATLAB path.
     arguments
         sessDir (1,:) char
         afniDir (1,:) char

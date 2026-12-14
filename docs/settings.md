@@ -6,7 +6,7 @@ Settings come in three layers, the later winning:
 2. **The study file**: what this study changes, mostly where its data are (`paths`), its subject selection (`group.select`) and its cluster account (`slurm`). `config/study.json` by default; `--config <file>` or `$ASE_CONFIG` picks another, so another study or user needs no code changes.
 3. **`--set key=value`** (any script, repeatable; `section.key` or a key name that is unique) and the scripts' own flags (e.g. `aseFit.sh --segNames`), which become `--set` too.
 
-`BashFiles/aseConfig.py` merges the layers for every language: bash scripts load it through `BashFiles/aseConfigLib.sh`, MATLAB reads its merged JSON (`aseLoadConfig.m`, `jsondecode`), Python imports it. It refuses unknown sections or keys, wrong types, values outside a key's choices and a missing `paths.allSubjDir`. Relative paths in `paths` are taken from `allSubjDir`. `aseConfig.py docs` prints every key as tables; `aseConfig.py get <section.key>` one value; `aseConfig.py resolve` everything merged.
+`lib/aseConfig.py` merges the layers for every language: bash scripts load it through `lib/aseConfigLib.sh`, MATLAB reads its merged JSON (`aseLoadConfig.m`, `jsondecode`), Python imports it. It refuses unknown sections or keys, wrong types, values outside a key's choices and a missing `paths.allSubjDir`. Relative paths in `paths` are taken from `allSubjDir`. `aseConfig.py docs` prints every key as tables; `aseConfig.py get <section.key>` one value; `aseConfig.py resolve` everything merged.
 
 | section | holds |
 |---|---|
@@ -42,7 +42,7 @@ The tables below describe the keys by topic; the key names are unchanged, and th
 | `hdrFileName` | `ase_hdr.json` | combined header (TEs, dTEs, z-moments, `SliceThickness_mm`) |
 | `aseProcName`, `motionParamName` | `ase_e%ECHO%_proc.nii.gz`, `ase_e%ECHO%_mc.1D` | motion-corrected data and motion parameters |
 | `volregOpts` | `-Fourier -twopass -twodup` | 3dvolreg options |
-| **`motionMode`** | **`anchors`** (changed 2026-11-30) | `anchors`: 3dvolreg on the short-τ anchor frames only, transforms interpolated to the other frames, then the motion decision below, computed in MATLAB (`CoreMatFiles/aseMotionDecide.m`; preprocessing then needs MATLAB, see `matlabBin`; the stage fails if MATLAB fails). See docs/motion-correction-plan.md. `echo1`: 3dvolreg on every echo-1 frame (the method from 2026-11-16 to 2026-11-30). Both apply echo 1's transforms to all echoes. `perEcho` was removed. |
+| **`motionMode`** | **`anchors`** (changed 2026-11-30) | `anchors`: 3dvolreg on the short-τ anchor frames only, transforms interpolated to the other frames, then the motion decision below, computed in MATLAB (`matlab/preproc/aseMotionDecide.m`; preprocessing then needs MATLAB, see `matlabBin`; the stage fails if MATLAB fails). See docs/motion-correction-plan.md. `echo1`: 3dvolreg on every echo-1 frame (the method from 2026-11-16 to 2026-11-30). Both apply echo 1's transforms to all echoes. `perEcho` was removed. |
 | `motionMatName`, `motionApplyInterp` | `ase_e1_mc_mat.aff12.1D`, `wsinc5` | per-frame echo-1 transforms (`anchors`: interpolated, written whether applied or not); interpolation used when applying them |
 | `motionAnchorMaxDTE` | 8 | `anchors`: sweep frames with dTE ≤ this (ms) are registered (8 ms: 18 frames, one every 5). Calibration stages 1b/1c measured 0–44 ms; 17 ms was the default from 2026-12-04 to 2026-12-07, then back to 8 ms (decisions.md, 2026-12-07) |
 | `motionThreshLow` | 0 (config, until calibrated: always correct; script default 0.3) | `anchors`: largest brain displacement from the base frame (voxels: each component / voxel size) below this → no correction and no exclusion; the raw frames are used |
@@ -51,7 +51,7 @@ The tables below describe the keys by topic; the key names are unchanged, and th
 | `motionJumpTransMM`, `motionJumpRotRad` | 2, 0.04 | limits of the `parameters` rule, in mm and radians (An's lab: 2 mm, and 0.04 rad = 2 mm at 50 mm radius) |
 | `motionThreshHigh`, `motionHighAction` | 3, `correct` (config, until calibrated; script defaults 1.0, `exclude`) | frames displaced more than this from the base frame (in motion or settled) → `exclude` or `correct` |
 | `motionRepDropFrac` | 0.5 | a repetition with more than this fraction of its sweep frames excluded is dropped whole |
-| `motionReportName` | `motion_report.png` | `anchors`: the per-subject motion figure (`CoreMatFiles/motionReport.m`), redrawn whenever the decision is; empty = none |
+| `motionReportName` | `motion_report.png` | `anchors`: the per-subject motion figure (`matlab/preproc/motionReport.m`), redrawn whenever the decision is; empty = none |
 | `motionCohortReportName` | `motion_cohort.png` | `anchors`, multi-subject runs: after all subjects, the cohort motion figure (and a `.csv` table) in `allSubjDir`, from every data-list subject with a decision file; a failure is only a warning; empty = none |
 | `motionReportFullReg` | false | also register every echo-1 frame (about 2 min) and show it in grey in the report; report only, never used by the decision; saved as `motionFullMatName`, `motionFullParName` (`ase_e1_mc_full_mat.aff12.1D`, `ase_e1_mc_full.1D`). With a `correct` decision, every corrected frame is registered too (`motionAfterFullMatName`, `motionAfterFullParName`) and drawn next to the grey points |
 | `motionAfterMatName`, `motionAfterParName` | `ase_e1_mc_after_mat.aff12.1D`, `ase_e1_mc_after.1D` | `correct` decisions, for the report: the corrected anchor frames registered to the base again (green curve: the motion left at the anchors) |
@@ -121,7 +121,7 @@ Kept as tissue: lesions, white-matter hypointensities and other intensity abnorm
 | `roiVoxelMedians` | true | the ROI table also gets the medians of the voxel maps (`OEF_med` …), even when no map is written (the voxel fits then run in memory); added 2026-12-03 |
 | `warnSegIssues`, `verbose` | true, true | |
 
-## Fit: `quality` block (`Aux_Mat_Functions/qualityDefaults.m`)
+## Fit: `quality` block (`matlab/quality/qualityDefaults.m`)
 
 **Master switches.** All off by default, so default outputs never depend on them:
 
