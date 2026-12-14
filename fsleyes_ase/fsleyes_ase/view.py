@@ -741,7 +741,7 @@ class ASEPlotView(viewpanel.ViewPanel):
     def setGroupRun(self, path):
         """Use this group statistics run (also for the regions panel's comparison)."""
         if not regions.find_group_dir(path):
-            wx.MessageBox("No group statistics run (group_ROI_Stats.csv) in %s." % path, "ASE plot")
+            wx.MessageBox("No group statistics run (group_manifest.json; runs since 2026-12-14) in %s." % path, "ASE plot")
             return False
         from .regionpanel import ASERegionsPanel
         for vp in self.frame.viewPanels:

@@ -7,7 +7,7 @@ A file opens with the preset of its session, and is added if the preset does not
 that load fit files use the fit run the user names: a fit run folder (or a file in one) as the target, or
 --run (folder name or tag); without one FSLeyes opens a list of the session's fit runs to choose from
 (nothing preselected; cancelling loads no fit files). A group statistics run
-(the folder with group_ROI_Stats.csv, or a file in it) opens with "Group statistics".
+(the folder with group_manifest.json, or a file in it; runs since 2026-12-14) opens with "Group statistics".
 FSLeyes is started with --showAllPlugins and a runscript (-r) that does the loading, so this works
 with any FSLeyes >= 1.0 that has fsleyes_ase installed in its Python (pip install -e fsleyes_ase).
 """
@@ -64,7 +64,7 @@ def build_command(target, preset=None, download=False, fsleyes=None, extra_args=
         return _command(a, fsleyes, extra_args)
     s = session.find_session(target)
     if not s:
-        raise ValueError("no ASE session (ase_hdr.json) or group statistics run (group_ROI_Stats.csv) found at "
+        raise ValueError("no ASE session (ase_hdr.json) or group statistics run (group_manifest.json; runs since 2026-12-14) found at "
                          "or around %s" % target)
     extra = [target] if os.path.isfile(target) else []
     is_run = os.path.isdir(target) and session.fit_manifest(target) and os.path.basename(os.path.dirname(target)) == "fits"

@@ -19,8 +19,8 @@ GROUP_TABLE = "group_ROI_Stats.csv"
 PAINT_MANIFEST = "painted_manifest.json"
 GROUP_LONG = "group_ROI_long.csv"        # one row per subject, region and summary (aseGroupStats.sh)
 GROUP_MANIFEST = "group_manifest.json"
-# group runs since 2026-12-14 keep their tables in tables/ and the painting in painted/, as group_manifest.json
-# records; older ones are flat, without that manifest
+# a group run keeps its tables in tables/ and the painting in painted/, as its group_manifest.json records
+# (runs since 2026-12-14; older flat runs are not read: run the group statistics again)
 
 # ------------------------------------------------------------------ names
 _PARTS = sorted("""caudal rostral anterior posterior isthmus cingulate superior inferior middle frontal temporal
@@ -143,22 +143,17 @@ def in_run(path, d):
 
 
 def group_file(d, name):
-    """A file of the group run d: where its group_manifest.json records it (runs since 2026-12-14), or by
-    its fixed name at the top of an older run without one. None when the record names none (a run not
-    painted); a placeholder counts as there."""
-    m = group_manifest(d)
-    if m is None:
-        f = os.path.join(d, name)
-        return f if os.path.lexists(f) else None
-    v = m
+    """A file of the group run d where its group_manifest.json records it, or None (no manifest, or a run
+    not painted); a placeholder counts as there."""
+    v = group_manifest(d)
     for k in GROUP_KEYS.get(name, ()):
         v = v.get(k) if isinstance(v, dict) else None
     return in_run(v, d) if isinstance(v, str) else None
 
 
 def find_group_dir(path):
-    """The group statistics run a path belongs to (a folder with group_manifest.json, or an older one with
-    group_ROI_Stats.csv at its top), or None; a file in its tables/ or painted/ folder belongs to it too."""
+    """The group statistics run a path belongs to (a folder whose group_manifest.json names its table), or
+    None; a file in its tables/ or painted/ folder belongs to it too."""
     if not path:
         return None
     d = os.path.abspath(path if os.path.isdir(path) else os.path.dirname(path))
@@ -260,14 +255,14 @@ class GroupRun(object):
         self.name = os.path.basename(self.dir)
         self.table_file = group_file(self.dir, GROUP_TABLE)
         if not self.table_file:
-            raise ValueError("%s: its records name no %s" % (self.dir, GROUP_TABLE))
+            raise ValueError("%s: no group statistics run (no %s naming its %s; runs before 2026-12-14 are "
+                             "not read: run aseGroupStats.sh again)" % (self.dir, GROUP_MANIFEST, GROUP_TABLE))
         if placeholders.is_placeholder(self.table_file):
             raise ValueError("%s is not downloaded yet (asepull it, or open with --download)" % self.table_file)
         self.names, raw = _read_table(self.table_file)
         self.cols = {k: np.array([_num(x) for x in v]) for k, v in raw.items()}
         self.nice = [pretty(n) for n in self.names]
         mf = group_file(self.dir, PAINT_MANIFEST)       # None: not painted
-        self.manifest_dir = os.path.dirname(mf) if mf else self.dir   # older manifests: names relative to it
         self.manifest = {}
         if mf and os.path.isfile(mf) and not placeholders.is_placeholder(mf):
             with open(mf) as fh:
@@ -395,13 +390,9 @@ class GroupRun(object):
 
     # files
     def _here(self, f):
-        """A path the painting manifest recorded, as a path here: absolute ones (since 2026-12-14) through
-        in_run (the run folder, the mirror); older relative names from the manifest's folder."""
-        if not f:
-            return None
-        if not os.path.isabs(f):
-            return os.path.join(self.manifest_dir, f)
-        return in_run(f, self.dir)
+        """A path the painting manifest recorded (absolute), as a path here (in_run: the run folder, the
+        mirror), or None."""
+        return in_run(f, self.dir) if f and os.path.isabs(f) else None
 
     def file(self, key):
         """A painted file named in the manifest (regions, regionLut, report), or None."""

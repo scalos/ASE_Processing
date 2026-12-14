@@ -91,7 +91,7 @@ class TestGUIGroup(unittest.TestCase):
             g = test_regions.make_group(tmp, background=bg)
             pv = np.full(test_regions.GSHAPE, 0.01, np.float32)
             pv[0, 0, 0] = np.nan                                         # outside the painted regions
-            nib.save(nib.Nifti1Image(pv, test_regions.GAFF), os.path.join(g, "painted_OEF_age_p.nii.gz"))
+            nib.save(nib.Nifti1Image(pv, test_regions.GAFF), os.path.join(g, "painted", "painted_OEF_age_p.nii.gz"))
             s, run, pref, data, aff = test_core.make_session(os.path.join(tmp, "s"))
             here = os.path.dirname(os.path.abspath(__file__))
             out = os.path.join(os.environ.get("ASE_GUI_OUT") or tmp, "res_group.json")
