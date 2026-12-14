@@ -24,7 +24,7 @@ def _set(opts, attr, value, ovl):
 
 def apply_display(displayCtx, ovl, d, overlayList=None):
     """Apply a display dict (overlayType, cmap, negativeCmap, useNegativeCmap, displayRange, lut, lutFile,
-    outline, outlineWidth, alpha, visible, colour, clipImage, clippingRange); a setting FSLeyes refuses is
+    outline, outlineWidth, alpha, visible, color, clipImage, clippingRange); a setting FSLeyes refuses is
     logged and skipped. lutFile registers an FSLeyes lookup table file and uses it; clipImage (a file path,
     loaded already) shows the overlay only where that image's values lie in clippingRange."""
     if not d:
@@ -70,11 +70,11 @@ def apply_display(displayCtx, ovl, d, overlayList=None):
                 setattr(opts, attr, d[key])
         except Exception as e:                    # noqa: BLE001
             log.warning("%s %s refused for %s: %s", key, d[key], ovl.name, e)
-    if "colour" in d and hasattr(opts, "colour"):
+    if "color" in d and hasattr(opts, "colour"):
         try:
-            opts.colour = tuple(float(x) for x in d["colour"])
+            opts.colour = tuple(float(x) for x in d["color"])
         except Exception as e:                    # noqa: BLE001
-            log.warning("colour refused for %s: %s", ovl.name, e)
+            log.warning("color refused for %s: %s", ovl.name, e)
     if "displayRange" in d and hasattr(opts, "displayRange"):
         try:
             opts.displayRange = tuple(float(x) for x in d["displayRange"])
@@ -97,7 +97,7 @@ def apply_display(displayCtx, ovl, d, overlayList=None):
 
 def _nan_outside_clip(clip, rng):
     """FSLeyes keeps a voxel whose clip-image value is NaN (both range tests fail), so outside the painted
-    regions (NaN in a painted map) the clipped map was drawn everywhere, at its NaN colour (yellow on macOS).
+    regions (NaN in a painted map) the clipped map was drawn everywhere, at its NaN color (yellow on macOS).
     Set the clip image's NaN, in memory only, to a value the clipping range excludes: its largest value if
     that is above the range (1 or near it for a p-map), else just above the range."""
     import numpy as np
@@ -267,11 +267,11 @@ def add_quality_bits(overlayList, displayCtx, flags_path):
     Q, imgs = quality.bit_images(man)
     made = []
     tag = session.run_tag(run)
-    for name, data, bit, colour in imgs:
+    for name, data, bit, color in imgs:
         ovl = fslimage.Image(data, xform=affine, name="%s [%s]" % (name, tag))
         overlayList.append(ovl)
         quality.register_overlay(ovl, man, bit)
-        apply_display(displayCtx, ovl, {"overlayType": "mask", "colour": colour, "alpha": 70,
+        apply_display(displayCtx, ovl, {"overlayType": "mask", "color": color, "alpha": 70,
                                          "visible": bit is None})
         made.append(ovl)
     return made

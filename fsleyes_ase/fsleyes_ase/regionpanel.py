@@ -1,7 +1,7 @@
 """ASE regions: a control panel (Settings -> Ortho view) listing every region of the selected file's group
 statistics run or fit run, with a filter, sortable columns and the selected region's details.
 
-Group run: summary and term choices; columns n, beta (per decade for age), t, p, q; p < 0.05 coloured by
+Group run: summary and term choices; columns n, beta (per decade for age), t, p, q; p < 0.05 colored by
 sign, q < 0.05 bold; details: every summary side by side. Fit run: columns nVox, % kept, OEF; details:
 ROI fit and voxel median, and the share of the region each quality bit flags (and flags alone).
 Choosing a region outlines it (one reused overlay; Keep pins it), puts the cursor on its voxel nearest its
@@ -26,7 +26,7 @@ from . import fitrun, regions, session
 log = logging.getLogger(__name__)
 
 POS, NEG = wx.Colour(190, 30, 30), wx.Colour(30, 70, 200)
-OUTLINE_COLOUR = (0.1, 0.95, 0.3)
+OUTLINE_COLOR = (0.1, 0.95, 0.3)
 
 
 def _esc(x):
@@ -531,7 +531,7 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         disp = self.displayCtx.getDisplay(ov)
         disp.overlayType = "mask"
         opts = self.displayCtx.getOpts(ov)
-        opts.colour = OUTLINE_COLOUR
+        opts.colour = OUTLINE_COLOR
         opts.outline = True
         opts.outlineWidth = 2
         opts.threshold = (0.5, 1.5)

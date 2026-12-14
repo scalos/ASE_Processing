@@ -128,7 +128,7 @@
         "settingsCheck": {"type": "string", "default": "error", "enum": ["error", "warn", "off"], "doc": "When the chosen runs' fit settings differ: error, warn or off."},
         "paintStats": {"type": "list", "default": [], "doc": "Group-table columns to paint. Empty: every <stat>_adjMean and <stat>_<term>_t."},
         "paintFillValue": {"type": "string", "default": "NaN", "doc": "Value outside painted regions and for regions without a value."},
-        "colourBy": {"type": "string", "default": "", "doc": "Covariate-table column the group plots colour subjects by (one colour per level; the viewer can switch). Empty: one colour."},
+        "colorBy": {"type": "string", "default": "", "doc": "Covariate-table column the group plots color subjects by (one color per level; the viewer can switch). Empty: one color."},
         "markerBy": {"type": "string", "default": "", "doc": "Covariate-table column the group plots choose marker shapes by (one shape per level). Empty: circles."},
         "subsetLine": {"type": "string", "default": "", "doc": "A filter in the form of select (age<40, group=ctrl): the group plots add the model refitted on those subjects (dashed). Empty: off."}
       }

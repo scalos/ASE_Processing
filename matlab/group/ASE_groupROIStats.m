@@ -26,7 +26,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
 %                        columns <stat>_n, _mean, _sd, _adjMean, and <stat>_<term>_beta/_se/_t/_p/_q
 %                        for each model term. Can be painted with ASE_paintROIStats.
 %   group_ROI_long.csv   every value used: subject x ROI x stat, with nVox and the covariates; also the
-%                        columns the plots colour and mark by (opts.colourBy, opts.markerBy) and, with
+%                        columns the plots color and mark by (opts.colorBy, opts.markerBy) and, with
 %                        opts.subsetLine, inSubset (1 = the subject passes that filter)
 %   group_subjects.csv   every selected subject: included or not (reason), fit run, covariates
 %   group_report.txt     inputs, cohort, exclusions, settings check, centring values, ROI counts
@@ -45,7 +45,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         opts.minN (1,1) double = 5
         opts.settingsCheck {mustBeMember(opts.settingsCheck,["error","warn","off"])} = "error"
         opts.ignoreFitKeys = ["verbose","fitOutputs","overwriteOpts","writeOpts","writeRawMaps","saveSorted"]   % output choices (the last three: runs before 2026-12-14)
-        opts.colourBy (1,1) string = ""       % covariate-table column the plots colour points by ("" = one colour)
+        opts.colorBy (1,1) string = ""       % covariate-table column the plots color points by ("" = one color)
         opts.markerBy (1,1) string = ""       % column the plots choose marker shapes by ("" = circles)
         opts.subsetLine (1,1) string = ""     % filter (as select): the plots add the model on these subjects
         opts.overwrite (1,1) logical = false
@@ -87,10 +87,10 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     isCat = ismember(covVar, catCols) | arrayfun(@(c) ~isnumeric(C.(c)), covVar);
     % plot columns (checked here, before any work): written to the long table for the viewer and figures
     plotCols = strings(0,1);
-    for nm = [opts.colourBy, opts.markerBy]
+    for nm = [opts.colorBy, opts.markerBy]
         if strlength(nm) == 0, continue; end
         hit = find(strcmpi(vn, nm) | strcmpi(vn, matlab.lang.makeValidName(nm)), 1);
-        assert(~isempty(hit) && hit > 1, 'Plot column "%s" (colourBy / markerBy) is not a column of %s (columns: %s).', ...
+        assert(~isempty(hit) && hit > 1, 'Plot column "%s" (colorBy / markerBy) is not a column of %s (columns: %s).', ...
             nm, covTableFile, strjoin(vn(2:end), ', '));
         plotCols(end+1,1) = vn(hit); %#ok<AGROW>
     end
@@ -431,7 +431,7 @@ function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile
         'minVox', opts.minVox, 'minN', opts.minN, 'settingsCheck', string(opts.settingsCheck), ...
         'fitsSubdir', string(opts.fitsSubdir), 'tableName', string(opts.tableName));
     man.settingsCheck = string(settingsMsg);
-    man.plot = struct('colourBy', string(opts.colourBy), 'markerBy', string(opts.markerBy), ...
+    man.plot = struct('colorBy', string(opts.colorBy), 'markerBy', string(opts.markerBy), ...
         'subsetLine', string(opts.subsetLine));                   % the plots' defaults (group_ROI_long.csv columns)
     man.tables = struct('stats', abs(outFiles(1)), 'long', abs(outFiles(2)), 'subjects', abs(outFiles(3)));
     man.report = abs(outFiles(4));

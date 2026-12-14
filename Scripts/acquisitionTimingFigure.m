@@ -83,7 +83,7 @@ function T = acquisitionTimingFigure(sessDir, outFile)
     set(ax, 'XTickLabel', [], 'XColor', 'none');
     title(ax, sprintf(['Each DICOM file is one volume (all %d slices) at one dTE; one file per echo ' ...
         'every TR (%.1f s), %d per echo'], nSl, TR, nF), 'FontWeight', 'normal', 'Color', C.ink);
-    % colour key for dTE / z-shim
+    % color key for dTE / z-shim
     cax = axes(f, 'Position', [L0 + W0 + 0.035 0.79 0.012 0.11]);
     image(cax, permute(ramp, [1 3 2]), 'YData', [0 max(e1.dTE)]);  set(cax, 'YDir', 'normal', 'XTick', [], ...
         'YAxisLocation', 'right', 'FontSize', 9, 'TickDir', 'out', 'YColor', C.ink2);

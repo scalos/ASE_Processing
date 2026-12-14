@@ -788,7 +788,7 @@ on very few voxels. Consider a stricter `minVoxKept`, or reporting `fracExcluded
 
 ### 9.4 Spatial check
 
-I rendered a montage of 8 axial slices with set C flags coloured by category over the echo-1
+I rendered a montage of 8 axial slices with set C flags colored by category over the echo-1
 S0, and looked at it. It was then deleted.
 
 **What it showed:**

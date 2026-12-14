@@ -152,8 +152,8 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__btnRoi.Enable(False)
         self.__gStat = wx.Choice(bar, choices=[], size=(110, -1))
         self.__gTerm = wx.Choice(bar, choices=[], size=(90, -1))
-        self.__gColour = wx.Choice(bar, choices=[], size=(110, -1))
-        self.__gColour.SetToolTip("Colour the subjects by a column of the group run (group.colourBy sets the "
+        self.__gColor = wx.Choice(bar, choices=[], size=(110, -1))
+        self.__gColor.SetToolTip("Color the subjects by a column of the group run (group.colorBy sets the "
                                   "default; marker shapes follow group.markerBy)")
         self.__gAdj = wx.CheckBox(bar, label="Adjusted")
         self.__gAdj.SetValue(True)
@@ -168,7 +168,7 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gRun.SetToolTip("The group statistics run the plot (and the regions panel's comparison) uses")
         bs = wx.WrapSizer(wx.HORIZONTAL)
         for w in (wx.StaticText(bar, label="Mode"), self.__mode, self.__region, self.__gStat, self.__gTerm,
-                  self.__gColour, self.__gAdj, self.__g3d, self.__gOther, self.__gRun, self.__btnRoi, self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack,
+                  self.__gColor, self.__gAdj, self.__g3d, self.__gOther, self.__gRun, self.__btnRoi, self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack,
                   self.__btnFig, self.__btnCsv):
             bs.Add(w, flag=wx.ALIGN_CENTER_VERTICAL | wx.ALL, border=2)
 
@@ -197,7 +197,7 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gStat.Bind(wx.EVT_CHOICE, lambda e: self.__onGroupChoice(stat=True))
         self.__gTerm.Bind(wx.EVT_CHOICE, lambda e: self.__onGroupChoice())
         self.__gAdj.Bind(wx.EVT_CHECKBOX, lambda e: self.__redraw())
-        self.__gColour.Bind(wx.EVT_CHOICE, lambda e: self.__onColour())
+        self.__gColor.Bind(wx.EVT_CHOICE, lambda e: self.__onColor())
         self.__g3d.Bind(wx.EVT_CHECKBOX, lambda e: self.__on3d())
         self.__gOther.Bind(wx.EVT_CHOICE, lambda e: self.__onOther())
         self.__gRun.Bind(wx.EVT_BUTTON, self.__onGroupRun)
@@ -659,7 +659,7 @@ class ASEPlotView(viewpanel.ViewPanel):
             w.Show(not group)
         self.__gStat.Show(group)
         self.__gTerm.Show(group)
-        self.__gColour.Show(group)
+        self.__gColor.Show(group)
         self.__gRun.Show(group)
         self.__g3d.Show(True)
         self.__gOther.Show(group and self.__g3d.GetValue())
@@ -726,24 +726,24 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__showControls()
         self.__redraw()
 
-    ONE_COLOUR = "(one colour)"
-    __wantColour = None                            # the user's colour column; None: the run's group.colourBy
+    ONE_COLOR = "(one color)"
+    __wantColor = None                            # the user's color column; None: the run's group.colorBy
 
-    def __onColour(self):
-        c = self.__gColour.GetStringSelection()
-        self.__wantColour = "" if c == self.ONE_COLOUR else c
+    def __onColor(self):
+        c = self.__gColor.GetStringSelection()
+        self.__wantColor = "" if c == self.ONE_COLOR else c
         self.__redraw()
 
     def __groupStyle(self, g):
-        """The plot style: the run's settings, the colour column as chosen here (the list kept in step)."""
+        """The plot style: the run's settings, the color column as chosen here (the list kept in step)."""
         st = g.plot_style()
         cols = g.plot_columns()
-        if self.__wantColour is not None and (self.__wantColour in cols or self.__wantColour == ""):
-            st["colourBy"] = self.__wantColour
-        items = [self.ONE_COLOUR] + cols
-        if list(self.__gColour.GetItems()) != items:
-            self.__gColour.SetItems(items)
-        self.__gColour.SetSelection(items.index(st["colourBy"]) if st["colourBy"] in items else 0)
+        if self.__wantColor is not None and (self.__wantColor in cols or self.__wantColor == ""):
+            st["colorBy"] = self.__wantColor
+        items = [self.ONE_COLOR] + cols
+        if list(self.__gColor.GetItems()) != items:
+            self.__gColor.SetItems(items)
+        self.__gColor.SetSelection(items.index(st["colorBy"]) if st["colorBy"] in items else 0)
         return st
 
     def __onOther(self):

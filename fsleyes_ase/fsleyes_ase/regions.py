@@ -346,15 +346,15 @@ class GroupRun(object):
         return [low[w.lower()] for w in want if w.lower() in low]
 
     def plot_columns(self):
-        """Columns the plot can colour or mark by: every subject column but inSubset."""
+        """Columns the plot can color or mark by: every subject column but inSubset."""
         return [c for c in self.columns() if c != "inSubset"]
 
     def plot_style(self):
-        """The run's plot settings (group.colourBy, markerBy, subsetLine) as groupplot's style; a column the
+        """The run's plot settings (group.colorBy, markerBy, subsetLine) as groupplot's style; a column the
         long table lacks is dropped."""
         p = (group_manifest(self.dir) or {}).get("plot") or {}
         low = {c.lower(): c for c in self.plot_columns()}
-        st = {k: low.get(str(p.get(k) or "").lower(), "") for k in ("colourBy", "markerBy")}
+        st = {k: low.get(str(p.get(k) or "").lower(), "") for k in ("colorBy", "markerBy")}
         st["subset"] = str(p.get("subsetLine") or "") if "inSubset" in self.columns() else ""
         return st
 

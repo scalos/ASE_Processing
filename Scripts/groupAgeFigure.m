@@ -1,8 +1,8 @@
 function f = groupAgeFigure(groupDir, opts)
 % groupAgeFigure  One ROI value against age per panel, from a group statistics run
 % (aseGroupStats.sh: tables/group_ROI_long.csv and group_ROI_Stats.csv, group_manifest.json).
-% Colour and marker shape follow the run's plot settings (group.colourBy, group.markerBy), one per
-% level in sorted order; opts.colourBy / opts.markerBy replace them ("" = one colour / circles).
+% Color and marker shape follow the run's plot settings (group.colorBy, group.markerBy), one per
+% level in sorted order; opts.colorBy / opts.markerBy replace them ("" = one color / circles).
 % Lines: the group model (value ~ 1 + the run's covariates), drawn at the mean of the other
 % covariates, and, dashed, the same model on the run's group.subsetLine subjects (inSubset; off when
 % the run has none). Each panel gives the slopes per decade and the group model's uncorrected p.
@@ -15,7 +15,7 @@ function f = groupAgeFigure(groupDir, opts)
         opts.rois string = ["ctx-lh-caudalanteriorcingulate", "ctx-rh-caudalanteriorcingulate", ...
                             "ctx-rh-rostralanteriorcingulate", "ctx-lh-superiorfrontal", ...
                             "ctx-rh-superiorfrontal", "ctx-lh-precuneus"]
-        opts.colourBy string = missing          % missing: the run's group.colourBy
+        opts.colorBy string = missing          % missing: the run's group.colorBy
         opts.markerBy string = missing          % missing: the run's group.markerBy
         opts.statLabel string = ""
         opts.nCols (1,1) double = 3
@@ -28,13 +28,13 @@ function f = groupAgeFigure(groupDir, opts)
     S = readtable(fullfile(groupDir, 'tables', 'group_ROI_Stats.csv'), 'TextType', 'string', 'Delimiter', ',');
     L = L(L.stat == opts.stat & isfinite(L.value), :);
     lab = opts.statLabel;  if lab == "", lab = opts.stat; end
-    plotSet = struct('colourBy', "", 'markerBy', "", 'subsetLine', "");
+    plotSet = struct('colorBy', "", 'markerBy', "", 'subsetLine', "");
     if isfield(man, 'plot'), plotSet = man.plot; end
-    if ismissing(opts.colourBy), opts.colourBy = string(plotSet.colourBy); end
+    if ismissing(opts.colorBy), opts.colorBy = string(plotSet.colorBy); end
     if ismissing(opts.markerBy), opts.markerBy = string(plotSet.markerBy); end
     covs = string(man.settings.covariates);  cats = string(man.settings.categorical);
     assert(any(covs == "age"), 'The model of this run has no age covariate (covariates: %s).', strjoin(covs, ', '));
-    [cLv, cIdx] = levelsOf(L, opts.colourBy);
+    [cLv, cIdx] = levelsOf(L, opts.colorBy);
     [mLv, mIdx] = levelsOf(L, opts.markerBy);
     hasSub = ismember("inSubset", string(L.Properties.VariableNames)) && strlength(string(plotSet.subsetLine)) > 0;
 
@@ -80,9 +80,9 @@ function f = groupAgeFigure(groupDir, opts)
         title(ax, prettyRoi(opts.rois(k)), 'FontWeight', 'bold', 'FontSize', 10);
         xlabel(ax, 'age (years)');  ylabel(ax, lab);
     end
-    % the key (colours, markers, lines) goes in the caption of the page that shows the figure
+    % the key (colors, markers, lines) goes in the caption of the page that shows the figure
     key = strings(0,1);
-    if opts.colourBy ~= "", key(end+1) = "colour: " + opts.colourBy + " (" + strjoin(cLv, ", ") + ")"; end
+    if opts.colorBy ~= "", key(end+1) = "color: " + opts.colorBy + " (" + strjoin(cLv, ", ") + ")"; end
     if opts.markerBy ~= "", key(end+1) = "marker: " + opts.markerBy + " (" + strjoin(mLv, ", ") + ")"; end
     if ~isempty(key), fprintf('%s\n', strjoin(key, "; ")); end
     title(tl, sprintf('%s against age, %d subjects', lab, numel(unique(L.subject))), 'FontSize', 10, 'FontWeight', 'bold');
@@ -97,7 +97,7 @@ function [lv, idx] = levelsOf(L, colName)
 % one level without a column
     if colName == "", lv = "";  idx = ones(height(L), 1);  return; end
     assert(ismember(colName, string(L.Properties.VariableNames)), ...
-        'Column "%s" is not in group_ROI_long.csv (rerun aseGroupStats.sh with it as colourBy / markerBy).', colName);
+        'Column "%s" is not in group_ROI_long.csv (rerun aseGroupStats.sh with it as colorBy / markerBy).', colName);
     x = L.(colName);
     if isnumeric(x), u = unique(x(~isnan(x)));  lv = string(u);  [~, idx] = ismember(x, u);
     else, x = string(x);  lv = unique(x(~ismissing(x)));  [~, idx] = ismember(x, lv); end

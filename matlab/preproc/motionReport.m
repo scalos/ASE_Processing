@@ -494,7 +494,7 @@ end
 
 function keyGrid(ax, ys, items, fs, C)
     % Hand-drawn key: items is a rows x columns cell, one row per entry of ys (axes units 0-1);
-    % each item {'patch', colour, ~, label} or {'line', plot args, isLine, label}; empty = none.
+    % each item {'patch', color, ~, label} or {'line', plot args, isLine, label}; empty = none.
     % Column widths come from the label lengths (not measured text extents, which were wrong on
     % the cluster), sized for the widest font seen (Linux); the whole key is centred.
     set(ax, 'XLim', [0 1], 'YLim', [0 1], 'Color', 'none', 'XColor', 'none', 'YColor', 'none', ...

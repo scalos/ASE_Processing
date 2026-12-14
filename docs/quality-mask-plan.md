@@ -112,7 +112,7 @@ Implement voxel-quality exclusion before ROI analysis in scalos/ASE\_Processing,
 
 1. Write `_qualityMask` and `_qualityFlags`, plus every intermediate map from Phases 2–4, and list them all in the manifest.
 2. Add the `"quality"` block to `ase_config.json` with every flag and threshold. Check that `runASEFromConfig.m` handles the nested struct (`convertSpecial` already recurses) and that `config_resolved.json` records it.
-3. `ASE_Viewer.m`: add entries to `mapDefs` for the flags, the Gz maps, σ/SNR, vCBV\_quad and the R2′ F map. Show excluded voxels in ROI mode, e.g. a different overlay colour.
+3. `ASE_Viewer.m`: add entries to `mapDefs` for the flags, the Gz maps, σ/SNR, vCBV\_quad and the R2′ F map. Show excluded voxels in ROI mode, e.g. a different overlay color.
 
 ## Phase 9 — Validation and calibration
 

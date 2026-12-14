@@ -454,7 +454,7 @@ end
 %% ===================== figure =====================
 function drawSweep(M, conds, ref, name, file)
     % One panel per main metric: each subject's change against the reference condition and the
-    % median per condition (black bar). Every subject has its own colour and marker and the same
+    % median per condition (black bar). Every subject has its own color and marker and the same
     % height within each condition row in every panel; a key maps them to subject IDs.
     % Plain axes, plot and text only, at fixed positions (cluster figure rules).
     panels = {'residualLong','brain'; 'residualShort','brain'; 'residualLong','csfBorder'; 'residualLong','inferior'; ...
@@ -555,7 +555,7 @@ function anchorFigure(M, ref, name, file)
 end
 
 function [col, mk] = subjectStyle(n)
-    % distinct colour x marker per subject: 12 colours, then the next marker shape
+    % distinct color x marker per subject: 12 colors, then the next marker shape
     P = [31 119 180; 255 127 14; 44 160 44; 214 39 40; 148 103 189; 140 86 75; 227 119 194; 127 127 127; ...
          188 189 34; 23 190 207; 0 0 128; 128 128 0] / 255;
     shapes = {'o','s','^','d','v'};

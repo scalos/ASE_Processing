@@ -10,15 +10,15 @@
     level means are then the model's estimates), or raw (adjust=False).
   - 3D (draw3d): the model as a surface over two of its columns, each subject with a stem to it (its
     residual); optionally slid along the surface to the mean of the second axis (the 2D Adjusted view).
-Points: colour by one column and marker shape by another (style "colourBy", "markerBy": columns of
-group_ROI_long.csv; group.colourBy and group.markerBy record the run's choice), one per level in sorted
+Points: color by one column and marker shape by another (style "colorBy", "markerBy": columns of
+group_ROI_long.csv; group.colorBy and group.markerBy record the run's choice), one per level in sorted
 order; nothing is read from subject names. The highlighted subject larger, with its name. Kept free of wx
 so it can be tested.
 """
 import numpy as np
 
-COLOURS = ["#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#66a61e", "#e6ab02", "#a6761d", "#666666"]
-ONE_COLOUR = "#1b9e77"
+COLORS = ["#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#66a61e", "#e6ab02", "#a6761d", "#666666"]
+ONE_COLOR = "#1b9e77"
 MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*"]
 SUBSET = "inSubset"            # long-table column: 1 = the subject is in group.subsetLine
 
@@ -140,7 +140,7 @@ def draw(ax, pts, region, stat, term, terms, covariates, stats_row=None, highlig
          adjust=True, style=None):
     """Draw the group plot on ax; returns a GroupPanel. stats_row: the group table's values for the readout
     ({label: value}); highlight: a subject to mark; adjust: a categorical term's values adjusted to the mean
-    of the continuous terms (else raw); style: {"colourBy", "markerBy": columns, "subset": the subset line's
+    of the continuous terms (else raw); style: {"colorBy", "markerBy": columns, "subset": the subset line's
     label, its subjects marked by the inSubset column}."""
     style = style or {}
     gp = GroupPanel()
@@ -263,10 +263,10 @@ def _in_subset(pts):
 
 
 def _scatter(gp, pts, style, scatter):
-    """The subjects' points: one colour per level of style["colourBy"], one marker per level of
+    """The subjects' points: one color per level of style["colorBy"], one marker per level of
     style["markerBy"] (sorted levels; missing values last); scatter(sel, **kw) draws the selected points
     (2D or 3D) and returns the artist."""
-    cb, mb = style.get("colourBy") or "", style.get("markerBy") or ""
+    cb, mb = style.get("colorBy") or "", style.get("markerBy") or ""
     clv, cl = _levels_by(pts, cb)
     mlv, ml = _levels_by(pts, mb)
     cl = cl + [v for v in sorted(set(clv) - set(cl), key=str)]           # missing values ("") last
@@ -276,9 +276,9 @@ def _scatter(gp, pts, style, scatter):
             sel = (clv == c) & (mlv == m)
             if not sel.any():
                 continue
-            colour = COLOURS[i % len(COLOURS)] if cb else ONE_COLOUR
+            color = COLORS[i % len(COLORS)] if cb else ONE_COLOR
             lab = ", ".join(_level_label(col, v) for col, v in ((cb, c), (mb, m)) if col) or "subjects"
-            a = scatter(sel, s=36, marker=MARKERS[j % len(MARKERS)], facecolors=colour, edgecolors=colour,
+            a = scatter(sel, s=36, marker=MARKERS[j % len(MARKERS)], facecolors=color, edgecolors=color,
                         linewidths=1.4, label=lab, picker=5, zorder=3)
             gp.artists.append((a, np.flatnonzero(sel)))
 

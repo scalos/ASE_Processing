@@ -5,7 +5,7 @@ function makeDocFigures(hdrFile, outDir, opts)
 %     hdrFile : a subject's ase_hdr.json (frame timing is read from it)
 %     outDir  : output folder (e.g. docs/figures)
 %
-% Writes frame_layout.png: every acquired frame on the tau axis, coloured by how the default fit
+% Writes frame_layout.png: every acquired frame on the tau axis, colored by how the default fit
 % uses it (short regime / excluded / long regime / z-shim block), with t_crit and the buffer.
 % Needs matlab/ (with subfolders) on the path (readASEHeader).
     arguments
@@ -23,7 +23,7 @@ function makeDocFigures(hdrFile, outDir, opts)
     tcrit = round(1.5*tc, 3);
     lo = tcrit - opts.tCrit_buffer(1);  hi = tcrit + opts.tCrit_buffer(2);
 
-    % colours (validated categorical slots) and ink
+    % colors (validated categorical slots) and ink
     cShort = [42 120 214]/255;  cLong = [235 104 52]/255;  cZ = [98 80 214]/255;
     cExcl = [150 149 145]/255;  ink = [11 11 11]/255;  ink2 = [82 81 78]/255;
     bandShort = [0.93 0.95 0.99];  bandExcl = [0.95 0.95 0.94];  bandLong = [0.99 0.94 0.92];

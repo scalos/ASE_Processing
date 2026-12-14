@@ -31,7 +31,7 @@ function roiVsVoxelFigure(reportDir, opts)
     f.Renderer = 'painters';
     annotation(f, 'textbox', [0 (H-45)/H 1 40/H], 'String', sprintf('ROI fit vs voxel median (condition %s)', cond), ...
         'Interpreter', 'none', 'EdgeColor', 'none', 'HorizontalAlignment', 'center', 'FontSize', 15, 'Color', C.ink);
-    % key (hand-drawn): subjects by colour; filled = ROI fit, open = voxel median
+    % key (hand-drawn): subjects by color; filled = ROI fit, open = voxel median
     kax = axes(f, 'Units', 'pixels', 'Position', [left H-115 W-left-40 50], 'XLim', [0 W-left-40], 'YLim', [0 2], 'Visible', 'off');
     hold(kax, 'on');  x = 0;
     for k = 1:nS

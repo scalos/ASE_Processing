@@ -127,7 +127,7 @@ def to_new_layout(g):
     with open(os.path.join(g, "group_manifest.json"), "w") as fh:
         json.dump({"kind": "group", "painted": mf if os.path.isfile(mf) else None,
                    "settings": {"covariates": ["age", "sex"], "categorical": ["sex"]},
-                   "plot": {"colourBy": "group", "markerBy": "sex", "subsetLine": "age<60"},
+                   "plot": {"colorBy": "group", "markerBy": "sex", "subsetLine": "age<60"},
                    "tables": {"stats": os.path.join(t, "group_ROI_Stats.csv"), "long": os.path.join(t, "group_ROI_long.csv"),
                               "subjects": os.path.join(t, "group_subjects.csv")}}, fh)
     return g
@@ -352,7 +352,7 @@ class TestGroupPresetAndLaunch(unittest.TestCase):
         np.testing.assert_allclose([b["(intercept)"], b["age"], b["sex_2"]], ref)
         self.assertEqual(g.plot_columns(), ["age", "sex", "group"])          # not inSubset
         st = g.plot_style()
-        self.assertEqual(st, {"colourBy": "group", "markerBy": "sex", "subset": "age<60"})
+        self.assertEqual(st, {"colorBy": "group", "markerBy": "sex", "subset": "age<60"})
         for term in ("age", "sex_2"):
             fig, ax = plt.subplots()
             gp = gpl.draw(ax, pts, "L putamen", "OEF", term, ["age", "sex_2"], g.covariates(),
@@ -365,7 +365,7 @@ class TestGroupPresetAndLaunch(unittest.TestCase):
         fig, ax = plt.subplots()
         gp = gpl.draw(ax, pts, "L putamen", "OEF", "age", ["age", "sex_2"], g.covariates())
         self.assertNotIn("model_subset", gp.lines)                             # no style: no subset line
-        self.assertEqual(len(gp.artists), 1)                                   # one colour, one marker
+        self.assertEqual(len(gp.artists), 1)                                   # one color, one marker
         plt.close(fig)
         fig, ax = plt.subplots()
         gp = gpl.draw(ax, pts, "L putamen", "OEF", "age", ["age", "sex_2"], g.covariates(), style=st)
