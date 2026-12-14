@@ -15,7 +15,7 @@
         "paintLUTs": {"type": "pathlist", "default": "", "base": "allSubjDir", "doc": "Painting LUT(s): regions are placed in this order and a region overlapping an earlier one is dropped whole. Empty: segLUTs."},
         "groupStatsDir": {"type": "path", "default": "group_stats", "base": "allSubjDir", "doc": "Group statistics runs go to <groupStatsDir>/<timestamp>[_<fitTag>]/."},
         "sweepRoot": {"type": "string", "default": "sweeps", "doc": "Calibration sweeps: <allSubjDir>/<sweepRoot>/<sweep>/, and each session's <sweepRoot>/<sweep>/."},
-        "logDir": {"type": "string", "default": "", "doc": "Run logs (prepASE_failures_*, fitASE_failures_*), relative to allSubjDir. Empty: allSubjDir itself."}
+        "logDir": {"type": "path", "default": "logs", "base": "allSubjDir", "doc": "Run logs (prepASE_failures_*, fitASE_failures_*): preprocessing, fitting and aseSubmit.sh write them here, and --retryMostRecent looks here. Relative: from allSubjDir; empty: allSubjDir itself."}
       }
     },
     "acquisition": {

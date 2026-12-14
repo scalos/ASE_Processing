@@ -2,7 +2,7 @@
 # install.sh: set up asesync for this user. Safe to run again.
 #   - writes ~/.config/asesync/config with every setting, or adds those it lacks (new: mirror <repo>/mirror)
 #   - links asesync, asepull, asestatus, asefree, aselocal in ~/.local/bin to tools/asesync/asesync.sh
-#   - prints the lines to add to ~/.zshrc (PATH if needed, and noglob aliases so globs reach asepull)
+#   - prints the lines ~/.zshrc still lacks (PATH if needed, and noglob aliases so globs reach asepull)
 # Usage: tools/asesync/install.sh [--bin <dir>]
 
 scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,8 +27,17 @@ for d in /opt/homebrew/bin /usr/local/bin "$HOME/.homebrew/bin" $(echo "$PATH" |
 done
 [[ -n $rs ]] && echo "rsync 3.x: $rs" || echo "Warning: no rsync 3.x found: brew install rsync"
 
-echo
-echo "Add to ~/.zshrc:"
-case ":$PATH:" in *":$binDir:"*) ;; *) echo "  export PATH=\"$binDir:\$PATH\"" ;; esac
-echo "  alias asesync='noglob asesync' asepull='noglob asepull' asestatus='noglob asestatus' asefree='noglob asefree'"
-echo "(noglob passes patterns such as fits/*/*OEF* to asepull, which matches them against the cluster listing.)"
+# what ~/.zshrc still lacks: PATH (if this shell lacks the folder) and each noglob alias not already there
+add=() missing=()
+case ":$PATH:" in *":$binDir:"*) ;; *) add+=("export PATH=\"$binDir:\$PATH\"") ;; esac
+for c in asesync asepull asestatus asefree; do
+	grep -Eqs "(^|[[:space:];])alias([[:space:]]+[^#]*)?[[:space:]]$c=['\"]?noglob[[:space:]]+$c\b" "$HOME/.zshrc" \
+		|| missing+=("$c='noglob $c'")
+done
+((${#missing[@]})) && add+=("alias ${missing[*]}")
+if ((${#add[@]})); then
+	echo
+	echo "Add to ~/.zshrc:"
+	printf '  %s\n' "${add[@]}"
+	((${#missing[@]})) && echo "(noglob passes patterns such as fits/*/*OEF* to asepull, which matches them against the cluster listing.)"
+fi

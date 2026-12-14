@@ -711,7 +711,7 @@ for cond in "${unitList[@]}"; do
 			${configArgs[@]+"${configArgs[@]}"} | tr ',' '\n' | grep -vx sorted | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().split()))')") ;;
 	esac
 	bash "$scriptDir/aseFit.sh" --allSubjDir "$allSubjDir" --dataList "$sweepRel/units/$cond.todo" \
-		--logPrefix "$sweepRel/logs/fitASE_failures_$cond" "${cfg[@]}" "${args[@]}" 2>&1 \
+		--logPrefix "$allSubjDir/$sweepRel/logs/fitASE_failures_$cond" "${cfg[@]}" "${args[@]}" 2>&1 \
 		| tee -a "$unitLog" \
 		| { c=0; skip=0; seen=''; while IFS= read -r line; do
 			case $line in

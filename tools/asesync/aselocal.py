@@ -58,6 +58,16 @@ REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 # ---------------------------------------------------------------- settings and safety
 
+def subjdir(m: A.Mirror) -> str:
+    """The subjects folder relative to the mirror root: the pipeline's paths.allSubjDir, which must be
+    under the mirror's remote_root ("" when it is the root itself)."""
+    asd = C.load()["paths"]["allSubjDir"]
+    rel = m.remote_to_rel(asd)
+    if rel is None:
+        raise A.AseError(f"the pipeline's paths.allSubjDir {asd} is not under the mirror's remote_root {m.rroot}")
+    return rel
+
+
 def work_root(cfg: dict) -> str:
     r = os.environ.get("ASE_LOCAL") or cfg["local_work_root"]
     return os.path.realpath(os.path.expanduser(r))
@@ -103,7 +113,8 @@ def wanted(m: A.Mirror, cfg: dict, subjs: list[str], offline: bool) -> list[str]
     """Mirror-relative files of the test subjects (following links, e.g. into o2co2_ase), without the
     skipped subfolders, plus the shared files of the subjects folder. Lists the cluster first unless
     offline (then the last listing is used)."""
-    base = (m.subjdir + "/") if m.subjdir else ""
+    sd = subjdir(m)
+    base = (sd + "/") if sd else ""
     roots = [base + s for s in subjs]
     shared = [base + f for f in shared_files()]
     if offline:
@@ -168,7 +179,8 @@ def build(m: A.Mirror, cfg: dict, root: str) -> dict:
             p = os.path.join(root, name)
             shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
     subjs = subjects(cfg)
-    base = (m.subjdir + "/") if m.subjdir else ""
+    sdr = subjdir(m)
+    base = (sdr + "/") if sdr else ""
     skip = {base + s + "/" + k.strip("/") for s in subjs for k in cfg["local_skip"].split()}
     queue = [base + s for s in subjs]
     done, n = set(), {"files": 0, "links": 0, "placeholders": []}
@@ -202,11 +214,11 @@ def build(m: A.Mirror, cfg: dict, root: str) -> dict:
 
     while queue:
         copy_entry(queue.pop(0))
-    sd = os.path.join(root, m.subjdir) if m.subjdir else root
+    sd = os.path.join(root, sdr) if sdr else root
     os.makedirs(sd, exist_ok=True)
     dataList = C.load()["paths"]["dataList"]
     for f in shared_files():
-        src = os.path.join(m.path(m.subjdir), f) if m.subjdir else m.path(f)
+        src = os.path.join(m.path(sdr), f) if sdr else m.path(f)
         if not os.path.isfile(src) or A.is_placeholder(src):
             continue
         if f == dataList:                          # only the test subjects, so a run without
@@ -285,7 +297,8 @@ def main(argv: list[str]) -> int:
         root = work_root(cfg)
         if a.cmd == "path":
             check_root(m, root, create=False)
-            print(os.path.join(root, m.subjdir) if m.subjdir else root)
+            sd = subjdir(m)
+            print(os.path.join(root, sd) if sd else root)
             return 0
         if a.cmd == "setup":
             print(f"Test subjects: {' '.join(subjects(cfg))}; mirror: {m.root}")

@@ -38,7 +38,7 @@ bash bin/aseSubmit.sh preprocess -- --set motionQC=true            # every subje
 bash bin/aseSubmit.sh preprocess --subjects bch046_250816,mdh198_250412
 bash bin/aseSubmit.sh status                                       # the latest run (or: status <run>)
 bash bin/aseSubmit.sh status --follow                              # shown again every 30 s until the run has ended (--interval <s>)
-bash bin/aseSubmit.sh preprocess --retry <allSubjDir>/prepASE_failures_<run>.txt   # what did not complete
+bash bin/aseSubmit.sh preprocess --retry <allSubjDir>/logs/prepASE_failures_<run>.txt   # what did not complete
 ```
 
 Before anything is made or submitted, every subject is checked: its folder must exist in allSubjDir, and for a fit its session folder (`session.aseSubjDir`) too. If one is missing, nothing is submitted and the missing subjects are listed. `--mem` and `--time` are checked for SLURM's formats as well.
@@ -57,7 +57,7 @@ A run:
 2. submits a **job array**, one task per subject, at most `maxMatlabJobs` at once;
 3. submits a **final job** that starts once every task has ended, whatever the outcome. It:
    - draws the cohort motion figure (`asePreProcess.sh --cohortOnly`);
-   - writes the usual run log `<allSubjDir>/prepASE_failures_<timestamp>.txt`, so `--retry`, and `--retryFromFile` locally, work as before;
+   - writes the usual run log `<paths.logDir>/prepASE_failures_<timestamp>.txt` (default `<allSubjDir>/logs`; before 2026-12-14 `<allSubjDir>` itself), so `--retry`, and `--retryFromFile` locally, work as before;
    - writes `summary.txt`: per subject the outcome (done, failed, or ended early: killed for time or memory), time and memory, from `sacct`;
    - is the job SLURM mails about.
 
@@ -70,7 +70,7 @@ Inside the jobs, AFNI uses the job's cores (`OMP_NUM_THREADS`), and MATLAB runs 
 ```bash
 bash bin/aseSubmit.sh fit -- --tag init --fit normErr=false    # every subject, aseFit.sh options after --
 bash bin/aseSubmit.sh fit --subjects bch046_250816 -- --tag test
-bash bin/aseSubmit.sh fit --retry /autofs/space/guasha_004/users/crbc/yen/ase/fitASE_failures_<run>.txt -- --tag init
+bash bin/aseSubmit.sh fit --retry /autofs/space/guasha_004/users/crbc/yen/ase/logs/fitASE_failures_<run>.txt -- --tag init
 ```
 
 The same machinery as preprocessing:

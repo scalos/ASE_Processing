@@ -17,7 +17,7 @@ source "$scriptDir/../lib/aseConfigLib.sh"
 ase_config_load "$configFlagKeys" "$@"
 [[ -n $matdir ]] || matdir=$repoDir
 singleSubjID=""
-failFileArg=""           # run log path (aseSubmit.sh: one per subject); default <allSubjDir>/<logPrefix>_<timestamp>.txt
+failFileArg=""           # run log path (aseSubmit.sh: one per subject); default <paths.logDir>/<logPrefix>_<timestamp>.txt
 fitTag=""                # optional run label: run folder becomes <timestamp>_<tag>
 fitOverrides=""          # accumulated "key":value items from --fit
 
@@ -80,7 +80,7 @@ Pipeline options (override the config; defaults in brackets):
   --matlabBin <path>          [$matlabBin]
   --matlabCompiled <dir>      Run the fits with a compiled build (bin/aseCompile.sh; no MATLAB license)
   --matlabRuntime <dir>       MATLAB (or Runtime) root of that build's version
-  --failFile <file>           Write the run log here instead of <allSubjDir>/<logPrefix>_<timestamp>.txt;
+  --failFile <file>           Write the run log here instead of <paths.logDir>/<logPrefix>_<timestamp>.txt;
                               kept even without failures (aseSubmit.sh: one per subject)
   --matdir <path>             MATLAB code location [$matdir]
   --B0 <value>                Override field strength in T (default: B0_T in each subject's header,
@@ -93,8 +93,9 @@ Provenance:
 
 Logging / retry:
   --omitFailLog               Do not keep a log file
-  --logPrefix <prefix>        Failure log name before _<timestamp>.txt, relative to allSubjDir; may
-                              include a folder (that must exist), e.g. sweeps/s1/logs/fitASE_failures_c1
+  --logPrefix <prefix>        Failure log name before _<timestamp>.txt, in paths.logDir (default
+                              <allSubjDir>/logs); an absolute prefix is used as it is, e.g.
+                              <allSubjDir>/sweeps/s1/logs/fitASE_failures_c1 (aseSweep.sh)
                               [$logPrefix]
   --retryMostRecent           Skip subjects completed in the most recent log
   --retryFromFile <file>      Skip subjects completed in the given log
@@ -265,9 +266,11 @@ fi
 nsubj=${#subjlist[@]}
 
 # ---- retry handling ----
+[[ -n ${logDir-} ]] || logDir=$allSubjDir                                 # paths.logDir empty: allSubjDir
+logBase=$logPrefix; [[ $logBase == /* ]] || logBase="$logDir/$logPrefix"   # run logs: paths.logDir, or an absolute prefix
 retryFile=""
 if ((retryMostRecent == 1)); then
-	retryFile=$(ls -1t "$allSubjDir"/${logPrefix}_*.txt 2>/dev/null | head -n 1)
+	retryFile=$(ls -1t "$logBase"_*.txt 2>/dev/null | head -n 1)
 fi
 if [[ -n $retryFromFile ]]; then
 	if [[ -n $retryFile && $retryFile != "$retryFromFile" ]]; then
@@ -288,10 +291,9 @@ if [[ -n $retryFile ]]; then
 	for subj in "${completedSubjs[@]}"; do printf '  - %s\n' "$subj"; done
 fi
 
-failFile=${failFileArg:-"$allSubjDir/${logPrefix}_${runTimestamp}.txt"}
-[[ -n $failFileArg ]] && mkdir -p "$(dirname "$failFile")"
-if [[ ! -d $(dirname "$failFile") ]]; then
-	echo "Error: folder for the failure log not found: $(dirname "$failFile") (--logPrefix)" >&2; exit 1
+failFile=${failFileArg:-"${logBase}_${runTimestamp}.txt"}
+if ! mkdir -p "$(dirname "$failFile")"; then
+	echo "Error: cannot create the folder of the run log: $(dirname "$failFile")" >&2; exit 1
 fi
 echo "Run started: $(date)" > "$failFile"
 echo "Completed subjects:" >> "$failFile"

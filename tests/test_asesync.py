@@ -7,6 +7,7 @@ code path. Needs rsync 3.x and GNU find (gfind): brew install rsync findutils.
 Run: python3 tests/test_asesync.py   (or python3 -m unittest tests/test_asesync.py)
 """
 import fcntl
+import io
 import json
 import os
 import shutil
@@ -62,7 +63,7 @@ class Base(unittest.TestCase):
         opts = dict(A.DEFAULTS)                          # every setting, as install.sh writes it
         opts.update(host="fakehost", remote_root=self.remote, local_root=self.local,
                     ssh_cmd=self.ssh, rsync=RSYNC, remote_rsync=RSYNC, remote_find=GFIND,
-                    include="", subjects_dir="")
+                    include="")
         opts.update(extra)
         with open(self.cfg, "w") as f:
             f.write("# test config\n")
@@ -438,74 +439,6 @@ class TestFree(Base):
         self.assertEqual(self.read("S1/m.nii"), b"m")
 
 
-class TestShortcuts(Base):
-    def run_folder(self, subj, name, maps=("OEF", "R2P", "qualityMask"), manifest=True):
-        d = f"{subj}/session_ase/fits/{name}"
-        paths = {}
-        for mp in maps:
-            paths[mp] = self.put(f"{d}/ase_fit_results_{mp}.nii.gz", f"{subj} {name} {mp}".encode())
-        self.put(f"{d}/ase_fit_results_CoeffsLong.nii.gz", b"c")
-        if manifest:
-            self.put(f"{d}/ase_fit_results_manifest.json", json.dumps({"paths": paths}).encode())
-        return d
-
-    def setUp(self):
-        super().setUp()
-        self.s1_plain = self.run_folder("S1", "20261201_100000")
-        self.s1_cal = self.run_folder("S1", "20261201_120000_calib1")
-        self.s1_old = self.run_folder("S1", "20261130_120000_calib1")
-        self.s1_busy = self.run_folder("S1", "20261202_090000_calib1", manifest=False)
-        self.s2_cal = self.run_folder("S2", "20261201_130000_calib1")
-        self.sw = [self.run_folder(s, f"20261201_14000{i}_sw-mo-{c}") for s in ("S1", "S2")
-                   for i, c in enumerate(("corr", "raw"))]
-        for n in ("ase_base_al.nii.gz", "anat_fs_brain.nii.gz", "motion_report.png"):
-            self.put(f"S1/session_ase/{n}", b"pp")
-        self.run_cmd("sync")
-
-    def test_latest_tag_maps(self):
-        r = self.run_cmd("pull", "S1", "latest", "calib1", "--maps", "OEF")
-        self.assertIn("skipped S1/session_ase/fits/20261202_090000_calib1", r.stdout)
-        self.assertDownloaded(f"{self.s1_cal}/ase_fit_results_OEF.nii.gz")
-        self.assertPlaceholder(f"{self.s1_cal}/ase_fit_results_R2P.nii.gz", len(b"S1 20261201_120000_calib1 R2P"))
-        self.assertPlaceholder(f"{self.s1_old}/ase_fit_results_OEF.nii.gz", len(b"S1 20261130_120000_calib1 OEF"))
-
-    def test_latest_untagged_whole_run(self):
-        self.run_cmd("pull", "S1", "latest")
-        for mp in ("OEF", "R2P", "qualityMask", "CoeffsLong"):
-            self.assertDownloaded(f"{self.s1_plain}/ase_fit_results_{mp}.nii.gz")
-
-    def test_all_latest(self):
-        self.run_cmd("pull", "--all", "latest", "calib1", "--maps", "OEF,R2P")
-        for d in (self.s1_cal, self.s2_cal):
-            self.assertDownloaded(f"{d}/ase_fit_results_OEF.nii.gz")
-            self.assertDownloaded(f"{d}/ase_fit_results_R2P.nii.gz")
-            self.assertPlaceholder(f"{d}/ase_fit_results_qualityMask.nii.gz",
-                                   os.path.getsize(os.path.join(self.remote, d, "ase_fit_results_qualityMask.nii.gz")))
-
-    def test_sweep(self):
-        self.run_cmd("pull", "--sweep", "mo", "--maps", "OEF")
-        for d in self.sw:
-            self.assertDownloaded(f"{d}/ase_fit_results_OEF.nii.gz")
-        self.assertPlaceholder(f"{self.s1_cal}/ase_fit_results_OEF.nii.gz",
-                               len(b"S1 20261201_120000_calib1 OEF"))
-
-    def test_preproc(self):
-        r = self.run_cmd("pull", "S1", "preproc")
-        self.assertIn("not on the cluster: S1/session_ase/ase_brain_mask.nii.gz", r.stdout)
-        for n in ("ase_base_al.nii.gz", "anat_fs_brain.nii.gz", "motion_report.png"):
-            self.assertDownloaded(f"S1/session_ase/{n}")
-
-    def test_unknown_map(self):
-        r = self.run_cmd("pull", "S1", "latest", "calib1", "--maps", "OEFF", rc=1)
-        self.assertIn("no map 'OEFF'", r.stdout)
-        self.assertIn("OEF, R2P, qualityMask", r.stdout)
-
-    def test_new_run_found_without_full_sync(self):
-        d = self.run_folder("S1", "20261203_080000_calib1")
-        self.run_cmd("pull", "S1", "latest", "calib1", "--maps", "OEF")
-        self.assertDownloaded(f"{d}/ase_fit_results_OEF.nii.gz")
-
-
 class TestPrune(Base):
     def setUp(self):
         super().setUp()
@@ -594,7 +527,7 @@ class TestIncludedTrees(Base):
     """The cluster layout: subjects in ase/, links into the sibling tree o2co2_ase/."""
     def setUp(self):
         super().setUp()
-        self.config(include="ase o2co2_ase", subjects_dir="ase")
+        self.config(include="ase o2co2_ase")
         fs = self.put("o2co2_ase/fsrecon/S1/mri/aseg.mgz", b"aseg")
         self.put("o2co2_ase/analyzed/S1/session_afni_nortc/anat.HEAD", b"head")
         self.put("other/not_mirrored.txt", b"x")
@@ -617,30 +550,27 @@ class TestIncludedTrees(Base):
         self.assertTrue(A.is_placeholder(self.L("ase/S1/fsrecon/mri/aseg.mgz")))   # through the link
         self.assertDownloaded("ase/S1/session_ase/ase_hdr.json")
 
-    def test_bare_subject_paths_and_links(self):
-        self.run_cmd("sync", "S1")                          # = ase/S1
+    def test_paths_from_mirror_root_and_links(self):
+        self.run_cmd("sync", "ase/S1")                      # from the mirror root
         self.assertTrue(os.path.islink(self.L("ase/S1/fsrecon")))
-        self.run_cmd("pull", "S1/session_afni_nortc")       # a folder of links: pulls their targets
+        r = self.run_cmd("sync", "S1", rc=2)                # no bare subject names (shortcuts removed)
+        self.assertIn("not in a mirrored folder", r.stderr)
+        self.run_cmd("pull", "session_afni_nortc", cwd=self.L("ase/S1"))   # from the current folder: a
+        # folder of links pulls their targets
         self.assertDownloaded("o2co2_ase/analyzed/S1/session_afni_nortc/anat.HEAD")
         self.assertEqual(self.read("ase/S1/session_afni_nortc/anat.HEAD"), b"head")
 
     def test_pull_through_linked_folder_without_sync(self):
-        self.run_cmd("pull", "S1/fsrecon/mri/aseg.mgz")
+        self.run_cmd("pull", "ase/S1/fsrecon/mri/aseg.mgz")
         self.assertDownloaded("o2co2_ase/fsrecon/S1/mri/aseg.mgz")
         self.assertNotIn("ase/S1/fsrecon/mri/aseg.mgz", self.state())
         self.run_cmd("pull", os.path.join(self.remote, "ase/S1/fsrecon/mri/*.mgz"))   # cluster path, glob
-        r = self.run_cmd("pull", "S1/fsrecon/mri/aseg.mgz")
+        r = self.run_cmd("pull", "ase/S1/fsrecon/mri/aseg.mgz")
         self.assertIn("1 already current", r.stdout)
 
     def test_not_included(self):
         r = self.run_cmd("pull", os.path.join(self.remote, "other/not_mirrored.txt"), rc=2)
         self.assertIn("not in a mirrored folder", r.stderr)
-
-    def test_shortcut_under_subjects_dir(self):
-        self.run_cmd("sync")
-        self.run_cmd("pull", "S1", "latest", "calib1", "--maps", "OEF")
-        self.assertDownloaded("ase/S1/session_ase/fits/20261201_120000_calib1/ase_fit_results_OEF.nii.gz")
-        self.run_cmd("pull", "--all", "latest", "calib1")
 
     def test_missing_included_folder_changes_nothing(self):
         self.run_cmd("sync")
@@ -701,6 +631,19 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(sorted(self.keys()), sorted(A.DEFAULTS))
         self.assertEqual(A.update_config(self.cfg, "/m"), [])  # a second run changes nothing
 
+    def test_retired_settings_ignored_then_removed(self):
+        A.update_config(self.cfg, "/m")
+        with open(self.cfg, "a") as f:
+            f.write("subjects_dir=ase\nfits_subdir=fits   # old\n")
+        with unittest.mock.patch.dict(os.environ, ASESYNC_CONFIG=self.cfg), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            cfg = A.load_config()
+        self.assertNotIn("subjects_dir", cfg)
+        self.assertIn("no longer used", err.getvalue())
+        A.update_config(self.cfg, "/m")                        # install.sh: removes them
+        self.assertNotIn("subjects_dir", open(self.cfg).read())
+        self.assertEqual(sorted(self.keys()), sorted(A.DEFAULTS))
+
 
 class TestSpeedtestUnits(unittest.TestCase):
     def test_verdict(self):
@@ -753,13 +696,22 @@ class TestLocal(Base):
         self.put("S2/session_ase/a.nii", b"z")
         self.put("datalist_ase", b"#subj ase\nS1 ase_022\nS2 ase_030\n")
         self.put("GM_WM_long.txt", b"lut")
+        # the pipeline's settings (aselocal finds the subjects folder there): the study file, with the
+        # fake cluster as allSubjDir
+        with open(os.path.join(REPO, "config", "study.json")) as f:
+            study = json.load(f)
+        study["paths"]["allSubjDir"] = self.remote
+        self.study = os.path.join(self.tmp, "study.json")
+        with open(self.study, "w") as f:
+            json.dump(study, f)
         self.script = os.path.join(self.tmp, "fake.sh")
         with open(self.script, "w") as f:                               # writes outputs and an input
             f.write('#!/bin/bash\nroot=$(dirname "$2")\necho out > "$root/S1/session_ase/out.txt"\n'
                     'echo changed >> "$root/S1/session_ase/a.nii"\necho "args: $*"\n')
 
     def aselocal(self, *args, rc=0):
-        env = dict(os.environ, ASESYNC_CONFIG=self.cfg, ASESYNC_TMP=os.path.join(self.tmp, "cache"))
+        env = dict(os.environ, ASESYNC_CONFIG=self.cfg, ASESYNC_TMP=os.path.join(self.tmp, "cache"),
+                   ASE_CONFIG=self.study)
         env.pop("ASE_LOCAL", None)
         r = subprocess.run([sys.executable, LOCALSCRIPT, *args], capture_output=True, text=True,
                            env=env, cwd=self.tmp)

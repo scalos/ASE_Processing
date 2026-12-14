@@ -4,7 +4,7 @@
 Commands (run through tools/asesync/asesync.sh, installed as asesync, asepull, asestatus, asefree):
   sync   [subtree] [--dry-run]          list the cluster, keep placeholders current, auto-pull review files
          [--prune | --exact] [--yes]    also delete orphans / make the mirror match the cluster exactly
-  pull   <path or glob>... | shortcuts   download files or folders
+  pull   <path or glob>...              download files or folders
   status [path] [--stale] [--list KIND]  what is placeholder, downloaded, stale, orphaned
   free   <path>... [--dry-run]           turn downloaded files back into placeholders
   speedtest [--write]                    find the highest transfer rate the network allows unthrottled
@@ -55,17 +55,12 @@ SETTINGS = [
         ("host", "guasha", "ssh alias from ~/.ssh/config"),
         ("remote_root", "/autofs/space/guasha_004/users/crbc/yen", "cluster data root"),
         ("include", "ase o2co2_ase", "folders of remote_root to mirror (ase links into o2co2_ase); empty: all"),
-        ("subjects_dir", "ase", "subject folders; a bare path like bch046 means ase/bch046"),
         ("remote_aliases", "", "other spellings of remote_root accepted in pasted paths"),
-        ("ase_subdir", "session_ase", "a subject's ASE session folder"),
-        ("fits_subdir", "fits", "fit runs inside ase_subdir"),
     ]),
     ("Mirror", [
         ("local_root", "", "the mirror; must be git-ignored (install.sh sets <repo>/mirror)"),
         ("auto_pull_types", "json csv tsv txt 1D png log md mat", "downloaded by asesync when under the cap"),
         ("auto_pull_max_mb", "5", "size cap for auto_pull_types"),
-        ("preproc_set", "ase_base_al.nii.gz anat_fs_brain.nii.gz ase_brain_mask.nii.gz motion_report.png",
-         "files of asepull <subject> preproc"),
     ]),
     ("Transfer", [
         ("ssh_cmd", "ssh", "ssh command"),
@@ -81,6 +76,9 @@ SETTINGS = [
     ]),
 ]
 DEFAULTS = {k: v for _, items in SETTINGS for k, v, _ in items}
+# Settings of older versions, no longer read (the pull shortcuts they served were removed 2026-12-14):
+# ignored with a note; install.sh deletes them from the config.
+RETIRED = ("subjects_dir", "ase_subdir", "fits_subdir", "preproc_set")
 
 
 class AseError(Exception):
@@ -264,7 +262,7 @@ def load_config() -> dict:
     path = config_path()
     if not os.path.exists(path):
         raise AseError(f"no config at {path}: run tools/asesync/install.sh, or see docs/asesync.md")
-    cfg, seen = dict(DEFAULTS), set()
+    cfg, seen, retired = dict(DEFAULTS), set(), []
     with open(path) as f:
         for n, line in enumerate(f, 1):
             line = re.sub(r"(^|\s)#.*$", "", line).strip()
@@ -273,10 +271,16 @@ def load_config() -> dict:
             if "=" not in line:
                 raise AseError(f"{path}:{n}: expected key=value")
             k, v = (s.strip() for s in line.split("=", 1))
+            if k in RETIRED:
+                retired.append(k)
+                continue
             if k not in DEFAULTS:
                 raise AseError(f"{path}:{n}: unknown setting '{k}' (known: {', '.join(DEFAULTS)})")
             cfg[k] = v
             seen.add(k)
+    if retired:
+        print(f"asesync: {path} sets {', '.join(retired)}, no longer used: run tools/asesync/install.sh "
+              "to remove them", file=sys.stderr)
     missing = [k for k in DEFAULTS if k not in seen]
     if missing:
         print(f"asesync: {path} lacks {', '.join(missing)} (defaults used): run tools/asesync/install.sh "
@@ -309,6 +313,9 @@ def update_config(path: str, local_root: str) -> list[str]:
         return list(DEFAULTS)
     with open(path) as f:
         lines = f.readlines()
+    n0 = len(lines)
+    lines = [l for l in lines if not re.match(r"\s*(%s)\s*=" % "|".join(RETIRED), l)]
+    removed = n0 - len(lines)
     seen = set()
     for line in lines:
         m = re.match(r"\s*([A-Za-z_]\w*)\s*=", line)
@@ -331,7 +338,7 @@ def update_config(path: str, local_root: str) -> list[str]:
             if lines and not lines[-1].endswith("\n"):
                 lines[-1] += "\n"
             lines += [f"\n# {title}\n"] + appended
-    if added:
+    if added or removed:
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
             f.writelines(lines)
@@ -369,7 +376,6 @@ class Mirror:
         self.index: dict[str, tuple] = {}   # rel -> (type, size, mtime, link)
         self.state: dict[str, tuple] = {}   # rel -> (size, mtime)
         self.include = cfg["include"].split()
-        self.subjdir = cfg["subjects_dir"].strip("/")
         self.types = {t.lower().lstrip(".") for t in cfg["auto_pull_types"].split()}
         self.max_bytes = float(cfg["auto_pull_max_mb"]) * 1e6
 
@@ -490,8 +496,6 @@ class Mirror:
             raise AseError(f"{arg} is outside the mirror")
         if rel == ".":
             return ""
-        if self.include and self.subjdir and rel.split("/")[0] not in self.include:
-            rel = f"{self.subjdir}/{rel}"       # bch046/... means <subjects_dir>/bch046/...
         return self.check_included(rel, arg)
 
     def check_included(self, rel: str, arg: str) -> str:
@@ -1138,183 +1142,11 @@ def expand_entry(m: Mirror, rel: str, unlisted: set, depth: int = 0) -> list[str
     return expand_entry(m, t, unlisted, depth + 1)
 
 
-def subjects(m: Mirror) -> list[str]:
-    """Subject folders (mirror-relative) that have an <ase_subdir> folder in the index."""
-    tail = "/" + m.cfg["ase_subdir"]
-    base = m.subjdir + "/" if m.subjdir else ""
-    return sorted(r[:-len(tail)] for r, e in m.index.items()
-                  if e[0] == "d" and r.endswith(tail) and r.startswith(base)
-                  and r[len(base):].count("/") == 1)
-
-
-def subject_rel(m: Mirror, arg: str) -> str:
-    rel = m.arg_to_rel(arg.rstrip("/"))
-    base = m.subjdir + "/" if m.subjdir else ""
-    if not rel.startswith(base) or rel == base.rstrip("/"):
-        raise AseError(f"{arg}: subjects are folders in {m.subjdir or 'the mirror root'}")
-    return base + rel[len(base):].split("/")[0]
-
-
-def session_subdirs():
-    """The session subfolders the pipeline settings name (lib/aseConfig.py session_dirs), or [] without them."""
-    try:
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lib"))
-        import aseConfig
-        return aseConfig.session_dirs(aseConfig.load())
-    except Exception:
-        return []
-
-
-def fits_dir(m: Mirror, subj: str) -> str:
-    return f"{subj}/{m.cfg['ase_subdir']}/{m.cfg['fits_subdir']}"
-
-
-def runs(m: Mirror, subj: str) -> list[tuple]:
-    """(timestamp, tag or None, rel, finished) for every fit run folder of a subject."""
-    fd = fits_dir(m, subj)
-    out = []
-    for r, e in m.index.items():
-        if e[0] != "d" or os.path.dirname(r) != fd:
-            continue
-        mt = RUN_RE.match(os.path.basename(r))
-        if not mt:
-            continue
-        done = any(os.path.dirname(x) == r and x.endswith("_manifest.json") for x in m.files_under(r))
-        out.append((mt.group(1), mt.group(2), r, done))
-    return sorted(out)
-
-
-def latest_run(m: Mirror, subj: str, tag: str | None, notes: list[str]) -> str | None:
-    cand = [x for x in runs(m, subj) if x[1] == tag]
-    for ts, tg, r, done in reversed(cand):
-        if done:
-            return r
-        notes.append(f"skipped {r}: no _manifest.json yet (run still in progress?)")
-    return None
-
-
-def run_maps(m: Mirror, run: str, maps: list[str], notes: list[str]) -> list[str]:
-    """Files of the requested maps of a run, found through its _manifest.json."""
-    man = [x for x in m.files_under(run) if os.path.dirname(x) == run and x.endswith("_manifest.json")]
-    if not man:
-        notes.append(f"{run}: no manifest")
-        return []
-    if not m.matches(man[0]):
-        m.pull([man[0]], quiet=True)
-    try:
-        with open(m.path(man[0])) as f:
-            paths = json.load(f).get("paths") or {}
-    except (OSError, ValueError) as ex:
-        notes.append(f"{man[0]}: could not be read ({ex})")
-        return []
-    out = []
-    for name in maps:
-        hits = []
-        p = paths.get(name)
-        if isinstance(p, str) and p:
-            rel = m.remote_to_rel(p)
-            if rel is None or rel not in m.index:
-                rel = f"{run}/{os.path.basename(p)}"
-            if rel in m.index:
-                hits = [rel]
-        if not hits:
-            hits = [x for x in m.files_under(run)
-                    if re.search(r"_" + re.escape(name) + r"\.nii(\.gz)?$", x)]
-        if hits:
-            out += hits
-        else:
-            keys = ", ".join(sorted(k for k, v in paths.items() if isinstance(v, str)))
-            notes.append(f"{run}: no map '{name}' (manifest has: {keys})")
-    return out
-
-
-def shortcut_files(m: Mirror, a) -> tuple[list[str], list[str]] | None:
-    """Phase-2 shortcuts; None if the arguments are plain paths."""
-    pos = a.paths
-    maps = [x for x in (a.maps or "").replace(",", " ").split() if x]
-    notes: list[str] = []
-    if a.sweep:
-        if pos:
-            raise AseError("--sweep takes no other paths")
-        subs = subjects(m)
-        if not subs:
-            raise AseError("no subjects in the index: run asesync first")
-        entries, status = m.list_remote([fits_dir(m, s) for s in subs])
-        m.reconcile(entries, status, new_summary())
-        pre = f"sw-{a.sweep}-"
-        files = []
-        for s in subs:
-            conds = sorted({x[1] for x in runs(m, s) if x[1] and x[1].startswith(pre)})
-            for c in conds:
-                r = latest_run(m, s, c, notes)
-                if r:
-                    files += run_maps(m, r, maps, notes) if maps else m.files_under(r)
-        if not files and not notes:
-            notes.append(f"no runs tagged {pre}<condition>")
-        return files, notes
-    if a.all:
-        if not pos or pos[0] != "latest" or len(pos) > 2:
-            raise AseError("usage: asepull --all latest [tag] [--maps A,B]")
-        tag = pos[1] if len(pos) > 1 else None
-        subs = subjects(m)
-        if not subs:
-            raise AseError("no subjects in the index: run asesync first")
-        entries, status = m.list_remote([fits_dir(m, s) for s in subs])
-        m.reconcile(entries, status, new_summary())
-        files = []
-        for s in subs:
-            r = latest_run(m, s, tag, notes)
-            if r:
-                files += run_maps(m, r, maps, notes) if maps else m.files_under(r)
-        return files, notes
-    if len(pos) >= 2 and pos[1] in ("latest", "preproc"):
-        subj = subject_rel(m, pos[0])
-        if pos[1] == "preproc":
-            if len(pos) > 2:
-                raise AseError("usage: asepull <subject> preproc")
-            # each name at the session top level or in one of the session subfolders the pipeline settings
-            # name (raw/, preproc/, anat/ ...; docs/outputs.md, Session layout): the first that exists
-            sess = f"{subj}/{m.cfg['ase_subdir']}"
-            dirs = [""] + session_subdirs()
-            names = m.cfg["preproc_set"].split()
-            cands = dict((n, [f"{sess}/{d + '/' if d else ''}{n}" for d in dirs]) for n in names)
-            entries, status = m.list_remote([c for n in names for c in cands[n]])
-            m.reconcile(entries, status, new_summary())
-            files = []
-            for n in names:
-                hit = [c for c in cands[n] if c in m.index and m.index[c][0] == "f"]
-                if hit:
-                    files.append(hit[0])
-                else:
-                    notes.append(f"not on the cluster: {sess}/{n}")
-            return files, notes
-        if len(pos) > 3:
-            raise AseError("usage: asepull <subject> latest [tag] [--maps A,B]")
-        tag = pos[2] if len(pos) > 2 else None
-        entries, status = m.list_remote([fits_dir(m, subj)])
-        m.reconcile(entries, status, new_summary())
-        r = latest_run(m, subj, tag, notes)
-        if not r:
-            tags = sorted({x[1] for x in runs(m, subj) if x[1] and x[3]})
-            notes.append(f"{subj}: no finished run " + (f"tagged {tag}" if tag else "without a tag")
-                         + (f"; tags: {', '.join(tags)}" if tags else ""))
-            return [], notes
-        print(f"Run: {r}")
-        return (run_maps(m, r, maps, notes) if maps else m.files_under(r)), notes
-    if maps:
-        raise AseError("--maps goes with 'latest', --all or --sweep")
-    return None
-
-
 def cmd_pull(m: Mirror, a) -> int:
-    sc = shortcut_files(m, a)
-    if sc is None:
-        if not a.paths:
-            raise AseError("nothing to pull: give paths, globs or a shortcut (see asepull --help)")
-        files, missing = resolve_paths(m, a.paths)
-        notes = [f"not found on the cluster: {x}" for x in missing]
-    else:
-        files, notes = sc
+    if not a.paths:
+        raise AseError("nothing to pull: give paths or globs (see asepull --help)")
+    files, missing = resolve_paths(m, a.paths)
+    notes = [f"not found on the cluster: {x}" for x in missing]
     for n in notes:
         print(n)
     res = m.pull(files, force=a.force)
@@ -1585,15 +1417,10 @@ def main(argv: list[str]) -> int:
     s.add_argument("--force", action="store_true", help="with --prune: also delete orphans changed locally")
     s = sub.add_parser("pull", prog="asepull", help="download files or folders",
                        description="Download files, folders or globs (quote globs, or use the zsh "
-                                   "noglob alias). Shortcuts: <subject> latest [tag] [--maps A,B]; "
-                                   "--all latest [tag] [--maps A,B]; --sweep <name> [--maps A,B]; "
-                                   "<subject> preproc. 'latest' without a tag means the newest "
-                                   "untagged run; runs without a _manifest.json are skipped.",
+                                   "noglob alias): mirror paths (absolute, or from the current folder), "
+                                   "cluster paths, or paths from the mirror root.",
                        formatter_class=argparse.RawDescriptionHelpFormatter)
     s.add_argument("paths", nargs="*")
-    s.add_argument("--maps", help="comma-separated map names from the run's _manifest.json, e.g. OEF,R2P")
-    s.add_argument("--all", action="store_true", help="every subject (with: latest [tag])")
-    s.add_argument("--sweep", metavar="NAME", help="the newest run of every condition sw-NAME-* of every subject")
     s.add_argument("--force", action="store_true", help="also replace files changed locally since download")
     s.add_argument("--dry-run", action="store_true", help="show the file count and size only")
     s = sub.add_parser("status", prog="asestatus", help="what is downloaded, stale or orphaned")
