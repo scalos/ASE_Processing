@@ -56,7 +56,8 @@ function P = aseSweepPlan(specFile, opts)
 %   axes.tsv                  sensitivity sweeps: condition and its value on each axis
 % A condition whose overrides differ from the existing plan.tsv under the same name is an error:
 % its existing runs (same tag) would no longer match. Rename the condition, or remove its runs and
-% the plan first.
+% the plan first. Settings that only choose what a fit writes (fitOutputs, overwriteOpts; the older
+% writeOpts, writeRawMaps, saveSorted) may change: they leave the runs' values as they are.
 %
 % opts: allSubjDir (default: spec.allSubjDir, then paths.allSubjDir of the config), config (a merged
 % settings file or a study file; default: the default study file, see aseLoadConfig), sweepRoot
@@ -225,7 +226,7 @@ function P = aseSweepPlan(specFile, opts)
         old = readPlan(planFile);
         for k = 1:numel(U)
             i = find(strcmp(old.cond, U(k).name), 1);
-            if ~isempty(i) && ~strcmp(old.overrides{i}, U(k).overrides)
+            if ~isempty(i) && ~strcmp(fittedPart(old.overrides{i}), fittedPart(U(k).overrides))
                 error(['Condition %s changed since the last plan of sweep %s (its runs with tag %s would no ' ...
                     'longer match).\n  before: %s\n  now:    %s\nRename the condition, or remove its runs and ' ...
                     'the plan first.'], U(k).name, spec.name, U(k).tag, old.overrides{i}, U(k).overrides);
@@ -426,6 +427,17 @@ function a = mergeStruct(a, b)
             a.(f{i}) = b.(f{i});
         end
     end
+end
+
+function t = fittedPart(ov)
+    % a condition's overrides (compact JSON) without the settings that only choose what a fit writes:
+    % changing them leaves its runs' values as they are (the old names: plans made before 2026-12-14)
+    if isempty(strtrim(ov)), t = ''; return, end
+    s = jsondecode(ov);
+    if isstruct(s)
+        s = rmfield(s, intersect(fieldnames(s), {'fitOutputs','overwriteOpts','writeOpts','writeRawMaps','saveSorted','verbose'}));
+    end
+    t = canonicalJson(s);
 end
 
 function t = canonicalJson(s)

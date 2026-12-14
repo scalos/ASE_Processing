@@ -81,6 +81,19 @@ function testChangedConditionRefused(tc)
     tc.verifyEqual(numel(L), 3);
 end
 
+function testOutputChoiceMayChange(tc)
+    % what a fit writes is not a change of the condition (writeRawMaps -> fitOutputs, 2026-12-14)
+    c = struct('name','a','fit',struct('dBCorr',true,'writeRawMaps',true));
+    s = struct('name','t6b', 'subjects', {{'x'}}, 'conditions', {{c}});
+    plan(s);
+    s.conditions{1}.fit = struct('dBCorr', true, 'fitOutputs', {{'maps','tables','raw'}});
+    plan(s);                                                     % fine
+    L = splitlines(strtrim(fileread(fullfile('subj','sweeps','t6b','plan.tsv'))));
+    tc.verifyTrue(contains(L{2}, 'fitOutputs') && ~contains(L{2}, 'writeRawMaps'));   % the plan takes the new text
+    s.conditions{1}.fit.dBCorr = false;                          % a fitted setting still is
+    tc.verifyError(@() plan(s), ?MException);
+end
+
 function testTagClashAcrossSweeps(tc)
     plan(struct('name','aa','subjects',{{'x'}},'conditions',{{struct('name','b-c','fit',struct())}}));
     tc.verifyError(@() plan(struct('name','aa-b','subjects',{{'x'}},'conditions',{{struct('name','c','fit',struct())}})), ...
