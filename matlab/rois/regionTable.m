@@ -1,7 +1,7 @@
 function T = regionTable(measureNames, measureFiles, labelFiles, luts, outFile, opts)
 % regionTable  Regional values of volumes that share a grid with their label volumes (regional sources,
 % aseRegionStats.sh; docs/regional-sources.md).
-%   T = regionTable(["RERt","HR"], {f1, f2}, {aparc, wmparc}, {lut}, outFile)
+%   T = regionTable(["bER_z","HR_z"], {f1, f2}, {aparc, wmparc}, {lut}, outFile)
 % One row per LUT entry (row names = region names, as in the fit's ROI tables, so the two join by name):
 %   nVox                 the region's voxels in the labels (0: the region is not in them; values NaN)
 %   <measure>            mean of the region's finite voxel values

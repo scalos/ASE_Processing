@@ -22,11 +22,11 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
 % subjects get NaN results. q = Benjamini-Hochberg FDR across ROIs, per stat and term.
 %
 % Regional sources (docs/regional-sources.md; aseRegionStats.sh): a stat named <source>.<measure>
-% (ncrc.RERt) is read from each subject's <subj>/session_<source>/tables/<source>_ROI_Stats.csv (its
+% (ncrc.bER_z) is read from each subject's <subj>/session_<source>/tables/<source>_ROI_Stats.csv (its
 % nVox for minVox) and is named <source>_<measure> in the results. opts.regionalCovariates adds such
 % measures to every model as a covariate with a value per subject and region (that region's value),
 % centred per region on the subjects in its model; a row without it is left out of that region's
-% models. A stat is never its own covariate (ncrc.RERt as a stat is modelled without it).
+% models. A stat is never its own covariate (ncrc.bER_z as a stat is modelled without it).
 %
 % Outputs in outDir:
 %   group_ROI_Stats.csv  one row per ROI (row names = ROI names, like the per-subject tables);
@@ -35,6 +35,10 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
 %   group_ROI_long.csv   every value used: subject x ROI x stat, with nVox and the covariates; also the
 %                        columns the plots color and mark by (opts.colorBy, opts.markerBy) and, with
 %                        opts.subsetLine, inSubset (1 = the subject passes that filter)
+%   group_ROI_wide.csv   the same subjects, one row per subject x ROI: the covariate table's columns, each
+%                        fit stat in a column, and every measure (mean) of each regional source used, also
+%                        those not modelled, named <source>_<measure>; read from the tables the run used,
+%                        before minVox (the values as the tables give them)
 %   group_subjects.csv   every selected subject: included or not (reason), fit run, covariates
 %   group_report.txt     inputs, cohort, exclusions, settings check, centring values, ROI counts
     arguments
@@ -74,7 +78,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     assert(numel(unique(stats)) == numel(stats), 'A stat is listed twice: %s.', strjoin(statsGiven, ', '));
     % tables/ (stats, long, subjects), the report and group_manifest.json at the top (docs/outputs.md, Group runs)
     outFiles = [fullfile(outDir, "tables", ["group_ROI_Stats.csv","group_ROI_long.csv","group_subjects.csv"]), ...
-                fullfile(outDir, "group_report.txt")];
+                fullfile(outDir, "group_report.txt"), fullfile(outDir, "tables", "group_ROI_wide.csv")];
     if ~opts.overwrite && any(isfile(outFiles))
         error('Output already exists in %s (set overwrite to replace it).', outDir);
     end
@@ -399,6 +403,9 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     for k = 1:numel(srcUsed), ST.(srcUsed(k) + "Table") = srcFile(:,k); end
     ST = [ST, S(:, 2:end)];
     writetable(ST, outFiles(3));
+    [W, wideNote] = wideTable(inc, subj.id, tbls, srcT, srcUsed, fitStats, stats, statSrc, statMeas, S(inc, :));
+    writetable(W, outFiles(5));
+    if strlength(wideNote) > 0, report(end+1,1) = wideNote; end
 
     R = strings(0,1);
     R(end+1,1) = "ASE group ROI statistics";
@@ -491,8 +498,63 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg, srcUsed, srcFile);
     if v, fprintf('%s\n', strjoin(R, newline)); fprintf('Wrote %s\n', strjoin([outFiles, manFile], ', ')); end
 
-    res = struct('table', out, 'long', Lw, 'subjects', ST, 'unlisted', unlisted, ...
+    res = struct('table', out, 'long', Lw, 'wide', W, 'subjects', ST, 'unlisted', unlisted, ...
         'settingsMsg', settingsMsg, 'centers', centers, 'covariates', covVar, 'files', outFiles);
+end
+
+function [W, note] = wideTable(inc, ids, tbls, srcT, srcUsed, fitStats, stats, statSrc, statMeas, Cinc)
+% group_ROI_wide.csv: one row per included subject and ROI (the ROIs of its fit and source tables): the
+% covariate table's columns, the fit stats, then the source stats asked for and every other measure of each
+% source used (a source measure M is a column whose M_med is also there: the mean; its _med only if asked)
+    cols = strings(0,1);  from = strings(0,1);  meas = strings(0,1);
+    for s = 1:numel(fitStats), cols(end+1,1) = fitStats(s); from(end+1,1) = ""; meas(end+1,1) = fitStats(s); end %#ok<AGROW>
+    for s = find(strlength(statSrc) > 0).'
+        cols(end+1,1) = stats(s); from(end+1,1) = statSrc(s); meas(end+1,1) = statMeas(s); %#ok<AGROW>
+    end
+    for k = 1:numel(srcUsed)
+        found = strings(0,1);
+        for i = inc.'
+            if ~isfield(srcT{i}, srcUsed(k)), continue; end
+            vn = string(srcT{i}.(srcUsed(k)).Properties.VariableNames);
+            found = union(found, vn(ismember(vn + "_med", vn)), 'stable');
+        end
+        for m = found.'
+            nm = srcUsed(k) + "_" + m;
+            if ~ismember(nm, cols), cols(end+1,1) = nm; from(end+1,1) = srcUsed(k); meas(end+1,1) = m; end %#ok<AGROW>
+        end
+    end
+    parts = cell(numel(inc),1);
+    for j = 1:numel(inc)
+        i = inc(j);
+        rn = string(tbls{i}.Properties.RowNames);
+        for f = string(fieldnames(srcT{i})).', rn = union(rn, string(srcT{i}.(f).Properties.RowNames), 'stable'); end
+        T = table(repmat(string(ids(i)), numel(rn), 1), rn, 'VariableNames', {'subject','roi'});
+        for c = 1:numel(cols)
+            v = NaN(numel(rn),1);
+            if strlength(from(c)) == 0, t = tbls{i};
+            elseif isfield(srcT{i}, from(c)), t = srcT{i}.(from(c));
+            else, t = [];
+            end
+            if ~isempty(t) && ismember(meas(c), string(t.Properties.VariableNames))
+                [hit, loc] = ismember(rn, string(t.Properties.RowNames));
+                x = double(t.(meas(c)));  v(hit) = x(loc(hit));
+            end
+            T.(cols(c)) = v;
+        end
+        parts{j} = T;
+    end
+    W = vertcat(parts{:});
+    covCols = string(Cinc.Properties.VariableNames(2:end));
+    clash = intersect(lower(covCols), lower(["roi"; cols]));
+    note = "";
+    if ~isempty(clash)
+        keep = ~ismember(lower(covCols), clash);
+        note = "Note: group_ROI_wide.csv leaves out covariate-table column(s) named like a measure: " + strjoin(covCols(~keep), ', ');
+        covCols = covCols(keep);
+    end
+    Cw = Cinc(:, ["subject", covCols]);  Cw.subject = string(Cw.subject);
+    W = join(W, Cw, 'Keys', 'subject');
+    W = W(:, ["subject", "roi", covCols, cols(:).']);
 end
 
 function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg, srcUsed, srcFile)
@@ -513,7 +575,8 @@ function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile
     man.settingsCheck = string(settingsMsg);
     man.plot = struct('colorBy', string(opts.colorBy), 'markerBy', string(opts.markerBy), ...
         'subsetLine', string(opts.subsetLine));                   % the plots' defaults (group_ROI_long.csv columns)
-    man.tables = struct('stats', abs(outFiles(1)), 'long', abs(outFiles(2)), 'subjects', abs(outFiles(3)));
+    man.tables = struct('stats', abs(outFiles(1)), 'long', abs(outFiles(2)), 'subjects', abs(outFiles(3)), ...
+        'wide', abs(outFiles(5)));
     man.report = abs(outFiles(4));
     runs = strings(0,1);  ids = strings(0,1);
     for i = 1:numel(subj.id)
@@ -544,14 +607,14 @@ function p = absPath(p)
 end
 
 function [names, src, meas] = parseMeasures(x, what)
-% "OEF" -> fit column (src ""); "ncrc.RERt" -> source ncrc, measure RERt, named ncrc_RERt
+% "OEF" -> fit column (src ""); "ncrc.bER_z" -> source ncrc, measure bER_z, named ncrc_bER_z
     names = x;  src = strings(size(x));  meas = strings(size(x));
     for k = 1:numel(x)
         tok = regexp(x(k), '^([A-Za-z][A-Za-z0-9]*)\.([A-Za-z][A-Za-z0-9_]*)$', 'tokens', 'once');
         if ~isempty(tok)
             src(k) = tok(1);  meas(k) = tok(2);  names(k) = tok(1) + "_" + tok(2);
         elseif what == "regionalCovariates"
-            error('regionalCovariates: "%s" is not <source>.<measure> (e.g. ncrc.RERt).', x(k));
+            error('regionalCovariates: "%s" is not <source>.<measure> (e.g. ncrc.bER_z).', x(k));
         elseif contains(x(k), ".")
             error('stats: "%s" is not <source>.<measure> (letters and digits, then letters, digits and _).', x(k));
         end

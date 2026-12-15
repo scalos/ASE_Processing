@@ -138,6 +138,9 @@ class TestGUIGroup(unittest.TestCase):
             self.assertEqual(r["gplot_points"], 8)
             self.assertTrue(r["gplot_run_btn"])
             self.assertFalse(r["gplot_adj_age"])                               # Adjusted: categorical terms only
+            self.assertEqual(r["gplot_marker_default"], [True, "sex", ["group ctrl, sex 1", "group ctrl, sex 2",
+                                                                    "group mdt, sex 1", "group mdt, sex 2"]])
+            self.assertEqual(r["gplot_marker_none"], ["group ctrl", "group mdt"])   # Marker by: one marker
             self.assertTrue(r["gplot_adj_sex"])
             self.assertIn("adjusted mean", r["gplot_sex_lines"])
             self.assertTrue(r["g3d_other_hidden"])                             # 3D off: no second axis choice

@@ -338,7 +338,7 @@ class GroupRun(object):
 
     def covariates(self):
         """The model's covariate columns (age, sex, ...): the run's settings (group_manifest.json), as
-        group_ROI_long.csv spells them; regional covariates (ncrc.RERt) are the column ncrc_RERt, a value
+        group_ROI_long.csv spells them; regional covariates (ncrc.bER_z) are the column ncrc_bER_z, a value
         per subject and region."""
         cols = self.columns()
         st = (group_manifest(self.dir) or {}).get("settings") or {}

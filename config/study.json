@@ -17,15 +17,15 @@
   "regional": {
     "sources": {
       "ncrc": {
-        "doc": "Neuro-cardiorespiratory coupling (Fisher z) of resting-state BOLD with each physiological trace, MNI space, from the o2co2_ase AFNI analysis; labels: each subject's own FreeSurfer labels warped to MNI by the same analysis.",
+        "doc": "Neuro-cardiorespiratory coupling of resting-state BOLD with each physiological trace: Fisher z of AFNI 3ddelay's correlation at each voxel's best lag (sub-brick FisherZ). bER_z: with breath-by-breath bER = dO2/dCO2 (the collaborators' RERt trace); HR_z: with heart rate; deltaO2_z, deltaCO2_z: with each gas alone. Every measure is a Fisher z, hence _z. TT_N27 (Talairach) space, 1 mm, from the o2co2_ase AFNI analysis; labels: each subject's own FreeSurfer labels warped to TT_N27 by the same analysis.",
         "measures": {
-          "RERt": "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_RERt_delay_al.nii.gz",
-          "HR": [
+          "bER_z": "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_RERt_delay_al.nii.gz",
+          "HR_z": [
             "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_ekg_RRmaxt_delay_al.nii.gz",
             "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_spo_RRmaxt_delay_al.nii.gz"
           ],
-          "deltaO2": "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_deltaO2_delay_al.nii.gz",
-          "deltaCO2": "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_deltaCO2_delay_al.nii.gz"
+          "deltaO2_z": "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_deltaO2_delay_al.nii.gz",
+          "deltaCO2_z": "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_deltaCO2_delay_al.nii.gz"
         },
         "labels": [
           "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_aparc_aseg_al_al+tlrc.HEAD",

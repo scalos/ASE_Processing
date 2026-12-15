@@ -48,7 +48,7 @@ aseView <allSubjDir>/group_stats/<run>            # opens with the "Group statis
 
 # 5. other regional data (NCRC coupling, ...): tables per subject, then in the group model
 aseRegionStats --source ncrc
-aseGroupStats --fitTag <label> --stats OEF,ncrc.RERt --regionalCovariates ncrc.RERt --paint
+aseGroupStats --fitTag <label> --stats OEF,ncrc.bER_z --regionalCovariates ncrc.bER_z --paint
 ```
 
 - What failed: each run writes a run log in `<allSubjDir>/logs/` (`paths.logDir`); `aseSubmit preprocess --retry <run log>` (or `fit`) resubmits the subjects it does not list as completed.

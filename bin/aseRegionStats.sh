@@ -9,7 +9,7 @@
 #   tables/<source>_ROI_Stats.csv   one row per region of the LUT: nVox, <measure>, <measure>_med,
 #                              <measure>_nFinite; with its provenance record in tables/provenance/
 #   manifest.json              the source, its measures and labels (absolute paths, and where they come from)
-# A subject whose table is current (inputs unchanged) is skipped unless --overwrite. Group statistics use
+# A subject whose table is current (inputs and measure names unchanged) is skipped unless --overwrite. Group statistics use
 # the tables through group.stats (<source>.<measure>) and group.regionalCovariates.
 
 need_arg() {

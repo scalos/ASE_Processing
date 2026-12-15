@@ -171,7 +171,10 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gTerm.SetToolTip("The model term on the x-axis (its beta, p and q in the readout)")
         self.__gColor = wx.Choice(bar, choices=[], size=(110, -1))
         self.__gColor.SetToolTip("Color the subjects by a column of the group run (group.colorBy sets the "
-                                  "default; marker shapes follow group.markerBy)")
+                                  "default)")
+        self.__gMarker = wx.Choice(bar, choices=[], size=(110, -1))
+        self.__gMarker.SetToolTip("Marker shape of the subjects by a column of the group run (group.markerBy "
+                                  "sets the default)")
         self.__gAdj = wx.CheckBox(bar, label="Adjusted")
         self.__gAdj.SetValue(True)
         self.__gAdj.SetToolTip("Categorical term: values adjusted to the mean of the model's continuous terms "
@@ -195,7 +198,7 @@ class ASEPlotView(viewpanel.ViewPanel):
         row1 = wx.WrapSizer(wx.HORIZONTAL)
         for lab, w in (("Plot", self.__mode), ("Region", self.__region), (None, self.__btnRoi),
                        ("Measure", self.__gStat), ("against", self.__gTerm), ("Color by", self.__gColor),
-                       (None, self.__gRun)):
+                       ("Marker by", self.__gMarker), (None, self.__gRun)):
             row1.Add(self.__labelled(bar, lab, w), flag=flag, border=2)
         row2 = wx.WrapSizer(wx.HORIZONTAL)
         row2.Add(wx.StaticText(bar, label="Show"), flag=flag, border=2)
@@ -236,6 +239,7 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gTerm.Bind(wx.EVT_CHOICE, lambda e: self.__onGroupChoice())
         self.__gAdj.Bind(wx.EVT_CHECKBOX, lambda e: self.__redraw())
         self.__gColor.Bind(wx.EVT_CHOICE, lambda e: self.__onColor())
+        self.__gMarker.Bind(wx.EVT_CHOICE, lambda e: self.__onMarker())
         self.__g3d.Bind(wx.EVT_CHECKBOX, lambda e: self.__on3d())
         self.__gOther.Bind(wx.EVT_CHOICE, lambda e: self.__onOther())
         self.__gRun.Bind(wx.EVT_BUTTON, self.__onGroupRun)
@@ -775,7 +779,7 @@ class ASEPlotView(viewpanel.ViewPanel):
         for w in (self.__btnRoi, self.__cbEx, self.__cbFit, self.__cbT, self.__cbStack):
             self.__showW(w, not group)
         self.__showW(self.__region, self.__mode.GetSelection() != MODE_VOXEL)
-        for w in (self.__gStat, self.__gTerm, self.__gColor, self.__gRun):
+        for w in (self.__gStat, self.__gTerm, self.__gColor, self.__gMarker, self.__gRun):
             self.__showW(w, group)
         self.__g3d.Show(True)
         self.__showW(self.__gOther, group and self.__g3d.GetValue())
@@ -843,23 +847,33 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__redraw()
 
     ONE_COLOR = "(one color)"
+    ONE_MARKER = "(one marker)"
     __wantColor = None                            # the user's color column; None: the run's group.colorBy
+    __wantMarker = None                           # the user's marker column; None: the run's group.markerBy
 
     def __onColor(self):
         c = self.__gColor.GetStringSelection()
         self.__wantColor = "" if c == self.ONE_COLOR else c
         self.__redraw()
 
+    def __onMarker(self):
+        c = self.__gMarker.GetStringSelection()
+        self.__wantMarker = "" if c == self.ONE_MARKER else c
+        self.__redraw()
+
     def __groupStyle(self, g):
-        """The plot style: the run's settings, the color column as chosen here (the list kept in step)."""
+        """The plot style: the run's settings, the color and marker columns as chosen here (the lists kept
+        in step)."""
         st = g.plot_style()
         cols = g.plot_columns()
-        if self.__wantColor is not None and (self.__wantColor in cols or self.__wantColor == ""):
-            st["colorBy"] = self.__wantColor
-        items = [self.ONE_COLOR] + cols
-        if list(self.__gColor.GetItems()) != items:
-            self.__gColor.SetItems(items)
-        self.__gColor.SetSelection(items.index(st["colorBy"]) if st["colorBy"] in items else 0)
+        for key, want, ctl, none in (("colorBy", self.__wantColor, self.__gColor, self.ONE_COLOR),
+                                     ("markerBy", self.__wantMarker, self.__gMarker, self.ONE_MARKER)):
+            if want is not None and (want in cols or want == ""):
+                st[key] = want
+            items = [none] + cols
+            if list(ctl.GetItems()) != items:
+                ctl.SetItems(items)
+            ctl.SetSelection(items.index(st[key]) if st[key] in items else 0)
         return st
 
     def __onOther(self):
