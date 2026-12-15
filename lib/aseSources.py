@@ -222,6 +222,13 @@ def write_record(path, made_by, inputs, settings, description=None, manifest=Non
 
 
 # ------------------------------------------------------------------ commands
+def recorded_measures(table):
+    """The measure names a table was made with (its record's settings), or None."""
+    rec = aseProvenance.load_record(table) if os.path.isfile(table) else None
+    m = ((rec or {}).get("settings") or {}).get("measures")
+    return [x for x in str(m).split(",") if x] if m is not None else None
+
+
 def prepare(cfg, a):
     name = a.source
     d = source_def(cfg, name)
@@ -262,7 +269,9 @@ def prepare(cfg, a):
             notes.append((subj, "; ".join(lacking)))
         sess = session_dir(root, subj, name)
         table = table_path(sess, name)
-        if os.path.isfile(table) and not a.overwrite and aseProvenance.status(table)[0] == "current":
+        old = recorded_measures(table)
+        if (os.path.isfile(table) and not a.overwrite and old == list(files)
+                and aseProvenance.status(table)[0] == "current"):
             skipped.append(subj)
             if not a.dryRun:
                 set_background(os.path.join(sess, "manifest.json"), aseProvenance.absolute(bg) if bg else "")
@@ -272,6 +281,11 @@ def prepare(cfg, a):
             continue
         inp = os.path.join(sess, "inputs")
         os.makedirs(inp, exist_ok=True)
+        for m in set(old or []) - set(files):            # a measure renamed or dropped: its old link goes
+            for ext in (".nii.gz", ".nii"):
+                f = os.path.join(inp, m + ext)
+                if os.path.islink(f) or os.path.isfile(f):
+                    os.remove(f)
         os.makedirs(os.path.dirname(table), exist_ok=True)
         try:
             vol = {}

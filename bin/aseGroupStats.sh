@@ -83,7 +83,7 @@ Defaults below come from the settings (config/schema.json < study file); flags r
   --covariates <a,b>      Covariate columns ("" = none) [$(IFS=,; echo "${covArr[*]-}")]
   --categorical <a,b>     Numeric columns to treat as categorical (e.g. sex); text columns always are
   --stats <a,b>           Measures to analyse: fit ROI-table columns (OEF, OEF_med) and regional-source
-                          measures <source>.<measure> (ncrc.RERt; aseRegionStats.sh) [$(IFS=,; echo "${statArr[*]-}")]
+                          measures <source>.<measure> (ncrc.bER_z; aseRegionStats.sh) [$(IFS=,; echo "${statArr[*]-}")]
   --regionalCovariates <a,b>  Regional-source measures (<source>.<measure>) added to every model with the
                           subject's value of the same region ("" = none) [$(IFS=,; echo "${rcArr[*]-}")]
   --minVox <n>            Use an ROI value only if its nVox >= n [$minVox]

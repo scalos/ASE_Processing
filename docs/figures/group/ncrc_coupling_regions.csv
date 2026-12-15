@@ -1,4 +1,4 @@
-roi,n,rert_slope,rert_p,rert_q,wholebrain_slope,wholebrain_p,regional_slope,regional_p,sd_wholebrain,sd_regional,r_region_wholebrain
+roi,n,ber_z_slope,ber_z_p,ber_z_q,wholebrain_slope,wholebrain_p,regional_slope,regional_p,sd_wholebrain,sd_regional,r_region_wholebrain
 Brain-Stem,18,-0.166785,0.485265,0.7551,-0.224438,0.393907,-0.475677,0.395535,0.0305885,0.0140996,0.907799
 CC_Anterior,17,0.71124,0.191396,0.657871,0.490744,0.400565,-0.257885,0.820425,0.0296599,0.0146166,0.876915
 CC_Central,16,0.612253,0.0162461,0.238818,0.537149,0.0149401,-0.509939,0.322326,0.0322074,0.0124856,0.921996

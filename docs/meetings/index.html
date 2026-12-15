@@ -125,13 +125,13 @@ table{font-size:13px}
 <div class="wrap">
 <h1>Coupling and OEF: one whole-brain association between subjects, not yet a regional effect</h1>
 <p class="lede">The NCRC coupling maps are now part of the group analysis, cut into the same 163 regions as the ASE fits. OEF rises with coupling in 117 of 147 regions, but only right precuneus reaches q = 0.050. Per subject, whole-brain OEF and whole-brain coupling correlate (r = 0.44, p = 0.07), and the regional pattern mostly repeats that one correlation. Region by region, a region's own coupling relative to the subject's whole brain predicts OEF at chance level (77 of 147 up); pooled over all regions, a subject's higher-coupling regions have slightly higher OEF (13 of 18 subjects; p = 0.04 to 0.15 depending on the test), suggestive but not established. Coupling is lower in women in nearly every region and does not change with age. The age and sex results of 12/11 hold on the refit with the new code, with coupling in the model.</p>
-<div class="meta">Fit tag <code>qualityNew</code> (cohort refit 12/14 with the new code) · group run <code>group_stats/20261214_162857_qualityNew__ncrcAgeSex</code>, 18 healthy subjects, value ~ age + sex + RERt per region · coupling maps from the collaborators' AFNI analysis (<code>o2co2_ase/analysis_group_ncrc</code>) · whole-brain and relative-coupling checks done for this page, not yet in the pipeline</div>
+<div class="meta">Fit tag <code>qualityNew</code> (cohort refit 12/14 with the new code) · group run <code>group_stats/20261214_162857_qualityNew__ncrcAgeSex</code>, 18 healthy subjects, value ~ age + sex + bER coupling per region · coupling maps from the collaborators' AFNI analysis (<code>o2co2_ase/analysis_group_ncrc</code>) · whole-brain and relative-coupling checks done for this page, not yet in the pipeline</div>
 
 <div class="route" aria-label="Work since 12/11">
 <div class="st"><i class="dot"></i><div class="tag">Merged 12/14</div><b>Settings and layout</b><span>One settings file, new folder layout (PRs #31–37)</span></div>
 <div class="st"><i class="dot"></i><div class="tag">Refit 12/14</div><b>Cohort refit</b><span><code>qualityNew</code>: reproduces 12/10</span></div>
 <div class="st"><i class="dot"></i><div class="tag">Merged 12/15</div><b>Regional sources</b><span>Coupling maps cut into regions (PR #38)</span></div>
-<div class="st"><i class="dot"></i><div class="tag">Run 12/14</div><b>Coupling in the model</b><span>age + sex + RERt, 18 subjects</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Run 12/14</div><b>Coupling in the model</b><span>age + sex + bER_z, 18 subjects</span></div>
 <div class="st"><i class="dot"></i><div class="tag">Merged 12/15</div><b>Viewer</b><span>Coupling presets, regions panel (PR #39)</span></div>
 <div class="st run"><i class="dot"></i><div class="tag">Decide today</div><b>Coupling design</b><span>Global level, measure, regions</span></div>
 </div>
@@ -172,18 +172,18 @@ table{font-size:13px}
 <div>
 <h2>The coupling data: four maps per subject, on the template grid, cut by the subject's own labels</h2>
 <ul>
-<li><b>What it is:</b> neuro-cardiorespiratory coupling (Fisher z) of resting-state BOLD with each physiological trace, from the collaborators' AFNI analysis, in MNI space (1 mm, the MDH template's grid). 19 subjects have maps; the 18 of the statistics all do.</li>
-<li><b>Four measures:</b> RERt, HR, deltaO2 and deltaCO2. In bch046 they look alike: median 0.07–0.08, 99th percentile 0.26–0.32, 1–5% of voxels negative. Only RERt is modelled so far.</li>
-<li><b>Regions:</b> each map is cut by the subject's own FreeSurfer labels (aparc+aseg and wmparc, warped to MNI by the same analysis) into the 163 regions of the ASE fits, mean and median per region. Nothing is resampled; the two tables join by region name.</li>
-<li><b>Typical level:</b> whole-brain mean RERt 0.111 across subjects (SD 0.031, range 0.07–0.18).</li>
+<li><b>What it is:</b> neuro-cardiorespiratory coupling of resting-state BOLD with each physiological trace: per voxel, the Fisher z of AFNI <code>3ddelay</code>'s correlation with the trace at that voxel's own best-fitting lag (sub-brick <code>FisherZ</code> of the collaborators' output). In TT_N27 (Talairach) space, 1 mm, the MDH template's grid (not MNI, as first written). 19 subjects have maps; the 18 of the statistics all do.</li>
+<li><b>Four measures:</b> bER coupling (<code>bER_z</code>; bER = ΔO2 / ΔCO2, the trace the collaborators call RERt, the inverse of their RER), HR, deltaO2 and deltaCO2. In bch046 they look alike: median 0.07–0.08, 99th percentile 0.26–0.32, 1–5% of voxels negative. Only bER coupling is modelled so far.</li>
+<li><b>Regions:</b> each map is cut by the subject's own FreeSurfer labels (aparc+aseg and wmparc, warped to TT_N27 by the same analysis) into the 163 regions of the ASE fits, mean and median per region. Nothing is resampled; the two tables join by region name.</li>
+<li><b>Typical level:</b> whole-brain mean bER coupling 0.111 across subjects (SD 0.031, range 0.07–0.18).</li>
 </ul>
 </div>
 <div>
 <h3>How coupling enters the model</h3>
 <ul>
-<li><b>Per region:</b> value ~ 1 + age + sex + RERt, for OEF, R2′ and vCBV (ROI fit and voxel median). RERt is the subject's coupling in that region, centred per region.</li>
-<li><b>Coupling itself:</b> RERt ~ 1 + age + sex, per region.</li>
-<li><b>So the RERt term mixes two things:</b> differences in a subject's overall coupling level, and coupling in this region beyond that level. Splitting them (next section) is the main design question.</li>
+<li><b>Per region:</b> value ~ 1 + age + sex + bER_z, for OEF, R2′ and vCBV (ROI fit and voxel median). bER_z is the subject's bER coupling in that region, centred per region.</li>
+<li><b>Coupling itself:</b> bER_z ~ 1 + age + sex, per region.</li>
+<li><b>So the bER_z term mixes two things:</b> differences in a subject's overall coupling level, and coupling in this region beyond that level. Splitting them (next section) is the main design question.</li>
 <li><b>Chance level:</b> about 7 of 147 regions at p &lt; 0.05. FDR q is across regions, per summary and term.</li>
 </ul>
 </div>
@@ -197,11 +197,11 @@ table{font-size:13px}
 <table class="stack">
 <thead><tr><th>Term</th><th>Regions p &lt; 0.05 (ROI fit / median)</th><th>Direction</th><th>q &lt; 0.05</th><th>Where</th></tr></thead>
 <tbody>
-<tr><td data-l="Term">OEF ~ RERt</td><td data-l="p &lt; 0.05">15 / 14</td><td data-l="Direction">Up in 117 of 147 regions (median 132 of 159); 14 of the 15 significant up</td><td data-l="q &lt; 0.05">0 / 0 (R precuneus q = 0.050)</td><td data-l="Where">R precuneus, R caudal anterior cingulate WM, L caudal middle frontal, L middle temporal WM, L hippocampus, CC posterior</td></tr>
-<tr><td data-l="Term">R2′ ~ RERt</td><td data-l="p &lt; 0.05">5 / 4</td><td data-l="Direction">Mostly up</td><td data-l="q &lt; 0.05">1 / 0</td><td data-l="Where">CC mid-posterior (q = 0.019), L medial orbitofrontal</td></tr>
-<tr><td data-l="Term">vCBV ~ RERt</td><td data-l="p &lt; 0.05">8 / 9</td><td data-l="Direction">Mixed: down in cuneus, up in CC</td><td data-l="q &lt; 0.05">0 / 0</td><td data-l="Where">Cuneus (both sides), CC mid-posterior, superior frontal WM</td></tr>
-<tr><td data-l="Term">RERt ~ age</td><td data-l="p &lt; 0.05">5</td><td data-l="Direction">All 5 up; up in 97 of 160 overall; median +0.001 per decade</td><td data-l="q &lt; 0.05">0</td><td data-l="Where">Frontal WM and poles: no decline with age</td></tr>
-<tr><td data-l="Term">RERt ~ sex</td><td data-l="p &lt; 0.05">26</td><td data-l="Direction">All lower in women; lower in 159 of 160 overall; median −0.019</td><td data-l="q &lt; 0.05">0</td><td data-l="Where">Strongest in orbitofrontal cortex and pars orbitalis</td></tr>
+<tr><td data-l="Term">OEF ~ bER_z</td><td data-l="p &lt; 0.05">15 / 14</td><td data-l="Direction">Up in 117 of 147 regions (median 132 of 159); 14 of the 15 significant up</td><td data-l="q &lt; 0.05">0 / 0 (R precuneus q = 0.050)</td><td data-l="Where">R precuneus, R caudal anterior cingulate WM, L caudal middle frontal, L middle temporal WM, L hippocampus, CC posterior</td></tr>
+<tr><td data-l="Term">R2′ ~ bER_z</td><td data-l="p &lt; 0.05">5 / 4</td><td data-l="Direction">Mostly up</td><td data-l="q &lt; 0.05">1 / 0</td><td data-l="Where">CC mid-posterior (q = 0.019), L medial orbitofrontal</td></tr>
+<tr><td data-l="Term">vCBV ~ bER_z</td><td data-l="p &lt; 0.05">8 / 9</td><td data-l="Direction">Mixed: down in cuneus, up in CC</td><td data-l="q &lt; 0.05">0 / 0</td><td data-l="Where">Cuneus (both sides), CC mid-posterior, superior frontal WM</td></tr>
+<tr><td data-l="Term">bER_z ~ age</td><td data-l="p &lt; 0.05">5</td><td data-l="Direction">All 5 up; up in 97 of 160 overall; median +0.001 per decade</td><td data-l="q &lt; 0.05">0</td><td data-l="Where">Frontal WM and poles: no decline with age</td></tr>
+<tr><td data-l="Term">bER_z ~ sex</td><td data-l="p &lt; 0.05">26</td><td data-l="Direction">All lower in women; lower in 159 of 160 overall; median −0.019</td><td data-l="q &lt; 0.05">0</td><td data-l="Where">Strongest in orbitofrontal cortex and pars orbitalis</td></tr>
 </tbody>
 </table>
 </div>
@@ -216,7 +216,7 @@ table{font-size:13px}
 <section class="band" id="d1215-whole">
 <div class="wrap">
 <h2>Whole brain and regional: the per-region results mostly repeat one trend between subjects; within subjects, a weak regional effect</h2>
-<figure><img src="figures/group/ncrc_coupling.png" alt="Three panels: whole-brain coupling by sex, whole-brain OEF against whole-brain coupling per subject, and OEF against coupling in right precuneus" loading="lazy"><figcaption>Left: each subject's whole-brain coupling (mean RERt over the 145 regions every subject has) by sex. Middle: whole-brain OEF (voxel median, mean over the same regions) against whole-brain coupling; line: the slope adjusted for age and sex. Right: OEF (ROI fit) in R precuneus against its coupling, adjusted to the mean age and to men; line: the region's model slope. Circles men, squares women. <code>Scripts/ncrcCouplingFigure.py</code>; its numbers in <code>docs/figures/group/ncrc_coupling_subjects.csv</code> (per subject) and <code>ncrc_coupling_regions.csv</code> (per region, with the split model below), the pooled model in <code>ncrc_coupling_pooled.csv</code>.</figcaption></figure>
+<figure><img src="figures/group/ncrc_coupling.png" alt="Three panels: whole-brain coupling by sex, whole-brain OEF against whole-brain coupling per subject, and OEF against coupling in right precuneus" loading="lazy"><figcaption>Left: each subject's whole-brain coupling (mean bER coupling over the 145 regions every subject has) by sex. Middle: whole-brain OEF (voxel median, mean over the same regions) against whole-brain coupling; line: the slope adjusted for age and sex. Right: OEF (ROI fit) in R precuneus against its coupling, adjusted to the mean age and to men; line: the region's model slope. Circles men, squares women. <code>Scripts/ncrcCouplingFigure.py</code>; its numbers in <code>docs/figures/group/ncrc_coupling_subjects.csv</code> (per subject) and <code>ncrc_coupling_regions.csv</code> (per region, with the split model below), the pooled model in <code>ncrc_coupling_pooled.csv</code>.</figcaption></figure>
 <div class="two" style="margin-top:18px">
 <div>
 <h3>Per subject</h3>
@@ -253,7 +253,7 @@ table{font-size:13px}
 <h2>Age and sex: the 12/11 results hold, with coupling in the model</h2>
 <div class="tbl">
 <table>
-<thead><tr><th>Term</th><th>12/11 (finalQuality): p &lt; 0.05, q &lt; 0.05</th><th>Now (qualityNew + RERt)</th></tr></thead>
+<thead><tr><th>Term</th><th>12/11 (finalQuality): p &lt; 0.05, q &lt; 0.05</th><th>Now (qualityNew + bER_z)</th></tr></thead>
 <tbody>
 <tr><td>OEF ~ age</td><td>21 / 20, 0 / 0</td><td>20 / 24, 0 / 0; 17 of 20 down</td></tr>
 <tr><td>R2′ ~ age</td><td>18 / 24, 0 / 0</td><td>16 / 21, 1 / 0 (CC mid-posterior, down)</td></tr>
@@ -281,7 +281,7 @@ table{font-size:13px}
 <ol class="qs">
 <li><b>Whole-brain coupling:</b> model a region's coupling relative to the subject's whole-brain coupling (with the whole-brain value as a subject covariate), so a regional test asks about regional coupling? As run now, every region repeats one between-subject correlation.</li>
 <li><b>Coupling lower in women:</b> about 18% lower over the whole brain, in 159 of 160 regions, not significant with 18 subjects. Is this known (for example from breathing or heart rate differences)? Keep sex in every coupling model, as now, or normalise?</li>
-<li><b>Coupling and age:</b> the abstract reports coupling declining with age; here it is flat in every region (whole brain p = 0.98). Same measure and subjects? Which measure is primary (RERt, HR, deltaO2, deltaCO2), and do we model all four (four times the comparisons)?</li>
+<li><b>Coupling and age:</b> the abstract reports coupling declining with age; here it is flat in every region (whole brain p = 0.98). Same measure and subjects? Which measure is primary (bER, HR, deltaO2, deltaCO2), and do we model all four (four times the comparisons)?</li>
 <li><b>Which regions to test:</b> FDR over 147–163 regions per term leaves one borderline region (precuneus, q = 0.050). Pre-specify regions (precuneus, anterior cingulate, superior frontal) or use lobar summaries?</li>
 <li><b>Still open from 12/11:</b> hematocrit (one value for everyone, which biases OEF by sex) and atrophy (CSF fraction against age).</li>
 </ol>
@@ -302,7 +302,7 @@ table{font-size:13px}
 <h3>Viewer since 12/11 (FSLeyes, PRs #38–39)</h3>
 <ul>
 <li><b>Regional covariate preset:</b> opens a group run on OEF against coupling (t-map where p &lt; 0.05); clicking a region plots each subject's OEF against their coupling with the model's line.</li>
-<li><b>Regional sources preset:</b> one subject's coupling maps and labels on the MDH template, the source chosen from a list; clicking a region outlines it and lists its mean RERt, HR, deltaO2 and deltaCO2.</li>
+<li><b>Regional sources preset:</b> one subject's coupling maps and labels on the MDH template, the source chosen from a list; clicking a region outlines it and lists its mean bER_z, HR, deltaO2 and deltaCO2.</li>
 <li><b>Region mode</b> now opens with the fit presets: click a region to outline it.</li>
 <li><b>Downloads</b> show size, speed and time left; missing files are offered for download instead of failing.</li>
 </ul>

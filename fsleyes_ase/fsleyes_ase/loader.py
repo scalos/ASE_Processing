@@ -233,7 +233,7 @@ def fit_display_name(path):
 
 
 def source_display_name(path):
-    """"RERt [ncrc]" for a regional source's measure volume, "aparc_aseg labels [ncrc]"-style for its label
+    """"bER_z [ncrc]" for a regional source's measure volume, "aparc_aseg labels [ncrc]"-style for its label
     volumes (from the source's manifest, which names them), so the overlay list does not show the names of
     the links' targets; None for other files."""
     from . import records, sidecar
@@ -447,7 +447,7 @@ def group_tokens(g):
             t[k] = f
     from . import regions
     rc = ((regions.group_manifest(g.dir) or {}).get("settings") or {}).get("regionalCovariates") or []
-    if rc and isinstance(rc[0], str):            # its name in the results: ncrc.RERt -> ncrc_RERt
+    if rc and isinstance(rc[0], str):            # its name in the results: ncrc.bER_z -> ncrc_bER_z
         t["regionalCovariate"] = rc[0].replace(".", "_")
     return t
 

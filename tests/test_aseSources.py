@@ -137,6 +137,22 @@ class TestSources(unittest.TestCase):
         S.prepare(self.cfg, self.args(overwrite=True, subjects="s2"))
         with open(self.jobs) as f:
             self.assertEqual([j["subject"] for j in json.load(f)["jobs"]], ["s2"])
+        # a measure renamed in the settings: the tables are redone (inputs unchanged), the old link removed
+        renamed = self.with_source(measures={"bER_z": "../ext/{subj}_rest_*_RERt.nii.gz",
+                                             "HR": ["../ext/{subj}_rest_*_HR.nii.gz"]})
+        S.prepare(self.cfg, self.args(overwrite=True))
+        self.run_matlab_stand_in()
+        S.record(self.cfg, SimpleNamespace(jobs=self.jobs))
+        S.prepare(self.cfg, self.args())
+        with open(self.jobs) as f:
+            self.assertEqual(json.load(f)["jobs"], [])                            # both current
+        S.prepare(renamed, self.args())
+        with open(self.jobs) as f:
+            J = json.load(f)["jobs"]
+        self.assertEqual(sorted(j["subject"] for j in J), ["s1", "s2"])
+        self.assertEqual(J[0]["measureNames"][0], "bER_z")
+        self.assertFalse(os.path.lexists(os.path.join(sess, "inputs", "RERt.nii.gz")))
+        self.assertTrue(os.path.islink(os.path.join(sess, "inputs", "bER_z.nii.gz")))
 
     def test_missing_labels_and_dry_run(self):
         os.remove(os.path.join(self.root, "s2", "labels", "aparc.nii.gz"))

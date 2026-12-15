@@ -22,11 +22,11 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
 % subjects get NaN results. q = Benjamini-Hochberg FDR across ROIs, per stat and term.
 %
 % Regional sources (docs/regional-sources.md; aseRegionStats.sh): a stat named <source>.<measure>
-% (ncrc.RERt) is read from each subject's <subj>/session_<source>/tables/<source>_ROI_Stats.csv (its
+% (ncrc.bER_z) is read from each subject's <subj>/session_<source>/tables/<source>_ROI_Stats.csv (its
 % nVox for minVox) and is named <source>_<measure> in the results. opts.regionalCovariates adds such
 % measures to every model as a covariate with a value per subject and region (that region's value),
 % centred per region on the subjects in its model; a row without it is left out of that region's
-% models. A stat is never its own covariate (ncrc.RERt as a stat is modelled without it).
+% models. A stat is never its own covariate (ncrc.bER_z as a stat is modelled without it).
 %
 % Outputs in outDir:
 %   group_ROI_Stats.csv  one row per ROI (row names = ROI names, like the per-subject tables);
@@ -544,14 +544,14 @@ function p = absPath(p)
 end
 
 function [names, src, meas] = parseMeasures(x, what)
-% "OEF" -> fit column (src ""); "ncrc.RERt" -> source ncrc, measure RERt, named ncrc_RERt
+% "OEF" -> fit column (src ""); "ncrc.bER_z" -> source ncrc, measure bER_z, named ncrc_bER_z
     names = x;  src = strings(size(x));  meas = strings(size(x));
     for k = 1:numel(x)
         tok = regexp(x(k), '^([A-Za-z][A-Za-z0-9]*)\.([A-Za-z][A-Za-z0-9_]*)$', 'tokens', 'once');
         if ~isempty(tok)
             src(k) = tok(1);  meas(k) = tok(2);  names(k) = tok(1) + "_" + tok(2);
         elseif what == "regionalCovariates"
-            error('regionalCovariates: "%s" is not <source>.<measure> (e.g. ncrc.RERt).', x(k));
+            error('regionalCovariates: "%s" is not <source>.<measure> (e.g. ncrc.bER_z).', x(k));
         elseif contains(x(k), ".")
             error('stats: "%s" is not <source>.<measure> (letters and digits, then letters, digits and _).', x(k));
         end

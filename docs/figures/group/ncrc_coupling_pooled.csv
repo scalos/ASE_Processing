@@ -1,13 +1,13 @@
 stat,n_obs,n_subjects,n_regions,test,term,slope,se,p,n_positive
-OEF,2624,18,159,"mixed, subject intercept",relative RERt,0.0467851,0.0170053,0.00593774,
-OEF,2624,18,159,"mixed, subject intercept",whole-brain RERt,0.120009,0.0698977,0.0859922,
-OEF,2624,18,159,"mixed, subject intercept + slope",relative RERt,0.0718997,0.0236401,0.00235457,
-OEF,2624,18,159,"mixed, subject intercept + slope",whole-brain RERt,0.0974445,0.291279,0.737972,
-OEF,2624,18,159,"per-subject slopes, t-test",relative RERt,0.0915978,0.042012,0.0435806,13
-OEF,2624,18,159,"per-subject slopes, Wilcoxon",relative RERt,0.036114,0.042012,0.0814285,13
-OEF_med,2768,18,160,"mixed, subject intercept",relative RERt,0.0701561,0.0278948,0.0119024,
-OEF_med,2768,18,160,"mixed, subject intercept",whole-brain RERt,0.153574,0.08443,0.0689191,
-OEF_med,2768,18,160,"mixed, subject intercept + slope",relative RERt,0.105144,0.038754,0.00666556,
-OEF_med,2768,18,160,"mixed, subject intercept + slope",whole-brain RERt,0.125775,0.588568,0.830784,
-OEF_med,2768,18,160,"per-subject slopes, t-test",relative RERt,0.128885,0.0655591,0.0658553,11
-OEF_med,2768,18,160,"per-subject slopes, Wilcoxon",relative RERt,0.0431734,0.0655591,0.154045,11
+OEF,2624,18,159,"mixed, subject intercept",relative bER_z,0.0467851,0.0170053,0.00593774,
+OEF,2624,18,159,"mixed, subject intercept",whole-brain bER_z,0.120009,0.0698977,0.0859922,
+OEF,2624,18,159,"mixed, subject intercept + slope",relative bER_z,0.0718997,0.0236401,0.00235457,
+OEF,2624,18,159,"mixed, subject intercept + slope",whole-brain bER_z,0.0974445,0.291279,0.737972,
+OEF,2624,18,159,"per-subject slopes, t-test",relative bER_z,0.0915978,0.042012,0.0435806,13
+OEF,2624,18,159,"per-subject slopes, Wilcoxon",relative bER_z,0.036114,0.042012,0.0814285,13
+OEF_med,2768,18,160,"mixed, subject intercept",relative bER_z,0.0701561,0.0278948,0.0119024,
+OEF_med,2768,18,160,"mixed, subject intercept",whole-brain bER_z,0.153574,0.08443,0.0689191,
+OEF_med,2768,18,160,"mixed, subject intercept + slope",relative bER_z,0.105144,0.038754,0.00666556,
+OEF_med,2768,18,160,"mixed, subject intercept + slope",whole-brain bER_z,0.125775,0.588568,0.830784,
+OEF_med,2768,18,160,"per-subject slopes, t-test",relative bER_z,0.128885,0.0655591,0.0658553,11
+OEF_med,2768,18,160,"per-subject slopes, Wilcoxon",relative bER_z,0.0431734,0.0655591,0.154045,11
