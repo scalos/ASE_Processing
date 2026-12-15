@@ -54,6 +54,12 @@ class TestSources(unittest.TestCase):
         a.update(kw)
         return SimpleNamespace(**a)
 
+    def with_source(self, **kw):
+        """The settings with the source's definition changed (kw: its keys)."""
+        d = json.loads(json.dumps(self.cfg["regional"]["sources"]["ncrc"]))
+        d.update(kw)
+        return aseConfig.load(self.study, ["regional.sources.ncrc=" + json.dumps(d)])
+
     def run_matlab_stand_in(self):
         with open(self.jobs) as f:
             J = json.load(f)
@@ -107,6 +113,19 @@ class TestSources(unittest.TestCase):
             m = json.load(f)
         self.assertEqual(m["measures"]["RERt"]["from"], os.path.join(self.tmp, "ext", "s1_rest_012_RERt.nii.gz"))
         self.assertTrue(os.path.isabs(m["table"]))
+        self.assertNotIn("background", m)                                         # none in the settings
+        # a background added later reaches the manifests of up-to-date subjects without redoing them
+        touch(os.path.join(self.tmp, "templates", "brain.nii"))
+        withbg = self.with_source(background="../templates/brain.nii")
+        S.prepare(withbg, self.args())
+        with open(self.jobs) as f:
+            self.assertEqual(json.load(f)["jobs"], [])
+        with open(os.path.join(sess, "manifest.json")) as f:
+            self.assertEqual(json.load(f)["background"], os.path.join(self.tmp, "templates", "brain.nii"))
+        bad = self.with_source(background="../templates/none.nii")
+        S.prepare(bad, self.args(overwrite=True))
+        with open(self.jobs) as f:
+            self.assertEqual(json.load(f)["jobs"], [])                            # a missing background: skipped
         # up to date: skipped; an input changed: done again; --overwrite: done again
         S.prepare(self.cfg, self.args())
         with open(self.jobs) as f:

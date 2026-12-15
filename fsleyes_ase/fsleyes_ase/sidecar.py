@@ -95,41 +95,41 @@ def frames(sc):
     return Frames(t) if t else None
 
 
-FIT_GROUPS = ("maps", "model", "quality", "zshim", "tables")   # a fit run's folders since 2026-12-14
-
-
-def _candidates(path, base):
-    """Where a recorded file may be here: the path itself (relative ones from base), then by its name in
-    base and in base's group folders (a run copied, mirrored or moved: its recorded paths are another
-    machine's)."""
-    out = [path if os.path.isabs(path) or base is None else os.path.join(base, path)]
-    if base:
-        name = os.path.basename(path)
-        out += [os.path.join(base, name)] + [os.path.join(base, g, name) for g in FIT_GROUPS]
-    return out
+def relocate(path, folder):
+    """A path a record holds, as a path here: the path itself if it exists; a relative one from folder; an
+    absolute one recorded on another machine (the cluster), at the same place inside folder: the part of the
+    path after folder's own name (a run or session copied or mirrored keeps its inside layout). Nothing is
+    found by searching or by file name alone."""
+    if not path:
+        return None
+    if not os.path.isabs(path):
+        return os.path.join(folder, path) if folder else path
+    if os.path.lexists(path) or not folder:
+        return path
+    parts = [p for p in path.replace("\\", "/").split("/") if p]
+    name = os.path.basename(os.path.normpath(folder))
+    if name in parts:
+        return os.path.join(folder, *parts[len(parts) - parts[::-1].index(name):])
+    return path
 
 
 def resolve_nifti(path, base=None):
-    """A path as it exists here: relative to base, with .nii / .nii.gz / no extension (fit runs before
-    2026-12-08 stored paths without one), or the same file name inside base or one of its group folders."""
-    if not path:
+    """A recorded NIfTI as it exists here (relocate: inside the run folder base), with .nii / .nii.gz / no
+    extension (fit runs before 2026-12-08 recorded paths without one); None if it is not there."""
+    c = relocate(path, base)
+    if not c:
         return None
-    for c in _candidates(path, base):
-        b = NIFTI_RE.sub("", c)
-        for x in (c, b + ".nii.gz", b + ".nii"):
-            if os.path.isfile(x):
-                return x
+    b = NIFTI_RE.sub("", c)
+    for x in (c, b + ".nii.gz", b + ".nii"):
+        if os.path.isfile(x):
+            return x
     return None
 
 
 def resolve_file(path, base=None):
-    """Any file (CSV, ...) by its recorded path, or by its name inside base or one of its group folders."""
-    if not path:
-        return None
-    for c in _candidates(path, base):
-        if os.path.isfile(c):
-            return c
-    return None
+    """Any recorded file (CSV, ...) as it exists here (relocate), or None."""
+    c = relocate(path, base)
+    return c if c and os.path.isfile(c) else None
     for c in ([path] if os.path.isabs(path) else []) + ([os.path.join(base, path),
                                                          os.path.join(base, os.path.basename(path))] if base else []):
         if os.path.isfile(c):

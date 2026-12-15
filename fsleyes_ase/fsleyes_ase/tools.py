@@ -41,8 +41,8 @@ def folder_kind(path):
 
 class PresetDialog(wx.Dialog):
     """Folder (a session, or a group statistics run) + preset choice (+ its description) + the fit run,
-    shown only for presets that load fit files (nothing preselected: OK is disabled until a run is
-    chosen). The presets offered follow the folder: group presets for a group run, the others for a
+    shown only for presets that load fit files, and the regional source, shown only for presets that show
+    one (nothing preselected: OK is disabled until each list shown has a choice). The presets offered follow the folder: group presets for a group run, the others for a
     session."""
 
     def __init__(self, parent, folder=None):
@@ -54,9 +54,11 @@ class PresetDialog(wx.Dialog):
         self.kindLabel = wx.StaticText(self, label="")
         self.choice = wx.Choice(self, choices=[])
         self.desc = wx.StaticText(self, label="", size=(440, 60))
-        from .rundialog import RunList
+        from .rundialog import RunList, SourceList
         self.runLabel = wx.StaticText(self, label="Fit run (this preset requires one; choose from below):")
         self.runs = RunList(self)
+        self.sourceLabel = wx.StaticText(self, label="Regional source (this preset shows one; choose from below):")
+        self.sources = SourceList(self)
         s = wx.BoxSizer(wx.VERTICAL)
         s.Add(wx.StaticText(self, label="Folder: a session (session_ase, or the subject folder), or a group "
                                         "statistics run (group_stats/<run>):"), 0, wx.ALL, 4)
@@ -67,6 +69,8 @@ class PresetDialog(wx.Dialog):
         s.Add(self.desc, 0, wx.EXPAND | wx.ALL, 4)
         s.Add(self.runLabel, 0, wx.ALL, 4)
         s.Add(self.runs, 1, wx.EXPAND | wx.ALL, 4)
+        s.Add(self.sourceLabel, 0, wx.ALL, 4)
+        s.Add(self.sources, 1, wx.EXPAND | wx.ALL, 4)
         s.Add(self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL), 0, wx.EXPAND | wx.ALL, 4)
         self.SetSizer(s)
         self.ok = self.FindWindowById(wx.ID_OK)
@@ -74,6 +78,8 @@ class PresetDialog(wx.Dialog):
         self.dir.Bind(wx.EVT_DIRPICKER_CHANGED, self.__onDir)
         self.runs.Bind(wx.EVT_LIST_ITEM_SELECTED, lambda ev: self.__update())
         self.runs.Bind(wx.EVT_LIST_ITEM_DESELECTED, lambda ev: self.__update())
+        self.sources.Bind(wx.EVT_LIST_ITEM_SELECTED, lambda ev: self.__update())
+        self.sources.Bind(wx.EVT_LIST_ITEM_DESELECTED, lambda ev: self.__update())
         self.__onDir()
 
     @property
@@ -102,33 +108,44 @@ class PresetDialog(wx.Dialog):
         if names:
             self.choice.SetSelection(names.index(keep) if keep in names else 0)
         self.runs.set_session(f if kind == "session" else None)
+        self.sources.set_session(f if kind == "session" else None)
         self.__onChoice()
 
     @property
     def needsRun(self):
         return self.kind == "session" and presets.needs_run(self.presets.get(self.presetName))
 
-    def __update(self):
-        need = self.needsRun
-        if self.runLabel.IsShown() != need:
+    @property
+    def needsSource(self):
+        return self.kind == "session" and presets.needs_source(self.presets.get(self.presetName))
+
+    def __update(self, force=False):
+        need, needS = self.needsRun, self.needsSource
+        if force or self.runLabel.IsShown() != need or self.sourceLabel.IsShown() != needS:
             self.runLabel.Show(need)
             self.runs.Show(need)
+            self.sourceLabel.Show(needS)
+            self.sources.Show(needS)
             self.Layout()
             self.Fit()
         if self.ok is not None:
             self.ok.Enable(self.kind is not None and bool(self.presetName)
-                           and (not need or self.runs.selected_run() is not None))
+                           and (not need or self.runs.selected_run() is not None)
+                           and (not needS or self.sources.selected_source() is not None))
 
     def __onChoice(self, ev=None):
         n = self.choice.GetStringSelection()
         self.desc.SetLabel((self.presets.get(n) or {}).get("description", ""))
         self.desc.Wrap(440)
-        self.runLabel.Show(not self.needsRun)          # force __update to apply the state and refit
-        self.__update()
+        self.__update(force=True)
 
     @property
     def runDir(self):
         return self.runs.selected_run() if self.needsRun else None
+
+    @property
+    def sourceName(self):
+        return self.sources.selected_source() if self.needsSource else None
 
     @property
     def presetName(self):
@@ -145,7 +162,7 @@ def run_preset_dialog(parent, overlayList, displayCtx, frame, sessionDir=None):
     with PresetDialog(parent, sessionDir or _current_session(overlayList, displayCtx)) as dlg:
         if dlg.ShowModal() != wx.ID_OK:
             return
-        name, kind, folder, run = dlg.presetName, dlg.kind, dlg.folder, dlg.runDir
+        name, kind, folder, run, source = dlg.presetName, dlg.kind, dlg.folder, dlg.runDir, dlg.sourceName
     if kind == "group":
         return _load_group(parent, overlayList, displayCtx, frame, folder, name)
     s = folder
@@ -157,11 +174,15 @@ def run_preset_dialog(parent, overlayList, displayCtx, frame, sessionDir=None):
                                  != os.path.abspath(s)):
         wx.MessageBox("%s shows one fit run: choose it in the list." % name, "Load ASE preset")
         return
-    entries, missing = presets.resolve(p, s, run)
+    if presets.needs_source(p) and not source:
+        wx.MessageBox("%s shows one regional source: choose it in the list." % name, "Load ASE preset")
+        return
+    entries, missing = presets.resolve(p, s, run, tokens=loader.source_tokens(source))
     msgs = []
     if missing:
         msgs.append("Nothing matches: " + ", ".join(missing))
     ph = [e.path for e in entries if placeholders.is_placeholder(e.path)]
+    ph += [f for f in loader.viewer_files(run, entries) if f not in ph]
 
     def finish():
         still = [e for e in entries if placeholders.is_placeholder(e.path)]
@@ -182,9 +203,11 @@ def _offer_download(parent, ph, finish):
     """Ask to download the placeholders ph (Yes: asepull, then finish; No: finish without them)."""
     if ph:
         total = sum(placeholders.placeholder_info(f)[0] for f in ph)
-        a = wx.MessageBox("%d file(s) of this preset are not downloaded yet (%s):\n%s\n\nDownload them now "
-                          "with asepull? (No loads the rest.)"
-                          % (len(ph), placeholders.human(total), "\n".join(os.path.basename(f) for f in ph)),
+        names = [os.path.basename(f) for f in ph]
+        listed = "\n".join(names[:12]) + ("\n... and %d more" % (len(names) - 12) if len(names) > 12 else "")
+        a = wx.MessageBox("%d file(s) of this preset are not downloaded yet (%s), with those the viewer reads "
+                          "for the plot, the quality bits and the regions:\n%s\n\nDownload them now with "
+                          "asepull? (No loads the rest.)" % (len(ph), placeholders.human(total), listed),
                           "Load ASE preset", wx.YES_NO | wx.CANCEL)
         if a == wx.CANCEL:
             return

@@ -444,17 +444,31 @@ class ASEFilesPanel(ctrlpanel.ControlPanel):
         elif self.__session is None:
             self.__populate()
 
+    SKIP = ("provenance", "sweeps")        # and the session's fit runs folder (listed run by run)
+
     @staticmethod
     def list_files(s):
         """(folder relative to the session, [files]) for the session top level, each session subfolder (raw,
-        preproc, anat, anat_ase, motion_qc ...) and each fit run."""
+        preproc, anat, anat_ase, motion_qc ...) and each fit run, newest first. A folder's files include those
+        of its own subfolders (a fit run's maps/ model/ quality/ zshim/ ...), one level down; provenance
+        folders are skipped."""
         import glob
+
+        def niftis(d):
+            return glob.glob(os.path.join(d, "*.nii")) + glob.glob(os.path.join(d, "*.nii.gz"))
+
         groups = []
+        skip = ASEFilesPanel.SKIP + (os.path.basename(session.fits_dir(s)),)
         subs = sorted(d for d in os.listdir(s) if os.path.isdir(os.path.join(s, d))
-                      and d not in ("fits", "provenance", "sweeps") and not d.startswith("."))
+                      and d not in skip and not d.startswith("."))
         for sub in ["."] + subs + [os.path.relpath(r, s) for r in reversed(session.fit_runs(s))]:
             d = os.path.normpath(os.path.join(s, sub))
-            fs = sorted(glob.glob(os.path.join(d, "*.nii")) + glob.glob(os.path.join(d, "*.nii.gz")))
+            fs = niftis(d)
+            if sub != ".":                                     # the session's own subfolders are listed apart
+                for c in sorted(os.listdir(d)):
+                    if os.path.isdir(os.path.join(d, c)) and c not in ASEFilesPanel.SKIP and not c.startswith("."):
+                        fs += niftis(os.path.join(d, c))
+            fs = sorted(fs, key=lambda f: (os.path.dirname(os.path.relpath(f, d)), os.path.basename(f)))
             if fs:
                 groups.append((sub, fs))
         return groups
@@ -470,14 +484,21 @@ class ASEFilesPanel(ctrlpanel.ControlPanel):
             return
         self.__label.SetLabel(s)
         grey = wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRAYTEXT)
-        open_runs = set()                     # fit runs with a file loaded: expanded (no run is assumed)
-        for o in self.overlayList:
-            r = session.fit_run_of(o.dataSource) if getattr(o, "dataSource", None) else None
-            if r:
-                open_runs.add(os.path.relpath(r, s))
+        loaded = set(os.path.realpath(o.dataSource) for o in self.overlayList if getattr(o, "dataSource", None))
         for sub, fs in self.list_files(s):
             node = t.AppendItem(root, "session folder" if sub == "." else sub)
+            folder = os.path.normpath(os.path.join(s, sub))
+            kids = {}                         # subfolder (maps, model ...) -> its node
+            opened = [node] if sub == "." else []      # folders with a file loaded open (no run is assumed)
             for f in fs:
+                parent = node
+                inner = os.path.dirname(os.path.relpath(f, folder))
+                if inner and inner != ".":
+                    if inner not in kids:
+                        kids[inner] = t.AppendItem(node, inner)
+                    parent = kids[inner]
+                if os.path.realpath(f) in loaded:
+                    opened += [node, parent]
                 ph = placeholders.placeholder_info(f)
                 desc = sidecar.load(f).get("description")
                 lab = os.path.basename(f)
@@ -487,12 +508,12 @@ class ASEFilesPanel(ctrlpanel.ControlPanel):
                     lab += "   [empty file]"
                 if desc:
                     lab += "  - " + desc
-                it = t.AppendItem(node, lab)
+                it = t.AppendItem(parent, lab)
                 self.__paths[it] = f
                 if ph or placeholders.is_empty_nifti(f):
                     t.SetItemTextColour(it, grey)
-            if sub == "." or sub in open_runs:
-                t.Expand(node)
+            for n in dict.fromkeys(opened):            # outer first
+                t.Expand(n)
 
     def __onActivate(self, ev):
         f = self.__paths.get(ev.GetItem())
@@ -502,12 +523,7 @@ class ASEFilesPanel(ctrlpanel.ControlPanel):
             wx.MessageBox("%s is an empty file." % f, "ASE session files")
             return
         if placeholders.is_placeholder(f):
-            size = placeholders.placeholder_info(f)[0]
-            if wx.MessageBox("%s is not downloaded yet (%s). Download it now?" % (os.path.basename(f),
-                                                                                  placeholders.human(size)),
-                             "Download", wx.YES_NO) != wx.YES:
-                return
-            download_then(self, [f], lambda: self.__load(f))
+            offer_download(self, [f], "Load %s?" % os.path.basename(f), lambda: self.__load(f))
             return
         self.__load(f)
 
@@ -530,37 +546,90 @@ class ASEFilesPanel(ctrlpanel.ControlPanel):
         self.setSession(s)
 
 
+def _download_heading(files, total):
+    names = [os.path.basename(f) for f in files]
+    head = names[0] if len(names) == 1 else "%s and %d more" % (names[0], len(names) - 1)
+    return "Downloading %s (%s)" % (head, placeholders.human(total))
+
+
 def download_then(parent, files, then):
-    """Download placeholders with asepull (progress dialog), then call then() if it worked."""
+    """Download placeholders with asepull, then call then() if it worked. The dialog shows rsync's progress
+    (amount, percent, speed, time left); Cancel interrupts asepull (what arrived whole is kept)."""
+    import signal
     total = sum((placeholders.placeholder_info(f) or (0, 0))[0] for f in files)
-    dlg = wx.ProgressDialog("Downloading", "asepull: %d file(s), %s" % (len(files), placeholders.human(total)),
-                            parent=parent, style=wx.PD_APP_MODAL | wx.PD_ELAPSED_TIME)
-    result = {}
+    head = _download_heading(files, total)
+    dlg = wx.ProgressDialog("Download from the cluster", head + "\nConnecting...\n", maximum=100, parent=parent,
+                            style=wx.PD_APP_MODAL | wx.PD_ELAPSED_TIME | wx.PD_CAN_ABORT | wx.PD_AUTO_HIDE)
+    state = {"proc": None, "cancelled": False, "last": None, "result": None}
+
+    def on_line(s):
+        p = placeholders.parse_progress(s)
+        if p is not None:
+            state["last"] = p
+            wx.CallAfter(update)
+
+    def update():
+        p = state["last"]
+        if p is None or state["result"] is not None or not dlg:
+            return
+        cont, _ = dlg.Update(min(p["pct"], 99), head + "\n" + placeholders.progress_text(p, total))
+        if not cont and not state["cancelled"]:
+            cancel()
+
+    def cancel():
+        state["cancelled"] = True
+        if state["proc"] is not None and state["proc"].poll() is None:
+            state["proc"].send_signal(signal.SIGINT)      # asepull stops rsync and keeps the files that arrived
+
+    def watch():                                         # Cancel before the first progress line
+        if state["result"] is not None or not dlg:
+            return
+        if dlg.WasCancelled() and not state["cancelled"]:
+            cancel()
+        wx.CallLater(200, watch)
 
     def work():
         try:
-            result["r"] = placeholders.pull(files)
-        except Exception as e:                         # noqa: BLE001
-            result["e"] = e
+            state["result"] = placeholders.pull_streaming(files, on_line,
+                                                          started=lambda pr: state.__setitem__("proc", pr))
+        except Exception as e:                           # noqa: BLE001
+            state["result"] = (None, str(e))
         wx.CallAfter(done)
-
-    def pulse():
-        if "r" in result or "e" in result:
-            return
-        dlg.Pulse()
-        wx.CallLater(200, pulse)
 
     def done():
         dlg.Destroy()
+        rc, out = state["result"]
         still = [f for f in files if placeholders.is_placeholder(f)]
-        if "e" in result or still:
-            msg = str(result.get("e") or (result["r"].stdout if "r" in result else ""))
-            wx.MessageBox("Download failed for %d file(s):\n%s" % (len(still) or len(files), msg[-2000:]),
+        if state["cancelled"]:
+            if still:
+                wx.MessageBox("Download cancelled: %d of %d file(s) not downloaded." % (len(still), len(files)),
+                              "Download")
+                return
+        elif rc != 0 or still:
+            wx.MessageBox("Download failed for %d file(s):\n%s" % (len(still) or len(files), (out or "")[-2000:]),
                           "Download")
             return
         then()
     threading.Thread(target=work, daemon=True).start()
-    pulse()
+    watch()
+
+
+def offer_download(parent, files, what, then):
+    """A short dialog: what the files are for, their size; Download fetches them (download_then), then
+    calls then()."""
+    files = [f for f in dict.fromkeys(files) if placeholders.is_placeholder(f)]
+    if not files:
+        then()
+        return
+    total = sum(placeholders.placeholder_info(f)[0] for f in files)
+    names = "\n".join("  " + os.path.basename(f) for f in files[:8]) + (
+        "\n  ... and %d more" % (len(files) - 8) if len(files) > 8 else "")
+    with wx.MessageDialog(parent, "%s\n\n%s\n\nNot downloaded yet: %s from the cluster (asepull)." % (
+            what, names, placeholders.human(total)), "Download", wx.YES_NO | wx.ICON_QUESTION) as dlg:
+        dlg.SetYesNoLabels("Download", "Cancel")
+        if dlg.ShowModal() != wx.ID_YES:
+            return
+    download_then(parent, files, then)
 
 
 from .regionpanel import ASERegionsPanel  # noqa: E402,F401  (loader.open_panels finds panels here)

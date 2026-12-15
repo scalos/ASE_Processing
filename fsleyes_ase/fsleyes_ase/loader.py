@@ -3,6 +3,7 @@ overrides), and opening the plugin's panels. Used by the launcher (fsleyes-ase),
 and the session files panel."""
 import logging
 import os
+import re
 
 from . import placeholders, presets, sidecar
 
@@ -215,8 +216,8 @@ def fit_display_name(path):
     """"OEF [finalQuality]" for a file of a fit run (the run's output prefix dropped, its tag added), so
     the overlay list says which run each map is from; None for other files."""
     from . import session
-    d = os.path.dirname(os.path.abspath(path))
-    if os.path.basename(os.path.dirname(d)) != "fits":
+    d = session.fit_run_of(path)                   # the run folder (its maps/ model/ ... since 2026-12-14)
+    if not d:
         return None
     man = session.fit_manifest(d)
     if not man:
@@ -231,8 +232,29 @@ def fit_display_name(path):
     return "%s [%s]" % (base, session.run_tag(d))
 
 
+def source_display_name(path):
+    """"RERt [ncrc]" for a regional source's measure volume, "aparc_aseg labels [ncrc]"-style for its label
+    volumes (from the source's manifest, which names them), so the overlay list does not show the names of
+    the links' targets; None for other files."""
+    from . import records, sidecar
+    a = os.path.abspath(path)
+    d = os.path.dirname(a)
+    for c in (d, os.path.dirname(d)):
+        m = records._json(os.path.join(c, "manifest.json"))
+        if not (isinstance(m, dict) and m.get("kind") == "regional source"):
+            continue
+        src = m.get("source") or os.path.basename(c)
+        for k, v in (m.get("measures") or {}).items():
+            if isinstance(v, dict) and sidecar.relocate(v.get("file"), c) == a:
+                return "%s [%s]" % (k, src)
+        for v in m.get("labels") or []:
+            if isinstance(v, dict) and sidecar.relocate(v.get("file"), c) == a:
+                return "%s [%s labels]" % (re.sub(r"\.nii(\.gz)?$", "", os.path.basename(a)), src)
+    return None
+
+
 def _name_with_run(displayCtx, ovl, path):
-    name = fit_display_name(path)
+    name = fit_display_name(path) or source_display_name(path)
     if name:
         try:
             displayCtx.getDisplay(ovl).name = name
@@ -302,10 +324,12 @@ def open_panels(frame, names):
             vp.togglePanel(cls)
 
 
-def open_session(frame, overlayList, displayCtx, session, preset_name, download=False, extra=(), run=None):
+def open_session(frame, overlayList, displayCtx, session, preset_name, download=False, extra=(), run=None,
+                 source=None):
     """Load a preset from a session (the launcher's runscript), plus extra files it does not include;
     run is the fit run folder for presets that load fit files (fits/{run}): without one the user is asked
-    (nothing preselected; cancelled: no fit files, the panels open).
+    (nothing preselected; cancelled: no fit files, the panels open). source: the regional source for presets
+    that show one ({source} in their keys), else asked the same way.
     Placeholders are downloaded first when download is True, otherwise left out with a message."""
     show_plugins()
     p = presets.get(preset_name)
@@ -314,18 +338,48 @@ def open_session(frame, overlayList, displayCtx, session, preset_name, download=
         run = choose_run(frame, session, preset_name)
         if run is None:
             print("fsleyes-ase: no fit run chosen: %s loads no fit files" % preset_name)
+    if source is None and presets.needs_source(p):
+        from .rundialog import choose_source
+        source = choose_source(frame, session, preset_name)
+        if source is None:
+            print("fsleyes-ase: no regional source chosen: %s loads none" % preset_name)
     if run is None and presets.needs_run(p):
         entries, missing = [], []
     else:
-        entries, missing = presets.resolve(p, session, run)
+        entries, missing = presets.resolve(p, session, run, tokens=source_tokens(source))
+        if source is None and presets.needs_source(p):
+            missing = []                          # its source items: not chosen, not missing
     have = set(os.path.abspath(e.path) for e in entries)
     entries += [presets.Entry(os.path.abspath(f)) for f in extra if os.path.abspath(f) not in have]
     for m in missing:
         print("fsleyes-ase: nothing matches %s in %s" % (m, session))
-    _fetch_or_skip(entries, download, "the session")
+    _fetch_or_skip(entries, download, "the session", also=viewer_files(run, entries))
     load_files(overlayList, displayCtx, entries)
     open_panels(frame, p.get("panels") or [])
     set_files_session(frame, session)
+
+
+def source_tokens(source):
+    """The {source} placeholder of session presets that show one regional source."""
+    return {"source": source} if source else {}
+
+
+def viewer_files(run, entries=()):
+    """Placeholders the viewer reads itself for the fit run shown (run, else that of a loaded entry): fit
+    coefficients and maps for the plot, the quality bits' inputs and brain mask, the region membership.
+    A few MB each; aseSorted is not among them (the plot offers it)."""
+    from . import fitrun, session as _session
+    runs = [run] if run else []
+    runs += [_session.fit_run_of(e.path) for e in entries]
+    out = []
+    for r in dict.fromkeys(x for x in runs if x):
+        man = _session.fit_manifest(r)
+        if man:
+            try:
+                out += fitrun.FitRun(man).needed_files()
+            except Exception as e:                     # noqa: BLE001: never block loading
+                log.warning("files the viewer reads for %s: %s", r, e)
+    return list(dict.fromkeys(out))
 
 
 def set_files_session(frame, session, force=False):
@@ -349,8 +403,7 @@ def _fetch_or_skip(entries, download, where, also=()):
     total = sum(placeholders.placeholder_info(f)[0] for f in ph)
     if download:
         print("fsleyes-ase: downloading %d file(s), %s" % (len(ph), placeholders.human(total)))
-        r = placeholders.pull(ph)
-        print(r.stdout)
+        placeholders.pull(ph, capture=False)      # asepull's progress (amount, speed) in the terminal
     else:
         print("fsleyes-ase: %d file(s) of %s not downloaded yet (%s), left out: %s\n  (--download fetches them)"
               % (len(ph), where, placeholders.human(total), ", ".join(os.path.basename(f) for f in ph)))
@@ -378,6 +431,7 @@ def open_group(frame, overlayList, displayCtx, group_dir, preset_name, download=
     _fetch_or_skip(entries, download, os.path.basename(group_dir), also=[g.file("regions") or ""])
     load_files(overlayList, displayCtx, entries)
     open_panels(frame, p.get("panels") or [])
+    apply_group_view(frame, group_dir, p.get("groupView"), group_tokens(g))
     regions.set_compare_group(group_dir)          # a subject's regions then show this run's results
 
 
@@ -391,4 +445,32 @@ def group_tokens(g):
         f = g.file(k)
         if f:
             t[k] = f
+    from . import regions
+    rc = ((regions.group_manifest(g.dir) or {}).get("settings") or {}).get("regionalCovariates") or []
+    if rc and isinstance(rc[0], str):            # its name in the results: ncrc.RERt -> ncrc_RERt
+        t["regionalCovariate"] = rc[0].replace(".", "_")
     return t
+
+
+def apply_group_view(frame, group_dir, view, tokens=None):
+    """A group preset's "groupView": {"stat": ..., "term": ...} (tokens filled, e.g. "{regionalCovariate}"):
+    the measure and model term the ASE plot (Group mode) and the regions panel start on. A value the run
+    does not have is ignored."""
+    if not view:
+        return
+    import wx
+    from .presets import _fill
+    stat = _fill(view.get("stat"), tokens)
+    term = _fill(view.get("term"), tokens)
+
+    def go():
+        from .view import ASEPlotView
+        from .regionpanel import ASERegionsPanel
+        for vp in frame.viewPanels:
+            if isinstance(vp, ASEPlotView):
+                vp.setGroupSelection(stat=stat, term=term, switch=True)
+            p = vp.getPanel(ASERegionsPanel) if hasattr(vp, "getPanel") else None
+            if p is not None:
+                p.followPlot(group_dir, None, stat, term)
+    wx.CallLater(500, go)                              # after the panels have read the run
+

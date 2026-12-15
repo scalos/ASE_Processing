@@ -121,7 +121,7 @@ class TestQuality(unittest.TestCase):
         man["paths"]["vCBV_z"] = self.pref + "_vCBV_z.nii.gz"
         man["fitOpts"]["quality"] = {"enabled": True, "useVcbvZ": True, "vcbvZ_max": 10.75, "useCSF": True,
                                      "csf_max": 0.2, "vein_mode": "relative", "vein_relK": 4.53}
-        man["aseSorted"] = {"encoding": "int16", "maskFile": "/cluster/x/ase_brain_mask.nii.gz"}
+        man["aseSorted"] = {"encoding": "int16", "maskFile": "/cluster/x/subj/session_ase/ase_brain_mask.nii.gz"}
         self.man = man
         self.mf = mf
         self.save()
@@ -218,6 +218,51 @@ class TestFitRun(unittest.TestCase):
         r = self.fr.readout((0, 0, 0))
         self.assertAlmostEqual(r["vCBV"], VCBV, places=6)
         self.assertTrue(np.isnan(r["imErr"]))
+
+    def test_placeholders_read_as_missing(self):
+        """Maps not downloaded read as missing (no error, not cached); needed_files lists them for download."""
+        from unittest import mock
+        r2 = self.fr.file("R2")
+        with mock.patch.object(placeholders, "is_placeholder", side_effect=lambda x: x == r2):
+            self.assertIsNone(self.fr.volume("R2"))
+            self.assertTrue(np.isnan(self.fr.readout((0, 0, 0))["R2"]))
+            self.assertEqual(self.fr.needed_files("plot"), [r2])
+            self.assertEqual(self.fr.needed_files("regions"), [])
+        self.assertIsNotNone(self.fr.volume("R2"))                         # read once downloaded
+
+    def test_mask_path(self):
+        """The brain mask where the manifest records it, relocated into this session folder: preproc/ since
+        2026-12-14, the session's top before (as recorded); not found by its name elsewhere."""
+        mf = self.pref + "_manifest.json"
+        os.makedirs(os.path.join(self.s, "preproc"), exist_ok=True)
+        top = os.path.join(self.s, "ase_brain_mask.nii.gz")
+        new = os.path.join(self.s, "preproc", "ase_brain_mask.nii.gz")
+        for f in (top, new):
+            open(f, "wb").close()
+        for rec, want in (("/cluster/x/subj/session_ase/preproc/ase_brain_mask.nii.gz", new),
+                          ("/cluster/x/subj/session_ase/ase_brain_mask.nii.gz", top)):
+            man = json.load(open(mf))
+            man["aseSorted"] = {"maskFile": rec}
+            json.dump(man, open(mf, "w"))
+            self.assertEqual(fitrun.FitRun(mf).mask_path(), want)
+        os.remove(new)
+        man["aseSorted"] = {"maskFile": "/cluster/x/subj/session_ase/preproc/ase_brain_mask.nii.gz"}
+        json.dump(man, open(mf, "w"))
+        self.assertIsNone(fitrun.FitRun(mf).mask_path())                  # not taken from the top by name
+
+    def test_rois_unreadable_membership(self):
+        """A membership file that is empty (or a placeholder the pull could not fetch) means no regions, not an
+        error at every click; a placeholder is pulled once."""
+        from unittest import mock
+        f = self.fr.file("roiMembership") or sidecar.resolve_file(self.fr.paths["roiMembership"], self.fr.dir)
+        open(f, "wb").close()
+        self.assertEqual(self.fr.regions_at((3, 2, 1)), [])
+        fr = fitrun.FitRun(self.pref + "_manifest.json")
+        with mock.patch.object(placeholders, "is_placeholder", side_effect=lambda x: x == f), \
+                mock.patch.object(placeholders, "pull") as pull:
+            self.assertEqual(fr.regions_at((3, 2, 1)), [])
+            self.assertEqual(fr.regions_at((3, 2, 1)), [])
+            self.assertEqual(pull.call_count, 1)
 
     def test_rois(self):
         regs = self.fr.regions_at((3, 2, 1))
@@ -539,8 +584,118 @@ class TestSessionPresets(unittest.TestCase):
         # a run's file in a group folder (maps/, since 2026-12-14) is saved by its key, not tied to the run
         os.makedirs(os.path.join(self.run, "maps"))
         os.rename(self.pref + "_OEF.nii", os.path.join(self.run, "maps", "ase_fit_results_OEF.nii"))
+        mf = self.pref + "_manifest.json"
+        man = json.load(open(mf))
+        man["paths"]["OEF"] = "/cluster/yen/ase/subj/session_ase/fits/%s/maps/ase_fit_results_OEF.nii" % (
+            os.path.basename(self.run))                     # as the fit records it: absolute, on the cluster
+        json.dump(man, open(mf, "w"))
         p = presets.from_loaded("x", self.s, [os.path.join(self.run, "maps", "ase_fit_results_OEF.nii")], [])
         self.assertEqual(p["files"], [{"key": "fit:OEF"}])
+
+    def test_fit_files_only_where_recorded(self):
+        """A run's file is found where its manifest records it (relocated into the run folder here), never by
+        its name elsewhere in the run."""
+        from fsleyes_ase import records
+        os.makedirs(os.path.join(self.run, "maps"))
+        os.rename(self.pref + "_OEF.nii", os.path.join(self.run, "maps", "ase_fit_results_OEF.nii"))
+        self.assertIsNone(records.fit_file(self.run, "OEF"))         # the manifest still says the run's top
+
+    def _source(self):
+        """A regional source beside the session, as aseRegionStats.sh writes it: links in inputs/ named by
+        its manifest with the cluster's absolute paths."""
+        subj = os.path.dirname(self.s)
+        d = os.path.join(subj, "session_src1")
+        os.makedirs(os.path.join(d, "inputs"))
+        ext = os.path.join(self.tmp, "ext")
+        os.makedirs(ext)
+        img = nib.Nifti1Image(np.zeros((4, 4, 4), np.float32), np.eye(4))
+        for n in ("subjA_rest_RERt.nii.gz", "subjA_rest_HR.nii.gz", "aparc.nii.gz", "wmparc.nii.gz", "template.nii"):
+            nib.save(img, os.path.join(ext, n))
+        for link, target in (("RERt.nii.gz", "subjA_rest_RERt.nii.gz"), ("HR.nii.gz", "subjA_rest_HR.nii.gz"),
+                             ("aparc.nii.gz", "aparc.nii.gz"), ("wmparc.nii.gz", "wmparc.nii.gz")):
+            os.symlink(os.path.relpath(os.path.join(ext, target), os.path.join(d, "inputs")),
+                       os.path.join(d, "inputs", link))
+        rec = "/cluster/yen/ase/subj/session_src1/inputs/"
+        with open(os.path.join(d, "manifest.json"), "w") as fh:
+            json.dump({"kind": "regional source", "source": "src1",
+                       "measures": {"RERt": {"file": rec + "RERt.nii.gz"}, "HR": {"file": rec + "HR.nii.gz"},
+                                    "gone": {"file": rec + "gone.nii.gz"}},
+                       "labels": [{"file": rec + "aparc.nii.gz"}, {"file": rec + "wmparc.nii.gz"}],
+                       "background": os.path.join(ext, "template.nii")}, fh)
+        return d
+
+    def test_source_keys(self):
+        """source:<source>.<measure glob> and .labels: the subject's regional source files as its manifest
+        names them (in its order), found beside the session by the record; names from the record."""
+        from fsleyes_ase import loader, records
+        d = self._source()
+        self.assertEqual(sorted(records.source_records(self.s)), ["src1"])
+        inp = os.path.join(d, "inputs")
+        self.assertEqual(records.source_files(self.s, "*.*"),
+                         [os.path.join(inp, "RERt.nii.gz"), os.path.join(inp, "HR.nii.gz")])   # gone: not there
+        self.assertEqual(records.source_files(self.s, "src1.labels", select="wm"),
+                         [os.path.join(inp, "wmparc.nii.gz")])
+        self.assertEqual(records.source_files(self.s, "other.*"), [])
+        self.assertEqual(records.source_files(self.s, "*.background"),
+                         [os.path.join(self.tmp, "ext", "template.nii")])
+        p = presets.get("Regional sources")
+        self.assertTrue(presets.needs_source(p))
+        self.assertFalse(presets.needs_source(presets.get("Fit review")))
+        self.assertEqual(presets.resolve(p, self.s)[0], [])                 # no source chosen: nothing
+        e, missing = presets.resolve(p, self.s, tokens=loader.source_tokens("src1"))
+        self.assertEqual(missing, [])
+        self.assertEqual([(os.path.basename(x.path), x.display.get("visible")) for x in e],
+                         [("template.nii", None), ("aparc.nii.gz", True), ("wmparc.nii.gz", False), ("RERt.nii.gz", True),
+                          ("HR.nii.gz", False)])                          # displayFirst: the first shown
+        self.assertEqual(loader.source_display_name(os.path.join(inp, "HR.nii.gz")), "HR [src1]")
+        self.assertEqual(loader.source_display_name(os.path.join(inp, "aparc.nii.gz")), "aparc [src1 labels]")
+        self.assertIsNone(loader.source_display_name(self.base))
+
+    def test_source_regions(self):
+        """A regional source's regions: from its label volumes and LUT as the manifest names them, values from
+        its table; the first label volume with a region decides at a voxel; a region is its code in any."""
+        from fsleyes_ase import regions
+        d = self._source()
+        ext = os.path.join(self.tmp, "ext")
+        a = np.zeros((4, 4, 4), np.int16)
+        a[0, 0, 0] = 10                                   # thalamus (aparc only)
+        a[1, 1, 1] = 2                                    # cerebral WM: not a region of the LUT
+        w = np.zeros((4, 4, 4), np.int16)
+        w[1, 1, 1] = w[2, 2, 2] = 5001                    # unsegmented WM (wmparc)
+        w[0, 0, 0] = 10
+        nib.save(nib.Nifti1Image(a, np.eye(4)), os.path.join(ext, "aparc.nii.gz"))
+        nib.save(nib.Nifti1Image(w, np.eye(4)), os.path.join(ext, "wmparc.nii.gz"))
+        lut = os.path.join(self.tmp, "lut.txt")
+        with open(lut, "w") as fh:
+            fh.write("10\tLeft-Thalamus-Proper\n5001\tLeft-UnsegmentedWhiteMatter\n")
+        os.makedirs(os.path.join(d, "tables"))
+        tab = os.path.join(d, "tables", "src1_ROI_Stats.csv")
+        with open(tab, "w") as fh:
+            fh.write("Row,nVox,RERt,RERt_med,HR,HR_med\nLeft-Thalamus-Proper,1,0.1,0.11,0.2,0.21\n"
+                     "Left-UnsegmentedWhiteMatter,2,0.3,0.31,0.4,0.41\n")
+        mf = os.path.join(d, "manifest.json")
+        m = json.load(open(mf))
+        m.update(luts=[lut], table="/cluster/yen/ase/subj/session_src1/tables/src1_ROI_Stats.csv")
+        del m["measures"]["gone"]
+        json.dump(m, open(mf, "w"))
+        self.assertEqual(regions.source_dir_of(os.path.join(d, "inputs", "RERt.nii.gz")), d)
+        self.assertIsNone(regions.source_dir_of(self.base))
+        S = regions.SourceRegions(d)
+        self.assertEqual((S.kind, S.name, S.measures), ("source", "src1 (%s)" % os.path.basename(os.path.dirname(d)),
+                                                         ["RERt", "HR"]))
+        self.assertEqual(S.region_at((0, 0, 0)), 0)
+        self.assertEqual(S.regions_at((1, 1, 1)), [1])    # aparc's 2 is no region: wmparc decides
+        self.assertIsNone(S.region_at((3, 3, 3)))
+        self.assertEqual(len(S.region_voxels(1)[0]), int(S.col("nVox")[1]))
+        self.assertEqual(S.values(1), [("RERt", 0.3, 0.31), ("HR", 0.4, 0.41)])
+        self.assertEqual(S.rows()[0]["HR"], 0.2)
+
+    def test_key_tokens(self):
+        """A key may hold a {token} (group presets: {regionalCovariate}); one without a value matches nothing."""
+        it = {"key": "source:{src}.RERt"}
+        self._source()
+        self.assertEqual(len(presets.expand(it, self.s, tokens={"src": "src1"})), 1)
+        self.assertEqual(presets.expand(it, self.s, tokens={}), [])
 
     def test_missing_pattern(self):
         _, missing = presets.resolve({"files": [{"pattern": "nothing*.nii"}, {"pattern": "no2", "optional": True},
@@ -603,6 +758,79 @@ class TestSidecarAndPlaceholders(unittest.TestCase):
         self.assertFalse(placeholders.is_empty_nifti(f))
         self.assertEqual(placeholders.human(123456), "123.5 KB")
 
+    def test_progress(self):
+        """asepull's rsync progress lines (--info=progress2 --human-readable: powers of 1000)."""
+        p = placeholders.parse_progress("           849KB 100%   1.14MB/s    0:00:00 (xfr#1, to-chk=0/7)")
+        self.assertEqual((p["done"], p["pct"], p["rate"], p["eta"]), (849e3, 100, 1.14e6, "0:00:00"))
+        p = placeholders.parse_progress("     12,345,678  38%    4.51MB/s    0:00:05")
+        self.assertEqual((p["done"], p["pct"]), (12345678, 38))
+        self.assertIsNone(placeholders.parse_progress("1 file, 849.2 kB, about 2 s at 494.9 kB/s"))
+        self.assertIsNone(placeholders.parse_progress("* Authorized access only!"))
+        self.assertEqual(placeholders.progress_text(placeholders.parse_progress("12.3M  38%  4.51MB/s  0:00:05"),
+                                                    32.4e6), "12.3 MB of 32.4 MB (38%)\n4.5 MB/s, about 0:00:05 left")
+
+    def test_pull_streaming(self):
+        """Lines split at carriage returns and newlines, as they arrive; the exit code and the last other lines."""
+        from unittest import mock
+        script = ("import sys,time; w=sys.stdout.write; w('banner\\n'); sys.stdout.flush(); "
+                  "w('\\r  1.00M  50%  2.00MB/s  0:00:01'); sys.stdout.flush(); "
+                  "w('\\r  2.00M 100%  2.00MB/s  0:00:00\\n'); w('Downloaded 1 file\\n'); sys.exit(3)")
+        lines = []
+        with mock.patch.object(placeholders, "pull_command", return_value=[sys.executable, "-c", script]):
+            rc, tail = placeholders.pull_streaming(["x"], lines.append)
+        self.assertEqual(rc, 3)
+        self.assertEqual([placeholders.parse_progress(x)["pct"] for x in lines if placeholders.parse_progress(x)],
+                         [50, 100])
+        self.assertEqual(tail, "banner\nDownloaded 1 file")
+
+    def test_session_from_records(self):
+        """Folder names come from the records: the fit runs folder from the session manifest's fitRuns (the
+        setting session.fitsSubdir), the subject from its "session", the session folder by its record."""
+        from fsleyes_ase import loader
+        subj = os.path.join(self.tmp, "subjX")
+        s = os.path.join(subj, "my_session")                          # paths.aseSubjDir need not be session_ase
+        run = os.path.join(s, "fitruns", "20261214_000000_t")
+        os.makedirs(os.path.join(run, "maps"))
+        with open(os.path.join(s, "manifest.json"), "w") as fh:
+            json.dump({"kind": "session", "session": "subj_X_001",
+                       "fitRuns": ["/cluster/yen/ase/subjX/my_session/fitruns/20261201_000000_old"]}, fh)
+        with open(os.path.join(run, "r_manifest.json"), "w") as fh:
+            json.dump({"taus_full": [], "paths": {"OEF": "/cluster/yen/ase/subjX/my_session/fitruns/"
+                                                         "20261214_000000_t/maps/r_OEF.nii.gz"}}, fh)
+        oef = os.path.join(run, "maps", "r_OEF.nii.gz")
+        open(oef, "wb").close()
+        self.assertEqual(session.find_session(subj), s)
+        self.assertEqual(session.fits_dir(s), os.path.join(s, "fitruns"))
+        self.assertEqual(session.fit_runs(s), [run])                   # found although not in fitRuns (newer)
+        self.assertEqual(session.fit_run_of(oef), run)
+        self.assertEqual(session.subject_of(s), "subj_X_001")
+        self.assertEqual(loader.fit_display_name(oef), "OEF [t]")      # a maps/ file: its run's tag
+
+    def test_files_panel_lists_run_subfolders(self):
+        """Fit runs laid out in group folders (maps/ model/ ..., since 2026-12-14) are listed with their files;
+        provenance folders are not."""
+        try:
+            from fsleyes_ase.panels import ASEFilesPanel
+        except Exception as e:                          # noqa: BLE001
+            self.skipTest("FSLeyes not importable: %s" % e)
+        s = os.path.join(self.tmp, "subj", "session_ase")
+        flat = os.path.join(s, "fits", "20261201_000000_old")
+        new = os.path.join(s, "fits", "20261214_000000_new")
+        for f in (os.path.join(s, "preproc", "ase_base.nii.gz"), os.path.join(flat, "r_OEF.nii.gz"),
+                  os.path.join(new, "maps", "r_OEF.nii.gz"), os.path.join(new, "model", "r_aseSorted.nii.gz"),
+                  os.path.join(new, "maps", "provenance", "x.nii.gz")):
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            open(f, "wb").close()
+        for r in (flat, new):
+            with open(os.path.join(r, "r_manifest.json"), "w") as fh:
+                json.dump({"taus_full": [], "paths": {}}, fh)
+        os.makedirs(os.path.join(s, "fits", "not_a_run"))              # no fit record: not listed
+        open(os.path.join(s, "ase_hdr.json"), "w").close()
+        g = dict(ASEFilesPanel.list_files(s))
+        self.assertEqual(list(g), ["preproc", "fits/20261214_000000_new", "fits/20261201_000000_old"])
+        self.assertEqual([os.path.relpath(f, new) for f in g["fits/20261214_000000_new"]],
+                         ["maps/r_OEF.nii.gz", "model/r_aseSorted.nii.gz"])
+
     def test_pull_command(self):
         cmd = placeholders.pull_command(["x"])
         self.assertEqual(cmd[-1], "x")
@@ -657,6 +885,18 @@ class TestLaunch(unittest.TestCase):
             os.unlink(script)
         with self.assertRaises(ValueError):
             launch.build_command(self.s, preset="Fit review", fsleyes="/bin/true", run="nope")
+        # --source: checked against the subject's regional sources (their records)
+        sd = os.path.join(os.path.dirname(self.s), "session_src1")
+        os.makedirs(sd)
+        with open(os.path.join(sd, "manifest.json"), "w") as fh:
+            json.dump({"kind": "regional source", "source": "src1", "measures": {}}, fh)
+        cmd, script = launch.build_command(self.s, preset="Regional sources", fsleyes="/bin/true", source="src1")
+        try:
+            self.assertIn('"source": "src1"', open(script).read())
+        finally:
+            os.unlink(script)
+        with self.assertRaises(ValueError):
+            launch.build_command(self.s, preset="Regional sources", fsleyes="/bin/true", source="nope")
 
     def test_errors(self):
         from fsleyes_ase import launch

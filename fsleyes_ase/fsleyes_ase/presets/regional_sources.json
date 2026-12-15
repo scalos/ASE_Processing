@@ -1,0 +1,45 @@
+{
+  "name": "Regional sources",
+  "description": "One regional source of the subject, chosen from a list (aseRegionStats.sh; e.g. NCRC coupling maps) on the source's template (its background setting): every measure volume (the first shown, the others hidden) over the source's label volumes (FreeSurfer colors, outlined; region names under the cursor). On the source's own grid (NCRC: MNI 1 mm, the MDH template's grid), not the ASE grid. Click a region to outline it; the regions panel lists each measure's regional mean",
+  "files": [
+    {
+      "key": "source:{source}.background",
+      "optional": true,
+      "display": {
+        "cmap": "greyscale"
+      }
+    },
+    {
+      "key": "source:{source}.labels",
+      "optional": true,
+      "display": {
+        "overlayType": "label",
+        "lut": "freesurfercolorlut",
+        "outline": true,
+        "alpha": 50,
+        "visible": false
+      },
+      "displayFirst": {
+        "visible": true
+      }
+    },
+    {
+      "key": "source:{source}.*",
+      "display": {
+        "cmap": "hot",
+        "displayRange": [
+          0,
+          0.3
+        ],
+        "visible": false
+      },
+      "displayFirst": {
+        "visible": true
+      }
+    }
+  ],
+  "panels": [
+    "ASE session files",
+    "ASE regions"
+  ]
+}

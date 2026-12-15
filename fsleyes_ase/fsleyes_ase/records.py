@@ -7,6 +7,10 @@ A preset names a file by a record key:
   motion_qc:<glob>       a motion QC file by name (the motion_qc manifest's files)
   fit:<key glob>         a file of the chosen fit run by its manifest key (OEF, SNR_e*, aseSorted)
   painted:<column glob>  a painted map of a group run by its column (painted_manifest.json maps)
+  source:<source glob>.<measure glob>   a regional source's volume of the session's subject (aseRegionStats:
+                         the source's manifest.json, kind "regional source", in a folder beside the session);
+                         <source glob>.labels: its label volumes ("select": text keeps the names containing it);
+                         <source glob>.background: the anatomy its volumes belong on (regional.sources.<s>.background)
 A key the records do not hold resolves to nothing: the preset reports it missing.
 
 Recorded paths are absolute on the machine that wrote them (the cluster); here they are found by name in the
@@ -19,7 +23,7 @@ import os
 
 from . import sidecar
 
-KINDS = ("session", "motion_qc", "fit", "painted")
+KINDS = ("session", "motion_qc", "fit", "painted", "source")
 
 
 def _json(f):
@@ -140,6 +144,62 @@ def painted_files(group, pattern):
     return out
 
 
+# ------------------------------------------------------------------ regional sources
+def source_records(session):
+    """{source name: (folder, manifest)} of the regional sources of the session's subject: the folders beside
+    the session holding a manifest of kind "regional source" (aseRegionStats.sh), found by their record."""
+    subj = os.path.dirname(os.path.abspath(session))
+    out = {}
+    try:
+        kids = sorted(os.listdir(subj))
+    except OSError:
+        return out
+    for d in kids:
+        f = os.path.join(subj, d, "manifest.json")
+        m = _json(f) if os.path.isfile(f) else None
+        if isinstance(m, dict) and m.get("kind") == "regional source" and m.get("source"):
+            out[str(m["source"])] = (os.path.join(subj, d), m)
+    return out
+
+
+def _background(rec, folder):
+    """A source's recorded background: as recorded if it is here, else looked up in the mirror the source
+    folder is in (the recorded path's tail below the folder the subject folders are in)."""
+    if not rec:
+        return None
+    if _exists(rec):
+        return rec
+    from . import regions
+    return regions.resolve_recorded(rec, folder)
+
+
+def source_files(session, spec, select=None):
+    """Files of the subject's regional sources: spec "<source glob>.<measure glob>" (measures, in the order
+    the manifest lists them), "<source glob>.labels" (label volumes) or "<source glob>.background" (its
+    anatomy); each as its record names it, relocated into the source's folder (sidecar.relocate; the
+    background, outside the subject, as the mirror holds it)."""
+    src_pat, _, what = spec.partition(".")
+    out = []
+    for name, (d, m) in sorted(source_records(session).items()):
+        if not fnmatch.fnmatchcase(name, src_pat or "*"):
+            continue
+        if what == "background":
+            f = _background(m.get("background"), d)
+            if f and f not in out:
+                out.append(f)
+            continue
+        if what == "labels":
+            recs = [x.get("file") for x in m.get("labels") or [] if isinstance(x, dict)]
+        else:
+            recs = [v.get("file") for k, v in (m.get("measures") or {}).items()
+                    if isinstance(v, dict) and fnmatch.fnmatchcase(k, what or "*")]
+        for r in recs:
+            f = sidecar.relocate(r, d) if r else None
+            if f and _exists(f) and (not select or select in os.path.basename(f)):
+                out.append(f)
+    return out
+
+
 # ------------------------------------------------------------------ any
 def resolve(item, folder, run=None):
     """The files a preset item's key names (folder: the session, or the group run for painted:)."""
@@ -152,6 +212,8 @@ def resolve(item, folder, run=None):
         return fit_files(run, rest) if run else []
     if kind == "painted":
         return painted_files(folder, rest)
+    if kind == "source":
+        return source_files(folder, rest, item.get("select"))
     return []
 
 

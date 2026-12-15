@@ -353,7 +353,7 @@ def session_manifest(session, files):
             st["files"].append(prov.absolute(f))
             if rec.get("made") and (st["last"] is None or rec["made"] > st["last"]):
                 st["last"] = rec["made"]
-    fits = sorted(d for d in glob.glob(os.path.join(session, settings()["session"]["fitsSubdir"], "*")) if os.path.isdir(d))
+    fits = fit_runs(session)
     return {"kind": "session", "written": now(), "session": os.path.basename(os.path.dirname(session)),
             "acquisition": acq, "stages": stages, "settings": _settings_files(session), "motion": motion,
             "fitRuns": [prov.absolute(d) for d in fits],
@@ -598,7 +598,36 @@ def do_fitrun(run, unknown=False, code=None, quiet=False, keep_real=False):
         n += 1
     if not quiet:
         print("%s: %d sidecar(s)%s" % (run, n, " (provenance unknown)" if unknown else ""))
+    s = session_above(run)
+    if s:
+        refresh_fit_runs(s)
     return n
+
+
+def session_above(path):
+    """The nearest folder above path with a session manifest (kind session), or None."""
+    d = os.path.dirname(os.path.abspath(path))
+    while d != os.path.dirname(d):
+        if (_read_json(os.path.join(d, "manifest.json")) or {}).get("kind") == "session":
+            return d
+        d = os.path.dirname(d)
+    return None
+
+
+def refresh_fit_runs(session):
+    """Bring the session manifest's fitRuns up to date (after a fit: the manifest is written at preprocessing).
+    The fits folder is listed at the time of writing, so fits finishing together all end up listed. A folder
+    without a session manifest (kind session) is left alone."""
+    mf = os.path.join(session, "manifest.json")
+    man = _read_json(mf)
+    if not isinstance(man, dict) or man.get("kind") != "session":
+        return False
+    runs = [prov.absolute(d) for d in fit_runs(session)]
+    if man.get("fitRuns") == runs:
+        return False
+    man["fitRuns"] = runs
+    write_manifest(mf, man)
+    return True
 
 
 # ------------------------------------------------------------------ sessions under a root
@@ -610,7 +639,8 @@ def sessions_under(root, aseSubjDir="session_ase"):
 
 
 def fit_runs(session):
-    return sorted(d for d in glob.glob(os.path.join(session, "fits", "*")) if os.path.isdir(d))
+    return sorted(d for d in glob.glob(os.path.join(session, settings()["session"]["fitsSubdir"], "*"))
+                  if os.path.isdir(d))
 
 
 # ------------------------------------------------------------------ compress old fit runs

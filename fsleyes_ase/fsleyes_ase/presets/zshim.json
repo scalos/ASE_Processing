@@ -8,5 +8,5 @@
     {"key": "fit:SNR_e*", "optional": true},
     {"key": "fit:aseSorted", "optional": true}
   ],
-  "panels": ["ASE plot", "ASE file info"]
+  "panels": ["ASE plot", "ASE regions"]
 }

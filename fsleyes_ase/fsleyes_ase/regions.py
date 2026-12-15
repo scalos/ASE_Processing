@@ -157,7 +157,7 @@ def find_group_dir(path):
     if not path:
         return None
     d = os.path.abspath(path if os.path.isdir(path) else os.path.dirname(path))
-    for c in (os.path.dirname(d), d) if os.path.basename(d) in ("tables", "painted") else (d,):   # the run first
+    for c in (d, os.path.dirname(d)):              # the run folder, or one of its folders (tables/, painted/)
         f = group_file(c, GROUP_TABLE)
         if f and os.path.isfile(f):
             return c
@@ -553,6 +553,137 @@ class SubjectRegions(object):
     def region_at(self, ijk):
         regs = self.run.regions_at(ijk)
         return regs[0][0] if regs else None
+
+    def painted(self, i):
+        return True
+
+
+def source_dir_of(path):
+    """The regional source folder (session_<source>, its manifest.json of kind "regional source") a file is
+    in, directly or one folder down (inputs/), or None."""
+    from . import records
+    d = os.path.dirname(os.path.abspath(path))
+    for c in (d, os.path.dirname(d)):
+        m = records._json(os.path.join(c, "manifest.json"))
+        if isinstance(m, dict) and m.get("kind") == "regional source":
+            return c
+    return None
+
+
+class SourceRegions(object):
+    """The regions of one subject's regional source (aseRegionStats.sh): its label volumes and LUT, as its
+    manifest names them, and its region table (one row per LUT entry: nVox, <measure>, <measure>_med).
+    A region is the voxels holding its code in any label volume, as the table counted them (regionTable.m);
+    at a voxel, the first label volume whose code is a region decides."""
+
+    kind = "source"
+
+    def __init__(self, folder):
+        from . import records, sidecar
+        self.dir = os.path.abspath(folder)
+        self.manifest = records._json(os.path.join(self.dir, "manifest.json")) or {}
+        m = self.manifest
+        self.source = m.get("source") or os.path.basename(self.dir)
+        self.subject = m.get("subject") or os.path.basename(os.path.dirname(self.dir))
+        self.name = "%s (%s)" % (self.source, self.subject)
+        self.measures = list((m.get("measures") or {}).keys())
+        self.label_files = [sidecar.relocate(x.get("file"), self.dir) for x in m.get("labels") or []
+                            if isinstance(x, dict) and x.get("file")]
+        self.lut_files = [resolve_recorded(f, self.dir) for f in m.get("luts") or []]
+        t = sidecar.relocate(m.get("table"), self.dir) if m.get("table") else None
+        if t and placeholders.is_placeholder(t):
+            placeholders.pull([t])                       # tens of kB
+        if not t or not os.path.isfile(t) or placeholders.is_placeholder(t):
+            raise IOError("no region table for regional source %s (%s)" % (self.name, t))
+        self.names, raw = _read_table(t)
+        self.cols = {}
+        for k, v in raw.items():
+            try:
+                self.cols[k] = np.array([float(x) if x not in ("", "NaN", "nan") else np.nan for x in v])
+            except ValueError:
+                pass
+        self.nice = [pretty(n) for n in self.names]
+        self._labels = None
+        self._codes = None
+        self.affine, self.shape = None, None
+        if self.label_files:
+            import nibabel as nib
+            f = self.label_files[0]
+            if os.path.isfile(f) and not placeholders.is_placeholder(f):
+                h = nib.load(f)
+                self.affine, self.shape = h.affine, h.shape[:3]
+
+    def col(self, name):
+        return self.cols.get(name, np.full(len(self.names), np.nan))
+
+    def _load(self):
+        """The label volumes (int32) and the code of each region (row), loaded once (downloaded if needed:
+        each well under 1 MB)."""
+        if self._labels is None:
+            import nibabel as nib
+            ph = [f for f in self.label_files + [f for f in self.lut_files if f]
+                  if placeholders.is_placeholder(f)]
+            if ph:
+                placeholders.pull(ph)
+            vols = []
+            for f in self.label_files:
+                img = nib.load(f)
+                vols.append(np.asarray(img.dataobj).astype(np.int32))
+                self.affine, self.shape = img.affine, vols[-1].shape[:3]
+            lut = {}
+            for f in self.lut_files:
+                if f and os.path.isfile(f):
+                    lut.update(read_lut(f))
+            low = {v.lower(): k for k, v in lut.items()}
+            self._codes = [low.get(n.lower()) for n in self.names]
+            self._labels = vols
+        return self._labels
+
+    def rows(self):
+        """One dict per region: name, nice, nVox and each measure's mean."""
+        nv = self.col("nVox")
+        out = []
+        for i in range(len(self.names)):
+            r = dict(i=i, name=self.names[i], nice=self.nice[i], nVox=nv[i])
+            for m in self.measures:
+                r[m] = self.col(m)[i]
+            out.append(r)
+        return out
+
+    def values(self, i):
+        """[(measure, mean, median)]."""
+        return [(m, self.col(m)[i], self.col(m + "_med")[i]) for m in self.measures]
+
+    def region_voxels(self, i):
+        vols = self._load()
+        c = self._codes[i]
+        if c is None or not vols:
+            return np.zeros((0, 3), int), np.zeros(0)
+        hit = np.zeros(vols[0].shape[:3], bool)
+        for v in vols:
+            hit |= v[..., 0] == c if v.ndim == 4 else v == c
+        ijk = np.argwhere(hit)
+        return ijk, np.ones(len(ijk))
+
+    def regions_at(self, ijk):
+        """Indices of the regions holding a voxel, in label-volume order (the first decides)."""
+        vols = self._load()
+        idx = tuple(int(x) for x in ijk)
+        out = []
+        for v in vols:
+            try:
+                c = int(v[idx] if v.ndim == 3 else v[idx + (0,)])
+            except IndexError:
+                continue
+            if c and c in self._codes:
+                i = self._codes.index(c)
+                if i not in out:
+                    out.append(i)
+        return out
+
+    def region_at(self, ijk):
+        r = self.regions_at(ijk)
+        return r[0] if r else None
 
     def painted(self, i):
         return True

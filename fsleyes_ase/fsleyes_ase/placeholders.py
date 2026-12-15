@@ -7,6 +7,7 @@ user.asesync = "<size>\\t<mtime>" (the cluster size and modification time). With
 import ctypes
 import ctypes.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -38,8 +39,20 @@ def getxattr(path, name=XATTR):
         return None
 
 
+def link_target(path):
+    """The file a link points to (following a chain of links, each relative to its own folder); path itself
+    when it is not a link. Only the file's own links are followed, not those of its folders (Dropbox's)."""
+    seen = 0
+    while os.path.islink(path) and seen < 20:
+        path = os.path.normpath(os.path.join(os.path.dirname(path), os.readlink(path)))
+        seen += 1
+    return path
+
+
 def placeholder_info(path):
-    """(remote size in bytes, remote mtime) if path is an asesync placeholder, else None."""
+    """(remote size in bytes, remote mtime) if path is an asesync placeholder, else None. A link is judged by
+    its target (links under ase/ point into o2co2_ase/, downloaded there)."""
+    path = link_target(path)
     try:
         if not os.path.isfile(path) or os.path.getsize(path) != 0:
             return None
@@ -75,7 +88,9 @@ def human(n):
 
 
 def pull_command(paths):
-    """The command that downloads paths: asepull if installed, else the repo's asesync.py pull."""
+    """The command that downloads paths (links: their targets): asepull if installed, else the repo's asesync.py
+    pull."""
+    paths = [link_target(p) for p in paths]
     exe = shutil.which("asepull") or os.path.expanduser("~/.local/bin/asepull")
     if os.path.isfile(exe) and os.access(exe, os.X_OK):
         return [exe] + list(paths)
@@ -84,9 +99,64 @@ def pull_command(paths):
     return [sys.executable, script, "pull"] + list(paths)
 
 
-def pull(paths, wait=True):
-    """Download placeholders (asepull). Returns the finished CompletedProcess, or the Popen when wait=False."""
+def pull(paths, wait=True, capture=True):
+    """Download placeholders (asepull). Returns the finished CompletedProcess, or the Popen when wait=False.
+    capture=False: asepull writes to this process's terminal (its rsync progress shows there)."""
     cmd = pull_command(paths)
+    out = dict(stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True) if capture else {}
     if wait:
-        return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
-    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        return subprocess.run(cmd, **out)
+    return subprocess.Popen(cmd, **out)
+
+
+_UNITS = {"": 1, "B": 1, "K": 1e3, "KB": 1e3, "M": 1e6, "MB": 1e6, "G": 1e9, "GB": 1e9, "T": 1e12, "TB": 1e12}
+_PROGRESS = re.compile(r"^\s*([\d.,]+)\s*([KMGT]?B?)\s+(\d+)%\s+([\d.,]+)\s*([KMGT]?B?)/s\s+(\d+:\d\d:\d\d)")
+
+
+def _bytes(num, unit):
+    return float(num.replace(",", "")) * _UNITS.get(unit.upper(), 1)
+
+
+def parse_progress(line):
+    """rsync --info=progress2 --human-readable line (asepull's progress) -> {done, pct, rate, eta} (bytes,
+    percent, bytes/s, 'h:mm:ss'), or None for any other line. rsync's -h counts in powers of 1000."""
+    m = _PROGRESS.match(line)
+    if not m:
+        return None
+    return {"done": _bytes(m.group(1), m.group(2)), "pct": int(m.group(3)),
+            "rate": _bytes(m.group(4), m.group(5)), "eta": m.group(6)}
+
+
+def progress_text(p, total):
+    """'12.3 MB of 32.4 MB (38%)\\n4.5 MB/s, about 0:00:05 left' for a parse_progress result."""
+    return "%s of %s (%d%%)\n%s/s, about %s left" % (human(p["done"]), human(total), p["pct"], human(p["rate"]),
+                                                       p["eta"])
+
+
+def pull_streaming(paths, on_line, started=None):
+    """Download placeholders with asepull, calling on_line(text) for each line of its output (rsync's
+    progress updates, separated by carriage returns, come as lines too). started(proc) gets the process
+    (to interrupt it: proc.send_signal(signal.SIGINT)). Returns (exit code, the output's last lines)."""
+    proc = subprocess.Popen(pull_command(paths), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if started:
+        started(proc)
+    tail, buf = [], b""
+    while True:
+        chunk = proc.stdout.read1(4096) if hasattr(proc.stdout, "read1") else proc.stdout.read(1)
+        if not chunk:
+            break
+        buf += chunk
+        parts = re.split(rb"[\r\n]", buf)
+        buf = parts.pop()                              # an unfinished line waits for the rest
+        for p in parts:
+            s = p.decode("utf-8", "replace")
+            if s.strip():
+                on_line(s)
+                if parse_progress(s) is None:
+                    tail = (tail + [s])[-20:]
+    if buf.strip():
+        s = buf.decode("utf-8", "replace")
+        on_line(s)
+        tail = (tail + [s])[-20:]
+    proc.stdout.close()
+    return proc.wait(), "\n".join(tail)

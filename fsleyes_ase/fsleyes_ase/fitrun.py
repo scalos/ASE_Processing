@@ -186,15 +186,59 @@ class FitRun(object):
         return tuple(int(x) for x in ijk)
 
     def volume(self, key):
-        """A map or coefficient file as float32 (cached), or None."""
+        """A map or coefficient file as float32 (cached), or None: none recorded, or not downloaded yet (an
+        asesync placeholder: not cached, so it is read once downloaded)."""
         if key not in self._vol:
             f = self.file(key)
+            if f and placeholders.is_placeholder(f):
+                return None
             v = None
             if f:
                 import nibabel as nib
                 v = np.asarray(nib.load(f).get_fdata(dtype=np.float32))
             self._vol[key] = v
         return self._vol[key]
+
+    # Files the viewer reads itself (not loaded as overlays), by what needs them: the plot (fit curves and
+    # readout), the quality bits (the flags, each rule's input maps, the brain mask), the regions.
+    NEEDS = {
+        "plot": ("CoeffsLong", "CoeffsShort") + MAPS,
+        "quality": ("qualityFlags", "R2", "R2P", "vCBV", "OEF", "kZ", "vCBV_z", "csfFrac", "imErrS0",
+                    "zshimFracLow", "R2P_Fstat", "SNR_e*", "Gz_e*", "zshimEdge_e*"),
+        "regions": ("roiMembership", "ROI_Stats"),
+    }
+
+    def needed_files(self, *parts):
+        """The files of NEEDS[parts] (all parts by default) that are asesync placeholders here, with the raw
+        maps of those that have one and, for quality, the brain mask: what to download for the viewer to
+        work in full. Each a few MB."""
+        import fnmatch
+        keys = []
+        for p in parts or tuple(self.NEEDS):
+            for k in self.NEEDS[p]:
+                keys += [x for x in self.paths if fnmatch.fnmatchcase(x, k) or x == k + "_raw"]
+        out = []
+        for k in dict.fromkeys(keys):
+            f = self.file(k) if k not in ("roiMembership", "ROI_Stats") else sidecar.resolve_file(
+                self.paths.get(k), self.dir)
+            if f and placeholders.is_placeholder(f):
+                out.append(f)
+        if not parts or "quality" in parts:
+            m = self.mask_path()
+            if m and placeholders.is_placeholder(m):
+                out.append(m)
+        return out
+
+    def mask_path(self):
+        """The brain mask aseSorted was written inside, as a path here: its recorded path, else the same place
+        inside this session folder (a mirror or copy: sidecar.relocate), or None."""
+        mf = self.mask_file
+        if not mf:
+            return None
+        from . import session as _session
+        root = _session.session_root(self.dir)
+        c = sidecar.relocate(mf, root) if root else mf
+        return c if c and (os.path.isfile(c) or os.path.islink(c)) else None
 
     def value(self, key, ijk):
         v = self.volume(key)
@@ -250,8 +294,15 @@ class FitRun(object):
         """(region, voxel, frac, weight) arrays; region 0-based row of the ROI table, voxel (i, j, k)."""
         if self._membership is None:
             f = sidecar.resolve_file(self.paths.get("roiMembership"), self.dir)
-            if not f:
-                self._membership = ()
+            if f and placeholders.is_placeholder(f):
+                if getattr(self, "_membershipPulled", False):
+                    return ()                            # tried once (offline?): not again at every click
+                self._membershipPulled = True
+                placeholders.pull([f])                   # about 1 MB: which voxels make each region
+                if placeholders.is_placeholder(f):
+                    return ()
+            if not f or not os.path.isfile(f) or os.path.getsize(f) == 0:
+                self._membership = ()                    # not downloaded (or no table): no regions
                 return self._membership
             _, shape = self.grid()
             if shape is None:
@@ -260,7 +311,10 @@ class FitRun(object):
             opener = gzip.open if f.endswith(".gz") else open
             with opener(f, "rt") as fh:
                 rd = csv.reader(fh)
-                head = next(rd)
+                head = next(rd, None)
+                if head is None:
+                    self._membership = ()
+                    return self._membership
                 cols = {h.strip(): i for i, h in enumerate(head)}
                 rows = np.array([[float(x) for x in r] for r in rd if r])
             if rows.size == 0:

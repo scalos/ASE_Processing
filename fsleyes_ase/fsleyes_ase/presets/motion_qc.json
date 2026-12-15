@@ -6,5 +6,5 @@
     {"key": "motion_qc:anchors_*.nii*", "optional": true},
     {"key": "motion_qc:repdiff_*.nii*", "optional": true}
   ],
-  "panels": ["ASE plot", "ASE file info", "ASE manifests"]
+  "panels": ["ASE plot"]
 }

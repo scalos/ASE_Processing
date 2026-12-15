@@ -21,7 +21,8 @@ In the study file, one entry per source:
   },
   "labels": ["../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_aparc_aseg_al_al+tlrc.HEAD",
              "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_wmparc_al_al+tlrc.HEAD"],
-  "luts": ""
+  "luts": "",
+  "background": "../templates/MDH_brain_al.nii"
 }}}
 ```
 
@@ -29,6 +30,7 @@ In the study file, one entry per source:
 - **Patterns:** a path, absolute or from `allSubjDir`, with `{subj}` for the subject ID and `*` for any text (here the resting-state series number). A pattern must match exactly one file. A list is tried in order, and the first pattern that matches is used (HR: the ECG when there is one, else the pulse oximeter).
 - **Labels:** the source's own label volumes, on the volumes' grid. A code may appear in several label volumes if it covers the same voxels (as in the fit). AFNI datasets (`+tlrc.HEAD`) are converted to NIfTI with `3dAFNItoNIFTI`, so AFNI must be on the PATH.
 - **`luts`:** the region list, empty for `paths.segLUTs`, the fit's own LUT. With the same LUT, region names match the fit's ROI tables, so the two join by name.
+- **`background`** (optional): anatomy on the volumes' grid, for viewers only (the Regional sources preset loads it underneath); a pattern like the others, recorded absolute in the source's `manifest.json`. Adding or changing it reaches subjects whose tables are up to date on the next `aseRegionStats` run, without redoing their tables.
 
 `aseRegionStats --list` shows the sources and their measures.
 
@@ -65,7 +67,7 @@ aseGroupStats --fitTag <label> --stats OEF,ncrc.RERt --regionalCovariates ncrc.R
 - **As a measure:** the subject's table gives the value, and its `nVox` is used for `minVox`. A subject without the table has no values of it, and the report lists such subjects.
 - **As a regional covariate:** every model gets the term, using that region's value. It is centred per region, so `adjMean` is the region's mean at the mean coupling. A subject without a value for a region is left out of that region's models only. A measure is never its own covariate: `ncrc.RERt` as a stat is modelled without it.
 - **Outputs:** `group_ROI_long.csv` gets a column per regional covariate (the raw values), `group_subjects.csv` a column `<source>Table` per source used, and `group_manifest.json` the settings (`regionalCovariates`) and `sourceTables`, each subject's table by absolute path.
-- **Viewer:** a regional covariate is a model term like age. Choosing it in the regions panel plots the value against the coupling, with the model's line.
+- **Viewer:** a regional covariate is a model term like age. Choosing it in the regions panel plots the value against the coupling, with the model's line. Two presets ([fsleyes.md](fsleyes.md)): **Regional covariate** opens a painted group run on OEF against the covariate (t map where p < 0.05; the plot and regions panel start on that term); **Regional sources** opens a subject's source volumes and labels from `session_<source>/manifest.json` (`aseView <subject> --preset "Regional sources" --source ncrc`; without `--source` it asks which). The NCRC maps are on the MDH template's grid (MNI 1 mm), so a subject's coupling map can be loaded beside the group run's painted maps.
 
 ## NCRC (`ncrc`, the study file)
 

@@ -57,7 +57,9 @@ class TestGUI(unittest.TestCase):
             self.assertIsNone(r["dialog_selected_before"])
             self.assertTrue(r["dialog_ok_enabled_after"])
             self.assertEqual(r["after_dialog"], len(r["overlays"]))         # the chosen run loaded
-            self.assertIn("ASEInfoPanel", r["controls"])
+            self.assertIn("ASERegionsPanel", r["controls"])                 # Fit review opens the regions panel
+            self.assertNotIn("ASEInfoPanel", r["controls"])
+            self.assertNotIn("ASEManifestPanel", r["controls"])
             import re
             self.assertEqual(re.findall(r"-?\d+", r["vox"])[:3], ["3", "2", "1"])   # list or tuple by version
             self.assertTrue(r["readout"].startswith("Signal"))
@@ -72,6 +74,9 @@ class TestGUI(unittest.TestCase):
             self.assertEqual(r["roi3d"][0], ["3d"])
             self.assertIn("ROI", r["roi3d"][1][0])
             self.assertEqual(r["roi_regions"], ["GM (50%)", "WM (25%)"])
+            self.assertEqual(r["roi_anat_regions"], ["GM (50%)", "WM (25%)"])     # anatomy selected: same run
+            self.assertEqual(r["bar_labels"], ["Plot", "Region", "Show", "Zoom"])     # ROI mode's labelled controls
+            self.assertTrue(r["download_hidden"])                                    # aseSorted is downloaded
             self.assertIn("ROI GM", r["after_region"])
             self.assertIn("Volume 4 of 10", r["info_text"])
             self.assertEqual(os.path.realpath(r["files_session"]), os.path.realpath(s))
@@ -151,7 +156,7 @@ class TestGUIGroup(unittest.TestCase):
             self.assertTrue(r["subj_compare"].endswith(os.path.basename(g)))   # the group run opened earlier
             self.assertTrue(r["subj_compare_shown"])
             self.assertTrue(r["show_shown"])                                   # fit run and group run: Show offered
-            self.assertEqual(r["show_before"], "Fit run")
+            self.assertEqual(r["show_before"], "Subject")
             self.assertEqual(r["show_group"][0], "group")
             self.assertNotIn("not displayed", r["show_group"][1])              # both loaded: each on its own images
             self.assertEqual(r["show_group"][2], 3)                            # the group run's regions
@@ -163,14 +168,20 @@ class TestGUIGroup(unittest.TestCase):
             self.assertEqual(r["show_fit"][0], "subject")
             self.assertNotIn("not displayed", r["show_fit"][1])
             self.assertIn("region not in the group table", r["subj_details"])   # GM is not a group region
-            self.assertEqual(r["dlg_group"], {"kind": "group", "presets": ["Group statistics"], "runs_shown": False,
+            self.assertEqual(r["dlg_group"], {"kind": "group", "presets": ["Group statistics", "Regional covariate"], "runs_shown": False,
                                               "ok": True})
             self.assertEqual(r["dlg_session_presets"][0], "Layout")
             self.assertNotIn("Group statistics", r["dlg_session_presets"])
+            self.assertIn("Regional sources", r["dlg_session_presets"])
+            self.assertNotIn("Regional covariate", r["dlg_session_presets"])
             self.assertEqual(r["dlg_layout"], {"runs_shown": False, "ok": True})
             self.assertEqual(r["dlg_fit"], {"runs_shown": True, "ok": False})     # run list only when needed
             self.assertTrue(r["dlg_fit_ok_after"])
             self.assertEqual(r["dlg_fit_run"], run)
+            self.assertEqual(r["dlg_sources"], {"runs_shown": False, "ok": False, "sources_shown": True,
+                                                "listed": [["src1", "RERt, HR"]]})    # nothing preselected
+            self.assertEqual(r["dlg_sources_after"], [True, "src1", None])
+            self.assertFalse(r["dlg_fit_sources_shown"])                          # source list only when needed
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
