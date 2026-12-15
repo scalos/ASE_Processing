@@ -75,6 +75,12 @@ def step2():
         res["gplot_points"] = len(v._ASEPlotView__gPanel.points["value"]) if v._ASEPlotView__gPanel else None
         res["gplot_run_btn"] = v._ASEPlotView__gRun.IsShown()
         res["gplot_adj_age"] = v._ASEPlotView__gAdj.IsShown()
+        labels = lambda: sorted(set(a.get_label() for a, _ in v._ASEPlotView__gPanel.artists))
+        mk = v._ASEPlotView__gMarker
+        res["gplot_marker_default"] = (mk.IsShown(), mk.GetStringSelection(), labels())
+        mk.SetSelection(mk.GetItems().index("(one marker)")); v._ASEPlotView__onMarker(); wx.Yield()
+        res["gplot_marker_none"] = labels()
+        mk.SetSelection(mk.GetItems().index("sex")); v._ASEPlotView__onMarker(); wx.Yield()
         v._ASEPlotView__gTerm.SetSelection(1); v._ASEPlotView__onGroupChoice(); wx.Yield()   # sex_2
         res["gplot_adj_sex"] = v._ASEPlotView__gAdj.IsShown()
         res["gplot_sex_lines"] = sorted(v._ASEPlotView__gPanel.lines)
