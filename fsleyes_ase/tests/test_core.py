@@ -638,7 +638,11 @@ class TestSessionPresets(unittest.TestCase):
         self.assertEqual(records.source_files(self.s, "other.*"), [])
         self.assertEqual(records.source_files(self.s, "*.background"),
                          [os.path.join(self.tmp, "ext", "template.nii")])
-        e, missing = presets.resolve(presets.get("Regional sources"), self.s)
+        p = presets.get("Regional sources")
+        self.assertTrue(presets.needs_source(p))
+        self.assertFalse(presets.needs_source(presets.get("Fit review")))
+        self.assertEqual(presets.resolve(p, self.s)[0], [])                 # no source chosen: nothing
+        e, missing = presets.resolve(p, self.s, tokens=loader.source_tokens("src1"))
         self.assertEqual(missing, [])
         self.assertEqual([(os.path.basename(x.path), x.display.get("visible")) for x in e],
                          [("template.nii", None), ("aparc.nii.gz", True), ("wmparc.nii.gz", False), ("RERt.nii.gz", True),
@@ -881,6 +885,18 @@ class TestLaunch(unittest.TestCase):
             os.unlink(script)
         with self.assertRaises(ValueError):
             launch.build_command(self.s, preset="Fit review", fsleyes="/bin/true", run="nope")
+        # --source: checked against the subject's regional sources (their records)
+        sd = os.path.join(os.path.dirname(self.s), "session_src1")
+        os.makedirs(sd)
+        with open(os.path.join(sd, "manifest.json"), "w") as fh:
+            json.dump({"kind": "regional source", "source": "src1", "measures": {}}, fh)
+        cmd, script = launch.build_command(self.s, preset="Regional sources", fsleyes="/bin/true", source="src1")
+        try:
+            self.assertIn('"source": "src1"', open(script).read())
+        finally:
+            os.unlink(script)
+        with self.assertRaises(ValueError):
+            launch.build_command(self.s, preset="Regional sources", fsleyes="/bin/true", source="nope")
 
     def test_errors(self):
         from fsleyes_ase import launch

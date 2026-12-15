@@ -1,12 +1,14 @@
 """fsleyes-ase: open FSLeyes on an ASE session with a load preset and the plugin's panels.
 
-  fsleyes-ase <session | subject folder | fit run | file> [--preset "Layout"] [--run RUN] [--download]
+  fsleyes-ase <session | subject folder | fit run | file> [--preset "Layout"] [--run RUN] [--source SOURCE]
+              [--download]
   fsleyes-ase --list-presets
 
 A file opens with the preset of its session, and is added if the preset does not include it. Presets
 that load fit files use the fit run the user names: a fit run folder (or a file in one) as the target, or
 --run (folder name or tag); without one FSLeyes opens a list of the session's fit runs to choose from
-(nothing preselected; cancelling loads no fit files). A group statistics run
+(nothing preselected; cancelling loads no fit files). Presets that show one regional source (Regional
+sources) use --source (its name, e.g. ncrc), else ask the same way. A group statistics run
 (the folder with group_manifest.json, or a file in it; runs since 2026-12-14) opens with "Group statistics".
 FSLeyes is started with --showAllPlugins and a runscript (-r) that does the loading, so this works
 with any FSLeyes >= 1.0 that has fsleyes_ase installed in its Python (pip install -e fsleyes_ase).
@@ -33,7 +35,7 @@ if _a.get("group"):
     loader.open_group(frame, overlayList, displayCtx, _a["group"], _a["preset"], _a["download"], extra=_a["extra"])
 else:
     loader.open_session(frame, overlayList, displayCtx, _a["session"], _a["preset"], _a["download"],
-                        extra=_a["extra"], run=_a["run"])
+                        extra=_a["extra"], run=_a["run"], source=_a.get("source"))
 """
 
 
@@ -48,9 +50,10 @@ def find_fsleyes(explicit=None):
     return None
 
 
-def build_command(target, preset=None, download=False, fsleyes=None, extra_args=(), run=None):
-    """(argv, runscript path) for FSLeyes on target; run names a fit run (folder, name or tag). Raises
-    ValueError for a target with no session, or a run it does not have."""
+def build_command(target, preset=None, download=False, fsleyes=None, extra_args=(), run=None, source=None):
+    """(argv, runscript path) for FSLeyes on target; run names a fit run (folder, name or tag), source a
+    regional source of the subject. Raises ValueError for a target with no session, or a run or source it
+    does not have."""
     from . import regions
     target = os.path.abspath(os.path.expanduser(target))
     extra = [target] if os.path.isfile(target) and target.endswith((".nii", ".nii.gz")) else []
@@ -80,7 +83,14 @@ def build_command(target, preset=None, download=False, fsleyes=None, extra_args=
         preset = RUN_PRESET if is_run else DEFAULT_PRESET
     if presets.get(preset).get("kind") == "group":         # KeyError for an unknown preset
         raise ValueError("preset %s is for group statistics runs, not sessions" % preset)
-    a = {"session": s, "group": None, "preset": preset, "download": bool(download), "extra": extra, "run": run}
+    if source:
+        from . import records
+        have = sorted(records.source_records(s))
+        if source not in have:
+            raise ValueError("--source %s: %s has %s" % (source, session.subject_of(s),
+                                                         "sources " + ", ".join(have) if have else "no regional sources"))
+    a = {"session": s, "group": None, "preset": preset, "download": bool(download), "extra": extra, "run": run,
+         "source": source}
     return _command(a, fsleyes, extra_args)
 
 
@@ -101,6 +111,8 @@ def main(argv=None):
     ap.add_argument("--preset", help='load preset (default "%s"; "%s" for a fit run folder)' % (DEFAULT_PRESET, RUN_PRESET))
     ap.add_argument("--run", help="fit run for presets that load fit files: its folder name or tag (e.g. "
                                    "finalQuality); default: ask in FSLeyes, unless the target is a fit run")
+    ap.add_argument("--source", help="regional source for presets that show one (Regional sources): its name "
+                                      "(e.g. ncrc); default: ask in FSLeyes")
     ap.add_argument("--download", action="store_true",
                     help="download files the preset needs that are placeholders (asepull) instead of leaving "
                          "them out")
@@ -116,7 +128,7 @@ def main(argv=None):
         ap.print_usage(sys.stderr)
         return 2
     try:
-        cmd, script = build_command(a.target, a.preset, a.download, a.fsleyes, rest, run=a.run)
+        cmd, script = build_command(a.target, a.preset, a.download, a.fsleyes, rest, run=a.run, source=a.source)
     except (ValueError, KeyError) as e:
         print("fsleyes-ase: %s" % (e.args[0] if e.args else e), file=sys.stderr)
         return 1

@@ -324,10 +324,12 @@ def open_panels(frame, names):
             vp.togglePanel(cls)
 
 
-def open_session(frame, overlayList, displayCtx, session, preset_name, download=False, extra=(), run=None):
+def open_session(frame, overlayList, displayCtx, session, preset_name, download=False, extra=(), run=None,
+                 source=None):
     """Load a preset from a session (the launcher's runscript), plus extra files it does not include;
     run is the fit run folder for presets that load fit files (fits/{run}): without one the user is asked
-    (nothing preselected; cancelled: no fit files, the panels open).
+    (nothing preselected; cancelled: no fit files, the panels open). source: the regional source for presets
+    that show one ({source} in their keys), else asked the same way.
     Placeholders are downloaded first when download is True, otherwise left out with a message."""
     show_plugins()
     p = presets.get(preset_name)
@@ -336,10 +338,17 @@ def open_session(frame, overlayList, displayCtx, session, preset_name, download=
         run = choose_run(frame, session, preset_name)
         if run is None:
             print("fsleyes-ase: no fit run chosen: %s loads no fit files" % preset_name)
+    if source is None and presets.needs_source(p):
+        from .rundialog import choose_source
+        source = choose_source(frame, session, preset_name)
+        if source is None:
+            print("fsleyes-ase: no regional source chosen: %s loads none" % preset_name)
     if run is None and presets.needs_run(p):
         entries, missing = [], []
     else:
-        entries, missing = presets.resolve(p, session, run)
+        entries, missing = presets.resolve(p, session, run, tokens=source_tokens(source))
+        if source is None and presets.needs_source(p):
+            missing = []                          # its source items: not chosen, not missing
     have = set(os.path.abspath(e.path) for e in entries)
     entries += [presets.Entry(os.path.abspath(f)) for f in extra if os.path.abspath(f) not in have]
     for m in missing:
@@ -348,6 +357,11 @@ def open_session(frame, overlayList, displayCtx, session, preset_name, download=
     load_files(overlayList, displayCtx, entries)
     open_panels(frame, p.get("panels") or [])
     set_files_session(frame, session)
+
+
+def source_tokens(source):
+    """The {source} placeholder of session presets that show one regional source."""
+    return {"source": source} if source else {}
 
 
 def viewer_files(run, entries=()):

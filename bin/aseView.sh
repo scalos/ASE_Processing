@@ -15,6 +15,7 @@
 #   --preset <name>      FSLeyes load preset (default "Layout", or "Fit review" for a fit run folder;
 #                        --list-presets lists them)
 #   --run <name|tag>     fit run for presets that load fit files (folder name, or its tag e.g. finalQuality)
+#   --source <name>      regional source for presets that show one (Regional sources; e.g. ncrc)
 #   --list-presets       list the FSLeyes load presets (built-in and your own) and exit
 #   --download           download placeholder files the preset needs (asepull) instead of leaving them out
 #   --fsleyes <path>     FSLeyes executable (default: fsleyes on PATH, $FSLDIR/bin/fsleyes)
@@ -22,6 +23,7 @@
 target=""
 preset=""
 run=""
+source_=""
 download=0
 fsleyesBin=""
 listPresets=0
@@ -33,6 +35,7 @@ while [[ $# -gt 0 ]]; do
 		--preset)    [[ $# -ge 2 ]] || { echo "Error: --preset requires an argument" >&2; exit 1; };    preset=$2;    shift 2 ;;
 		--download)  download=1; shift ;;
 		--run)       [[ $# -ge 2 ]] || { echo "Error: --run requires an argument" >&2; exit 1; };       run=$2;       shift 2 ;;
+		--source)    [[ $# -ge 2 ]] || { echo "Error: --source requires an argument" >&2; exit 1; };    source_=$2;   shift 2 ;;
 		--list-presets) listPresets=1; shift ;;
 		--fsleyes)   [[ $# -ge 2 ]] || { echo "Error: --fsleyes requires an argument" >&2; exit 1; };   fsleyesBin=$2; shift 2 ;;
 		-h|--help)   usage; exit 0 ;;
@@ -70,6 +73,7 @@ if [[ ! -e $target ]]; then echo "Error: not found: $target" >&2; exit 1; fi
 args=("$target")
 [[ -n $preset ]] && args+=(--preset "$preset")
 [[ -n $run ]] && args+=(--run "$run")
+[[ -n $source_ ]] && args+=(--source "$source_")
 [[ $download -eq 1 ]] && args+=(--download)
 [[ -n $fsleyesBin ]] && args+=(--fsleyes "$fsleyesBin")
 # a manifest: open its fit run folder

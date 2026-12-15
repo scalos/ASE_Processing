@@ -218,6 +218,20 @@ def step4():
         d.runs.select_run(RUN); wx.Yield()
         res["dlg_fit_ok_after"] = d.ok.IsEnabled()
         res["dlg_fit_run"] = d.runDir
+        # a regional source beside the session (its record is enough for the list): Regional sources asks
+        sdir = os.path.join(os.path.dirname(_s.session_root(RUN)), "session_src1")
+        os.makedirs(sdir, exist_ok=True)
+        with open(os.path.join(sdir, "manifest.json"), "w") as fh:
+            json.dump({"kind": "regional source", "source": "src1", "measures": {"RERt": {}, "HR": {}},
+                       "created": "2026-12-15T10:00:00"}, fh)
+        d.setFolder(_s.session_root(RUN)); wx.Yield()
+        r = pick("Regional sources")
+        r["sources_shown"] = d.sources.IsShown()
+        r["listed"] = [(d.sources.GetItemText(k, 0), d.sources.GetItemText(k, 1)) for k in range(d.sources.GetItemCount())]
+        res["dlg_sources"] = r
+        d.sources.select_source("src1"); wx.Yield()
+        res["dlg_sources_after"] = (d.ok.IsEnabled(), d.sourceName, d.runDir)
+        res["dlg_fit_sources_shown"] = pick("Fit review") and d.sources.IsShown()
         d.Destroy()
     except Exception:
         res["err4"] = traceback.format_exc()

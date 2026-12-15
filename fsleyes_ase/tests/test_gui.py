@@ -178,6 +178,10 @@ class TestGUIGroup(unittest.TestCase):
             self.assertEqual(r["dlg_fit"], {"runs_shown": True, "ok": False})     # run list only when needed
             self.assertTrue(r["dlg_fit_ok_after"])
             self.assertEqual(r["dlg_fit_run"], run)
+            self.assertEqual(r["dlg_sources"], {"runs_shown": False, "ok": False, "sources_shown": True,
+                                                "listed": [["src1", "RERt, HR"]]})    # nothing preselected
+            self.assertEqual(r["dlg_sources_after"], [True, "src1", None])
+            self.assertFalse(r["dlg_fit_sources_shown"])                          # source list only when needed
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

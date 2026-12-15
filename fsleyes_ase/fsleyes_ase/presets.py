@@ -102,6 +102,11 @@ def needs_run(preset):
     return any(records.split_key(it.get("key", ""))[0] == "fit" for it in _items(preset))
 
 
+def needs_source(preset):
+    """True if the preset shows one regional source (a key naming {source}): the user must choose which."""
+    return any("{source}" in it.get("key", "") for it in _items(preset))
+
+
 def expand(item, folder, run=None, tokens=None):
     """Absolute paths an item names, in order: a record key through the records, a "{name}" pattern as
     tokens[name], another pattern as a glob relative to folder (exactly there: no search elsewhere)."""
