@@ -2,18 +2,89 @@
   "name": "Quality",
   "description": "The chosen fit run's quality bits: one mask per criterion (shown: any bit), the maps each criterion tests (hidden), OEF; the info panel explains the bits at the cursor",
   "files": [
-    {"key": "fit:OEF"},
-    {"key": "fit:qualityMask", "optional": true, "display": {"visible": false}},
-    {"key": "fit:kZ", "optional": true, "display": {"visible": false}},
-    {"key": "fit:vCBV_z", "optional": true, "display": {"visible": false}},
-    {"key": "fit:SNR_e*", "optional": true, "display": {"visible": false}},
-    {"key": "fit:csfFrac", "optional": true, "display": {"visible": false}},
-    {"key": "fit:vCBV", "optional": true, "display": {"visible": false}},
-    {"key": "fit:zshimEdge_e*", "optional": true, "display": {"visible": false}},
-    {"key": "fit:Gz_e*", "optional": true, "display": {"visible": false}},
-    {"key": "fit:zshimFracLow", "optional": true, "display": {"visible": false}},
-    {"key": "fit:qualityFlags", "bits": true, "display": {"visible": false}},
-    {"key": "session:baseName", "under": true, "optional": true}
+    {
+      "key": "fit:OEF"
+    },
+    {
+      "key": "fit:qualityMask",
+      "optional": true,
+      "display": {
+        "visible": false
+      }
+    },
+    {
+      "key": "fit:kZ",
+      "optional": true,
+      "display": {
+        "visible": false
+      }
+    },
+    {
+      "key": "fit:vCBV_z",
+      "optional": true,
+      "display": {
+        "visible": false
+      }
+    },
+    {
+      "key": "fit:SNR_e*",
+      "optional": true,
+      "display": {
+        "visible": false
+      }
+    },
+    {
+      "key": "fit:csfFrac",
+      "optional": true,
+      "display": {
+        "visible": false
+      }
+    },
+    {
+      "key": "fit:vCBV",
+      "optional": true,
+      "display": {
+        "visible": false
+      }
+    },
+    {
+      "key": "fit:zshimEdge_e*",
+      "optional": true,
+      "display": {
+        "visible": false
+      }
+    },
+    {
+      "key": "fit:Gz_e*",
+      "optional": true,
+      "display": {
+        "visible": false
+      }
+    },
+    {
+      "key": "fit:zshimFracLow",
+      "optional": true,
+      "display": {
+        "visible": false
+      }
+    },
+    {
+      "key": "fit:qualityFlags",
+      "bits": true,
+      "display": {
+        "visible": false
+      }
+    },
+    {
+      "key": "session:baseName",
+      "under": true,
+      "optional": true
+    }
   ],
-  "panels": ["ASE file info", "ASE plot", "ASE session files"]
+  "panels": [
+    "ASE plot",
+    "ASE file info",
+    "ASE session files",
+    "ASE regions"
+  ]
 }

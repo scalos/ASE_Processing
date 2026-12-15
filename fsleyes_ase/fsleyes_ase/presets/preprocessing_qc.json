@@ -9,5 +9,5 @@
     {"key": "session:regBaseName", "under": true, "optional": true},
     {"key": "session:baseAlName", "optional": true}
   ],
-  "panels": ["ASE file info", "ASE manifests"]
+  "panels": []
 }

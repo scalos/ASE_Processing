@@ -11,7 +11,7 @@ import os
 
 import numpy as np
 
-from . import fitrun
+from . import fitrun, placeholders
 
 # computeVoxelQuality.m bitTable()
 BIT_NAMES = ["implausible", "quadSign", "vcbvZ", "lowSNR", "csf", "vein",
@@ -187,18 +187,27 @@ class Quality(object):
         if getattr(self, "_inside", None) is None:
             fl = self.flags()
             inside = None
-            mf = (self.run.man.get("aseSorted") or {}).get("maskFile")
-            if mf and fl is not None:
-                f = os.path.join(os.path.dirname(os.path.dirname(self.run.dir)), os.path.basename(mf))
-                if os.path.isfile(f) and os.path.getsize(f) > 0:
-                    import nibabel as nib
-                    m = np.asarray(nib.load(f).dataobj) > 0
-                    if m.shape == fl.shape:
-                        inside = m
-            self._inside_source = "brain mask" if inside is not None else "voxels with a fit"
+            if fl is None:
+                self._inside_source = "brain mask"
+                return np.zeros((0, 0, 0), bool)
+            f = self.run.mask_path()                   # preproc/ase_brain_mask (session layout since 2026-12-14)
+            if f and placeholders.is_placeholder(f) and not getattr(self, "_maskPulled", False):
+                self._maskPulled = True                # a few kB, and the counts mean little without it
+                placeholders.pull([f])
+            if f and os.path.isfile(f) and os.path.getsize(f) > 0:
+                import nibabel as nib
+                m = np.asarray(nib.load(f).dataobj) > 0
+                if m.shape == fl.shape:
+                    inside = m
+            self._inside_source = "brain mask"
             if inside is None:
                 r2 = self.run.volume("R2")
-                inside = (np.isfinite(r2) & (r2 != 0)) if r2 is not None else np.ones(fl.shape, bool)
+                if r2 is not None:
+                    inside, self._inside_source = np.isfinite(r2) & (r2 != 0), "voxels with a fit"
+                else:
+                    inside, self._inside_source = np.ones(fl.shape, bool), "field of view"
+            if f and placeholders.is_placeholder(f) or inside is None:
+                return inside                          # not cached: the mask is read once downloaded
             self._inside = inside
         return self._inside
 
@@ -224,7 +233,7 @@ class Quality(object):
 def bit_images(run, affine=None):
     """[(name, float32 mask, bit or None, RGB)]: any bit first, then one per enabled bit."""
     Q = Quality(run)
-    if not Q.has_flags():
+    if not Q.has_flags() or Q.flags() is None:          # none, or not downloaded yet
         return Q, []
     n, per, anyn = Q.counts()
     pct = lambda k: " (%.1f%%)" % (100.0 * k / n) if n else ""

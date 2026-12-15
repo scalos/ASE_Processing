@@ -4,7 +4,7 @@
 
 ### Session layout (since 2026-12-11)
 
-Every session file name is a setting (`session.*` in `config/schema.json`, marked `"file"`), and the default names include their folder, so the layout below is the settings' and can be changed there. `lib/aseConfig.py` lists the folders (`session_dirs`) and names (`session_files`); preprocessing creates the folders. The session manifest records the layout it was written with (`layout`: folders and names).
+Every session file name is a setting (`session.*` in `config/schema.json`, marked `"file"`), and the default names include their folder, so the layout below is the settings' and can be changed there. `lib/aseConfig.py` lists the folders (`session_dirs`) and names (`session_files`); preprocessing creates the folders. The session manifest records the layout it was written with (`layout`: folders and names). Its `fitRuns` lists the session's fit runs; it is written at preprocessing and brought up to date after every fit (`aseFit.sh`, through `aseProvenance.py fitrun`; since 2026-12-15).
 
 | folder | content |
 |---|---|

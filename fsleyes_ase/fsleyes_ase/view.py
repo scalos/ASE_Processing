@@ -134,24 +134,41 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__name = "ASEPlotView_{}".format(id(self))
 
         main = wx.Panel(self)
-        bar = main                 # controls and toolbar share one wrapping row (they move down, not off the edge)
+        bar = main
+        self.__pairs = {}          # control -> the sizer holding it with its label (shown and hidden together)
         self.__mode = wx.Choice(bar, choices=["Voxel", "ROI", "Group"], size=(90, -1))   # macOS: too narrow
         self.__mode.SetSelection(0)
+        self.__mode.SetToolTip("What the plot shows.\n"
+                               "Voxel: the fit at the voxel under the cursor.\n"
+                               "ROI: the fit of the region under the cursor (click in the image to choose it; "
+                               "the Region list holds every region at that voxel).\n"
+                               "Group: each subject's value in a region of a group statistics run.")
         self.__region = wx.Choice(bar, choices=[], size=(220, -1))
         self.__region.Enable(False)
+        self.__region.SetToolTip("ROI: the regions containing the cursor's voxel (largest share first). Group: "
+                                 "every region of the group run")
         self.__cbEx = wx.CheckBox(bar, label="Excluded")
+        self.__cbEx.SetToolTip("Show the frames excluded from the fit (motion, z-shim)")
         self.__cbFit = wx.CheckBox(bar, label="Fits")
+        self.__cbFit.SetToolTip("Show the fitted curves")
         self.__cbT = wx.CheckBox(bar, label="t_crit")
+        self.__cbT.SetToolTip("Show the t_crit window between the short and long regimes")
         self.__cbLeg = wx.CheckBox(bar, label="Legend")
         self.__cbStack = wx.CheckBox(bar, label="Stack")
+        self.__cbStack.SetToolTip("One panel per loaded fit run (or 4D file with the same frame axis), "
+                                  "sharing the x-axis")
         for cb in (self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg):
             cb.SetValue(True)
-        self.__btnFig = wx.Button(bar, label="Save figure...")
-        self.__btnCsv = wx.Button(bar, label="Save CSV...")
+        self.__btnSave = wx.Button(bar, label="Save ▾")
+        self.__btnSave.SetToolTip("Save the figure (PNG, SVG, PDF) or the plotted values (CSV)")
         self.__btnRoi = wx.Button(bar, label="Show region")
+        self.__btnRoi.SetToolTip("Add the chosen region to the view as a mask overlay")
         self.__btnRoi.Enable(False)
         self.__gStat = wx.Choice(bar, choices=[], size=(110, -1))
+        self.__gStat.SetToolTip("The measure plotted (a summary of the group run: OEF, OEF_med, a regional "
+                                "source's measure ...)")
         self.__gTerm = wx.Choice(bar, choices=[], size=(90, -1))
+        self.__gTerm.SetToolTip("The model term on the x-axis (its beta, p and q in the readout)")
         self.__gColor = wx.Choice(bar, choices=[], size=(110, -1))
         self.__gColor.SetToolTip("Color the subjects by a column of the group run (group.colorBy sets the "
                                   "default; marker shapes follow group.markerBy)")
@@ -166,18 +183,39 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__gOther.SetToolTip("3D: the second horizontal axis (another column of the model)")
         self.__gRun = wx.Button(bar, label="Group run...")
         self.__gRun.SetToolTip("The group statistics run the plot (and the regions panel's comparison) uses")
-        bs = wx.WrapSizer(wx.HORIZONTAL)
-        for w in (wx.StaticText(bar, label="Mode"), self.__mode, self.__region, self.__gStat, self.__gTerm,
-                  self.__gColor, self.__gAdj, self.__g3d, self.__gOther, self.__gRun, self.__btnRoi, self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack,
-                  self.__btnFig, self.__btnCsv):
-            bs.Add(w, flag=wx.ALIGN_CENTER_VERTICAL | wx.ALL, border=2)
 
         self.__fig = Figure(figsize=(6, 3), dpi=100)
         self.__canvas = FigureCanvasWxAgg(main, -1, self.__fig)
         self.__zoom = None                         # [(xlim, ylim)] per panel while zoomed; None: autoscale
         self.__toolbar = _PlotToolbar(self.__canvas, self.__onView)
         self.__toolbar.Realize()
+
+        # two rows, each wrapping in a narrow window: what is plotted; how it is drawn, saving, zoom
+        flag = wx.ALIGN_CENTER_VERTICAL | wx.ALL
+        row1 = wx.WrapSizer(wx.HORIZONTAL)
+        for lab, w in (("Plot", self.__mode), ("Region", self.__region), (None, self.__btnRoi),
+                       ("Measure", self.__gStat), ("against", self.__gTerm), ("Color by", self.__gColor),
+                       (None, self.__gRun)):
+            row1.Add(self.__labelled(bar, lab, w), flag=flag, border=2)
+        row2 = wx.WrapSizer(wx.HORIZONTAL)
+        row2.Add(wx.StaticText(bar, label="Show"), flag=flag, border=2)
+        for w in (self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack, self.__gAdj, self.__g3d):
+            row2.Add(w, flag=flag, border=2)
+        row2.Add(self.__labelled(bar, "second axis", self.__gOther), flag=flag, border=2)
+        row2.Add(self.__btnSave, flag=flag | wx.LEFT, border=10)
+        zoom = wx.BoxSizer(wx.HORIZONTAL)                  # label and buttons wrap together
+        zoom.Add(wx.StaticText(bar, label="Zoom"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 3)
+        zoom.Add(self.__toolbar, 0, wx.ALIGN_CENTER_VERTICAL)
+        row2.Add(zoom, flag=flag | wx.LEFT, border=10)
+
         self.__status = wx.StaticText(main, label="")
+        self.__btnDl = wx.Button(main, label="Download...")
+        self.__btnDl.SetToolTip("Download the fitted data (aseSorted) the plot needs from the cluster (asepull)")
+        self.__btnDl.Hide()
+        self.__dlFiles = []
+        st = wx.BoxSizer(wx.HORIZONTAL)
+        st.Add(self.__status, 1, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 4)
+        st.Add(self.__btnDl, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 4)
         self.__readout = wx.StaticText(main, label="")
         mono = wx.Font(wx.FontInfo(9).Family(wx.FONTFAMILY_TELETYPE))
         self.__readout.SetFont(mono)
@@ -185,9 +223,9 @@ class ASEPlotView(viewpanel.ViewPanel):
         mid.Add(self.__canvas, 1, wx.EXPAND)
         mid.Add(self.__readout, 0, wx.ALL, 6)
         ms = wx.BoxSizer(wx.VERTICAL)
-        bs.Add(self.__toolbar, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)   # controls, then the zoom toolbar
-        ms.Add(bs, 0, wx.EXPAND)
-        ms.Add(self.__status, 0, wx.EXPAND | wx.LEFT, 4)
+        ms.Add(row1, 0, wx.EXPAND)
+        ms.Add(row2, 0, wx.EXPAND)
+        ms.Add(st, 0, wx.EXPAND)
         ms.Add(mid, 1, wx.EXPAND)
         main.SetSizer(ms)
         self.centrePanel = main
@@ -204,8 +242,8 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__region.Bind(wx.EVT_CHOICE, self.__onRegion)
         for cb in (self.__cbEx, self.__cbFit, self.__cbT, self.__cbLeg, self.__cbStack):
             cb.Bind(wx.EVT_CHECKBOX, lambda e: self.__redraw())
-        self.__btnFig.Bind(wx.EVT_BUTTON, self.__onSaveFigure)
-        self.__btnCsv.Bind(wx.EVT_BUTTON, self.__onSaveCsv)
+        self.__btnSave.Bind(wx.EVT_BUTTON, self.__onSaveMenu)
+        self.__btnDl.Bind(wx.EVT_BUTTON, self.__onDownload)
         self.__btnRoi.Bind(wx.EVT_BUTTON, self.__onShowRegion)
         self.__canvas.mpl_connect("pick_event", self.__onPick)
 
@@ -214,6 +252,57 @@ class ASEPlotView(viewpanel.ViewPanel):
         overlayList.addListener("overlays", self.__name, self.__onOverlays)
         self.__showControls()
         self.__onOverlays()
+
+    def __labelled(self, parent, label, w):
+        """w with a label on its left (None: w alone), in one sizer, so both show and hide together."""
+        if label is None:
+            return w
+        s = wx.BoxSizer(wx.HORIZONTAL)
+        s.Add(wx.StaticText(parent, label=label), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 3)
+        s.Add(w, 0, wx.ALIGN_CENTER_VERTICAL)
+        self.__pairs[w] = s
+        return s
+
+    def __showW(self, w, show):
+        """Show or hide a control, with its label."""
+        s = self.__pairs.get(w)
+        if s is not None:
+            s.ShowItems(show)
+        else:
+            w.Show(show)
+
+    def __onSaveMenu(self, ev):
+        menu = wx.Menu()
+        fig = menu.Append(wx.ID_ANY, "Figure (PNG, SVG, PDF)...")
+        csv = menu.Append(wx.ID_ANY, "Plotted values (CSV)...")
+        self.Bind(wx.EVT_MENU, self.__onSaveFigure, fig)
+        self.Bind(wx.EVT_MENU, self.__onSaveCsv, csv)
+        b = self.__btnSave
+        b.PopupMenu(menu, (0, b.GetSize().height))
+        menu.Destroy()
+
+    def __setDownload(self, files):
+        """Offer the Download button for these placeholders (aseSorted the plot needs), or hide it."""
+        files = [f for f in dict.fromkeys(files) if f and placeholders.is_placeholder(f)]
+        self.__dlFiles = files
+        if files:
+            total = sum(placeholders.placeholder_info(f)[0] for f in files)
+            n = sum(1 for f in files if "aseSorted" in os.path.basename(f))
+            what = ("aseSorted" if n == 1 else "%d aseSorted files" % n) if n else "plot files"
+            if n and len(files) > n:
+                what += " and %d plot file(s)" % (len(files) - n)
+            self.__btnDl.SetLabel("Download %s (%s)..." % (what, placeholders.human(total)))
+        if self.__btnDl.IsShown() != bool(files):
+            self.__btnDl.Show(bool(files))
+
+    def __onDownload(self, ev):
+        from .panels import offer_download
+        runs = sorted(set(os.path.basename(session.fit_run_of(f) or os.path.dirname(f)) for f in self.__dlFiles))
+        offer_download(self, self.__dlFiles,
+                       "The plot of fit run %s needs these files: the data as fitted (aseSorted: every frame of "
+                       "every voxel, read once into memory), the fit coefficients and maps for the curves and "
+                       "readout, and the region membership for ROI mode." % ", ".join(runs),
+                       lambda: wx.CallAfter(self.__redraw))
 
     def destroy(self):
         self.displayCtx.removeListener("location", self.__name)
@@ -248,6 +337,8 @@ class ASEPlotView(viewpanel.ViewPanel):
 
     def __onSelected(self, *a):
         src = self.__sourceFor(self.displayCtx.getSelectedOverlay())
+        if src is None and (self.__primary is None or not self.__isLoaded(self.__primary)):
+            src = self.__loadedFit()                # e.g. the anatomy selected: the fit run loaded with it
         if src is not None:
             self.__primary = src
             if src.kind == "fit":
@@ -301,6 +392,24 @@ class ASEPlotView(viewpanel.ViewPanel):
         if fr is not None and fr.axis_field and getattr(ovl, "ndim", 3) > 3:
             return Source("series", path, ovl.name, fr.axis_unit, overlay=ovl, frames=fr)
         return None
+
+    def __loadedFit(self):
+        """The fit run of a loaded overlay (top of the overlay list first), or None."""
+        for ovl in reversed(list(self.overlayList)):
+            try:
+                s = self.__sourceFor(ovl)
+            except Exception:                      # noqa: BLE001
+                continue
+            if s is not None and s.kind == "fit":
+                return s
+        return None
+
+    def __isLoaded(self, src):
+        """Whether a file of the source is still loaded (its run's, or the overlay itself)."""
+        if src.kind == "series":
+            return src.overlay in self.overlayList
+        d = os.path.realpath(src.run.dir) + os.sep
+        return any(os.path.realpath(getattr(o, "dataSource", "") or "").startswith(d) for o in self.overlayList)
 
     def __currentSources(self):
         if self.__primary is None:
@@ -377,10 +486,10 @@ class ASEPlotView(viewpanel.ViewPanel):
         self.__keepAngle()
         self.__fig.clear()
         self.__panels, self.__axes, self.__sources = [], [], []
-        msgs, readouts = [], []
+        msgs, readouts, need = [], [], []
         roiMode = self.__mode.GetSelection() == 1
         if not sources:
-            msgs.append("Select a file of a fit run, or a 4D file whose sidecar names its frame axis.")
+            msgs.append("Load or select a file of a fit run, or a 4D file whose sidecar names its frame axis.")
         drawable = []
         for s in sources:
             if s.kind == "fit":
@@ -393,14 +502,21 @@ class ASEPlotView(viewpanel.ViewPanel):
                     size = s.run.sorted_placeholder()
                     err = s.run.load_error()
                     if size is not None:               # reading the 0-byte placeholder would fail
-                        msgs.append("%s is not downloaded (%s): double-click it in ASE session files (or asepull "
-                                    "it), then select the map again." % (name, placeholders.human(size)))
+                        msgs.append("%s: the fitted data (aseSorted, %s) is not downloaded yet." % (
+                            s.run.name, placeholders.human(size)))
+                        need += [s.run.sorted_file] + s.run.needed_files("plot", "regions")
                     elif err:                          # failed before and unchanged since: no retry loop
                         msgs.append("cannot read %s (%s)" % (name, err))
                     else:
                         msgs.append("Loading %s ..." % name)
                         self.__startLoad(s.run)
                     continue
+            if s.kind == "fit":
+                more = s.run.needed_files("plot", "regions")
+                if more:                               # drawn without fit curves / readout until downloaded
+                    msgs.append("%s: %d file(s) the plot reads are not downloaded yet (fit curves, readout)."
+                                % (s.run.name, len(more)))
+                    need += more
             drawable.append(s)
         use3d = False
         if self.__g3d.GetValue() and drawable:
@@ -436,6 +552,7 @@ class ASEPlotView(viewpanel.ViewPanel):
             if ro:
                 readouts.append(("%s\n" % s.label if len(drawable) > 1 else "") + ro)
         self.__status.SetLabel("  ".join(msgs))
+        self.__setDownload(need)
         self.__readout.SetLabel("\n\n".join(readouts))
         if self.__zoom is not None and len(self.__zoom) == len(self.__axes):
             for ax, (xl, yl) in zip(self.__axes, self.__zoom):
@@ -656,13 +773,12 @@ class ASEPlotView(viewpanel.ViewPanel):
     def __showControls(self):
         group = self.__mode.GetSelection() == MODE_GROUP
         for w in (self.__btnRoi, self.__cbEx, self.__cbFit, self.__cbT, self.__cbStack):
-            w.Show(not group)
-        self.__gStat.Show(group)
-        self.__gTerm.Show(group)
-        self.__gColor.Show(group)
-        self.__gRun.Show(group)
+            self.__showW(w, not group)
+        self.__showW(self.__region, self.__mode.GetSelection() != MODE_VOXEL)
+        for w in (self.__gStat, self.__gTerm, self.__gColor, self.__gRun):
+            self.__showW(w, group)
         self.__g3d.Show(True)
-        self.__gOther.Show(group and self.__g3d.GetValue())
+        self.__showW(self.__gOther, group and self.__g3d.GetValue())
         self.__gAdj.Show(group and self.__adjApplies())
         if not group:
             self.__region.SetItems([])
@@ -874,12 +990,13 @@ class ASEPlotView(viewpanel.ViewPanel):
             log.exception("group plot failed")
             ax.text(0.5, 0.5, "cannot plot: %s" % e, transform=ax.transAxes, ha="center")
         self.__gAdj.Show(self.__adjApplies())
-        self.__gOther.Show(self.__g3d.GetValue())
+        self.__showW(self.__gOther, self.__g3d.GetValue())
         self.__bar.Layout()
         self.__finishGroup(msg or "Group run %s" % g.name, self.__gPanel.readout if self.__gPanel else "")
 
     def __finishGroup(self, status, readout):
         self.__status.SetLabel(status)
+        self.__setDownload([])
         self.__readout.SetLabel(readout)
         self.__toolbar.update()
         if self.__ax3d is None:
@@ -892,10 +1009,6 @@ class ASEPlotView(viewpanel.ViewPanel):
 
 
 def _subject_of(path):
-    """Subject name of a fit run file (the folder holding session_ase), as group tables name subjects."""
+    """Subject name of a fit run file, as group tables name subjects (session.subject_of)."""
     s = session.session_root(path)
-    if not s:
-        return None
-    s = os.path.abspath(s)
-    return os.path.basename(os.path.dirname(s)) if os.path.basename(s) == "session_ase" else os.path.basename(s)
-
+    return session.subject_of(s) if s else None

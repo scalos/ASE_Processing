@@ -79,6 +79,17 @@ def step3(v):
         res["roi_status"] = v._ASEPlotView__status.GetLabel()
         res["roi_readout"] = v._ASEPlotView__readout.GetLabel()
         shot(v, "roi.png")
+        # the anatomy selected and no fit file chosen yet: ROI mode still plots the loaded fit run
+        sel = displayCtx.getSelectedOverlay()
+        v._ASEPlotView__primary = None
+        displayCtx.selectOverlay(overlayList[[o.name for o in overlayList].index("ase_base")]); wx.Yield()
+        v._ASEPlotView__redraw(); wx.Yield()
+        res["roi_anat_regions"] = v._ASEPlotView__region.GetItems()
+        res["bar_labels"] = sorted(w.GetLabel() for w in v.centrePanel.GetChildren()
+                                   if isinstance(w, wx.StaticText) and w.IsShown() and w.GetLabel()
+                                   and w is not v._ASEPlotView__status and w is not v._ASEPlotView__readout)
+        res["download_hidden"] = not v._ASEPlotView__btnDl.IsShown()
+        displayCtx.selectOverlay(sel); wx.Yield()
         v._ASEPlotView__g3d.SetValue(True); v._ASEPlotView__on3d(); wx.Yield()       # ROI mode in 3D
         res["roi3d"] = ([getattr(a, "name", None) for a in v._ASEPlotView__fig.axes],
                         [a.get_title() for a in v._ASEPlotView__fig.axes])
@@ -88,6 +99,8 @@ def step3(v):
         opts = displayCtx.getOpts(displayCtx.getSelectedOverlay()); opts.volume = 4
         wx.Yield()
         ortho = [p for p in frame.viewPanels if not isinstance(p, ASEPlotView)][0]
+        if not ortho.isPanelOpen(P.ASEInfoPanel): ortho.togglePanel(P.ASEInfoPanel)   # no preset opens it but Quality
+        wx.Yield()
         info = [c for c in ortho.getPanels() if isinstance(c, P.ASEInfoPanel)]
         res["info_has"] = bool(info)
         if info:

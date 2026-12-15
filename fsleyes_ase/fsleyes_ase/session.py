@@ -25,22 +25,77 @@ def session_root(path):
 
 
 def find_session(path):
-    """A session folder from a session folder, a subject folder (containing session_ase), or a file inside."""
+    """A session folder from a session folder, a subject folder (holding one session folder: settings
+    paths.aseSubjDir, recognized by its record, not its name), or a file inside."""
     p = os.path.abspath(path)
-    if os.path.isdir(p) and not is_session_dir(p) and is_session_dir(os.path.join(p, "session_ase")):
-        return os.path.join(p, "session_ase")
+    if os.path.isdir(p) and not is_session_dir(p):
+        kids = [os.path.join(p, d) for d in sorted(os.listdir(p)) if not d.startswith(".")]
+        kids = [d for d in kids if os.path.isdir(d) and is_session_dir(d)]
+        if len(kids) == 1:
+            return kids[0]
     return session_root(p)
 
 
+def subject_of(session):
+    """The subject a session folder belongs to, as group tables name subjects: its manifest's "session",
+    else the name of the folder holding it."""
+    m = sidecar.read_json(os.path.join(session, "manifest.json")) or {}
+    if m.get("kind") == "session" and isinstance(m.get("session"), str) and m["session"]:
+        return m["session"]
+    return os.path.basename(os.path.dirname(os.path.abspath(session)))
+
+
+def fits_dir(session):
+    """The session's fit runs folder: where its manifest's fitRuns are (the settings' session.fitsSubdir when
+    it was written), else "fits" (sessions without a manifest, or no fit run yet)."""
+    m = sidecar.read_json(os.path.join(session, "manifest.json")) or {}
+    runs = m.get("fitRuns") if m.get("kind") == "session" else None
+    for r in runs or []:
+        if isinstance(r, str) and r:
+            parent = os.path.dirname(r.replace("\\", "/").rstrip("/"))
+            name = os.path.basename(os.path.normpath(session))
+            parts = parent.split("/")
+            if name in parts:                              # the part after the session folder (fits)
+                rel = parts[len(parts) - parts[::-1].index(name):]
+                if rel:
+                    return os.path.join(session, *rel)
+    return os.path.join(session, "fits")
+
+
 def fit_runs(session):
-    """Fit run folders of a session, oldest first (names start with the run timestamp)."""
-    runs = [d for d in glob.glob(os.path.join(session, "fits", "*")) if os.path.isdir(d)]
-    return sorted(runs, key=lambda d: os.path.basename(d))
+    """Fit run folders of a session, oldest first (names start with the run timestamp): the folders of its
+    fits folder (fits_dir) that hold a fit manifest. The session manifest's fitRuns lists the runs made before
+    it was written (at preprocessing), so newer runs are found in the folder."""
+    d = fits_dir(session)
+    runs = [r for r in glob.glob(os.path.join(d, "*")) if os.path.isdir(r) and fit_manifest(r)]
+    return sorted(runs, key=lambda r: os.path.basename(r))
+
+
+_IS_FIT = {}                                          # manifest path -> (mtime, size, is a fit record)
+
+
+def _is_fit_record(m):
+    try:
+        st = os.stat(m)
+    except OSError:
+        return False
+    hit = _IS_FIT.get(m)
+    if hit is None or hit[:2] != (st.st_mtime, st.st_size):
+        hit = (st.st_mtime, st.st_size, sidecar.is_fit_manifest(sidecar.read_json(m)))
+        _IS_FIT[m] = hit
+    return hit[2]
 
 
 def fit_manifest(run):
-    m = sorted(glob.glob(os.path.join(run, "*_manifest.json")))
-    return m[0] if m else None
+    """The fit manifest of a run folder (<outputPrefix>_manifest.json, its fit record), or None."""
+    for m in sorted(glob.glob(os.path.join(run, "*_manifest.json"))):
+        if _is_fit_record(m):
+            return m
+    return None
+
+
+def is_fit_run(d):
+    return os.path.isdir(d) and fit_manifest(d) is not None
 
 
 RUN_NAME = re.compile(r"^(\d{8})_(\d{6})(?:_(.+))?$")       # <yyyymmdd>_<hhmmss>[_<tag>]
@@ -95,6 +150,6 @@ def fit_run_of(path):
         return os.path.dirname(mp)
     d = os.path.dirname(os.path.abspath(path))
     for c in (d, os.path.dirname(d)):               # the run folder, or one of its group folders (maps/ ...)
-        if os.path.basename(os.path.dirname(c)) == "fits" and fit_manifest(c):
+        if fit_manifest(c):
             return c
     return None

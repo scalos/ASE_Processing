@@ -221,6 +221,17 @@ class TestFitRun(Base):
         out = self.run_tool("check", pref + "_OEF.nii.gz", rc=1)
         self.assertTrue(out.stdout.startswith("stale"))
 
+    def test_fitrun_refreshes_session_fit_runs(self):
+        """A fit run's sidecars bring the session manifest's fitRuns up to date (it is written at preprocessing);
+        the rest of the manifest is kept."""
+        with open(os.path.join(self.s, "manifest.json"), "w") as f:
+            json.dump({"kind": "session", "session": "s1", "fitRuns": [], "files": ["kept"]}, f)
+        run, _ = self.make_run()
+        self.run_tool("fitrun", run)
+        m = json.load(open(os.path.join(self.s, "manifest.json")))
+        self.assertEqual(m["fitRuns"], [run])
+        self.assertEqual(m["files"], ["kept"])
+
     def test_old_run_without_extensions(self):
         run, pref = self.make_run(compressed=False)
         self.run_tool("fitrun", run, "--unknown")

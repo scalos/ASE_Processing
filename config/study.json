@@ -31,7 +31,8 @@
           "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_aparc_aseg_al_al+tlrc.HEAD",
           "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_wmparc_al_al+tlrc.HEAD"
         ],
-        "luts": ""
+        "luts": "",
+        "background": "../templates/MDH_brain_al.nii"
       }
     }
   },

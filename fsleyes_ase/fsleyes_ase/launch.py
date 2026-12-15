@@ -67,7 +67,7 @@ def build_command(target, preset=None, download=False, fsleyes=None, extra_args=
         raise ValueError("no ASE session (ase_hdr.json) or group statistics run (group_manifest.json; runs since 2026-12-14) found at "
                          "or around %s" % target)
     extra = [target] if os.path.isfile(target) else []
-    is_run = os.path.isdir(target) and session.fit_manifest(target) and os.path.basename(os.path.dirname(target)) == "fits"
+    is_run = session.is_fit_run(target)
     run_of_target = session.fit_run_of(target) if os.path.isfile(target) else (target if is_run else None)
     if run:
         run = session.find_run(s, run)

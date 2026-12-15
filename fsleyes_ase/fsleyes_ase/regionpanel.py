@@ -52,7 +52,7 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         import wx.html as wxhtml
         self.__label = wx.StaticText(self, label="")
         self.__showLabel = wx.StaticText(self, label="Show")
-        self.__show = wx.Choice(self, choices=["Fit run", "Group run"], size=(120, -1))
+        self.__show = wx.Choice(self, choices=["Subject", "Group run"], size=(120, -1))
         self.__show.SetToolTip("List the regions of the fit run (this subject's values) or of the group run "
                                "(the group statistics)")
         self.__filter = wx.SearchCtrl(self, style=wx.TE_PROCESS_ENTER)
@@ -132,7 +132,8 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
 
     # ------------------------------------------------------------ source
     def sourceFor(self, ovl):
-        """GroupRun or SubjectRegions of an overlay's file, or None (then the panel keeps its source)."""
+        """GroupRun, SubjectRegions (a fit run) or SourceRegions (a subject's regional source) of an
+        overlay's file, or None (then the panel keeps its source)."""
         path = getattr(ovl, "dataSource", None) if ovl is not None else None
         if not path:
             return None
@@ -141,6 +142,15 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
             if g not in self.__sources:
                 self.__sources[g] = regions.GroupRun(g)
             return self.__sources[g]
+        sd = regions.source_dir_of(path)
+        if sd:
+            if sd not in self.__sources:
+                try:
+                    self.__sources[sd] = regions.SourceRegions(sd)
+                except (IOError, OSError, ValueError) as e:
+                    log.warning("regional source %s: %s", sd, e)
+                    self.__sources[sd] = None
+            return self.__sources[sd]
         rd = session.fit_run_of(path)
         man = session.fit_manifest(rd) if rd else None
         if man:
@@ -155,12 +165,13 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         return self.__src
 
     def candidates(self):
-        """(fit run source, group run source) the panel can show, each None if there is none: the fit run of
-        the selected overlay, else the one shown last, else that of a loaded overlay; the session's group run
+        """(subject source, group run source) the panel can show, each None if there is none. The subject
+        source is a fit run or a regional source: that of the selected overlay, else the one shown last, else
+        that of a loaded overlay; the session's group run
         (the last opened, or chosen with Group run..., as the ASE plot uses), else that of the selected or a
         loaded overlay."""
         sel = self.sourceFor(self.displayCtx.getSelectedOverlay())
-        fit = sel if sel is not None and sel.kind == "subject" else None
+        fit = sel if sel is not None and sel.kind != "group" else None
         if fit is None and self.__lastFit is not None and self.__inView(self.__lastFit, any_overlay=True):
             fit = self.__lastFit
         grp = self.compareGroup()
@@ -174,7 +185,7 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
                     continue
                 if c is None:
                     continue
-                if fit is None and c.kind == "subject":
+                if fit is None and c.kind != "group":
                     fit = c
                 if grp is None and c.kind == "group":
                     grp = c
@@ -187,6 +198,11 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         if src is None:
             return False
         real = os.path.realpath
+        if src.kind == "source":                     # its volumes and labels: the files in its folder
+            d = real(src.dir) + os.sep
+            return any(real(getattr(o, "dataSource", "") or "/").startswith(d)
+                       or os.path.abspath(getattr(o, "dataSource", "") or "/").startswith(src.dir + os.sep)
+                       for o in self.overlayList)
         if src.kind == "group":
             d = real(src.dir)
             for o in self.overlayList:
@@ -227,16 +243,17 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
             return
         kind = self.__want or (sel.kind if sel is not None else (self.__src.kind if self.__src is not None
                                                                    else None))
-        src = {"subject": fit, "group": grp}.get(kind) or fit or grp
+        src = {"subject": fit, "source": fit, "group": grp}.get(kind) or fit or grp
         both = fit is not None and grp is not None
         self.__showSizer.ShowItems(both)
         if src is not None:
             self.__show.SetSelection(1 if src.kind == "group" else 0)
-        if src is not None and src.kind == "subject":
+        if src is not None and src.kind != "group":
             self.__lastFit = src
         if src is None or (src is self.__src and not force):
             if self.__src is None:
-                self.__label.SetLabel("Select a map of a fit run or a painted group statistics run.")
+                self.__label.SetLabel("Select a map of a fit run, a regional source or a painted group "
+                                      "statistics run.")
             self.Layout()
             return
         if src is self.__src:                        # Show chose the source already shown
@@ -257,7 +274,8 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
             self.__label.SetLabel("Group run %s%s" % (src.name, note))
         else:
             note = "" if self.__inView(src) else "  (not displayed: no outline or cursor moves)"
-            self.__label.SetLabel("Fit run %s%s" % (src.name, note))
+            what = "Regional source" if src.kind == "source" else "Fit run"
+            self.__label.SetLabel("%s %s%s" % (what, src.name, note))
         self.__stat.Show(src.kind == "group")
         self.__term.Show(src.kind == "group")
         self.__cmpSizer.ShowItems(True)                 # the group run: compared with, or shown
@@ -290,6 +308,8 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
             return [("nice", "Region", 175), ("n", "n", 32),
                     ("beta", "beta/dec" if src.per_decade(t) else "beta", 68),
                     ("t", "t", 48), ("p", "p", 62), ("q", "q", 62)]
+        if src.kind == "source":                     # each measure's regional mean
+            return [("nice", "Region", 175), ("nVox", "nVox", 55)] + [(m, m, 62) for m in src.measures]
         return [("nice", "Region", 200), ("nVox", "nVox", 55), ("kept", "kept %", 58), ("OEF", "OEF", 58)]
 
     def __termKey(self):
@@ -412,7 +432,7 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
         self.__details()
         self.__toPlot(i)
         try:
-            painted = src.kind == "subject" or (src.manifest and src.has_regions() and src.painted(i))
+            painted = src.kind != "group" or (src.manifest and src.has_regions() and src.painted(i))
             if not painted:
                 return
             if not self.__inView(src):              # its grid is not the one displayed: no outline, no cursor
@@ -451,6 +471,9 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
             aff = src.affine
             if aff is None and src.kind == "group":
                 src.region_voxels(0)                  # loads the region image (and its affine)
+                aff = src.affine
+            if aff is None and src.kind == "source":
+                src._load()                           # its label volumes (downloaded if needed)
                 aff = src.affine
             if aff is None:
                 return
@@ -599,15 +622,21 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
             stats, lines = src.details(i)
             head = [("", [s.replace("_med", " median") for s in stats])]
             return title, head + [(lab, [regions.fmt(v) for v in vals]) for lab, vals in lines]
-        out = [("", ["ROI fit", "voxel median"])]
-        for k, a, b in src.values(i):
-            out.append((k, [regions.fmt(a), regions.fmt(b)]))
-        nv, kept = src.col("nVox")[i], src.col("nVox_kept")[i]
-        out.append(("nVox / kept", [regions.fmt(nv), regions.fmt(kept)]))
-        out.append(("", ["flags (%)", "only this bit (%)"]))
-        for bit, lab, f, o in src.bit_shares(i):
-            pc = lambda x: "-" if not np.isfinite(x) else "%.1f" % (100 * x)
-            out.append((lab, [pc(f), pc(o)]))
+        if src.kind == "source":
+            out = [("", ["mean", "median"])]
+            for k, a, b in src.values(i):
+                out.append((k, [regions.fmt(a), regions.fmt(b)]))
+            out.append(("nVox", [regions.fmt(src.col("nVox")[i])]))
+        else:
+            out = [("", ["ROI fit", "voxel median"])]
+            for k, a, b in src.values(i):
+                out.append((k, [regions.fmt(a), regions.fmt(b)]))
+            nv, kept = src.col("nVox")[i], src.col("nVox_kept")[i]
+            out.append(("nVox / kept", [regions.fmt(nv), regions.fmt(kept)]))
+            out.append(("", ["flags (%)", "only this bit (%)"]))
+            for bit, lab, f, o in src.bit_shares(i):
+                pc = lambda x: "-" if not np.isfinite(x) else "%.1f" % (100 * x)
+                out.append((lab, [pc(f), pc(o)]))
         g = self.compareGroup()
         if g is not None:
             gi = g.index_of(src.names[i])

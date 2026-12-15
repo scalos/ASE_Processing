@@ -73,8 +73,8 @@ class RunDialog(wx.Dialog):
 
 
 def _session_label(session):
-    s = os.path.abspath(session)
-    return os.path.basename(os.path.dirname(s)) if os.path.basename(s) == "session_ase" else os.path.basename(s)
+    from . import session as _session
+    return _session.subject_of(session)
 
 
 def choose_run(parent, session, preset_name):

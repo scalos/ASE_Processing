@@ -47,7 +47,8 @@ def sources(cfg):
 
 
 def source_def(cfg, name):
-    """The source's definition, checked: {"doc", "measures": {name: [patterns]}, "labels": [patterns], "luts": [paths]}."""
+    """The source's definition, checked: {"doc", "measures": {name: [patterns]}, "labels": [patterns], "luts": [paths],
+    "background": pattern or ""}."""
     all_ = sources(cfg)
     if name not in all_:
         raise SourceError("no regional source %r (regional.sources: %s)" % (name, ", ".join(all_) or "none"))
@@ -56,9 +57,12 @@ def source_def(cfg, name):
     d = all_[name]
     if not isinstance(d, dict):
         raise SourceError("regional.sources.%s must be an object" % name)
-    unknown = set(d) - {"doc", "measures", "labels", "luts"}
+    unknown = set(d) - {"doc", "measures", "labels", "luts", "background"}
     if unknown:
-        raise SourceError("regional.sources.%s: unknown key(s) %s (doc, measures, labels, luts)" % (name, ", ".join(sorted(unknown))))
+        raise SourceError("regional.sources.%s: unknown key(s) %s (doc, measures, labels, luts, background)" % (name, ", ".join(sorted(unknown))))
+    bg = d.get("background") or ""
+    if not isinstance(bg, str):
+        raise SourceError("regional.sources.%s.background: a path pattern" % name)
     m = d.get("measures")
     if not isinstance(m, dict) or not m:
         raise SourceError("regional.sources.%s.measures: give at least one {name: pattern}" % name)
@@ -80,7 +84,28 @@ def source_def(cfg, name):
     luts = [p if os.path.isabs(p) else os.path.join(root, p) for p in luts]
     if not luts:
         raise SourceError("regional.sources.%s: no LUT (set its luts, or paths.segLUTs)" % name)
-    return {"doc": d.get("doc", ""), "measures": measures, "labels": labels, "luts": luts}
+    return {"doc": d.get("doc", ""), "measures": measures, "labels": labels, "luts": luts, "background": bg}
+
+
+def set_background(manifest, background):
+    """Write the background into an existing source manifest (a subject whose table is up to date), so a
+    background added to the settings reaches it without redoing the table. No manifest: nothing."""
+    try:
+        with open(manifest) as fh:
+            m = json.load(fh)
+    except (OSError, ValueError):
+        return
+    if m.get("background") == background:
+        return
+    if background:
+        m["background"] = background
+    else:
+        m.pop("background", None)
+    tmp = manifest + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(m, fh, indent=2)
+        fh.write("\n")
+    os.replace(tmp, manifest)
 
 
 def find(pattern, subj, root):
@@ -225,6 +250,11 @@ def prepare(cfg, a):
                 labels.append(f)
             else:
                 why.append("labels: %s" % w)
+        bg = ""
+        if d["background"]:
+            bg, w = find(d["background"], subj, root)
+            if not bg:
+                why.append("background: %s" % w)
         if why:
             failed.append((subj, "; ".join(why)))
             continue
@@ -234,9 +264,11 @@ def prepare(cfg, a):
         table = table_path(sess, name)
         if os.path.isfile(table) and not a.overwrite and aseProvenance.status(table)[0] == "current":
             skipped.append(subj)
+            if not a.dryRun:
+                set_background(os.path.join(sess, "manifest.json"), aseProvenance.absolute(bg) if bg else "")
             continue
         if a.dryRun:
-            jobs.append({"subject": subj, "table": table, "measures": files, "labels": labels})
+            jobs.append({"subject": subj, "table": table, "measures": files, "labels": labels, "background": bg})
             continue
         inp = os.path.join(sess, "inputs")
         os.makedirs(inp, exist_ok=True)
@@ -265,7 +297,7 @@ def prepare(cfg, a):
         jobs.append({"subject": subj, "session": sess, "table": table, "source": name,
                      "measureNames": list(vol), "measureFiles": [vol[m] for m in vol],
                      "targets": [files[m] for m in vol], "labelFiles": lab, "labelTargets": labels,
-                     "luts": d["luts"]})
+                     "luts": d["luts"], "background": bg})
     with open(a.jobs, "w") as fh:
         json.dump({"source": name, "doc": d["doc"], "started": datetime.datetime.now().timestamp(),
                    "jobs": jobs}, fh, indent=1)
@@ -277,6 +309,8 @@ def prepare(cfg, a):
                 print("      %-10s %s" % (m, f))
             for f in j["labels"]:
                 print("      %-10s %s" % ("labels", f))
+            if j["background"]:
+                print("      %-10s %s" % ("background", j["background"]))
     if skipped:
         print("  up to date (--overwrite to redo): %s" % ", ".join(skipped))
     for s, w in failed:
@@ -307,6 +341,8 @@ def record(cfg, a):
                         for f, s in zip(j["labelFiles"], j["labelTargets"])],
              "luts": [aseProvenance.absolute(p) for p in j["luts"]],
              "table": aseProvenance.absolute(t)}
+        if j.get("background"):
+            m["background"] = aseProvenance.absolute(j["background"])
         tmp = man + ".tmp"
         with open(tmp, "w") as fh:
             json.dump(m, fh, indent=2)

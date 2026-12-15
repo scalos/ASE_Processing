@@ -162,6 +162,7 @@ def run_preset_dialog(parent, overlayList, displayCtx, frame, sessionDir=None):
     if missing:
         msgs.append("Nothing matches: " + ", ".join(missing))
     ph = [e.path for e in entries if placeholders.is_placeholder(e.path)]
+    ph += [f for f in loader.viewer_files(run, entries) if f not in ph]
 
     def finish():
         still = [e for e in entries if placeholders.is_placeholder(e.path)]
@@ -182,9 +183,11 @@ def _offer_download(parent, ph, finish):
     """Ask to download the placeholders ph (Yes: asepull, then finish; No: finish without them)."""
     if ph:
         total = sum(placeholders.placeholder_info(f)[0] for f in ph)
-        a = wx.MessageBox("%d file(s) of this preset are not downloaded yet (%s):\n%s\n\nDownload them now "
-                          "with asepull? (No loads the rest.)"
-                          % (len(ph), placeholders.human(total), "\n".join(os.path.basename(f) for f in ph)),
+        names = [os.path.basename(f) for f in ph]
+        listed = "\n".join(names[:12]) + ("\n... and %d more" % (len(names) - 12) if len(names) > 12 else "")
+        a = wx.MessageBox("%d file(s) of this preset are not downloaded yet (%s), with those the viewer reads "
+                          "for the plot, the quality bits and the regions:\n%s\n\nDownload them now with "
+                          "asepull? (No loads the rest.)" % (len(ph), placeholders.human(total), listed),
                           "Load ASE preset", wx.YES_NO | wx.CANCEL)
         if a == wx.CANCEL:
             return

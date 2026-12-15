@@ -351,6 +351,21 @@ class TestGroupPresetAndLaunch(unittest.TestCase):
         with self.assertRaises(ValueError):
             launch.build_command(self.g, preset="Fit review", fsleyes="/bin/true")
 
+    def test_regional_covariate_preset(self):
+        """Regional covariate: {regionalCovariate} from the run's settings names the painted maps; the plot
+        and panel start on OEF against it (groupView)."""
+        from fsleyes_ase import loader
+        gm = os.path.join(self.g, "group_manifest.json")
+        m = json.load(open(gm))
+        m.setdefault("settings", {})["regionalCovariates"] = ["src1.RERt"]
+        json.dump(m, open(gm, "w"))
+        t = loader.group_tokens(regions.GroupRun(self.g))
+        self.assertEqual(t["regionalCovariate"], "src1_RERt")
+        p = presets.get("Regional covariate")
+        self.assertEqual(p["groupView"], {"stat": "OEF", "term": "{regionalCovariate}"})
+        _, missing = presets.resolve(p, self.g, tokens=t)
+        self.assertEqual(missing, [])                                   # every map optional
+
     def test_placeholder_lut_fetched_or_skipped(self):
         """A lookup table the preset names in a display setting is downloaded with the maps (--download), and
         reported, not loaded, when it is a placeholder."""
