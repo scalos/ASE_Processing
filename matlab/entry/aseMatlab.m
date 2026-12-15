@@ -18,6 +18,8 @@ function aseMatlab(entry, argsFile)
 %   sweepMotionDecide  aseSweepMotionDecide(allSubjDir, subjects, tag, motionFile, ...)
 %   sweepCollect  aseSweepCollect(sweep, ...); sweep (the sweep folder), then its options
 %   sweepSensitivity  aseSweepSensitivity(sweep, ...); a sensitivity sweep's tables and figures
+%   regionStats   regionTable for each of jobs (aseRegionStats.sh; lib/aseSources.py prepare), each in its
+%                 own try/catch: subject, table, measureNames, measureFiles, labelFiles, luts
 % Numeric lists are passed as row vectors and empty strings as 1x0 char (JSON loses both shapes).
     arguments
         entry (1,:) char
@@ -74,8 +76,23 @@ function aseMatlab(entry, argsFile)
             [sweep, A] = take(A, 'sweep');
             nv = namedargs2cell(A);
             aseSweepSensitivity(sweep, nv{:});
+        case 'regionStats'
+            jobs = take(A, 'jobs');
+            if isstruct(jobs), jobs = num2cell(jobs); end
+            nFail = 0;
+            for k = 1:numel(jobs)
+                J = jobs{k};
+                try
+                    regionTable(string(J.measureNames), cellstr(J.measureFiles), cellstr(J.labelFiles), cellstr(J.luts), J.table);
+                    fprintf('%s: %s\n', J.subject, J.table);
+                catch ME
+                    nFail = nFail + 1;
+                    fprintf(2, 'ERROR for %s: %s\n', J.subject, ME.message);
+                end
+            end
+            if nFail > 0, fprintf(2, '%d of %d region table(s) failed.\n', nFail, numel(jobs)); end
         otherwise
-            error('aseMatlab: unknown entry "%s" (motionDecide, motionReport, motionCohort, fit, sweepPlan, sweepMotionDecide, sweepCollect, sweepSensitivity).', entry);
+            error('aseMatlab: unknown entry "%s" (motionDecide, motionReport, motionCohort, fit, sweepPlan, sweepMotionDecide, sweepCollect, sweepSensitivity, regionStats).', entry);
     end
 end
 

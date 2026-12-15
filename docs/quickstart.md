@@ -45,12 +45,17 @@ aseView <id> --preset "Fit review" --run <label>
 # 4. group statistics: every subject of the covariate table that passes group.select
 aseGroupStats --fitTag <label> --paint            # --tag <name> labels this group run
 aseView <allSubjDir>/group_stats/<run>            # opens with the "Group statistics" preset
+
+# 5. other regional data (NCRC coupling, ...): tables per subject, then in the group model
+aseRegionStats --source ncrc
+aseGroupStats --fitTag <label> --stats OEF,ncrc.RERt --regionalCovariates ncrc.RERt --paint
 ```
 
 - What failed: each run writes a run log in `<allSubjDir>/logs/` (`paths.logDir`); `aseSubmit preprocess --retry <run log>` (or `fit`) resubmits the subjects it does not list as completed.
 - `aseSubmit ... --dryRun` shows the jobs without submitting them.
 - A hand-made region file such as `anat_fs_wmgmbs_ase` (`Scripts/makeRegionSeg.m`) is not remade by preprocessing: make it again after a new registration, before the fits that use it.
 - Calibration sweeps: `aseSweep --spec calibration/sweeps/<name>.json --dryRun`, then `aseSubmit sweep --spec ...` ([calibration sweep plan](calibration-sweep-plan.md)).
+- Regional sources (step 5) are defined in the settings (`regional.sources`); see [regional sources](regional-sources.md). After pulling a version that adds a command, run `bash tools/install-shortcuts.sh` again for its shortcut.
 - Old sessions in the flat layout: `aseManageSessions --migrate` (dry run), then `--migrate --apply` ([outputs](outputs.md), Session layout).
 
 ## Quick tests on the laptop

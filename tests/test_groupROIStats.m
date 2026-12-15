@@ -177,3 +177,54 @@ function testPlotColumns(tc)
     tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out3'), ...
         'fitTag','calib', 'subsetLine',"age<<5", 'verbose',false), ?MException);
 end
+
+function writeSource(root, id, rois, vals, nVox)
+% a regional-source table (aseRegionStats.sh layout): session_ncrc/tables/ncrc_ROI_Stats.csv
+    d = fullfile(root, id, 'session_ncrc', 'tables');  mkdir(d);
+    t = table(nVox(:), vals(:), vals(:), 'VariableNames', {'nVox','RERt','RERt_med'}, 'RowNames', rois);
+    writetable(t, fullfile(d, 'ncrc_ROI_Stats.csv'), 'WriteRowNames', true);
+end
+
+function testRegionalSource(tc)
+    [root, ages] = makeCohort(tc);
+    rois = {'Left-Caudate'; 'Right-Caudate'; 'ctx-lh-insula'};
+    rng(7);
+    for i = 1:7                                     % s01..s07 (ctrl/mdt); s07 gets no source table
+        id = sprintf('s%02d', i);
+        fz = 0.08 - 0.0005*(ages(i) - 50) + 0.01*randn(3,1);     % coupling falls with age, plus its own scatter
+        oef = 0.30 + 2*(fz - 0.08) + 0.001*(ages(i) - 50);       % OEF: +2 per unit coupling, +0.001 per year
+        writeRun(root, id, '20260201_120000_calib', oef, [100 100 100]);
+        if i < 7, writeSource(root, id, rois, fz, [500 500 500]); end
+    end
+    out = fullfile(root, 'out');
+    res = ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), out, 'select', "group=ctrl,mdt", ...
+        'covariates', "age", 'fitTag', "calib", 'stats', ["OEF","ncrc.RERt"], ...
+        'regionalCovariates', "ncrc.RERt", 'minN', 3, 'verbose', false);
+    T = res.table;
+    % OEF ~ age + ncrc_RERt: both effects recovered; s07 (no table) left out
+    tc.verifyEqual(T{'Left-Caudate','OEF_ncrc_RERt_beta'}, 2, 'AbsTol', 1e-6);
+    tc.verifyEqual(T{'Left-Caudate','OEF_age_beta'}, 0.001, 'AbsTol', 1e-6);
+    tc.verifyEqual(T{'Left-Caudate','OEF_n'}, 6);
+    % the source measure as a stat: ncrc_RERt ~ age, without itself as covariate
+    tc.verifyTrue(ismember('ncrc_RERt_age_beta', T.Properties.VariableNames));
+    tc.verifyFalse(ismember('ncrc_RERt_ncrc_RERt_beta', T.Properties.VariableNames));
+    tc.verifyEqual(T{'Left-Caudate','ncrc_RERt_n'}, 6);
+    tc.verifyLessThan(T{'Left-Caudate','ncrc_RERt_age_beta'}, 0);
+    % long table: the covariate column per row; subjects table and manifest name the source tables
+    tc.verifyTrue(ismember('ncrc_RERt', res.long.Properties.VariableNames));
+    r = res.long(res.long.subject == "s01" & res.long.roi == "Left-Caudate" & res.long.stat == "OEF", :);
+    tc.verifyFalse(isnan(r.ncrc_RERt));
+    tc.verifyEqual(res.subjects.ncrcTable(res.subjects.subject == "s07"), "");
+    man = jsondecode(fileread(fullfile(out, 'group_manifest.json')));
+    tc.verifyEqual(numel(man.sourceTables), 6);
+    tc.verifyEqual(string(man.settings.regionalCovariates), "ncrc.RERt");
+    rep = fileread(fullfile(out, 'group_report.txt'));
+    tc.verifySubstring(rep, 'ncrc: 6 of 7 included subjects have a table');
+    tc.verifySubstring(rep, 's07');
+end
+
+function testRegionalCovariateNameChecked(tc)
+    root = makeCohort(tc);
+    tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), ...
+        'covariates', "age", 'fitTag', "calib", 'regionalCovariates', "RERt", 'verbose', false), ?MException);
+end

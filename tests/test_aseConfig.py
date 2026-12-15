@@ -42,13 +42,25 @@ class TestLoader(unittest.TestCase):
         S = C.schema()
         for sec, sd in S["sections"].items():
             for key, spec in sd["keys"].items():
-                specs = spec["keys"].items() if spec["type"] == "object" else [(key, spec)]
+                specs = spec["keys"].items() if spec["type"] == "object" and "keys" in spec else [(key, spec)]
                 for k, sp in specs:
-                    self.assertIn(sp["type"], ("string", "path", "pathlist", "int", "number", "bool", "list"), k)
+                    self.assertIn(sp["type"], ("string", "path", "pathlist", "int", "number", "bool", "list")
+                                  + (("object",) if "keys" not in spec else ()), k)   # a map: object, no keys
                     self.assertTrue(sp.get("doc"), k)
                     self.assertTrue("default" in sp or sp.get("required"), k)
                     if "default" in sp and sp["default"] is not None:
                         C._check(k, sp, sp["default"])                          # defaults fit their own type
+
+    def test_map_setting(self):
+        # regional.sources: named entries, merged by name; --set adds or replaces one entry
+        c = C.load(self.study({"paths": {"allSubjDir": "/d"},
+                               "regional": {"sources": {"a": {"measures": {"x": "p"}, "labels": ["l"]}}}}),
+                   ["regional.sources.b={\"measures\": {\"y\": \"q\"}, \"labels\": \"m\"}"])
+        self.assertEqual(sorted(c["regional"]["sources"]), ["a", "b"])
+        self.assertEqual(c["regional"]["sources"]["b"]["measures"], {"y": "q"})
+        self.assertEqual(C.load(self.study({"paths": {"allSubjDir": "/d"}}))["regional"]["sources"], {})
+        with self.assertRaises(C.ConfigError):
+            C.load(self.study({"paths": {"allSubjDir": "/d"}, "regional": {"sources": ["a"]}}))
 
     def test_shell_sections_have_unique_names(self):
         S = C.schema()

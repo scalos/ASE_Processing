@@ -225,6 +225,10 @@ A sweep with `"analysis": "sensitivity"` (aseSweepPlan.m) writes `axes.tsv` (eac
 | `sensitivity_main.png`, `sensitivity_lobes.png` | one axis (200 dpi): change against the setting (OEF and vCBV in %, so their changes in percentage points; R2′ and R2 in 1/s), per region and parameter, ROI fit and voxel median: median, IQR (dotted), each subject; the reference value above each panel; reference dashed; × where no subject has a value |
 | `sensitivity_roi_*.png`, `sensitivity_vox_*.png`, `sensitivity_slices.png` | two axes (200 dpi): heatmaps of the median change (units as above) per region and parameter (one color scale per parameter, the reference outlined with its value above the panel, values in the cells), and the lines through the reference along each axis |
 
+## Regional sources (`<subj>/session_<source>/`, `aseRegionStats.sh`)
+
+`inputs/` (links to the source's volumes and labels), `tables/<source>_ROI_Stats.csv` (per region: `nVox`, and per measure the mean, `_med`, `_nFinite`) with its record, and `manifest.json`. See [regional-sources.md](regional-sources.md).
+
 ## Group statistics (`<outPath>/<timestamp>[_<fitTag>][__<tag>]/`, `aseGroupStats.sh`)
 
 Since 2026-12-14 the tables are in `tables/` and the painting in `painted/`; `group_report.txt` and `group_manifest.json` stay at the top. Older runs are flat; neither the viewer nor `Scripts/groupAgeFigure.m` reads them (run the group statistics again).
@@ -233,7 +237,7 @@ Since 2026-12-14 the tables are in `tables/` and the painting in `painted/`; `gr
 |---|---|
 | `tables/group_ROI_Stats.csv` | one row per ROI (row names as in the subject tables, so it can be painted). Per stat: `_n` (subjects used), `_mean`, `_sd`, `_adjMean` (mean at the cohort's mean covariates), and per model term `_<term>_beta`, `_se`, `_t`, `_p`, `_q` (FDR across ROIs). Term names follow `fitlm`: `age`, `sex_2`, `group_mdt`. |
 | `tables/group_ROI_long.csv` | every value that entered: subject × ROI × stat, `nVox`, covariates (raw), the plot columns (`group.colorBy`, `markerBy`) and, with `group.subsetLine`, `inSubset` (1 = in the subset) |
-| `tables/group_subjects.csv` | every selected subject: included or not, reason, fit run used, covariates |
+| `tables/group_subjects.csv` | every selected subject: included or not, reason, fit run used, `<source>Table` per regional source used (`""` = none), covariates |
 | `group_report.txt` | inputs, filters, covariate coding and centring, subjects (run used or reason left out), subject folders with a matching fit but no table row, settings check, ROIs per stat and q < 0.05 counts, ROIs without a model |
-| `group_manifest.json` | the run: settings (selection, covariates, stats, minimum counts), the plot settings (`plot`: colorBy, markerBy, subsetLine), the settings check, each included subject's fit run, and the tables, report and painting, every path absolute |
+| `group_manifest.json` | the run: settings (selection, covariates, regional covariates, stats, minimum counts), the regional-source tables used (`sourceTables`), the plot settings (`plot`: colorBy, markerBy, subsetLine), the settings check, each included subject's fit run, and the tables, report and painting, every path absolute |
 | `painted/painted_<column>.nii.gz`, `painted_regions.nii.gz` / `.lut`, `painted_paint_report.txt`, `painted_manifest.json` | with `--paint`; the painting manifest names its table, templates, LUTs and maps by absolute path |

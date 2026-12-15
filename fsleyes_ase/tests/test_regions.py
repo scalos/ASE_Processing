@@ -197,6 +197,41 @@ class TestGroupRun(unittest.TestCase):
         self.assertEqual(G2.map_file("OEF_age_t"), os.path.join(g2, "painted", "painted_OEF_age_t.nii.gz"))
         self.assertTrue(G2.has_regions())
 
+    def test_regional_covariate(self):
+        """A regional covariate (settings.regionalCovariates ncrc.RERt) is the long table's ncrc_RERt column, a
+        value per subject and region: a continuous model term the plot can be drawn against."""
+        import csv
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from fsleyes_ase import groupplot as gpl
+        lf = os.path.join(self.g, "tables", "group_ROI_long.csv")
+        with open(lf, newline="") as fh:
+            rows = list(csv.DictReader(fh))
+        with open(lf, "w", newline="") as fh:
+            w = csv.DictWriter(fh, list(rows[0]) + ["ncrc_RERt"])
+            w.writeheader()
+            for k, r in enumerate(rows):
+                r["ncrc_RERt"] = "%g" % (0.05 + 0.01 * (k % 7) + (0.02 if r["roi"] == "Left-Putamen" else 0))
+                w.writerow(r)
+        mf = os.path.join(self.g, "group_manifest.json")
+        with open(mf) as fh:
+            man = json.load(fh)
+        man["settings"]["regionalCovariates"] = ["ncrc.RERt"]
+        with open(mf, "w") as fh:
+            json.dump(man, fh)
+        g = regions.GroupRun(self.g)
+        self.assertEqual(g.covariates(), ["age", "sex", "ncrc_RERt"])
+        pts = g.points("Left-Putamen", "OEF")
+        self.assertTrue(np.all(pts["ncrc_RERt"] >= 0.07))                 # that region's own values
+        terms = ["age", "sex_2", "ncrc_RERt"]
+        self.assertEqual(gpl.term_kind("ncrc_RERt", g.covariates()), ("continuous", "ncrc_RERt"))
+        self.assertIn("ncrc_RERt", gpl.fit(pts, terms, g.covariates()))
+        fig, ax = plt.subplots()
+        gpl.draw(ax, pts, "L putamen", "OEF", "ncrc_RERt", terms, g.covariates())
+        self.assertIn("ncrc_RERt", ax.get_title())
+        plt.close(fig)
+
     def test_flat_run_not_read(self):
         # group runs before 2026-12-14 (flat, no group_manifest.json) are not read: run them again
         g = make_flat_group(os.path.join(self.tmp, "f"))

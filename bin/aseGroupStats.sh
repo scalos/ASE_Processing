@@ -57,6 +57,7 @@ selects=()
 covArr=("${covariates[@]+"${covariates[@]}"}")
 catArr=("${categorical[@]+"${categorical[@]}"}")
 statArr=("${stats[@]+"${stats[@]}"}")
+rcArr=("${regionalCovariates[@]+"${regionalCovariates[@]}"}")
 paintStatsList=$(IFS=,; echo "${paintStats[*]-}")   # empty: <stat>_adjMean and every <stat>_<term>_t and _p
 fitTag=""
 tag=""
@@ -81,7 +82,10 @@ Defaults below come from the settings (config/schema.json < study file); flags r
   --selectAll             Use every uncommented row (no filter)
   --covariates <a,b>      Covariate columns ("" = none) [$(IFS=,; echo "${covArr[*]-}")]
   --categorical <a,b>     Numeric columns to treat as categorical (e.g. sex); text columns always are
-  --stats <a,b>           ROI-table columns to analyse [$(IFS=,; echo "${statArr[*]-}")]
+  --stats <a,b>           Measures to analyse: fit ROI-table columns (OEF, OEF_med) and regional-source
+                          measures <source>.<measure> (ncrc.RERt; aseRegionStats.sh) [$(IFS=,; echo "${statArr[*]-}")]
+  --regionalCovariates <a,b>  Regional-source measures (<source>.<measure>) added to every model with the
+                          subject's value of the same region ("" = none) [$(IFS=,; echo "${rcArr[*]-}")]
   --minVox <n>            Use an ROI value only if its nVox >= n [$minVox]
   --minN <n>              Minimum subjects for a model (also >= coefficients + 2) [$minN]
 
@@ -123,6 +127,7 @@ while [[ $# -gt 0 ]]; do
 		--covariates)    need_arg "$@"; covArr=(); [[ -n $2 ]] && IFS=',' read -r -a covArr <<< "$2"; shift 2 ;;
 		--categorical)   need_arg "$@"; catArr=(); [[ -n $2 ]] && IFS=',' read -r -a catArr <<< "$2"; shift 2 ;;
 		--stats)         need_arg "$@"; IFS=',' read -r -a statArr <<< "$2"; shift 2 ;;
+		--regionalCovariates) need_arg "$@"; rcArr=(); [[ -n $2 ]] && IFS=',' read -r -a rcArr <<< "$2"; shift 2 ;;
 		--fitTag)        need_arg "$@"; fitTag=$2;        shift 2 ;;
 		--tag)           need_arg "$@"; tag=$2;           shift 2 ;;
 		--fitsRelDir)    need_arg "$@"; fitsRelDir=$2;    shift 2 ;;
@@ -183,6 +188,7 @@ try
     ASE_groupROIStats('$(mq "$allSubjDir")', '$(mq "$covTable")', '$(mq "$outDir")', ...
         'select', $(make_str "${selects[@]}"), 'covariates', $(make_str "${covArr[@]}"), ...
         'categorical', $(make_str "${catArr[@]}"), 'stats', $(make_str "${statArr[@]}"), ...
+        'regionalCovariates', $(make_str "${rcArr[@]+"${rcArr[@]}"}"), ...
         'fitTag', "$(mq "$fitTag")", 'tag', "$(mq "$tag")", 'fitsSubdir', "$(mq "$fitsRelDir")", 'tableName', "$(mq "$tableName")", ...
         'minVox', $minVox, 'minN', $minN, 'settingsCheck', "$settingsCheck", ...
         'colorBy', "$(mq "$colorBy")", 'markerBy', "$(mq "$markerBy")", 'subsetLine', "$(mq "$subsetLine")");
@@ -200,6 +206,7 @@ if ((paint)); then
 		cols=()
 		IFS=',' read -r -a header < <(head -n 1 "$outDir/tables/group_ROI_Stats.csv" | tr -d '\r"')
 		for s in "${statArr[@]}"; do
+			s=${s/./_}                         # <source>.<measure> is <source>_<measure> in the table
 			for h in "${header[@]}"; do
 				if [[ $h == "${s}_adjMean" || $h == "${s}_"*"_t" || $h == "${s}_"*"_p" ]] \
 					&& [[ ",$(IFS=,; echo "${cols[*]}")," != *",$h,"* ]]; then
