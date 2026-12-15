@@ -33,6 +33,20 @@
         ],
         "luts": "",
         "background": "../templates/MDH_brain_al.nii"
+      },
+      "asl": {
+        "doc": "ASL cerebral blood flow, one map per subject: pCASL (an oxford_asl perfusion map, units to be confirmed) or PASL (the collaborators' AFNI quantification, ml/100 g/min, clipped to 0-150), in the collaborators' anatomy space (anat_fs_brain_al+orig, 1 mm), from o2co2_ase/analyzed/<subj>/session_{pcasl,pasl}; labels: the subject's FreeSurfer labels in the same space (session_afni_nortc). docs/cbf-plan.md.",
+        "measures": {
+          "CBF": [
+            "../o2co2_ase/analyzed/{subj}/session_pcasl/pcasl_*_CBF_al.nii.gz",
+            "../o2co2_ase/analyzed/{subj}/session_pasl/pasl_*_CBF_al.nii.gz"
+          ]
+        },
+        "labels": [
+          "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_aparc_aseg_al+orig.HEAD",
+          "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_wmparc_al+orig.HEAD"
+        ],
+        "luts": ""
       }
     }
   },
