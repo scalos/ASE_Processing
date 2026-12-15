@@ -14,7 +14,7 @@ Checked 2026-12-15 in the mirror (file histories, `3dinfo`-style header reads):
 - **Who has CBF:** 13 subjects, 4 pCASL (bch001, bch039, bch040, mdh199) and 9 PASL (bch044, bch045, bch046,
   bch048, mdh186, mdh200, mdh202, mdh205, mdh209). No subject has both. Of the 18 subjects of the current
   group analysis, 9 have CBF (2 pCASL, 7 PASL); bch006–bch019 and mdh196–mdh198 have no ASL session folder.
-  *Open:* whether raw ASL exists for them (unprocessed).
+  They have no ASL series at all (checked 2026-12-15, [cbf-sequence-comparison.md](cbf-sequence-comparison.md)).
 - **Versions:** `<seq>_<series>_CBF_al.nii.gz`, the CBF in the collaborators' anatomy space
   (`anat_fs_brain_al+orig`, 256³ at 1 mm; every subject), `_CBF_al_al.nii.gz` warped to TT_N27 (10 subjects),
   and blurred copies (`_blur4`, `_blur5`) for their voxelwise group tests.

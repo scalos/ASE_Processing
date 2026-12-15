@@ -30,9 +30,34 @@ table `figures/cbf/cbf_sequence_wholebrain.csv`; figure below.
    p = 0.05), with more voxels at zero in the older subjects. This is the pattern expected from a single
    inflow time (TI 1800 ms in the quantification) when arterial transit time lengthens with age: label not yet
    arrived in GM, residual signal in vessels and WM. The one older pCASL subject (mdh199, 82) keeps GM/WM
-   2.1. **Age is confounded with site in PASL** (the older ones are all mdh), so site cannot be ruled out.
+   2.1. bch and mdh are the same site and scanner, so this is not a site effect; within PASL, age and
+   subject group overlap (the older ones are all mdh), but nothing about the acquisition differs between them.
 4. **Noise:** PASL sets negative voxels to 0.00001 (4–12% of brain voxels, most in the older subjects) and
    caps at 150; region means of PASL are biased by both (upwards in noisy WM, downwards at high flow).
+
+## What can be traced of the processing (from the cluster, 2026-12-15)
+
+Sources: each map's AFNI `HISTORY_NOTE`, and the DICOM series lists (`o2co2_ase/raw_data/<subj>/log/
+series-info.dat`). The collaborators' working folders and raw DICOMs (`/autofs/space/guasha_004/users/crbc/yoyo/
+o2co2_yoyo/raw_data/`) are outside our mirror.
+
+- **Acquisitions:** PASL is the Siemens `pasl_2d` (each session also has the scanner's inline
+  `Perfusion_Weighted` series; mdh209 has two PASL runs, CBF from the second). pCASL is `mbPCASLhr_PA`, the
+  HCP-style multiband pCASL, with `PCASLhr_SpinEchoFieldMap_AP` / `_PA` for distortion correction.
+- **Who had ASL:** the subjects without CBF (bch006–bch019, mdh196–mdh198, mdh206) have **no ASL series** in
+  their sessions: nothing left to process. bch001's series list has no names; bch045 has no series list.
+- **PASL, traced from the history (bch046, run 032):** TR 3.8 s; volume 0 kept as M0; motion correction
+  (`3dvolreg`); volumes 5–120 used (the first five dropped); label–control difference by surround subtraction
+  (`d*(b-2a+c)` with the neighbouring volumes); M0 corrected for saturation (`a/(1-exp(-1800/1249))/0.730285`);
+  CBF = ΔM · 0.98 / (2 · 0.95 · M0 · 600 · exp(-(1800 + 43·slice)/1664)) × 6,000,000, i.e. TI 1800 ms plus 43 ms
+  per slice, bolus (TI1) 600 ms, blood T1 1664 ms, labeling efficiency 0.95, partition coefficient 0.98; then
+  clipped to 0–150 (negatives to 0.00001); aligned to the anatomy. Single TI: no transit-time correction.
+  Not traced: how `dM` was averaged (that step's history is cut).
+- **pCASL:** only the last step is recorded: `parametric/native_space/perfusion.nii.gz` aligned to the anatomy
+  with the topup-corrected b0 (`hifi_PCASL_b0`). The quantification itself (an FSL `oxford_asl` / BASIL-type
+  run: post-labeling delays, label duration, whether an M0 calibration was applied, whether transit time was
+  fitted) happened elsewhere and is not visible from here. **To ask the collaborators**, with the PASL
+  constants above for comparison.
 
 ## What this means for the analysis
 
@@ -45,4 +70,4 @@ table `figures/cbf/cbf_sequence_wholebrain.csv`; figure below.
 - **Meanwhile:** PASL alone covers 7 of the 18 analysed subjects; its age effects on CBF (and so CBF × OEF)
   are at risk from the transit-time bias of finding 3, which grows with age. pCASL has 2 analysed subjects:
   too few for a sequence covariate.
-- **Open:** whether raw ASL exists for the 9 analysed subjects without CBF ([cbf-plan.md](cbf-plan.md)).
+- **Settled:** the 9 analysed subjects without CBF were never scanned with ASL (above).
