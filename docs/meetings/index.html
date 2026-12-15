@@ -124,7 +124,7 @@ table{font-size:13px}
 <header class="band">
 <div class="wrap">
 <h1>Coupling and OEF: one whole-brain association between subjects, not yet a regional effect</h1>
-<p class="lede">The NCRC coupling maps are now part of the group analysis, cut into the same 163 regions as the ASE fits. OEF rises with coupling in 117 of 147 regions, but only right precuneus reaches q = 0.050. Per subject, whole-brain OEF and whole-brain coupling correlate (r = 0.44, p = 0.07), and the regional pattern mostly repeats that one correlation. With each subject's whole-brain coupling in the model, a region's own coupling predicts OEF in 77 of 147 regions, about chance. Coupling is lower in women in nearly every region and does not change with age. The age and sex results of 12/11 hold on the refit with the new code, with coupling in the model.</p>
+<p class="lede">The NCRC coupling maps are now part of the group analysis, cut into the same 163 regions as the ASE fits. OEF rises with coupling in 117 of 147 regions, but only right precuneus reaches q = 0.050. Per subject, whole-brain OEF and whole-brain coupling correlate (r = 0.44, p = 0.07), and the regional pattern mostly repeats that one correlation. Region by region, a region's own coupling relative to the subject's whole brain predicts OEF at chance level (77 of 147 up); pooled over all regions, a subject's higher-coupling regions have slightly higher OEF (13 of 18 subjects; p = 0.04 to 0.15 depending on the test), suggestive but not established. Coupling is lower in women in nearly every region and does not change with age. The age and sex results of 12/11 hold on the refit with the new code, with coupling in the model.</p>
 <div class="meta">Fit tag <code>qualityNew</code> (cohort refit 12/14 with the new code) · group run <code>group_stats/20261214_162857_qualityNew__ncrcAgeSex</code>, 18 healthy subjects, value ~ age + sex + RERt per region · coupling maps from the collaborators' AFNI analysis (<code>o2co2_ase/analysis_group_ncrc</code>) · whole-brain and relative-coupling checks done for this page, not yet in the pipeline</div>
 
 <div class="route" aria-label="Work since 12/11">
@@ -215,8 +215,8 @@ table{font-size:13px}
 
 <section class="band" id="d1215-whole">
 <div class="wrap">
-<h2>Whole brain: the regional pattern is mostly one correlation between subjects</h2>
-<figure><img src="figures/group/ncrc_coupling.png" alt="Three panels: whole-brain coupling by sex, whole-brain OEF against whole-brain coupling per subject, and OEF against coupling in right precuneus" loading="lazy"><figcaption>Left: each subject's whole-brain coupling (mean RERt over the 145 regions every subject has) by sex. Middle: whole-brain OEF (voxel median, mean over the same regions) against whole-brain coupling; line: the slope adjusted for age and sex. Right: OEF (ROI fit) in R precuneus against its coupling, adjusted to the mean age and to men; line: the region's model slope. Blue bch, red mdh; circles men, squares women. <code>Scripts/ncrcCouplingFigure.py</code>.</figcaption></figure>
+<h2>Whole brain and regional: the per-region results mostly repeat one trend between subjects; within subjects, a weak regional effect</h2>
+<figure><img src="figures/group/ncrc_coupling.png" alt="Three panels: whole-brain coupling by sex, whole-brain OEF against whole-brain coupling per subject, and OEF against coupling in right precuneus" loading="lazy"><figcaption>Left: each subject's whole-brain coupling (mean RERt over the 145 regions every subject has) by sex. Middle: whole-brain OEF (voxel median, mean over the same regions) against whole-brain coupling; line: the slope adjusted for age and sex. Right: OEF (ROI fit) in R precuneus against its coupling, adjusted to the mean age and to men; line: the region's model slope. Circles men, squares women. <code>Scripts/ncrcCouplingFigure.py</code>; its numbers in <code>docs/figures/group/ncrc_coupling_subjects.csv</code> (per subject) and <code>ncrc_coupling_regions.csv</code> (per region, with the split model below), the pooled model in <code>ncrc_coupling_pooled.csv</code>.</figcaption></figure>
 <div class="two" style="margin-top:18px">
 <div>
 <h3>Per subject</h3>
@@ -232,10 +232,18 @@ table{font-size:13px}
 <li><b>Model:</b> OEF ~ age + sex + whole-brain coupling + (region's coupling − whole-brain coupling), per region, ROI fit.</li>
 <li><b>Regional part:</b> up in 77 of 147 regions and p &lt; 0.05 in 8, both about chance.</li>
 <li><b>Subject's level:</b> p &lt; 0.05 in 23 regions.</li>
-<li>So, with 18 subjects, the data say OEF and coupling go together between subjects, and say nothing yet about where in the brain.</li>
+<li>A region's coupling follows the subject's whole-brain level closely (median r = 0.85 across regions), so the per-region model mostly measures the trend between subjects, once per region. Region by region, 18 subjects are too few to see the regional part.</li>
 </ul>
 </div>
 </div>
+<h3 style="margin-top:18px">Pooled: does OEF follow coupling across a subject's own regions?</h3>
+<ul>
+<li><b>Model:</b> every region and subject in one model, OEF ~ region + age + sex + whole-brain coupling + relative coupling (region's coupling minus the subject's whole-brain coupling). The region term removes fixed differences between regions (gray against white matter, vascular territory), so the relative slope compares each subject's own regions with each other. About 2,600 observations; a subject random intercept, then also a per-subject slope.</li>
+<li><b>Relative coupling:</b> slope 0.05–0.07 per unit z (ROI fit; OEF_med 0.07–0.11), positive in 13 of 18 subjects. About a third to two-thirds of the between-subject slope (0.12–0.15).</li>
+<li><b>How sure:</b> the mixed models give p = 0.002–0.012. One slope per subject, tested across the 18 (which makes no assumption about regions being independent), gives p = 0.04 (t) and 0.08 (Wilcoxon) for the ROI fit, 0.07 and 0.15 for OEF_med. The mixed models' p-values are optimistic: neighboring and paired regions (left and right, cortex and its white matter) are not independent.</li>
+<li><b>Whole-brain coupling</b> in the same model: slope 0.12, p = 0.09 (OEF_med 0.15, p = 0.07), the per-subject trend above.</li>
+<li><b>Reading:</b> the regional association is small and suggestive, not established. The per-region map can't show where it is; the pooled model says only that on average, a subject's higher-coupling regions tend to have slightly higher OEF.</li>
+</ul>
 </div>
 </section>
 
@@ -262,7 +270,6 @@ table{font-size:13px}
 <ul style="margin-top:44px">
 <li><b>Same regions:</b> OEF falls with age in anterior cingulate (both sides) and superior and caudal middle frontal cortex, −0.005 to −0.010 per decade; vCBV rises in isthmus and posterior cingulate, putamen and parahippocampal cortex; R2′ and vCBV higher in women in superior frontal cortex and WM.</li>
 <li><b>Coupling does not explain them:</b> it varies neither with age nor (significantly) with sex, so adding it barely moves these terms.</li>
-<li><b>The age effect rests on 6 older subjects:</b> with mdh186 included and no sex term (12/14 run <code>20261214_162154_qualityNew</code>), OEF ~ age is positive in 97 of 148 regions and p &lt; 0.05 in only 5. mdh186 is out for its protocol, but this shows how much one older subject can move the result.</li>
 </ul>
 </div>
 </div>
@@ -299,7 +306,7 @@ table{font-size:13px}
 <li><b>Region mode</b> now opens with the fit presets: click a region to outline it.</li>
 <li><b>Downloads</b> show size, speed and time left; missing files are offered for download instead of failing.</li>
 </ul>
-<footer>Sources: <code>group_stats/20261214_162857_qualityNew__ncrcAgeSex</code> (group_ROI_Stats.csv, group_ROI_long.csv, group_report.txt), <code>group_stats/20261214_162154_qualityNew</code>, <code>group_stats/20261210_131325_finalQuality</code>; whole-brain and relative-coupling models refitted from group_ROI_long.csv; docs/regional-sources.md, docs/fsleyes.md; figure in docs/figures/group.</footer>
+<footer>Sources: <code>group_stats/20261214_162857_qualityNew__ncrcAgeSex</code> (group_ROI_Stats.csv, group_ROI_long.csv, group_report.txt), <code>group_stats/20261214_162154_qualityNew</code>, <code>group_stats/20261210_131325_finalQuality</code>; whole-brain and relative-coupling models refitted from group_ROI_long.csv (ncrc_coupling_subjects.csv, ncrc_coupling_regions.csv); docs/regional-sources.md, docs/fsleyes.md; figure in docs/figures/group.</footer>
 </div>
 </div>
 </section>
