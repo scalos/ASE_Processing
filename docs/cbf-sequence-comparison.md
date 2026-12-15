@@ -15,7 +15,7 @@ table `figures/cbf/cbf_sequence_wholebrain.csv`; figure below.
 | Spatial CV within GM | 0.65 | 0.51 |
 | Brain voxels at the 150 clip / at ≈ 0 | 1.2% / 4–12% | 0 / under 1% |
 | Ages | 23–72 (bch 23–53, mdh 53–72) | 18, 20, 20 (bch) and 82 (mdh199) |
-| Subjects of the current group analysis | 7 | 2 |
+| Subjects in the 18-subject group run | 7 | 2 |
 
 ## Findings
 
@@ -34,6 +34,45 @@ table `figures/cbf/cbf_sequence_wholebrain.csv`; figure below.
    subject group overlap (the older ones are all mdh), but nothing about the acquisition differs between them.
 4. **Noise:** PASL sets negative voxels to 0.00001 (4–12% of brain voxels, most in the older subjects) and
    caps at 150; region means of PASL are biased by both (upwards in noisy WM, downwards at high flow).
+
+## Regional pattern: can relative CBF be pooled? (2026-12-15)
+
+The idea: with output maps only, divide each region by the subject's own tissue mean (GM regions by mean cortical
+GM CBF, WM regions by mean cerebral WM CBF). That removes the scale difference, and a relative CBF × OEF index per
+region could then be modelled against age and sex across both sequences. Test: do the young subjects (30 or
+younger: 3 pCASL aged 18–20, 3 PASL aged 23–27) share a regional pattern? `Scripts/cbfRegionalPattern.py --wm`;
+table `figures/cbf/cbf_relative_regions.csv`.
+
+| Correlation of region profiles (r) | Cortical GM (68) | WM, wmparc (68) |
+|---|---|---|
+| pCASL subject vs pCASL subject | 0.91 | 0.90 |
+| PASL subject vs PASL subject | **0.27** | **0.33** |
+| pCASL subject vs PASL subject | 0.15 | 0.31 |
+
+- **pCASL is consistent across subjects; PASL is not, even in young adults.**
+- **The PASL differences are systematic.** Against pCASL, PASL reads about 30% low in superior / inferior parietal,
+  supramarginal and paracentral cortex (distal, late-arrival territory) and 2.6–3.8× high in entorhinal,
+  parahippocampal, temporal pole and thalamus (next to the large arteries). The WM under the same regions shows
+  the same pattern. This is the known artifact of single-delay ASL imaged before the label has arrived: label
+  still in the large arteries, not yet in distal tissue. It grows with arrival time, so with age.
+- **Not slab coverage:** PASL covers 93–100% of those regions in the young subjects (78–90% in some regions of
+  the older mdh subjects, a second, smaller problem there).
+- **WM parcels mostly carry the neighbouring cortex:** each wmparc region's relative CBF correlates with its
+  adjacent cortex at r = 0.74–0.77 (pCASL) and 0.69–0.87 (PASL). They are not independent WM measurements.
+
+**Conclusion (output maps only):** relative CBF cannot be pooled region by region, and PASL's regional values
+are themselves distorted, increasingly with age; pCASL is consistent but has 2 subjects in the 18-subject group
+run (PASL 7). A regional CBF × OEF analysis of age and sex is not supported by these maps. Usable: coarse
+per-subject CBF (whole-brain or lobe GM), with the caveats above. A regional index needs reprocessed ASL, or at
+least the PASL timing settings from the collaborators. Named WM regions should be left out; at most one deep-WM
+value per subject.
+
+## Subjects and ASL
+
+24 subjects in the covariate table (2 excluded): 13 with ASL, none with both sequences; every ASL acquisition
+was processed. In the 18-subject group run (20261215_152005): PASL bch044, bch045, bch046, bch048, mdh200,
+mdh202, mdh205; pCASL bch039, bch040; the other 9 have no ASL. Outside it: pCASL bch001 (covid), mdh199 (AD);
+PASL mdh209 (ipv), mdh186 (excluded).
 
 ## What can be traced of the processing (from the cluster, 2026-12-15)
 

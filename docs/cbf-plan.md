@@ -72,9 +72,11 @@ A regional source `asl` (docs/regional-sources.md), nothing new in the pipeline:
 
 ## Comparing pCASL and PASL
 
-[cbf-sequence-comparison.md](cbf-sequence-comparison.md): the two are **not comparable as they are**. pCASL
-reads about a third of PASL (uncalibrated, it seems), and the GM/WM contrast differs too (2.4 against 1.5;
-PASL's falls with age, consistent with transit-time bias at a single inflow time). Until both come from one
-quantification, CBF (and CBF × OEF) should not be pooled across sequences: the source can be built now, but
-group runs should use one sequence at a time. This also decides Phase 1b.1: the sequence column is needed
-either way.
+[cbf-sequence-comparison.md](cbf-sequence-comparison.md) (2026-12-15): **not comparable as they are, and the
+regional plan does not survive the check.** pCASL reads about a third of PASL with a different GM/WM contrast;
+normalizing by each subject's tissue mean removes the scale but not a regional distortion: young PASL subjects
+do not even agree with each other (r 0.27), with the single-delay arrival artifact (distal cortex low, regions
+by the large arteries high). Named WM parcels mostly carry the neighbouring cortex. Until ASL can be
+reprocessed (or PASL's timing is known), use CBF only coarsely (per-subject GM, whole brain or lobes), one
+sequence at a time; the per-region source (Phase 1) stays useful for that and for checks, and Phase 1b's
+derived CBF × OEF per region is on hold.
