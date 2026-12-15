@@ -8,9 +8,9 @@ Columns: SubjectID, region, OEF, bER, HR, deltaO2, deltaCO2.
   OEF       the ROI fit (column OEF of the fit run's tables/ase_fit_results_ROI_Stats.csv): the fit of the
             region-averaged signal.
   bER ...   coupling of resting-state BOLD with each physiological trace: the region mean of the Fisher-z
-            map, from the subject's <source>_ROI_Stats.csv (aseRegionStats.sh). bER is the measure bER_z
-            (RERt in tables made before 2026-12-15); see docs/regional-sources.md. A group run without
-            tables of the source reads each subject's standard one (<subj>/session_<source>/tables/).
+            map, from the subject's <source>_ROI_Stats.csv (aseRegionStats.sh). bER is the measure bER_z,
+            HR HR_z and so on (RERt, HR, deltaO2, deltaCO2 in tables made before 2026-12-15); see
+            docs/regional-sources.md. A group run without tables of the source reads each subject's standard one (<subj>/session_<source>/tables/).
             The table is read as it is now: remade since the group run (aseRegionStats.sh), it gives the
             new values.
 Regions: every region of either table, in the fit table's order; a value a table lacks is left empty, as
@@ -33,7 +33,8 @@ import aseProvenance                                          # noqa: E402
 
 FIT_TABLE = "ase_fit_results_ROI_Stats.csv"
 # output column: the source table's column, by name (the first one present)
-COUPLING = [("bER", ("bER_z", "RERt")), ("HR", ("HR",)), ("deltaO2", ("deltaO2",)), ("deltaCO2", ("deltaCO2",))]
+COUPLING = [("bER", ("bER_z", "RERt")), ("HR", ("HR_z", "HR")), ("deltaO2", ("deltaO2_z", "deltaO2")),
+            ("deltaCO2", ("deltaCO2_z", "deltaCO2"))]
 COLUMNS = ["SubjectID", "region", "OEF"] + [c for c, _ in COUPLING]
 
 

@@ -181,7 +181,7 @@ end
 function writeSource(root, id, rois, vals, nVox)
 % a regional-source table (aseRegionStats.sh layout): session_ncrc/tables/ncrc_ROI_Stats.csv
     d = fullfile(root, id, 'session_ncrc', 'tables');  mkdir(d);
-    t = table(nVox(:), vals(:), vals(:), 'VariableNames', {'nVox','RERt','RERt_med'}, 'RowNames', rois);
+    t = table(nVox(:), vals(:), vals(:), 2*vals(:), 2*vals(:), 'VariableNames', {'nVox','RERt','RERt_med','HR','HR_med'}, 'RowNames', rois);
     writetable(t, fullfile(d, 'ncrc_ROI_Stats.csv'), 'WriteRowNames', true);
 end
 
@@ -218,6 +218,19 @@ function testRegionalSource(tc)
     man = jsondecode(fileread(fullfile(out, 'group_manifest.json')));
     tc.verifyEqual(numel(man.sourceTables), 6);
     tc.verifyEqual(string(man.settings.regionalCovariates), "ncrc.RERt");
+    % wide table: a row per subject and ROI; covariates, OEF, the modelled and the unmodelled source measures
+    W = readtable(fullfile(out, 'tables', 'group_ROI_wide.csv'), 'TextType', 'string');
+    tc.verifyEqual(string(man.tables.wide), string(fullfile(out, 'tables', 'group_ROI_wide.csv')));
+    tc.verifyEqual(string(W.Properties.VariableNames(1:2)), ["subject","roi"]);
+    tc.verifyTrue(all(ismember(["age","group","OEF","ncrc_RERt","ncrc_HR"], string(W.Properties.VariableNames))));
+    tc.verifyFalse(ismember("ncrc_HR_med", string(W.Properties.VariableNames)));     % medians only when asked
+    tc.verifyEqual(height(W), 7*3);                                                  % s07 too, without coupling
+    w = W(W.subject == "s01" & W.roi == "Left-Caudate", :);
+    r = res.long(res.long.subject == "s01" & res.long.roi == "Left-Caudate" & res.long.stat == "OEF", :);
+    tc.verifyEqual(w.OEF, r.value, 'AbsTol', 1e-12);
+    tc.verifyEqual(w.ncrc_RERt, r.ncrc_RERt, 'AbsTol', 1e-12);
+    tc.verifyEqual(w.ncrc_HR, 2*w.ncrc_RERt, 'AbsTol', 1e-12);
+    tc.verifyTrue(all(isnan(W.ncrc_HR(W.subject == "s07"))));
     rep = fileread(fullfile(out, 'group_report.txt'));
     tc.verifySubstring(rep, 'ncrc: 6 of 7 included subjects have a table');
     tc.verifySubstring(rep, 's07');
