@@ -906,5 +906,18 @@ class TestLaunch(unittest.TestCase):
             launch.build_command(self.s, preset="no such preset", fsleyes="/bin/true")
 
 
+class TestAxesSwapped(unittest.TestCase):
+    """The loader switches FSLeyes to world space for a reference image whose voxel axes are out of order."""
+
+    def test_axis_order(self):
+        from fsleyes_ase import loader
+        lia = np.array([[-1, 0, 0, 131], [0, 0, 1, -121], [0, -1, 0, 218], [0, 0, 0, 1]], float)
+        self.assertTrue(loader.axes_swapped(lia))                       # FreeSurfer conformed grid
+        self.assertFalse(loader.axes_swapped(np.diag([-2.0, 2, 3, 1])))  # flips only
+        t = np.deg2rad(20)
+        rot = np.array([[1, 0, 0, 0], [0, np.cos(t), -np.sin(t), 0], [0, np.sin(t), np.cos(t), 0], [0, 0, 0, 1]])
+        self.assertFalse(loader.axes_swapped(rot @ np.diag([-2.0, 2, 3, 1])))  # oblique, axes in order
+
+
 if __name__ == "__main__":
     unittest.main()
