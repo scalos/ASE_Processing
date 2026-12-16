@@ -8,6 +8,8 @@
     "templateBackground": "MDH_brain_al.nii"
   },
   "group": {
+    "covariates": ["age", "sex"],
+    "categorical": ["sex"],
     "select": [
       "group=ctrl,mdt"
     ],
