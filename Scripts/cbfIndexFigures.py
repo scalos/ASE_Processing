@@ -41,23 +41,47 @@ for a, col, lab in ((ax[1], "gm", "Cortical GM CBF (ml/100 g/min)"), (ax[2], "OE
 fig.suptitle("OEF × CBF is CBF: 98% of the index's spread between subjects is CBF's (7 PASL subjects of the 18; numbers next to points: age)", x=.01, ha="left", fontsize=11)
 fig.savefig(os.path.join(OUT, "cbf_index_is_cbf.png"), dpi=200); plt.close(fig)
 
-# 2. PASL changes with age where pCASL does not (all 13 with ASL)
-fig, ax = plt.subplots(1, 3, figsize=(13, 4.4), layout="constrained")
-for a, col, lab, ttl in ((ax[0], "gm", "Cortical GM CBF (map units)", "Units differ: pCASL ≈ 1/3 of PASL"),
-                         (ax[1], "gm_wm", "GM / WM CBF (unit-free)", "PASL contrast falls with age"),
-                         (ax[2], "ctxCover", "Cortex inside the ASL slab (%)", "PASL covers less cortex in older subjects")):
-    for sq in ("PASL", "pCASL"):
-        d = S[S.seq == sq]; y = d[col] * (100 if col == "ctxCover" else 1)
-        a.scatter(d.age, y, s=46, c=C[sq], marker=MK[sq], edgecolor="k", lw=.5, zorder=3, label="%s (n = %d)" % (sq, len(d)))
-        a.scatter(d.age[~d.inCohort], y[~d.inCohort], s=110, facecolor="none", edgecolor="#999", lw=.8, zorder=2)
-    a.set_xlabel("Age (years)"); a.set_ylabel(lab); a.set_xlim(12, 88)
-    d = S[S.seq == "PASL"]; r, p = stats.pearsonr(d.age, d[col])
-    a.set_title("%s\nPASL against age: r = %.2f, p = %.3f" % (ttl, r, p))
+# 2. Contrast and coverage (all 13 with ASL): GM against WM per subject, log-log, with lines of constant GM/WM
 from matplotlib.lines import Line2D
+fig, ax = plt.subplots(1, 2, figsize=(13, 5.6), layout="constrained", gridspec_kw={"width_ratios": [1.35, 1]})
+a = ax[0]
+xs = np.array([3, 80])
+for r in (1, 1.5, 2, 3):
+    a.plot(xs, xs * r, c="#bbb", lw=.8, zorder=1)
+OFF = {("bch044_250809",): (-14, 6), ("bch046_250816",): (6, -3), ("mdh209_260425",): (6, 4), ("mdh186_240824",): (6, -10)}
+for q in ("PASL", "pCASL"):
+    d = S[S.seq == q]
+    a.scatter(d.wm, d.gm, s=48, c=C[q], marker=MK[q], edgecolor="k", lw=.5, zorder=3)
+    a.scatter(d.wm[~d.inCohort], d.gm[~d.inCohort], s=150, facecolor="none", edgecolor="#999", lw=.8, zorder=2)
+    for _, p in d.iterrows():
+        lab = "%d%s" % (p.age, " (AD)" if p.subject.startswith("mdh199") else "")
+        a.annotate(lab, (p.wm, p.gm), xytext=OFF.get((p.subject,), (6, -3)), textcoords="offset points", fontsize=8.5, color="#333")
+    y, o = d[d.age <= 30], d[d.age >= 60]
+    gm = lambda v: np.exp(np.log(v).mean())                            # geometric means: the log axes' centre
+    a.annotate("", xy=(gm(o.wm), gm(o.gm)), xytext=(gm(y.wm), gm(y.gm)), zorder=1.5,
+               arrowprops=dict(arrowstyle="-|>,head_width=.5,head_length=1", color=C[q], lw=3, alpha=.3, shrinkA=0, shrinkB=0))
+a.set_xscale("log"); a.set_yscale("log"); a.set_xlim(3.5, 75); a.set_ylim(7, 85)
+a.set_xticks([5, 10, 20, 40, 60], ["5", "10", "20", "40", "60"]); a.set_yticks([10, 20, 40, 60, 80], ["10", "20", "40", "60", "80"])
+a.minorticks_off(); a.grid(alpha=.25)
+fig.canvas.draw()
+for r, x in ((3, 4.6), (2, 5.6), (1.5, 6.6), (1, 9.0)):              # line labels low left, clear of the points
+    p0, p1 = a.transData.transform([(x, x * r), (x * 2, x * 2 * r)])
+    a.text(x, x * r * 1.06, "GM/WM = %g" % r, color="#888", fontsize=8.5, rotation=np.degrees(np.arctan2(p1[1] - p0[1], p1[0] - p0[0])),
+           rotation_mode="anchor", ha="left", va="bottom")
+a.set_xlabel("Cerebral WM CBF (map units, log scale)"); a.set_ylabel("Cortical GM CBF (map units, log scale)")
+a.set_title("GM against WM per subject; diagonals: constant GM/WM (a moderate drop with age is expected)\nArrows: young (30 or younger) to old (60 or older), mean per sequence", fontsize=9.5)
+a = ax[1]
+for q in ("PASL", "pCASL"):
+    d = S[S.seq == q]
+    a.scatter(d.age, d.ctxCover * 100, s=60, c=C[q], marker=MK[q], edgecolor="k", lw=.5, zorder=3)
+    a.scatter(d.age[~d.inCohort], d.ctxCover[~d.inCohort] * 100, s=150, facecolor="none", edgecolor="#999", lw=.8, zorder=2)
+d = S[S.seq == "PASL"]; r, p = stats.pearsonr(d.age, d.ctxCover)
+a.set_xlabel("Age (years)"); a.set_ylabel("Cortex inside the ASL slab (%)"); a.grid(alpha=.25); a.set_xlim(12, 88)
+a.set_title("Coverage: an acquisition effect whatever the physiology\nPASL against age: r = %.2f, p = %.3f" % (r, p), fontsize=9.5)
 hs = [Line2D([], [], ls="", marker=MK[q], ms=8, mfc=C[q], mec="k", mew=.5, label="%s (n = %d)" % (q, (S.seq == q).sum())) for q in ("PASL", "pCASL")]
 hs.append(Line2D([], [], ls="", marker="o", ms=11, mfc="none", mec="#999", mew=.8, label="not in the 18 analysed subjects"))
 fig.legend(handles=hs, loc="outside lower center", ncol=3, frameon=False, fontsize=10)
-fig.suptitle("Whole-brain CBF by sequence, 13 subjects with ASL (none has both); 0 = no data, region values are medians", x=.01, ha="left", fontsize=11)
+fig.suptitle("PASL's gray-to-white contrast is low at every age. With age the ratio falls in both: in pCASL as GM falls, in PASL as WM rises (numbers: age)", x=.01, ha="left", fontsize=11)
 fig.savefig(os.path.join(OUT, "cbf_age_by_sequence.png"), dpi=200); plt.close(fig)
 
 # 3. Regional pattern in the young: pCASL subjects agree, PASL subjects do not, and the two disagree
