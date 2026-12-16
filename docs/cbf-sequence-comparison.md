@@ -97,6 +97,12 @@ o2co2_yoyo/raw_data/`) are outside our mirror.
   per slice, bolus (TI1) 600 ms, blood T1 1664 ms, labeling efficiency 0.95, partition coefficient 0.98; then
   clipped to 0–150 (negatives to 0.00001); aligned to the anatomy. Single TI: no transit-time correction.
   Not traced: how `dM` was averaged (that step's history is cut).
+- **What is not available (checked 2026-12-16):** the whole `o2co2_ase` mirror and `3dinfo -history` of all 13
+  maps. The shared folders hold only the final aligned maps (no `dM`, native CBF, M0, slice offsets, oxford_asl
+  output or logs; no ASL NIfTIs in `analyzed/<subj>/nii`); the ASL DICOM series were never copied to `raw_data`,
+  and the raw DICOMs are gone from the paths the series lists record (bch: the collaborators' cluster folder;
+  mdh: `/mnt/hogwarts`). The 9 PASL histories are identical apart from run numbers; bch045 used run 120,
+  mdh209 the second of two runs (34).
 - **pCASL:** only the last step is recorded: `parametric/native_space/perfusion.nii.gz` aligned to the anatomy
   with the topup-corrected b0 (`hifi_PCASL_b0`). The quantification itself (an FSL `oxford_asl` / BASIL-type
   run: post-labeling delays, label duration, whether an M0 calibration was applied, whether transit time was
