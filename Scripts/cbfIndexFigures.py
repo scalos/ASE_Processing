@@ -86,6 +86,28 @@ fig.legend(handles=hs, loc="outside lower center", ncol=3, frameon=False, fontsi
 fig.suptitle("PASL's gray-to-white contrast is low at every age. With age the ratio falls in both: in pCASL as GM falls, in PASL as WM rises.\nRight: PASL loses signal in more cortical voxels with age (numbers: age)", x=.01, ha="left", fontsize=11)
 fig.savefig(os.path.join(OUT, "cbf_age_by_sequence.png"), dpi=200); plt.close(fig)
 
+# 2b. The same against age on linear axes: GM, WM and GM/WM, a fitted line per sequence
+S["ratio"] = S.gm / S.wm
+fig, ax = plt.subplots(1, 3, figsize=(15, 4.6), layout="constrained")
+for a, col, lab in ((ax[0], "gm", "Cortical GM CBF (map units)"), (ax[1], "wm", "Cerebral WM CBF (map units)"),
+                    (ax[2], "ratio", "GM/WM (unit-free)")):
+    txt = []
+    for q in ("PASL", "pCASL"):
+        d = S[S.seq == q]
+        a.scatter(d.age, d[col], s=55, c=C[q], marker=MK[q], edgecolor="k", lw=.5, zorder=3, label="%s (n = %d)" % (q, len(d)))
+        a.scatter(d.age[~d.inCohort], d[col][~d.inCohort], s=150, facecolor="none", edgecolor="#999", lw=.8, zorder=2)
+        for _, p in d.iterrows():
+            a.annotate("%d" % p.age, (p.age, p[col]), xytext=(5, -3), textcoords="offset points", fontsize=8, color="#333")
+        b = stats.linregress(d.age, d[col]); xs = np.array([d.age.min(), d.age.max()])
+        a.plot(xs, b.intercept + b.slope * xs, c=C[q], lw=1.5, alpha=.7)
+        txt.append("%s: slope %.3g/yr, r = %.2f, p = %.3f" % (q, b.slope, b.rvalue, b.pvalue))
+    a.set_xlabel("Age (years)"); a.set_ylabel(lab); a.set_ylim(bottom=0); a.grid(alpha=.25)
+    a.set_title("\n".join(txt), fontsize=9)
+ax[2].axhline(1, c="#bbb", lw=.8)
+ax[0].legend(loc="lower left", fontsize=8.5)
+fig.suptitle("GM, WM and GM/WM against age, linear axes (each sequence in its own units)", fontsize=10.5)
+fig.savefig(os.path.join(OUT, "cbf_age_linear.png"), dpi=200); plt.close(fig)
+
 # 3. Regional pattern in the young: pCASL subjects agree, PASL subjects do not, and the two disagree
 Y = R[(R.age <= 30) & (R.kind == "ctx")]
 Pv = Y.pivot_table(index="region", columns="subject", values="rel"); seq = Y.groupby("subject").seq.first()
