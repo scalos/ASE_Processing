@@ -104,13 +104,10 @@ lobe = {r: next(k for k, v in LOBES.items() if r.split("-", 2)[2] in v.split()) 
 for k in LOBES:
     ix = [r for r in Pv.index if lobe[r] == k]
     a.scatter(mpc[ix], mpa[ix], s=34, c=LC[k], edgecolor="k", lw=.4, zorder=3, label=k)
-mt = [r for r in Pv.index if lobe[r] == "medial temporal and pole"]
-a.text(.04, mpa[mt].min() - .05, "entorhinal, parahippocampal,\ntemporal pole: low in pCASL,\naverage in PASL",
-       fontsize=8.5, color=LC["medial temporal and pole"], ha="left", va="top")
 a.set_xlim(lim); a.set_ylim(lim); a.set_aspect("equal")
 a.set_xlabel("pCASL, young (n = %d): region CBF / cortical median" % len(pc)); a.set_ylabel("PASL, young (n = %d): region CBF / cortical median" % len(pa))
 a.set_title("68 cortical regions, relative CBF (r = %.2f); dashed: agreement" % stats.pearsonr(mpc, mpa)[0])
-fig.legend(*a.get_legend_handles_labels(), loc="outside lower center", ncol=6, frameon=False, fontsize=9.5)
+a.legend(loc="upper center", bbox_to_anchor=(.5, -.11), ncol=3, frameon=False, fontsize=9.5)        # under the first panel only
 a = ax[1]
 pairs = {"pCASL – pCASL": [stats.pearsonr(Pv[x], Pv[y])[0] for x, y in itertools.combinations(pc, 2)],
          "PASL – PASL": [stats.pearsonr(Pv[x], Pv[y])[0] for x, y in itertools.combinations(pa, 2)],
