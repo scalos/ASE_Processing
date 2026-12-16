@@ -150,7 +150,7 @@ table{font-size:13px}
 </header>
 
 <nav class="scroll" aria-label="Sections">
-<a href="#d1216-decisions">Decisions</a><a href="#d1216-data">ASL data</a><a href="#d1216-index">The index is CBF</a><a href="#d1216-age">Contrast and missing signal</a><a href="#d1216-pattern">Regional pattern</a><a href="#d1216-pipeline">In the pipeline</a><a href="#d1216-questions">Questions to raise</a><a href="#d1216-next">Next</a>
+<a href="#d1216-decisions">Decisions</a><a href="#d1216-data">ASL data</a><a href="#d1216-index">The index is CBF</a><a href="#d1216-age">Contrast and missing signal</a><a href="#d1216-pattern">Regional pattern</a><a href="#d1216-protocol">Against the consensus</a><a href="#d1216-pipeline">In the pipeline</a><a href="#d1216-questions">Questions to raise</a><a href="#d1216-next">Next</a>
 </nav>
 
 <section class="band panel" id="d1216-decisions">
@@ -226,7 +226,7 @@ table{font-size:13px}
 <li><b>PASL reading white matter high is reported elsewhere.</b> In 26 healthy adults aged 56–84, multi-TI PASL against pCASL in the same session: gray matter 69.2 vs 69.8, white matter 41.7 vs 28.2 mL/100 g/min, GM/WM 1.68 vs 2.52 (<a href="https://doi.org/10.3389/fnins.2021.711898">Neumann 2021</a>). Their PASL had several inversion times and partial-volume correction, so the effect does not need our single TI.</li>
 <li><b>Likely contributors:</b> partial volume and blurring, which atrophy makes worse; the consensus notes that white-matter ASL signal "can easily be overwhelmed by gray matter signal due to blurring". A single inversion time does not explain it: late arrival leaves white matter reading <i>low</i>, and our effective delay (TI − TI1 = 1200 ms) is at or above the consensus value for PASL (1000 ms).</li>
 <li><b>The one older pCASL subject is mdh199 (82, AD group)</b>, not a healthy aging reference; part of its lower CBF may be disease.</li>
-<li><b>Missing signal, not missing coverage:</b> PASL has a CBF value above 0 in 97–98% of cortical voxels in the bch subjects (ages 23–53) and 89–94% in the mdh subjects (53–72; r = −0.78 with age); pCASL 99–100%. It is not the slab: no subject loses more than 1–3 mm at the top of the brain, and in the older subjects the missing voxels lie at every height. It is not a brain mask: the maps hold values outside the brain. The missing voxels are small patches (median 6–20 mm³) where the PASL signal was 0 or below, and the share of very low values (under 5) grows with age too (1–2% young, 3–7% older). Lower signal-to-noise, later arrival at a single inflow time, motion and thinner cortex could each contribute; these maps cannot separate them.</li>
+<li><b>Missing signal, not missing coverage:</b> PASL has a CBF value above 0 in 97–98% of cortical voxels in the bch subjects (ages 23–53) and 89–94% in the mdh subjects (53–72; r = −0.78 with age); pCASL 99–100%. It is not the slab: no subject loses more than 1–3 mm at the top of the brain, and in the older subjects the missing voxels lie at every height. It is not a brain mask: the maps hold values outside the brain. The missing voxels are small patches (median 6–20 mm³) where the PASL signal was 0 or below, and the share of very low values (under 5) grows with age too (1–2% young, 3–7% older). Lower signal-to-noise, later arrival at a single inflow time, motion and thinner cortex could each contribute; these maps cannot separate them. Of these, late arrival is the best supported: arrival times measured in older adults exceed PASL's delay (see Against the consensus, below).</li>
 </ul>
 </div>
 <figure style="margin-top:20px"><img src="figures/cbf/cbf_contrast_maps.png" alt="Axial relative CBF maps: a young pCASL subject with a clear cortical ribbon, a young PASL subject and the two PASL subjects with GM/WM 1.20, whose white matter is often as bright as cortex" loading="lazy"><figcaption>What the ratio means on the maps. Relative CBF (each subject's cortical GM median = 1) on the slice with the most white matter; the blue line is the FreeSurfer white-matter boundary, grey is no ASL value (0). pCASL (bch039_250726, age 20, GM/WM 2.90) shows the clear cortical ribbon the consensus expects; PASL at 23 (bch045_250823, 1.72) is patchier, and at 67 and 72 (mdh205_250807, mdh202_250803, both 1.20) white matter is often as bright as cortex. The fair reference for "clear" is our own pCASL, measured with the same labels and pipeline: no fixed threshold is published, and ratios from other studies depend on their masks and partial-volume correction.</figcaption></figure>
@@ -251,7 +251,38 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band" id="d1216-pipeline">
+<section class="band" id="d1216-protocol">
+<div class="wrap">
+<h2>Our ASL against the consensus: PASL's single delay is the likely problem in older subjects</h2>
+<p>The consensus is the ISMRM perfusion study group's recommendation (<a href="https://doi.org/10.1002/mrm.25197">Alsop 2015</a>). Our PASL values come from the processing history stored in the maps. For pCASL only the series names are recorded: <code>mbPCASLhr_PA</code> with <code>PCASLhr_SpinEchoFieldMap_AP/PA</code> matches the Human Connectome Project-Aging (HCP-A) protocol, described by <a href="https://doi.org/10.1016/j.neuroimage.2021.117807">Juttukonda 2021</a> at Martinos; values marked "if HCP-A" rest on that match.</p>
+<table class="stack">
+<thead><tr><th>Setting</th><th>Consensus (<a href="https://doi.org/10.1002/mrm.25197">Alsop 2015</a>)</th><th>Our PASL (9 subjects)</th><th>Our pCASL (4 subjects)</th></tr></thead>
+<tbody>
+<tr><td data-l="Setting"><b>Labeling</b></td><td data-l="Consensus">pCASL recommended; PASL only when pCASL is unavailable</td><td data-l="Our PASL">Pulsed (<code>pasl_2d</code>)</td><td data-l="Our pCASL">Pseudo-continuous (<code>mbPCASLhr_PA</code>)</td></tr>
+<tr><td data-l="Setting"><b>Bolus</b></td><td data-l="Consensus">pCASL label 1800 ms; PASL needs QUIPSS II or Q2TIPS, TI1 800 ms</td><td data-l="Our PASL">TI1 600 ms in the quantification; whether QUIPSS II was used is not recorded</td><td data-l="Our pCASL">Label 1500 ms if HCP-A</td></tr>
+<tr><td data-l="Setting"><b>Delay</b></td><td data-l="Consensus">PLD, or PASL TI, of 1800 ms under 70 and 2000 ms over 70; PASL TI − TI1 = 1000–1200 ms</td><td data-l="Our PASL">TI 1800 ms at every age, plus 43 ms per slice; TI − TI1 = 1200 ms</td><td data-l="Our pCASL">5 PLDs, 200–2200 ms, if HCP-A</td></tr>
+<tr><td data-l="Setting"><b>Delays and arrival time</b></td><td data-l="Consensus">Single delay by default; several delays when arrival times are uncertain</td><td data-l="Our PASL">Single delay, no arrival-time correction</td><td data-l="Our pCASL">Multiple delays if HCP-A; whether arrival time was fitted is not recorded</td></tr>
+<tr><td data-l="Setting"><b>Readout</b></td><td data-l="Consensus">Segmented 3D; 2D EPI acceptable</td><td data-l="Our PASL">2D (from the series name); other details not recorded</td><td data-l="Our pCASL">2D multiband gradient-echo EPI if HCP-A</td></tr>
+<tr><td data-l="Setting"><b>Background suppression</b></td><td data-l="Consensus">Recommended</td><td data-l="Our PASL">Not recorded</td><td data-l="Our pCASL">None in HCP-A</td></tr>
+<tr><td data-l="Setting"><b>Resolution</b></td><td data-l="Consensus">3–4 mm in-plane, 4–8 mm slices</td><td data-l="Our PASL">Not recorded (native images not shared)</td><td data-l="Our pCASL">2.5 mm isotropic if HCP-A</td></tr>
+<tr><td data-l="Setting"><b>M0</b></td><td data-l="Consensus">Separate image with TR ≥ 5 s and no background suppression</td><td data-l="Our PASL">First volume of the ASL series (TR 3.8 s), scaled by 1/(1 − e<sup>−1800/1249</sup>) / 0.730; the basis for these constants is not recorded</td><td data-l="Our pCASL">HCP-A acquires two M0 images; map units suggest no calibration (GM ≈ 19)</td></tr>
+<tr><td data-l="Setting"><b>Model</b></td><td data-l="Consensus">Single-compartment</td><td data-l="Our PASL">Single-compartment, same form as the consensus</td><td data-l="Our pCASL">Not recorded (<code>oxford_asl</code>)</td></tr>
+<tr><td data-l="Setting"><b>Labeling efficiency α</b></td><td data-l="Consensus">0.85 pCASL, 0.98 PASL</td><td data-l="Our PASL">0.95</td><td data-l="Our pCASL">Not recorded</td></tr>
+<tr><td data-l="Setting"><b>Partition coefficient λ</b></td><td data-l="Consensus">0.9 mL/g</td><td data-l="Our PASL">0.98</td><td data-l="Our pCASL">Not recorded</td></tr>
+<tr><td data-l="Setting"><b>Blood T1 (3T)</b></td><td data-l="Consensus">1650 ms</td><td data-l="Our PASL">1664 ms</td><td data-l="Our pCASL">Not recorded</td></tr>
+<tr><td data-l="Setting"><b>Post-processing</b></td><td data-l="Consensus">No clipping described</td><td data-l="Our PASL">Clipped to 0–150; negatives set to about 0, which removes them</td><td data-l="Our pCASL">None recorded</td></tr>
+<tr><td data-l="Setting"><b>Quality check</b></td><td data-l="Consensus">Clear gray–white contrast</td><td data-l="Our PASL">GM/WM 1.2–2.1</td><td data-l="Our pCASL">GM/WM ≈ 3.1 in the young (HCP-A: 2.85 at 36–49, 2.44 at 77–90)</td></tr>
+</tbody>
+</table>
+<ul style="margin-top:16px">
+<li><b>PASL's constants change only its scale.</b> In the formula, 0.98 sits where λ goes, and 0.98 is the consensus α for PASL: the two may be swapped. Against the consensus values, λ (0.98 vs 0.9) and α (0.95 vs 0.98) together raise every PASL value by about 12%. Ratios and relative CBF are unaffected.</li>
+<li><b>PASL's single delay is the likely problem in the older subjects.</b> Its effective delay (TI − TI1 = 1200 ms) matches the consensus setting for people over 70. But HCP-A measured gray-matter arrival times of 1.55 s at 61–77 and 1.63 s at 77–90 (<a href="https://doi.org/10.1016/j.neuroimage.2021.117807">Juttukonda 2021</a>). With a delay shorter than the arrival time, part of the labeled blood has not reached the cortex when the image is taken: low or negative cortical signal, as in the missing-signal finding above. The arrival times were measured with pCASL; PASL labels closer to the brain, so its arrival times are somewhat shorter.</li>
+<li><b>Our pCASL contrast agrees with HCP-A.</b> The young pCASL ratio (about 3.1) is close to HCP-A's 2.85 at 36–49. That supports pCASL as the reference for the contrast check, if it is the same protocol.</li>
+</ul>
+</div>
+</section>
+
+<section class="band panel" id="d1216-pipeline">
 <div class="wrap two">
 <div>
 <h2>In the pipeline: ASL as a regional source, ready for the viewer</h2>
@@ -272,7 +303,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band panel" id="d1216-questions">
+<section class="band" id="d1216-questions">
 <div class="wrap">
 <h2>Five questions to raise</h2>
 <ol class="qs">
@@ -285,7 +316,7 @@ table{font-size:13px}
 </div>
 </section>
 
-<section class="band" id="d1216-next">
+<section class="band panel" id="d1216-next">
 <div class="wrap two">
 <div>
 <h2>Next</h2>
