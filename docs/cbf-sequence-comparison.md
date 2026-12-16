@@ -100,8 +100,8 @@ o2co2_yoyo/raw_data/`) are outside our mirror.
 - **What is not available (checked 2026-12-16):** the whole `o2co2_ase` mirror and `3dinfo -history` of all 13
   maps. The shared folders hold only the final aligned maps (no `dM`, native CBF, M0, slice offsets, oxford_asl
   output or logs; no ASL NIfTIs in `analyzed/<subj>/nii`); the ASL DICOM series were never copied to `raw_data`,
-  and the raw DICOMs are gone from the paths the series lists record (bch: the collaborators' cluster folder;
-  mdh: `/mnt/hogwarts`). The 9 PASL histories are identical apart from run numbers; bch045 used run 120,
+  and the raw DICOMs are gone from the paths the series lists record (bch: the collaborators' cluster folder
+  `crbc/yoyo`, which no longer exists; mdh: `/mnt/hogwarts`, not reachable). The 9 PASL histories are identical apart from run numbers; bch045 used run 120,
   mdh209 the second of two runs (34).
 - **pCASL:** only the last step is recorded: `parametric/native_space/perfusion.nii.gz` aligned to the anatomy
   with the topup-corrected b0 (`hifi_PCASL_b0`). The quantification itself (an FSL `oxford_asl` / BASIL-type
