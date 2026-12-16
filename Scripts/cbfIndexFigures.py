@@ -42,7 +42,7 @@ fig.suptitle("OEF × CBF is CBF: 98% of the index's spread between subjects is C
 fig.savefig(os.path.join(OUT, "cbf_index_is_cbf.png"), dpi=200); plt.close(fig)
 
 # 2. PASL changes with age where pCASL does not (all 13 with ASL)
-fig, ax = plt.subplots(1, 3, figsize=(13, 4.1), constrained_layout=True)
+fig, ax = plt.subplots(1, 3, figsize=(13, 4.4), layout="constrained")
 for a, col, lab, ttl in ((ax[0], "gm", "Cortical GM CBF (map units)", "Units differ: pCASL ≈ 1/3 of PASL"),
                          (ax[1], "gm_wm", "GM / WM CBF (unit-free)", "PASL contrast falls with age"),
                          (ax[2], "ctxCover", "Cortex inside the ASL slab (%)", "PASL covers less cortex in older subjects")):
@@ -53,8 +53,10 @@ for a, col, lab, ttl in ((ax[0], "gm", "Cortical GM CBF (map units)", "Units dif
     a.set_xlabel("Age (years)"); a.set_ylabel(lab); a.set_xlim(12, 88)
     d = S[S.seq == "PASL"]; r, p = stats.pearsonr(d.age, d[col])
     a.set_title("%s\nPASL against age: r = %.2f, p = %.3f" % (ttl, r, p))
-ax[0].legend(loc="lower center", frameon=False, fontsize=9, bbox_to_anchor=(.55, .1))
-ax[0].text(.55, .04, "grey ring: not in the 18", transform=ax[0].transAxes, ha="center", fontsize=8, color="#666")
+from matplotlib.lines import Line2D
+hs = [Line2D([], [], ls="", marker=MK[q], ms=8, mfc=C[q], mec="k", mew=.5, label="%s (n = %d)" % (q, (S.seq == q).sum())) for q in ("PASL", "pCASL")]
+hs.append(Line2D([], [], ls="", marker="o", ms=11, mfc="none", mec="#999", mew=.8, label="not in the 18 analysed subjects"))
+fig.legend(handles=hs, loc="outside lower center", ncol=3, frameon=False, fontsize=10)
 fig.suptitle("Whole-brain CBF by sequence, 13 subjects with ASL (none has both); 0 = no data, region values are medians", x=.01, ha="left", fontsize=11)
 fig.savefig(os.path.join(OUT, "cbf_age_by_sequence.png"), dpi=200); plt.close(fig)
 
