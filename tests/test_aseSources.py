@@ -259,6 +259,35 @@ class TestSources(unittest.TestCase):
         S.prepare(self.cfg, self.args())
         self.assertEqual(S.record(self.cfg, SimpleNamespace(jobs=self.jobs)), 1)  # MATLAB wrote nothing
 
+    def test_afni_background_is_converted(self):
+        calls = []
+        def fake_convert(src, dest):                       # 3dAFNItoNIFTI's part: the NIfTI copy
+            calls.append((src, dest))
+            touch(dest, b"nifti")
+        touch(os.path.join(self.root, "s1", "anat", "brain_al+orig.HEAD"))
+        touch(os.path.join(self.root, "s1", "anat", "brain_al+orig.BRIK"))
+        cfg = self.with_source(background="{subj}/anat/brain_al+orig.HEAD")
+        real, S.convert = S.convert, fake_convert
+        try:
+            S.prepare(cfg, self.args(subjects="s1"))
+            self.run_matlab_stand_in()
+            S.record(cfg, SimpleNamespace(jobs=self.jobs))
+            sess = os.path.join(self.root, "s1", "session_ncrc")
+            want = os.path.join(sess, "inputs", "brain_al.nii.gz")
+            with open(os.path.join(sess, "manifest.json")) as f:
+                self.assertEqual(json.load(f)["background"], want)
+            self.assertEqual(calls[-1][1], want)
+            # an up-to-date subject gets it too, without its table being redone
+            os.remove(os.path.join(sess, "manifest.json"))
+            touch(os.path.join(sess, "manifest.json"), json.dumps({"kind": "regional source"}).encode())
+            S.prepare(cfg, self.args(subjects="s1"))
+            with open(self.jobs) as f:
+                self.assertEqual(json.load(f)["jobs"], [])
+            with open(os.path.join(sess, "manifest.json")) as f:
+                self.assertEqual(json.load(f)["background"], want)
+        finally:
+            S.convert = real
+
     def test_afni_names(self):
         self.assertTrue(S.is_afni("/x/anat_fs_aparc_aseg_al_al+tlrc.HEAD"))
         self.assertFalse(S.is_afni("/x/a.nii.gz"))

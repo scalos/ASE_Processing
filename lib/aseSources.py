@@ -273,6 +273,18 @@ def convert(src, dest):
     write_record(dest, "3dAFNItoNIFTI", afni_parts(src), {}, "the AFNI dataset %s as NIfTI" % os.path.basename(head))
 
 
+def background_file(bg, sess):
+    """The background as viewers get it: an AFNI dataset converted to NIfTI in the session's inputs/ (FSLeyes
+    reads no AFNI), anything else as found. "" stays ""."""
+    if not bg or not is_afni(bg):
+        return bg
+    inp = os.path.join(sess, "inputs")
+    os.makedirs(inp, exist_ok=True)
+    dest = os.path.join(inp, nifti_name(bg))
+    convert(bg, dest)
+    return dest
+
+
 def code_version():
     try:
         r = subprocess.run(["git", "-C", REPO, "describe", "--always", "--dirty"], stdout=subprocess.PIPE,
@@ -361,9 +373,14 @@ def prepare(cfg, a):
         if (os.path.isfile(table) and not a.overwrite and recorded_settings(table) == settings
                 and aseProvenance.status(table)[0] == "current"
                 and all(os.path.isfile(norm_path(sess, k)) for k in norm)):
-            skipped.append(subj)
             if not a.dryRun:
-                set_background(os.path.join(sess, "manifest.json"), aseProvenance.absolute(bg) if bg else "")
+                try:
+                    bgf = background_file(bg, sess)
+                except SourceError as e:
+                    failed.append((subj, "background: %s" % e))
+                    continue
+                set_background(os.path.join(sess, "manifest.json"), aseProvenance.absolute(bgf) if bgf else "")
+            skipped.append(subj)
             continue
         if a.dryRun:
             jobs.append({"subject": subj, "table": table, "measures": files, "labels": labels, "background": bg,
@@ -402,6 +419,7 @@ def prepare(cfg, a):
                 else:
                     link(f, dest)
                 lab.append(dest)
+            bg = background_file(bg, sess)
         except SourceError as e:
             failed.append((subj, str(e)))
             continue

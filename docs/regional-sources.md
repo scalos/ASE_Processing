@@ -30,7 +30,7 @@ In the study file, one entry per source:
 - **Patterns:** a path, absolute or from `allSubjDir`, with `{subj}` for the subject ID and `*` for any text (here the resting-state series number). A pattern must match exactly one file. A list is tried in order, and the first pattern that matches is used (HR: the ECG when there is one, else the pulse oximeter).
 - **Labels:** the source's own label volumes, on the volumes' grid. A code may appear in several label volumes if it covers the same voxels (as in the fit). AFNI datasets (`+tlrc.HEAD`) are converted to NIfTI with `3dAFNItoNIFTI`, so AFNI must be on the PATH.
 - **`luts`:** the region list, empty for `paths.segLUTs`, the fit's own LUT. With the same LUT, region names match the fit's ROI tables, so the two join by name.
-- **`background`** (optional): anatomy on the volumes' grid, for viewers only (the Regional sources preset loads it underneath); a pattern like the others, recorded absolute in the source's `manifest.json`. Adding or changing it reaches subjects whose tables are up to date on the next `aseRegionStats` run, without redoing their tables.
+- **`background`** (optional): anatomy on the volumes' grid, for viewers only (the Regional sources preset loads it underneath); a pattern like the others (one template for every subject, or `{subj}` for each subject's own anatomy), recorded absolute in the source's `manifest.json`. An AFNI dataset is converted to NIfTI in `inputs/` (FSLeyes reads no AFNI), with its record, and the copy is what the manifest names. Adding or changing it reaches subjects whose tables are up to date on the next `aseRegionStats` run, without redoing their tables.
 
 `aseRegionStats --list` shows the sources and their measures.
 
