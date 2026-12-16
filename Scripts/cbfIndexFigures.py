@@ -43,7 +43,7 @@ for a, col, lab in ((ax[1], "gm", "Cortical GM CBF (ml/100 g/min)"), (ax[2], "OE
 fig.suptitle("OEF × CBF is CBF: 98% of the index's spread between subjects is CBF's (7 PASL subjects of the 18; numbers next to points: age)", x=.01, ha="left", fontsize=11)
 fig.savefig(os.path.join(OUT, "cbf_index_is_cbf.png"), dpi=200); plt.close(fig)
 
-# 2. Contrast and coverage (all 13 with ASL): GM against WM per subject, log-log, with lines of constant GM/WM
+# 2. Contrast and missing cortical values (all 13 with ASL): GM against WM per subject, log-log, with lines of constant GM/WM
 from matplotlib.lines import Line2D
 fig, ax = plt.subplots(1, 2, figsize=(13, 5.6), layout="constrained", gridspec_kw={"width_ratios": [1.35, 1]})
 a = ax[0]
@@ -78,12 +78,12 @@ for q in ("PASL", "pCASL"):
     a.scatter(d.age, d.ctxCover * 100, s=60, c=C[q], marker=MK[q], edgecolor="k", lw=.5, zorder=3)
     a.scatter(d.age[~d.inCohort], d.ctxCover[~d.inCohort] * 100, s=150, facecolor="none", edgecolor="#999", lw=.8, zorder=2)
 d = S[S.seq == "PASL"]; r, p = stats.pearsonr(d.age, d.ctxCover)
-a.set_xlabel("Age (years)"); a.set_ylabel("Cortex inside the ASL slab (%)"); a.grid(alpha=.25); a.set_xlim(12, 88)
-a.set_title("Coverage: an acquisition effect whatever the physiology\nPASL against age: r = %.2f, p = %.3f" % (r, p), fontsize=9.5)
+a.set_xlabel("Age (years)"); a.set_ylabel("Cortical voxels with a CBF value above 0 (%)"); a.grid(alpha=.25); a.set_xlim(12, 88)
+a.set_title("More cortical voxels without PASL signal (0 or below) with age\nPASL against age: r = %.2f, p = %.3f" % (r, p), fontsize=9.5)
 hs = [Line2D([], [], ls="", marker=MK[q], ms=8, mfc=C[q], mec="k", mew=.5, label="%s (n = %d)" % (q, (S.seq == q).sum())) for q in ("PASL", "pCASL")]
 hs.append(Line2D([], [], ls="", marker="o", ms=11, mfc="none", mec="#999", mew=.8, label="not in the 18 analysed subjects"))
 fig.legend(handles=hs, loc="outside lower center", ncol=3, frameon=False, fontsize=10)
-fig.suptitle("PASL's gray-to-white contrast is low at every age. With age the ratio falls in both: in pCASL as GM falls, in PASL as WM rises (numbers: age)", x=.01, ha="left", fontsize=11)
+fig.suptitle("PASL's gray-to-white contrast is low at every age. With age the ratio falls in both: in pCASL as GM falls, in PASL as WM rises.\nRight: PASL loses signal in more cortical voxels with age (numbers: age)", x=.01, ha="left", fontsize=11)
 fig.savefig(os.path.join(OUT, "cbf_age_by_sequence.png"), dpi=200); plt.close(fig)
 
 # 3. Regional pattern in the young: pCASL subjects agree, PASL subjects do not, and the two disagree

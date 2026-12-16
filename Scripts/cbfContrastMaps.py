@@ -45,6 +45,6 @@ for a, (subj, seq) in zip(ax, PANELS):
     a.set_xticks([]); a.set_yticks([])
 cb = fig.colorbar(im, ax=ax, shrink=.8, pad=.01)
 cb.set_label("CBF relative to the subject's cortical GM median")
-fig.suptitle("Relative CBF on each subject's slice with the most white matter. Blue line: FreeSurfer white-matter boundary; grey: no ASL data", x=.01, ha="left", fontsize=11)
+fig.suptitle("Relative CBF on each subject's slice with the most white matter. Blue line: FreeSurfer white-matter boundary; grey: no ASL value (0: outside the field of view, or no signal)", x=.01, ha="left", fontsize=11)
 fig.savefig(OUT, dpi=200)
 print("written", OUT)

@@ -33,7 +33,12 @@ table `figures/cbf/cbf_sequence_wholebrain.csv`; figure below.
    2.1. bch and mdh are the same site and scanner, so this is not a site effect; within PASL, age and
    subject group overlap (the older ones are all mdh), but nothing about the acquisition differs between them.
 4. **Noise:** PASL sets negative voxels to 0.00001 (4–12% of brain voxels, most in the older subjects) and
-   caps at 150; region means of PASL are biased by both (upwards in noisy WM, downwards at high flow).
+   caps at 150. In the maps aligned to the anatomy the negatives are exact 0 (the final `3dAllineate`
+   resampling; at most 0.1% of cortex keeps 0.00001), so downstream they read as no data. Checked 2026-12-16 on
+   all 13: these zeros are small patches at every height and depth, not the slab (at most 1–3 mm missing at the
+   top) and not a brain mask (values outside the brain); 1.6–11% of cortex in PASL, under 0.2% in young pCASL.
+   Region values therefore leave out the lowest voxels, and PASL's are biased by the clip and the cap (upwards
+   in noisy WM, downwards at high flow).
 
 ## Regional pattern: can relative CBF be pooled? (2026-12-15)
 
