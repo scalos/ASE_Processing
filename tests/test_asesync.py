@@ -671,6 +671,60 @@ class TestSpeedtestUnits(unittest.TestCase):
             shutil.rmtree(d)
 
 
+class TestConnection(unittest.TestCase):
+    PORTS = "Hardware Port: Wi-Fi\nDevice: en0\nEthernet Address: x\n\nHardware Port: AX88179B\nDevice: en7\n"
+
+    def test_macos_ports(self):
+        self.assertEqual(A.macos_ports(self.PORTS), {"en0": "Wi-Fi", "en7": "AX88179B"})
+
+    def test_kind_from_macos_ports(self):
+        ports = A.macos_ports(self.PORTS)
+        self.assertEqual(A.interface_kind("en0", ports), "wireless")
+        self.assertEqual(A.interface_kind("en7", ports), "wired")
+        self.assertEqual(A.interface_kind("utun4", ports), "unknown")     # VPN: keep the cap
+        self.assertEqual(A.interface_kind("en9", ports), "unknown")
+        self.assertEqual(A.interface_kind("", ports), "unknown")
+
+    def test_kind_from_linux_sysfs(self):
+        d = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(d, "wlan0", "wireless"))
+            os.makedirs(os.path.join(d, "wlan0", "device"))
+            os.makedirs(os.path.join(d, "eth0", "device"))
+            os.makedirs(os.path.join(d, "br0"))
+            self.assertEqual(A.interface_kind("wlan0", sysfs=d), "wireless")
+            self.assertEqual(A.interface_kind("eth0", sysfs=d), "wired")
+            self.assertEqual(A.interface_kind("br0", sysfs=d), "unknown")
+            self.assertEqual(A.interface_kind("wg0", sysfs=d), "unknown")
+        finally:
+            shutil.rmtree(d)
+
+    def mirror(self, kind, extra="--bwlimit=1m -v", uncapped="yes"):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        m = A.Mirror(dict(A.DEFAULTS, local_root=d, rsync_extra=extra, wired_uncapped=uncapped))
+        m._conn = (kind, "en7" if kind == "wired" else "en0")
+        os.makedirs(m.meta)
+        return m
+
+    def test_cap_dropped_on_wired_only(self):
+        with unittest.mock.patch("builtins.print"):
+            self.assertEqual(self.mirror("wired").rsync_extra(), "-v")
+            self.assertEqual(self.mirror("wireless").rsync_extra(), "--bwlimit=1m -v")
+            self.assertEqual(self.mirror("unknown").rsync_extra(), "--bwlimit=1m -v")
+            self.assertEqual(self.mirror("wired", uncapped="no").rsync_extra(), "--bwlimit=1m -v")
+            self.assertEqual(self.mirror("wired", extra="-v").rsync_extra(), "-v")
+
+    def test_speed_estimate_from_the_same_kind(self):
+        for kind, want in (("wired", 100.0), ("wireless", 1.5)):
+            m = self.mirror(kind)
+            with open(os.path.join(m.meta, "speed"), "w") as f:
+                f.write("1\t2\t1\n")                  # old row, no kind: counted as wireless
+                f.write("2\t1\t1\twireless\n")
+                f.write("3\t1000\t10\twired\n")
+            self.assertAlmostEqual(m.speed()[0], want)
+
+
 class TestSpeedtest(Base):
     def test_local_link_is_never_throttled(self):
         r = self.run_cmd("speedtest", "--rates", "1 2", "--seconds", "1.5", "--write")
