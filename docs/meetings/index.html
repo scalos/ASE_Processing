@@ -12,6 +12,7 @@
 <meta name="claude:search" content="Lab check-in notes for an ASE MRI oxygen-extraction study, one tab per meeting. Each tab lists decisions with their basis, calibration and quality-mask results, cohort group statistics with figures, and questions to raise. Styled as a planning route sheet with stage stations and ruled tables.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE work: a lab status write-up, read before and during a check-in
@@ -74,6 +75,9 @@ footer{color:var(--mute);font-size:14px}
 .mbar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:baseline;padding:12px max(5vw,16px);background:var(--ink);color:var(--bg);font-size:14px}
 .mbar strong{font-size:15px}
 .mbar label{opacity:.75}
+details.math{margin-top:18px;border:1px solid var(--rule);background:var(--bg);padding:10px 16px;max-width:72rem}
+details.math summary{cursor:pointer;font-weight:700;min-height:28px}
+details.math .katex-display{overflow-x:auto;overflow-y:hidden;padding:4px 0}
 .mbar select{font:inherit;font-size:16px;font-weight:700;min-height:44px;padding:6px 40px 6px 14px;border:0;border-radius:4px;background:var(--bg);color:var(--ink);max-width:100%;cursor:pointer;appearance:none;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 20px) 50%,calc(100% - 14px) 50%;background-size:6px 6px;background-repeat:no-repeat}
 .mbar select:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
 .mbar .n{opacity:.75;font-size:13px}
@@ -198,6 +202,13 @@ table{font-size:13px}
 <li><b>The same over all 18:</b> cortical OEF varies 4% between subjects, so this is not a quirk of the 7 with PASL.</li>
 <li><b>Reading:</b> wherever CBF is right, the index is fine, but it adds almost nothing to CBF between subjects. Wherever CBF is distorted, the index is distorted by the same amount. Its age and sex results would be CBF's.</li>
 </ul>
+<details class="math">
+<summary>How the 98% is calculated</summary>
+<p>Taking logs turns the product into a sum, and the variance of a sum splits exactly into its parts (sample variances across the 7 subjects):</p>
+<p>\[\ln I = \ln\mathrm{OEF} + \ln\mathrm{CBF}\quad\Rightarrow\quad \operatorname{Var}(\ln I) = \operatorname{Var}(\ln\mathrm{OEF}) + \operatorname{Var}(\ln\mathrm{CBF}) + 2\operatorname{Cov}(\ln\mathrm{OEF},\ln\mathrm{CBF})\]</p>
+<p>\[0.0809 = 0.0013 + 0.0790 + 0.0006 \qquad\Rightarrow\qquad \text{OEF } 1.6\%,\ \text{CBF } 97.7\%,\ \text{covariance } 0.8\%\]</p>
+<p>\(\operatorname{SD}(\ln x)\) is close to the CV of \(x\): 0.036 for OEF and 0.281 for CBF, so CBF's variance is about \(8^2 \approx 60\) times OEF's. The covariance is small because the two are nearly uncorrelated (\(r = 0.03\) on the log scale).</p>
+</details>
 </div>
 </section>
 
@@ -1327,6 +1338,11 @@ Sources: <code>group_stats/20261210_131325_finalQuality</code> (group_ROI_Stats.
   document.getElementById('lbclose').addEventListener('click', () => dlg.close());
   view.addEventListener('click', e => { if (e.target === view) dlg.close(); });
 }
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+{ try { renderMathInElement(document.body, {delimiters: [{left: '\\[', right: '\\]', display: true}, {left: '\\(', right: '\\)', display: false}]}); } catch (e) {} }
 </script>
 </body>
 </html>
