@@ -88,23 +88,29 @@ fig.savefig(os.path.join(OUT, "cbf_age_by_sequence.png"), dpi=200); plt.close(fi
 Y = R[(R.age <= 30) & (R.kind == "ctx")]
 Pv = Y.pivot_table(index="region", columns="subject", values="rel"); seq = Y.groupby("subject").seq.first()
 pc = [s for s in Pv if seq[s] == "pCASL"]; pa = [s for s in Pv if seq[s] == "PASL"]
-fig, ax = plt.subplots(1, 2, figsize=(13, 5.2), constrained_layout=True, gridspec_kw={"width_ratios": [1.15, 1]})
+fig, ax = plt.subplots(1, 2, figsize=(13, 5.6), layout="constrained", gridspec_kw={"width_ratios": [1.15, 1]})
 a = ax[0]; mpc, mpa = Pv[pc].mean(1), Pv[pa].mean(1)
 lim = (0, max(mpc.max(), mpa.max()) * 1.08)
 a.plot(lim, lim, c="#888", lw=1, ls="--"); a.scatter(mpc, mpa, s=30, c="#333", zorder=3)
-lr = np.log(mpa / mpc)
-lab = list(lr.sort_values().index[:4]) + list(lr.sort_values().index[-5:])
-above = sorted([k for k in lab if mpa[k] > mpc[k]], key=lambda k: -mpa[k])     # PASL high: labels top left
-below = sorted([k for k in lab if mpa[k] <= mpc[k]], key=lambda k: mpc[k])     # PASL low: labels bottom right
-for i, k in enumerate(above):
-    a.annotate(k.replace("ctx-", ""), (mpc[k], mpa[k]), xytext=(.02, 1.53 - i * .075), textcoords="data", fontsize=8,
-               va="center", arrowprops=dict(arrowstyle="-", color="#999", lw=.6, relpos=(1, .5)))
-for i, k in enumerate(below):
-    a.annotate(k.replace("ctx-", ""), (mpc[k], mpa[k]), xytext=(1.56, .12 + i * .075), textcoords="data", fontsize=8,
-               va="center", ha="right", arrowprops=dict(arrowstyle="-", color="#999", lw=.6, relpos=(0, .5)))
+LOBES = {"frontal": "superiorfrontal rostralmiddlefrontal caudalmiddlefrontal parsopercularis parstriangularis parsorbitalis "
+                     "lateralorbitofrontal medialorbitofrontal precentral paracentral frontalpole",
+         "parietal": "superiorparietal inferiorparietal supramarginal postcentral precuneus",
+         "lateral temporal": "superiortemporal middletemporal inferiortemporal bankssts fusiform transversetemporal",
+         "medial temporal and pole": "entorhinal parahippocampal temporalpole",
+         "occipital": "lateraloccipital lingual cuneus pericalcarine",
+         "cingulate and insula": "rostralanteriorcingulate caudalanteriorcingulate posteriorcingulate isthmuscingulate insula"}
+LC = dict(zip(LOBES, ["#1b9e77", "#e6ab02", "#7570b3", "#e7298a", "#66a61e", "#a6761d"]))    # Dark2 without its orange: blue and orange mean PASL and pCASL
+lobe = {r: next(k for k, v in LOBES.items() if r.split("-", 2)[2] in v.split()) for r in Pv.index}
+for k in LOBES:
+    ix = [r for r in Pv.index if lobe[r] == k]
+    a.scatter(mpc[ix], mpa[ix], s=34, c=LC[k], edgecolor="k", lw=.4, zorder=3, label=k)
+mt = [r for r in Pv.index if lobe[r] == "medial temporal and pole"]
+a.text(.04, mpa[mt].min() - .05, "entorhinal, parahippocampal,\ntemporal pole: low in pCASL,\naverage in PASL",
+       fontsize=8.5, color=LC["medial temporal and pole"], ha="left", va="top")
 a.set_xlim(lim); a.set_ylim(lim); a.set_aspect("equal")
 a.set_xlabel("pCASL, young (n = %d): region CBF / cortical median" % len(pc)); a.set_ylabel("PASL, young (n = %d): region CBF / cortical median" % len(pa))
 a.set_title("68 cortical regions, relative CBF (r = %.2f); dashed: agreement" % stats.pearsonr(mpc, mpa)[0])
+fig.legend(*a.get_legend_handles_labels(), loc="outside lower center", ncol=6, frameon=False, fontsize=9.5)
 a = ax[1]
 pairs = {"pCASL – pCASL": [stats.pearsonr(Pv[x], Pv[y])[0] for x, y in itertools.combinations(pc, 2)],
          "PASL – PASL": [stats.pearsonr(Pv[x], Pv[y])[0] for x, y in itertools.combinations(pa, 2)],
