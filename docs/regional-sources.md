@@ -34,6 +34,44 @@ In the study file, one entry per source:
 
 `aseRegionStats --list` shows the sources and their measures.
 
+### Missing values and normalized measures
+
+Two optional keys of a source, and one shared setting (added 2026-12-16 for ASL; the `asl` source in the study
+file uses all three):
+
+```json
+"regional": {
+  "references": {"corticalGM": ["ctx-lh-*", "ctx-rh-*"]},
+  "sources": {"asl": {
+    "measures": {"CBF_pasl": "...", "CBF_pcasl": "..."},
+    "missing": 0,
+    "normalized": {"rCBF_pasl": {"measure": "CBF_pasl", "by": "corticalGM", "op": "divide", "stat": "median"}}
+  }}
+}
+```
+
+- **`missing`:** a value or list of values that mean "no data" in the source's volumes, such as 0 outside an
+  acquisition's slab. They are in no region value (mean, median, reference) and not counted in `_nFinite`, so
+  `_nFinite` against `nVox` gives a region's coverage. Without it every finite voxel counts, so a region the
+  slab covers partly would be pulled towards 0.
+- **`regional.references`:** named sets of regions, by region name patterns (`*` and `?`, matched against the
+  source's LUT names). Defined once, usable by every source.
+- **`normalized`:** measures made from another measure of the source and a reference, voxel by voxel. The
+  reference value is `stat` (`median`, the default, or `mean`) of the measure's voxels pooled over every
+  region of the reference (each voxel once, so large regions weigh by their size; `missing` values left out).
+  `op`: `divide` (the default; relative values, unit-free), `subtract`, or `zscore` (minus the reference
+  value, divided by its spread: the SD with `mean`, 1.4826 × MAD with `median`). A reference of 0 (or no
+  spread, for `zscore`) is an error for that subject. A normalized measure is made only for subjects that
+  have its measure.
+
+A normalized measure is a measure like the others from there on: a volume `maps/<name>.nii.gz` (float32, on
+the measure's grid, NaN where there is no data) with its record, columns `<name>`, `<name>_med`,
+`<name>_nFinite` in the table, an entry in the manifest (with its rule and reference value, which the viewer
+loads with the other measures), and `<source>.<name>` in group statistics. Its record holds the rule and the
+reference value (center, spread, voxel and region counts). Changing a rule, a reference's patterns or
+`missing` makes the tables out of date; a normalized measure dropped from the settings loses its volume on
+the next run.
+
 ## Making the tables (`aseRegionStats.sh`)
 
 ```bash
@@ -44,7 +82,7 @@ aseRegionStats --source ncrc                     # every subject of the data lis
 It runs MATLAB once for all subjects, which takes seconds per subject. A subject is
 
 - **done** when its labels and at least one measure are found. A missing measure is a note, and its columns are missing from that subject's table;
-- **skipped** when its labels or every measure are missing (the reason is printed), or when its table is current: its record matches its inputs and the measure names in the settings, so redoing it would change nothing. A measure renamed in the settings (RERt to bER_z, 2026-12-15) makes every table out of date, and its old input link is removed on the redo. `--overwrite` redoes it.
+- **skipped** when its labels or every measure are missing (the reason is printed), or when its table is current: its record matches its inputs and the source's settings (measure names, `missing`, normalized measures), and each normalized volume is there, so redoing it would change nothing. A measure renamed in the settings (RERt to bER_z, 2026-12-15) makes every table out of date, and its old input link is removed on the redo. `--overwrite` redoes it.
 
 Per subject, in `<allSubjDir>/<subj>/session_<source>/`:
 
@@ -52,6 +90,7 @@ Per subject, in `<allSubjDir>/<subj>/session_<source>/`:
 |---|---|
 | `inputs/` | links to the measure volumes (`<measure>.nii.gz`) and labels, relative so they also resolve in the mirror; AFNI labels as converted NIfTI with their records (`inputs/provenance/`) |
 | `tables/<source>_ROI_Stats.csv` | one row per LUT region (row names as in the fit's ROI tables): `nVox` (the region's voxels in the labels, 0 when it is not in them), then per measure `<measure>` (mean of the finite voxel values), `<measure>_med` (median), `<measure>_nFinite` |
+| `maps/<name>.nii.gz` | each normalized measure's volume, with its record in `maps/provenance/` |
 | `tables/provenance/<source>_ROI_Stats.json` | its record: inputs (volumes, labels, LUTs) with MD5, settings, code version |
 | `manifest.json` | the source, each measure's file and where it comes from, the labels, LUTs and table; every path absolute |
 

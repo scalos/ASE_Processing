@@ -6,7 +6,9 @@
       For each subject: find its volumes and labels (the source's patterns in regional.sources), link
       them into <allSubjDir>/<subj>/session_<name>/inputs/ (AFNI datasets are converted to NIfTI there),
       and add a job for the region table to <file> (JSON, for aseMatlab regionStats). A subject whose
-      table is current (its record matches its inputs) is skipped unless --overwrite.
+      table is current (its record matches its inputs and the source's settings) is skipped unless --overwrite.
+      Normalized measures (the source's "normalized", by a reference of regional.references) are made
+      in MATLAB as volumes in session_<name>/maps/, and are columns of the table like the others.
   aseSources.py record --jobs <file> [config options]
       After MATLAB: the provenance record of each table it wrote, and each session's manifest.json.
   aseSources.py list [config options]
@@ -14,7 +16,8 @@
 
 Config options: --config <study file>, --set key=value (repeatable), as lib/aseConfig.py.
 A session holds inputs/ (links, converted labels), tables/<name>_ROI_Stats.csv (one row per LUT region:
-nVox, then <measure> and <measure>_med for each measure), tables/provenance/, and manifest.json. Every path
+nVox, then <measure> and <measure>_med for each measure), tables/provenance/, maps/ (normalized volumes, each
+with its record) and manifest.json. Every path
 in records and the manifest is absolute. Python 3.6 or later, standard library only.
 """
 import argparse
@@ -37,6 +40,10 @@ AFNI = re.compile(r"\+(orig|tlrc|acpc)(\.HEAD|\.BRIK(\.gz)?)?$")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+NORM_OPS = ("divide", "subtract", "zscore")
+NORM_STATS = ("mean", "median")
+
+
 class SourceError(Exception):
     pass
 
@@ -46,9 +53,55 @@ def sources(cfg):
     return cfg.get("regional", {}).get("sources") or {}
 
 
+def references(cfg):
+    """regional.references, checked: {name: [region name patterns]} (fnmatch-style: * and ?)."""
+    refs = cfg.get("regional", {}).get("references") or {}
+    if not isinstance(refs, dict):
+        raise SourceError("regional.references must be an object {name: [region name patterns]}")
+    out = {}
+    for k, v in refs.items():
+        pats = [v] if isinstance(v, str) else v
+        if not isinstance(pats, list) or not pats or not all(isinstance(p, str) and p for p in pats):
+            raise SourceError("regional.references.%s: a region name pattern or a list of them" % k)
+        out[k] = pats
+    return out
+
+
+def normalized_def(cfg, name, d, measures):
+    """The source's normalized measures, checked: {name: {"measure", "by", "regions", "op", "stat"}}."""
+    n = d.get("normalized") or {}
+    if not isinstance(n, dict):
+        raise SourceError("regional.sources.%s.normalized: an object {name: {measure, by, op, stat}}" % name)
+    refs = references(cfg) if n else {}
+    out = {}
+    for k, r in n.items():
+        where = "regional.sources.%s.normalized.%s" % (name, k)
+        if not MEASURE_NAME.match(k):
+            raise SourceError("%s: letters, digits and _, starting with a letter" % where)
+        if k in measures:
+            raise SourceError("%s: the name of a measure of the source" % where)
+        if not isinstance(r, dict):
+            raise SourceError("%s: an object {measure, by, op, stat}" % where)
+        unknown = set(r) - {"measure", "by", "op", "stat"}
+        if unknown:
+            raise SourceError("%s: unknown key(s) %s (measure, by, op, stat)" % (where, ", ".join(sorted(unknown))))
+        if r.get("measure") not in measures:
+            raise SourceError("%s.measure: one of the source's measures (%s)" % (where, ", ".join(measures)))
+        if r.get("by") not in refs:
+            raise SourceError("%s.by: one of regional.references (%s)" % (where, ", ".join(refs) or "none defined"))
+        op = r.get("op", "divide")
+        stat = r.get("stat", "median")
+        if op not in NORM_OPS:
+            raise SourceError("%s.op: %s" % (where, ", ".join(NORM_OPS)))
+        if stat not in NORM_STATS:
+            raise SourceError("%s.stat: %s" % (where, ", ".join(NORM_STATS)))
+        out[k] = {"measure": r["measure"], "by": r["by"], "regions": refs[r["by"]], "op": op, "stat": stat}
+    return out
+
+
 def source_def(cfg, name):
     """The source's definition, checked: {"doc", "measures": {name: [patterns]}, "labels": [patterns], "luts": [paths],
-    "background": pattern or ""}."""
+    "background": pattern or "", "missing": [values], "normalized": {name: rule} (normalized_def)}."""
     all_ = sources(cfg)
     if name not in all_:
         raise SourceError("no regional source %r (regional.sources: %s)" % (name, ", ".join(all_) or "none"))
@@ -57,9 +110,14 @@ def source_def(cfg, name):
     d = all_[name]
     if not isinstance(d, dict):
         raise SourceError("regional.sources.%s must be an object" % name)
-    unknown = set(d) - {"doc", "measures", "labels", "luts", "background"}
+    keys = ("doc", "measures", "labels", "luts", "background", "missing", "normalized")
+    unknown = set(d) - set(keys)
     if unknown:
-        raise SourceError("regional.sources.%s: unknown key(s) %s (doc, measures, labels, luts, background)" % (name, ", ".join(sorted(unknown))))
+        raise SourceError("regional.sources.%s: unknown key(s) %s (%s)" % (name, ", ".join(sorted(unknown)), ", ".join(keys)))
+    miss = d.get("missing", [])
+    miss = [miss] if isinstance(miss, (int, float)) and not isinstance(miss, bool) else miss
+    if not isinstance(miss, list) or not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in miss):
+        raise SourceError("regional.sources.%s.missing: a number or a list of numbers (values that mean no data)" % name)
     bg = d.get("background") or ""
     if not isinstance(bg, str):
         raise SourceError("regional.sources.%s.background: a path pattern" % name)
@@ -84,7 +142,8 @@ def source_def(cfg, name):
     luts = [p if os.path.isabs(p) else os.path.join(root, p) for p in luts]
     if not luts:
         raise SourceError("regional.sources.%s: no LUT (set its luts, or paths.segLUTs)" % name)
-    return {"doc": d.get("doc", ""), "measures": measures, "labels": labels, "luts": luts, "background": bg}
+    return {"doc": d.get("doc", ""), "measures": measures, "labels": labels, "luts": luts, "background": bg,
+            "missing": [float(x) for x in miss], "normalized": normalized_def(cfg, name, d, measures)}
 
 
 def set_background(manifest, background):
@@ -152,6 +211,21 @@ def session_dir(root, subj, name):
 
 def table_path(sess, name):
     return os.path.join(sess, "tables", name + "_ROI_Stats.csv")
+
+
+def norm_path(sess, measure):
+    return os.path.join(sess, "maps", measure + ".nii.gz")
+
+
+def table_settings(name, measures, missing, normalized):
+    """The settings a table is made with (its record; the up-to-date check compares them). Sources without
+    missing values or normalized measures keep the original two keys, so their tables stay current."""
+    s = {"source": name, "measures": ",".join(measures)}
+    if missing:
+        s["missing"] = missing
+    if normalized:
+        s["normalized"] = normalized
+    return s
 
 
 # ------------------------------------------------------------------ inputs
@@ -222,11 +296,23 @@ def write_record(path, made_by, inputs, settings, description=None, manifest=Non
 
 
 # ------------------------------------------------------------------ commands
+def recorded_settings(table):
+    """The settings a table was made with (its record), or None."""
+    rec = aseProvenance.load_record(table) if os.path.isfile(table) else None
+    return (rec or {}).get("settings")
+
+
 def recorded_measures(table):
     """The measure names a table was made with (its record's settings), or None."""
-    rec = aseProvenance.load_record(table) if os.path.isfile(table) else None
-    m = ((rec or {}).get("settings") or {}).get("measures")
+    m = (recorded_settings(table) or {}).get("measures")
     return [x for x in str(m).split(",") if x] if m is not None else None
+
+
+def remove_volume(f):
+    """A volume and its provenance record (a normalized measure dropped or renamed)."""
+    for p in (f, aseProvenance.record_path(f)):
+        if os.path.islink(p) or os.path.isfile(p):
+            os.remove(p)
 
 
 def prepare(cfg, a):
@@ -270,14 +356,18 @@ def prepare(cfg, a):
         sess = session_dir(root, subj, name)
         table = table_path(sess, name)
         old = recorded_measures(table)
-        if (os.path.isfile(table) and not a.overwrite and old == list(files)
-                and aseProvenance.status(table)[0] == "current"):
+        norm = {k: r for k, r in d["normalized"].items() if r["measure"] in files}
+        settings = table_settings(name, list(files), d["missing"], norm)
+        if (os.path.isfile(table) and not a.overwrite and recorded_settings(table) == settings
+                and aseProvenance.status(table)[0] == "current"
+                and all(os.path.isfile(norm_path(sess, k)) for k in norm)):
             skipped.append(subj)
             if not a.dryRun:
                 set_background(os.path.join(sess, "manifest.json"), aseProvenance.absolute(bg) if bg else "")
             continue
         if a.dryRun:
-            jobs.append({"subject": subj, "table": table, "measures": files, "labels": labels, "background": bg})
+            jobs.append({"subject": subj, "table": table, "measures": files, "labels": labels, "background": bg,
+                         "normalized": norm})
             continue
         inp = os.path.join(sess, "inputs")
         os.makedirs(inp, exist_ok=True)
@@ -286,6 +376,13 @@ def prepare(cfg, a):
                 f = os.path.join(inp, m + ext)
                 if os.path.islink(f) or os.path.isfile(f):
                     os.remove(f)
+        maps = os.path.join(sess, "maps")
+        if os.path.isdir(maps):                          # normalized volumes no longer in the settings go
+            for f in os.listdir(maps):
+                if f.endswith(".nii.gz") and f[:-7] not in norm:
+                    remove_volume(os.path.join(maps, f))
+        if norm:
+            os.makedirs(maps, exist_ok=True)
         os.makedirs(os.path.dirname(table), exist_ok=True)
         try:
             vol = {}
@@ -311,7 +408,9 @@ def prepare(cfg, a):
         jobs.append({"subject": subj, "session": sess, "table": table, "source": name,
                      "measureNames": list(vol), "measureFiles": [vol[m] for m in vol],
                      "targets": [files[m] for m in vol], "labelFiles": lab, "labelTargets": labels,
-                     "luts": d["luts"], "background": bg})
+                     "luts": d["luts"], "background": bg, "settings": settings, "missing": d["missing"],
+                     "normalized": [dict(r, name=k, file=norm_path(sess, k)) for k, r in norm.items()],
+                     "normInfo": "%s.%s.norm.json" % (a.jobs, subj)})
     with open(a.jobs, "w") as fh:
         json.dump({"source": name, "doc": d["doc"], "started": datetime.datetime.now().timestamp(),
                    "jobs": jobs}, fh, indent=1)
@@ -323,6 +422,9 @@ def prepare(cfg, a):
                 print("      %-10s %s" % (m, f))
             for f in j["labels"]:
                 print("      %-10s %s" % ("labels", f))
+            for k, r in j["normalized"].items():
+                print("      %-10s %s %s by the %s of %s (%s)" % (k, r["measure"], r["op"], r["stat"], r["by"],
+                                                         ", ".join(r["regions"])))
             if j["background"]:
                 print("      %-10s %s" % ("background", j["background"]))
     if skipped:
@@ -344,9 +446,34 @@ def record(cfg, a):
             bad.append(j["subject"])
             continue
         man = os.path.join(j["session"], "manifest.json")
-        write_record(t, "aseRegionStats", j["measureFiles"] + j["labelFiles"] + j["luts"],
-                     {"source": j["source"], "measures": ",".join(j["measureNames"])},
+        settings = j.get("settings") or {"source": j["source"], "measures": ",".join(j["measureNames"])}
+        info = {}
+        if j.get("normalized"):
+            try:
+                with open(j["normInfo"]) as fh:
+                    x = json.load(fh)
+                info = {r["name"]: r for r in (x if isinstance(x, list) else [x])}
+            except (OSError, ValueError, KeyError, TypeError):
+                info = {}
+            if any(r["name"] not in info or not os.path.isfile(r["file"]) for r in j["normalized"]):
+                bad.append(j["subject"])
+                continue
+        lab = j["labelFiles"] + j["luts"]
+        write_record(t, "aseRegionStats", j["measureFiles"] + lab, settings,
                      "regional values of source %s (mean and median per region)" % j["source"], man)
+        src = dict(zip(j["measureNames"], j["measureFiles"]))
+        norm = {}
+        for r in j.get("normalized") or []:
+            ref = info[r["name"]]
+            rule = {"measure": r["measure"], "by": r["by"], "regions": r["regions"], "op": r["op"], "stat": r["stat"]}
+            refv = {k: ref.get(k) for k in ("center", "spread", "nVox", "nRegions")}
+            write_record(r["file"], "aseRegionStats", [src[r["measure"]]] + lab,
+                         dict(rule, missing=j.get("missing") or [], reference=refv),
+                         "%s %s by the %s of %s over %s (%s voxels)" % (
+                             r["measure"], {"divide": "divided", "subtract": "minus", "zscore": "z-scored"}[r["op"]],
+                             r["stat"], r["by"], ", ".join(r["regions"]), refv["nVox"]), man)
+            norm[r["name"]] = {"file": aseProvenance.absolute(r["file"]), "from": aseProvenance.absolute(src[r["measure"]]),
+                               "normalized": dict(rule, reference=refv)}
         m = {"kind": "regional source", "source": j["source"], "doc": J.get("doc", ""), "subject": j["subject"],
              "created": datetime.datetime.now().replace(microsecond=0).isoformat(),
              "measures": {n: {"file": aseProvenance.absolute(f), "from": aseProvenance.absolute(s)}
@@ -355,6 +482,9 @@ def record(cfg, a):
                         for f, s in zip(j["labelFiles"], j["labelTargets"])],
              "luts": [aseProvenance.absolute(p) for p in j["luts"]],
              "table": aseProvenance.absolute(t)}
+        m["measures"].update(norm)
+        if j.get("missing"):
+            m["missing"] = j["missing"]
         if j.get("background"):
             m["background"] = aseProvenance.absolute(j["background"])
         tmp = man + ".tmp"
@@ -376,6 +506,10 @@ def list_(cfg, a):
         print("%s: %s" % (name, d["doc"]))
         for m, pats in d["measures"].items():
             print("  %s.%s  %s" % (name, m, " | ".join(pats)))
+        for m, r in d["normalized"].items():
+            print("  %s.%s  %s, %s by the %s of %s" % (name, m, r["measure"], r["op"], r["stat"], r["by"]))
+        if d["missing"]:
+            print("  missing  %s (no data)" % ", ".join("%g" % x for x in d["missing"]))
         print("  labels  %s" % ", ".join(d["labels"]))
     return 0
 

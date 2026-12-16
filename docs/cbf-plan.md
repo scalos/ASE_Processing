@@ -33,25 +33,29 @@ Checked 2026-12-15 in the mirror (file histories, `3dinfo`-style header reads):
 
 A regional source `asl` (docs/regional-sources.md), nothing new in the pipeline:
 
-- **Measure `CBF`**: a pattern list, first match: the pCASL map, then the PASL map, both `*_CBF_al.nii.gz`
-  (anatomy space, every subject).
+- **Measures `CBF_pcasl` and `CBF_pasl`**, one per sequence (decided 2026-12-16: the two are not comparable, so
+  they are never one measure): the `*_CBF_al.nii.gz` map of each (anatomy space, every subject). A subject has
+  one of the two; the other is missing from its table (NaN in group runs), so the sequence shows in every table
+  and group runs model each on its own subjects.
+- **Missing and relative CBF** (2026-12-16): `missing: 0`, since both sequences store 0 outside the slab /
+  field of view (about 70% of the 256³ grid in the PASL maps checked, 82–85% in pCASL; pCASL has no negative values at all, so some of its in-brain
+  zeros may be clipped noise, now also left out). `rCBF_pcasl` and `rCBF_pasl`: CBF divided by the subject's
+  median cortical GM CBF (reference `corticalGM`, `ctx-lh-*` and `ctx-rh-*` pooled), unit-free, so the two
+  sequences share a scale in the viewer and in tables. This removes the calibration question, not the
+  regional distortion (below). Generic: docs/regional-sources.md, Missing values and normalized measures.
 - **Labels**: the subject's own `anat_fs_aparc_aseg_al+orig` and `anat_fs_wmparc_al+orig` from
   `session_afni_nortc` (the same anatomy space, so nothing is resampled), the same FreeSurfer regions as the
   ASE fit's.
 - **Background**: the subject's `anat_fs_brain_al+orig` (viewer only).
 - `aseRegionStats.sh --source asl` then writes `<subj>/session_asl/tables/asl_ROI_Stats.csv` (mean, median per
-  region), and a group run can use `--stats asl.CBF` or `--regionalCovariates asl.CBF`; the wide table carries
-  `asl_CBF` for every run that uses the source.
+  region), and a group run can use `--stats asl.CBF_pasl` or `--regionalCovariates asl.CBF_pasl`; the wide table
+  carries `asl_CBF_pasl` and `asl_CBF_pcasl` for every run that uses the source.
 
 ### Phase 1b: what the group analysis still needs (proposed; needs your decisions)
 
-1. **Which sequence** each subject has, as a covariate: the region tables record the file each measure came
-   from, but the group statistics read covariates only from the covariate table. Options: (a) a `asl_seq`
-   column added to the covariate table by hand (it is the collaborators' file: better a copy of ours); (b) a
-   generic "variant" per source measure (patterns named `{"pcasl": ..., "pasl": ...}`), recorded in the table
-   and offered to the group statistics as a subject column `asl_CBF_variant`. (b) keeps it automatic.
+1. ~~Which sequence each subject has, as a covariate~~: settled by one measure per sequence (2026-12-16).
 2. **CBF × OEF per region**: a derived measure in the group statistics, the product of the subject's region
-   values (for example `--derived "CBFxOEF=OEF*asl.CBF"`), modelled and written like any stat. Per region this is
+   values (for example `--derived "CBFxOEF=OEF*asl.CBF_pasl"`), modelled and written like any stat. Per region this is
    the product of the region values (ROI-fit OEF × mean CBF), not the mean of a voxelwise product; the two
    differ where CBF and OEF vary together inside a region. Named CBF × OEF, not CMRO2: CMRO2 also needs the
    arterial O2 content (Hct, SaO2), which we do not have per subject (docs/decisions.md, hematocrit note).

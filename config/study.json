@@ -15,6 +15,10 @@
     "markerBy": "sex"
   },
   "regional": {
+    "references": {
+      "corticalGM": ["ctx-lh-*", "ctx-rh-*"],
+      "cerebralWM": ["wm-lh-*", "wm-rh-*", "Left-UnsegmentedWhiteMatter", "Right-UnsegmentedWhiteMatter"]
+    },
     "sources": {
       "ncrc": {
         "doc": "Neuro-cardiorespiratory coupling of resting-state BOLD with each physiological trace: Fisher z of AFNI 3ddelay's correlation at each voxel's best lag (sub-brick FisherZ). bER_z: with breath-by-breath bER = dO2/dCO2 (the collaborators' RERt trace); HR_z: with heart rate; deltaO2_z, deltaCO2_z: with each gas alone. Every measure is a Fisher z, hence _z. TT_N27 (Talairach) space, 1 mm, from the o2co2_ase AFNI analysis; labels: each subject's own FreeSurfer labels warped to TT_N27 by the same analysis.",
@@ -35,12 +39,15 @@
         "background": "../templates/MDH_brain_al.nii"
       },
       "asl": {
-        "doc": "ASL cerebral blood flow, one map per subject: pCASL (an oxford_asl perfusion map, units to be confirmed) or PASL (the collaborators' AFNI quantification, ml/100 g/min, clipped to 0-150), in the collaborators' anatomy space (anat_fs_brain_al+orig, 1 mm), from o2co2_ase/analyzed/<subj>/session_{pcasl,pasl}; labels: the subject's FreeSurfer labels in the same space (session_afni_nortc). docs/cbf-plan.md.",
+        "doc": "ASL cerebral blood flow, one measure per sequence (no subject has both; the two are not comparable, docs/cbf-sequence-comparison.md): CBF_pcasl, an oxford_asl perfusion map (units to be confirmed); CBF_pasl, the collaborators' AFNI quantification (ml/100 g/min, clipped to 0-150). 0 is no data (outside the slab or field of view; pCASL also has no negative values, so some of its in-brain zeros may be clipped noise). rCBF_*: CBF relative to the subject's median cortical GM CBF (unit-free). In the collaborators' anatomy space (anat_fs_brain_al+orig, 1 mm), from o2co2_ase/analyzed/<subj>/session_{pcasl,pasl}; labels: the subject's FreeSurfer labels in the same space (session_afni_nortc). docs/cbf-plan.md.",
         "measures": {
-          "CBF": [
-            "../o2co2_ase/analyzed/{subj}/session_pcasl/pcasl_*_CBF_al.nii.gz",
-            "../o2co2_ase/analyzed/{subj}/session_pasl/pasl_*_CBF_al.nii.gz"
-          ]
+          "CBF_pcasl": "../o2co2_ase/analyzed/{subj}/session_pcasl/pcasl_*_CBF_al.nii.gz",
+          "CBF_pasl": "../o2co2_ase/analyzed/{subj}/session_pasl/pasl_*_CBF_al.nii.gz"
+        },
+        "missing": 0,
+        "normalized": {
+          "rCBF_pcasl": {"measure": "CBF_pcasl", "by": "corticalGM", "op": "divide", "stat": "median"},
+          "rCBF_pasl": {"measure": "CBF_pasl", "by": "corticalGM", "op": "divide", "stat": "median"}
         },
         "labels": [
           "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_aparc_aseg_al+orig.HEAD",

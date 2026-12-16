@@ -19,7 +19,8 @@ function aseMatlab(entry, argsFile)
 %   sweepCollect  aseSweepCollect(sweep, ...); sweep (the sweep folder), then its options
 %   sweepSensitivity  aseSweepSensitivity(sweep, ...); a sensitivity sweep's tables and figures
 %   regionStats   regionTable for each of jobs (aseRegionStats.sh; lib/aseSources.py prepare), each in its
-%                 own try/catch: subject, table, measureNames, measureFiles, labelFiles, luts
+%                 own try/catch: subject, table, measureNames, measureFiles, labelFiles, luts; missing,
+%                 normalized (rules) and normInfo (where the reference values are written, JSON)
 % Numeric lists are passed as row vectors and empty strings as 1x0 char (JSON loses both shapes).
     arguments
         entry (1,:) char
@@ -83,7 +84,15 @@ function aseMatlab(entry, argsFile)
             for k = 1:numel(jobs)
                 J = jobs{k};
                 try
-                    regionTable(string(J.measureNames), cellstr(J.measureFiles), cellstr(J.labelFiles), cellstr(J.luts), J.table);
+                    miss = [];  norm = struct([]);
+                    if isfield(J, 'missing'), miss = double(J.missing(:)'); end
+                    if isfield(J, 'normalized') && ~isempty(J.normalized), norm = J.normalized; end
+                    [~, info] = regionTable(string(J.measureNames), cellstr(J.measureFiles), cellstr(J.labelFiles), ...
+                        cellstr(J.luts), J.table, 'missing', miss, 'normalized', norm);
+                    if isfield(J, 'normInfo') && ~isempty(info)
+                        fid = fopen(J.normInfo, 'w');  assert(fid > 0, 'Cannot write %s', J.normInfo);
+                        fprintf(fid, '%s', jsonencode(info));  fclose(fid);
+                    end
                     fprintf('%s: %s\n', J.subject, J.table);
                 catch ME
                     nFail = nFail + 1;
