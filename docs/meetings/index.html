@@ -118,8 +118,179 @@ table{font-size:13px}
 </style>
 </head>
 <body>
-<div class="mbar"><strong>ASE check-ins</strong><a class="cur" href="#m-2026-12-15">2026-12-15 (coupling in the group analysis)</a><a href="#m-2026-12-11">2026-12-11 (first cohort results)</a><a href="#m-2026-12-09">2026-12-09 (changes since 12/4)</a><a href="#m-2026-12-04">2026-12-04 (changes since 12/1)</a></div>
+<div class="mbar"><strong>ASE check-ins</strong><a class="cur" href="#m-2026-12-16">2026-12-16 (CBF and the metabolism index)</a><a href="#m-2026-12-15">2026-12-15 (coupling in the group analysis)</a><a href="#m-2026-12-11">2026-12-11 (first cohort results)</a><a href="#m-2026-12-09">2026-12-09 (changes since 12/4)</a><a href="#m-2026-12-04">2026-12-04 (changes since 12/1)</a></div>
 <main>
+<article class="mtg" id="m-2026-12-16">
+<header class="band">
+<div class="wrap">
+<h1>OEF × CBF: with the current ASL maps, the index would measure CBF, and PASL changes with age</h1>
+<p class="lede">The plan was a metabolism index, OEF × CBF, per region against age and sex. With these maps it can't be read as one. Between subjects, CBF varies 7 times as much as OEF across the cortex, so 98% of the index's spread is CBF's (r = 0.99 with CBF). Calibration isn't the issue, since a relative index removes the scale. The issue is that the CBF pattern itself is unreliable. In young subjects, the regional CBF profile repeats between pCASL scans (r = 0.90) but not between PASL scans (r = 0.31), and the two sequences disagree. PASL's gray-to-white contrast and slab coverage also fall with age, so any age effect in a PASL-based index would include these acquisition effects. The ASL maps are now a regional source in the pipeline (one measure per sequence, plus CBF relative to the subject's cortex), ready for the viewer and group statistics once the maps can be trusted.</p>
+<div class="meta">CBF: the collaborators' maps (<code>o2co2_ase/analyzed/&lt;subj&gt;/session_{pasl,pcasl}/*_CBF_al</code>), 13 subjects; 0 counted as no data, region values are medians, relative CBF divided by the median of all cortical GM voxels · OEF: fit tag <code>qualityNew</code>, ROI fit, group run <code>20261215_152005_qualityNew__ncrcAgeSex</code> (18 healthy subjects) · <code>Scripts/cbfIndexData.py</code>, <code>Scripts/cbfIndexFigures.py</code>; numbers in <code>docs/figures/cbf/cbf_index_{subjects,regions}.csv</code></div>
+
+<div class="route" aria-label="Work since 12/15">
+<div class="st"><i class="dot"></i><div class="tag">Merged 12/15</div><b>Coupling names</b><span><code>bER_z</code>, wide table (PR #40)</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Checked 12/16</div><b>Group rerun</b><span>Identical to 12/14, value for value</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Built 12/16</div><b>ASL as a regional source</b><span>Per sequence, relative CBF (PR #41)</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Checked 12/16</div><b>Can the index be used?</b><span>Not with these maps</span></div>
+<div class="st run"><i class="dot"></i><div class="tag">Ask today</div><b>ASL processing</b><span>Timing, calibration, raw data</span></div>
+</div>
+
+<div class="figs">
+<div><strong>98%</strong><small>Share of the index's between-subject variance that is CBF's (7 PASL subjects of the 18)</small></div>
+<div><strong>4% vs 27%</strong><small>Between-subject CV over the cortex: OEF against PASL CBF (per region: 8% vs 32%)</small></div>
+<div><strong>0.90 vs 0.31</strong><small>Agreement of regional CBF profiles between young subjects (r): pCASL pairs against PASL pairs</small></div>
+<div><strong>r = −0.87</strong><small>PASL gray-to-white CBF ratio against age (n = 9); its cortex coverage falls too (r = −0.78)</small></div>
+</div>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#d1216-decisions">Decisions</a><a href="#d1216-data">ASL data</a><a href="#d1216-index">The index is CBF</a><a href="#d1216-age">PASL and age</a><a href="#d1216-pattern">Regional pattern</a><a href="#d1216-pipeline">In the pipeline</a><a href="#d1216-questions">Questions to raise</a><a href="#d1216-next">Next</a>
+</nav>
+
+<section class="band panel" id="d1216-decisions">
+<div class="wrap">
+<h2>Four decisions since 12/15</h2>
+<div class="tbl">
+<table class="stack">
+<thead><tr><th>Date</th><th>Decision</th><th>Basis</th></tr></thead>
+<tbody>
+<tr><td data-l="Date">12/16</td><td data-l="Decision"><b>Group run with the renamed coupling measures accepted</b></td><td data-l="Basis">The rerun (<code>20261215_152005</code>, mdh186 commented out in the covariate table) matches the 12/14 run value for value in every region table; only the names (<code>bER_z</code>) and how mdh186 is left out changed. The 12/15 results stand</td></tr>
+<tr><td data-l="Date">12/16</td><td data-l="Decision"><b>pCASL and PASL are two measures, never one</b></td><td data-l="Basis">No subject has both, the units differ (pCASL reads about a third of PASL), and the gray-to-white contrast differs. In the pipeline they are <code>CBF_pcasl</code> and <code>CBF_pasl</code>, so they can't be pooled by mistake</td></tr>
+<tr><td data-l="Date">12/16</td><td data-l="Decision"><b>Relative CBF defined in the study settings</b></td><td data-l="Basis">For an index, calibration doesn't matter: CBF divided by the subject's own median cortical CBF is unit-free. The rule is general (any measure, any named set of regions; divide, subtract or z-score), so it can be reused for other maps</td></tr>
+<tr><td data-l="Date">12/16</td><td data-l="Decision"><b>OEF × CBF on hold</b></td><td data-l="Basis">This page: the index would carry CBF's regional and age artifacts almost unchanged. Revisit once the questions below are answered</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band" id="d1216-data">
+<div class="wrap two">
+<div>
+<h2>The ASL data: 13 subjects, two sequences, two processing routes</h2>
+<ul>
+<li><b>Who has ASL:</b> 4 pCASL (bch001, bch039, bch040, mdh199) and 9 PASL (bch044, bch045, bch046, bch048, mdh186, mdh200, mdh202, mdh205, mdh209). No one has both. The other subjects have no ASL series at all.</li>
+<li><b>In the 18 of the group analysis:</b> 7 PASL (ages 23–72) and 2 pCASL (both 20). Too few pCASL subjects for a sequence covariate; PASL alone is the only usable group.</li>
+<li><b>PASL</b> (Siemens <code>pasl_2d</code>): quantified by the collaborators' AFNI script in ml/100 g/min. Single inversion time (TI 1800 ms plus 43 ms per slice, bolus 600 ms), no transit-time correction, then clipped to 0–150.</li>
+<li><b>pCASL</b> (<code>mbPCASLhr_PA</code>, HCP-style multiband): an FSL <code>oxford_asl</code>-type <code>perfusion</code> map. Normally the uncalibrated one; its delays and calibration are not recorded in what we have.</li>
+</ul>
+</div>
+<div>
+<h3>How the values are taken</h3>
+<ul>
+<li><b>No data:</b> both maps store 0 outside the acquired slab or field of view. These voxels are now left out of every value. Before, they pulled partly covered regions towards zero.</li>
+<li><b>Regions:</b> each map is cut by the subject's own FreeSurfer labels in the collaborators' anatomy space, on the same grid, so nothing is resampled. Region value = median.</li>
+<li><b>Relative CBF:</b> a region's median divided by the median of all cortical GM voxels pooled (the 68 cortical regions). Unit-free, so pCASL and PASL can be compared on one scale.</li>
+<li><b>Index:</b> OEF (ROI fit) × CBF, per region or over the cortex (OEF: median of the cortical regions).</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="d1216-index">
+<div class="wrap">
+<h2>The index is CBF: OEF hardly varies between subjects, CBF varies a lot</h2>
+<figure><img src="figures/cbf/cbf_index_is_cbf.png" alt="Three panels: between-subject coefficient of variation of OEF, CBF and their product; the product against CBF, r = 0.99; the product against OEF, r = 0.21" loading="lazy"><figcaption>The 7 PASL subjects of the 18. Left: between-subject coefficient of variation, over the whole cortex (dark) and per cortical region (light, median of 68). Middle and right: the cortical index against each of its factors; numbers next to points are ages. <code>Scripts/cbfIndexFigures.py</code>.</figcaption></figure>
+<ul style="margin-top:16px">
+<li><b>Variance split</b> (on the log scale, where a product's variance is the sum of its factors' variances plus twice their covariance): OEF 2%, CBF 98%, covariance about 1%. OEF and CBF are uncorrelated across these subjects (r = 0.06).</li>
+<li><b>The same over all 18:</b> cortical OEF varies 4% between subjects, so this is not a quirk of the 7 with PASL.</li>
+<li><b>Reading:</b> wherever CBF is right, the index is fine, but it adds almost nothing to CBF between subjects. Wherever CBF is distorted, the index is distorted by the same amount. Its age and sex results would be CBF's.</li>
+</ul>
+</div>
+</section>
+
+<section class="band" id="d1216-age">
+<div class="wrap">
+<h2>PASL changes with age in ways that point to the acquisition</h2>
+<figure><img src="figures/cbf/cbf_age_by_sequence.png" alt="Three panels against age: cortical CBF by sequence, gray-to-white CBF ratio, and fraction of cortex inside the ASL slab" loading="lazy"><figcaption>All 13 subjects with ASL; circles PASL, squares pCASL; a grey ring marks the 4 not in the 18 (bch001, mdh199, mdh186, mdh209). Correlations are for PASL (n = 9).</figcaption></figure>
+<div class="two" style="margin-top:16px">
+<ul>
+<li><b>Cortical CBF</b> does not fall with age in PASL (r = −0.28, p = 0.46). Healthy aging normally lowers gray-matter CBF.</li>
+<li><b>Gray-to-white ratio</b> falls steeply in PASL (2.1 at most in the young, 1.2 in the oldest; r = −0.87, p = 0.002). The 82-year-old pCASL subject keeps 2.3.</li>
+<li><b>Coverage</b>: the PASL slab holds 97–98% of the cortex in the bch subjects (ages 23–53) and 89–94% in the mdh subjects (53–72; r = −0.78 with age). pCASL covers 99–100%.</li>
+</ul>
+<ul>
+<li><b>Likely cause:</b> a single inversion time. Blood takes longer to arrive with age. At a fixed TI, labeled blood is then still in arteries and white matter when the image is taken, which flattens the gray-to-white contrast.</li>
+<li><b>Caution:</b> older PASL subjects are all mdh and the young all bch. Same scanner and protocol, so this is an age effect, but one with 9 subjects.</li>
+<li><b>Not supported:</b> I also tested whether PASL's regional age slopes follow the regional pattern of the artifact. They don't (r = −0.03 over 68 regions in the 7; −0.40, opposite to the prediction, with all 9).</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="d1216-pattern">
+<div class="wrap">
+<h2>The regional pattern: reproducible with pCASL, not with PASL, and the two disagree</h2>
+<figure><img src="figures/cbf/cbf_regional_pattern.png" alt="Left: relative CBF of 68 cortical regions, young PASL against young pCASL, with labeled outliers. Right: correlation between pairs of young subjects' regional profiles: pCASL pairs 0.90, PASL pairs 0.31, cross pairs 0.12" loading="lazy"><figcaption>Subjects aged 30 or younger: 3 pCASL (18–20) and 3 PASL (23–27). Left: each cortical region's CBF over the subject's cortical median, averaged per sequence; dashed line: agreement. Right: correlation of two subjects' 68-region profiles, every pair.</figcaption></figure>
+<div class="two" style="margin-top:16px">
+<ul>
+<li><b>Within a sequence:</b> any two pCASL profiles correlate at 0.89–0.92; PASL pairs at 0.10–0.47. A relative index per region needs the first.</li>
+<li><b>Between sequences:</b> r = 0.19 on the group-average profiles. PASL reads far higher in medial temporal and frontal pole regions (entorhinal 3–4×, parahippocampal, temporal pole) and lower in superior parietal, supramarginal and paracentral cortex.</li>
+</ul>
+<ul>
+<li><b>Neither can be taken as the truth.</b> PASL's pattern fits label still in the large arteries (high next to them, low in distal parietal cortex). But pCASL has its own oddity: deep gray matter reads 0.31 of the cortical median in the young (thalamus 0.36, entorhinal 0.26, against about 1.1 and 1.0 in PASL). Healthy thalamus is usually close to cortex. That could be the pCASL processing (delays, partial volume, distortion correction near the temporal lobes).</li>
+<li><b>Named white-matter regions</b> mostly carry the neighboring cortex's signal (r 0.7–0.9; 12/15). Leave them out of any CBF analysis.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band" id="d1216-pipeline">
+<div class="wrap two">
+<div>
+<h2>In the pipeline: ASL as a regional source, ready for the viewer</h2>
+<ul>
+<li><b>Measures:</b> <code>asl.CBF_pasl</code>, <code>asl.CBF_pcasl</code>, and <code>asl.rCBF_pasl</code>, <code>asl.rCBF_pcasl</code> (relative to the cortical median). Each subject has one pair; the others are blank.</li>
+<li><b>Settings, not code:</b> the study file names the maps, labels, the value that means no data (0) and the normalization rule. The relative maps are written as volumes with their records, so the viewer shows them on each subject's own anatomy.</li>
+<li><b>Group statistics:</b> <code>--stats asl.rCBF_pasl</code> etc. like any measure. The pCASL measures stay below the 5-subject minimum and are not modelled.</li>
+</ul>
+</div>
+<div>
+<h3>State</h3>
+<ul>
+<li>Branch <code>cbf-source</code> (PR #41), not merged. Tested on two subjects locally; numbers match this page.</li>
+<li>Cluster run pending: region tables for the 13 subjects, then a group run with <code>OEF, asl.CBF_pasl, asl.rCBF_pasl</code> against age and sex.</li>
+<li>No index measure yet (a product of two measures per region): it waits on the questions below.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="d1216-questions">
+<div class="wrap">
+<h2>Five questions to raise</h2>
+<ol class="qs">
+<li><b>pCASL processing:</b> which post-labeling delays and label duration, single or multiple delays, background suppression? Was <code>oxford_asl</code> run with an M0 calibration (is there a <code>perfusion_calib</code>), and with partial-volume correction? Why might deep gray matter read only a third of cortex?</li>
+<li><b>PASL timing:</b> the script assumes TI 1800 ms, bolus 600 ms, 43 ms per slice. Is that the protocol? Is QUIPSS II used? Why clip at 150 and set negatives to almost zero?</li>
+<li><b>Raw data:</b> can we get the raw ASL series and M0 images to reprocess both sequences with one model (for example BASIL, which fits arrival time and handles PASL too)? That's the only way to put them on one scale with arrival-time correction.</li>
+<li><b>Slab coverage:</b> the PASL slab misses about 10% of cortex in the older subjects. Positioning, or a fixed slab on smaller-looking brains?</li>
+<li><b>Going forward:</b> which ASL sequence will new subjects get? A multi-delay pCASL would fix the age problem for future scans.</li>
+</ol>
+</div>
+</section>
+
+<section class="band" id="d1216-next">
+<div class="wrap two">
+<div>
+<h2>Next</h2>
+<ul>
+<li>Run the <code>asl</code> source and a group run on the cluster; check the pipeline's tables reproduce this page; look at relative PASL maps per subject in the viewer.</li>
+<li>Depending on the answers: reprocess the ASL, or use only coarse PASL CBF (whole cortex, one value per subject) with its age caveat.</li>
+<li>Then the index: a derived measure in the group statistics (OEF × CBF per region), once one sequence gives a regional pattern that repeats between subjects.</li>
+</ul>
+</div>
+<div>
+<h3>Still open from 12/15</h3>
+<ul>
+<li>Coupling design: whole-brain coupling as a subject covariate, which measure, pre-specified regions.</li>
+<li>Hematocrit and atrophy (from 12/11).</li>
+</ul>
+</div>
+</div>
+</section>
+</article>
+
 <article class="mtg" id="m-2026-12-15">
 <header class="band">
 <div class="wrap">
