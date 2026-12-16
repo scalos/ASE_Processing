@@ -8,6 +8,8 @@ Commands (run through tools/asesync/asesync.sh, installed as asesync, asepull, a
   status [path] [--stale] [--list KIND]  what is placeholder, downloaded, stale, orphaned
   free   <path>... [--dry-run]           turn downloaded files back into placeholders
   speedtest [--write]                    find the highest transfer rate the network allows unthrottled
+A --bwlimit in rsync_extra is the cap for wireless networks: on a wired connection to the host
+(wired_uncapped=yes) pulls run uncapped. Unknown connections (a VPN tunnel) keep the cap.
 
 Every cluster file has a local copy under the same relative path: a 0-byte placeholder (gray
 Finder tag, extended attribute user.asesync = "<size>\t<mtime>", the cluster's modification time)
@@ -34,6 +36,7 @@ import re
 import shlex
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -66,6 +69,7 @@ SETTINGS = [
         ("ssh_cmd", "ssh", "ssh command"),
         ("rsync", "", "empty: Homebrew rsync, then rsync on PATH (must be 3.x)"),
         ("rsync_extra", "", "extra rsync options, e.g. --bwlimit=20m"),
+        ("wired_uncapped", "yes", "yes: a wired connection to the host pulls without rsync_extra's --bwlimit"),
         ("remote_rsync", "rsync", "rsync on the cluster"),
         ("remote_find", "find", "find on the cluster; must be GNU find (-printf)"),
     ]),
@@ -737,15 +741,40 @@ class Mirror:
         return [r for r, e in self.index.items() if e[0] == "f" and under(r, rel)]
 
     # ---- downloading
+    def connection(self) -> tuple[str, str]:
+        """("wired" | "wireless" | "unknown", interface) of the route to the host, found once."""
+        if getattr(self, "_conn", None) is None:
+            self._conn = connection_to(self.cfg)
+        return self._conn
+
+    def rsync_extra(self) -> str:
+        """rsync_extra, without its --bwlimit on a wired connection (wired_uncapped=yes). Says which,
+        when rsync_extra has a cap."""
+        extra = self.cfg["rsync_extra"]
+        if not any(o.startswith("--bwlimit") for o in shlex.split(extra)):
+            return extra
+        kind, dev = self.connection()
+        if kind == "wired" and self.cfg["wired_uncapped"].strip().lower() in ("yes", "true", "1"):
+            print(f"Wired connection ({dev}): pulling uncapped (the --bwlimit in rsync_extra is for wireless)")
+            return with_bwlimit(extra, None)
+        cap = next(o for o in shlex.split(extra) if o.startswith("--bwlimit"))
+        print(f"{'Wireless' if kind == 'wireless' else 'Unknown'} connection ({dev or 'interface not found'}): {cap}")
+        return extra
+
     def speed(self) -> tuple[float, bool]:
         p = os.path.join(self.meta, "speed")
         rows = []
         if os.path.exists(p):
+            kind = self.connection()[0]
             with open(p) as f:
                 for line in f:
+                    w = line.rstrip("\n").split("\t")
+                    # rows before 2026-12-16 have no connection kind: all were wireless or unknown
+                    if len(w) not in (3, 4) or (w[3] if len(w) == 4 else "") != kind and \
+                            (kind == "wired" or len(w) == 4):
+                        continue
                     try:
-                        _, b, sec = line.split("\t")
-                        rows.append((float(b), float(sec)))
+                        rows.append((float(w[1]), float(w[2])))
                     except ValueError:
                         pass
         rows = rows[-5:]
@@ -822,7 +851,7 @@ class Mirror:
             cmd += ["--info=progress2", "--human-readable"]
         if force:
             cmd += ["--ignore-times"]
-        cmd += shlex.split(self.cfg["rsync_extra"])
+        cmd += shlex.split(self.rsync_extra())
         cmd += [f"{self.cfg['host']}:{self.rroot}/", self.root + "/"]
         t0 = time.time()
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
@@ -860,7 +889,7 @@ class Mirror:
         shutil.rmtree(tmp, ignore_errors=True)
         if got >= 20e6 and elapsed >= 2:
             with open(os.path.join(self.meta, "speed"), "a") as f:
-                f.write(f"{int(time.time())}\t{got}\t{elapsed:.1f}\n")
+                f.write(f"{int(time.time())}\t{got}\t{elapsed:.1f}\t{self.connection()[0]}\n")
         res["rc"] = rc
         res["bytes"] = got
         res["seconds"] = elapsed
@@ -1255,6 +1284,80 @@ def cmd_free(m: Mirror, a) -> int:
     return 1 if (edited or orphan) else 0
 
 
+# ---------------------------------------------------------------- connection
+
+TUNNELS = ("utun", "tun", "tap", "ppp", "ipsec", "wg", "gif", "stf")
+
+
+def _out(cmd: list[str]) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def ssh_hostname(cfg: dict) -> str:
+    """The address ssh connects to first for the host alias (its ProxyJump host, if it has one)."""
+    ssh = shlex.split(cfg["ssh_cmd"])
+    conf = dict(l.split(" ", 1) for l in _out(ssh + ["-G", cfg["host"]]).splitlines() if " " in l)
+    jump = conf.get("proxyjump", "none")
+    if jump != "none":
+        h = jump.split(",")[0].split("@")[-1].split(":")[0]
+        return ssh_hostname(dict(cfg, host=h)) if h != cfg["host"] else h
+    return conf.get("hostname", cfg["host"])
+
+
+def route_interface(addr: str) -> str:
+    """The interface the system routes addr through ("" if not found)."""
+    if sys.platform == "darwin":
+        for line in _out(["route", "-n", "get", addr]).splitlines():
+            if line.strip().startswith("interface:"):
+                return line.split(":", 1)[1].strip()
+        return ""
+    w = _out(["ip", "route", "get", addr]).split()
+    return w[w.index("dev") + 1] if "dev" in w and w.index("dev") + 1 < len(w) else ""
+
+
+def macos_ports(text: str) -> dict:
+    """networksetup -listallhardwareports output -> {device: hardware port name}."""
+    ports, name = {}, None
+    for line in text.splitlines():
+        if line.startswith("Hardware Port:"):
+            name = line.split(":", 1)[1].strip()
+        elif line.startswith("Device:") and name:
+            ports[line.split(":", 1)[1].strip()] = name
+    return ports
+
+
+def interface_kind(dev: str, ports: dict | None = None, sysfs: str | None = None) -> str:
+    """wired, wireless or unknown (tunnels, VPNs, anything not recognized: the cap stays). macOS reads
+    the hardware port names (ports), Linux the interface's sysfs folder."""
+    if not dev or dev.startswith(TUNNELS) or dev == "lo" or dev.startswith("lo0"):
+        return "unknown"
+    if sysfs is None and (sys.platform == "darwin" or ports is not None):
+        if ports is None:
+            ports = macos_ports(_out(["networksetup", "-listallhardwareports"]))
+        port = ports.get(dev)
+        if port is None:
+            return "unknown"
+        return "wireless" if re.search(r"wi-?fi|airport|wireless", port, re.I) else "wired"
+    d = os.path.join(sysfs or "/sys/class/net", dev)
+    if os.path.exists(os.path.join(d, "wireless")) or os.path.exists(os.path.join(d, "phy80211")):
+        return "wireless"
+    return "wired" if os.path.exists(os.path.join(d, "device")) else "unknown"
+
+
+def connection_to(cfg: dict) -> tuple[str, str]:
+    """("wired" | "wireless" | "unknown", interface) of the route to cfg's host."""
+    host = ssh_hostname(cfg)
+    try:
+        addr = socket.gethostbyname(host)
+    except OSError:
+        return "unknown", ""
+    dev = route_interface(addr)
+    return interface_kind(dev), dev
+
+
 # ---------------------------------------------------------------- speedtest
 
 MIB = 1024 * 1024          # rsync's --bwlimit=<n>m is MiB/s
@@ -1343,6 +1446,8 @@ def verdict(step: dict) -> str:
 def cmd_speedtest(m: Mirror, a) -> int:
     cfg = m.cfg
     rates = sorted(float(x) for x in a.rates.split())
+    kind, dev = m.connection()
+    print(f"Connection to {cfg['host']}: {kind} ({dev or 'interface not found'})")
     print(f"Speed test to {cfg['host']}: {a.seconds:g} s at each rate ({', '.join(f'{r:g}' for r in rates)} MiB/s), "
           "stopping at the first that is throttled or limited.")
 
@@ -1386,7 +1491,10 @@ def cmd_speedtest(m: Mirror, a) -> int:
         cap, why = best, f"{best:g} MiB/s held, {last['rate']:g} MiB/s {what}: cap at {best:g} MiB/s"
     new = with_bwlimit(cfg["rsync_extra"], cap)
     print(f"Result: {why}. rsync_extra={new}")
-    if a.write:
+    if a.write and kind == "wired" and cfg["wired_uncapped"].strip().lower() in ("yes", "true", "1"):
+        print("Not written: on a wired connection pulls run uncapped anyway (wired_uncapped=yes), and "
+              "rsync_extra keeps the wireless cap. Run speedtest --write on the wireless network to change it.")
+    elif a.write:
         if new != cfg["rsync_extra"]:
             set_config_value(config_path(), "rsync_extra", new)
             print(f"Written to {config_path()}")

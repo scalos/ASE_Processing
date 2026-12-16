@@ -121,7 +121,8 @@ asefree --dry-run 'bch*/session_ase/fits/*_sw-*'
 | `auto_pull_max_mb` | `5` | …when not larger than this |
 | `ssh_cmd` | `ssh` | ssh command for listings and rsync |
 | `rsync` | first rsync 3.x found | local rsync |
-| `rsync_extra` | | extra rsync options, e.g. `--bwlimit=20m` |
+| `rsync_extra` | | extra rsync options, e.g. `--bwlimit=20m`; a `--bwlimit` here is the cap for wireless networks |
+| `wired_uncapped` | `yes` | on a wired connection to the host, pull without `rsync_extra`'s `--bwlimit` |
 | `remote_rsync`, `remote_find` | `rsync`, `find` | cluster programs (`find` must be GNU find) |
 | `local_work_root` | `~/ase_local` | aselocal working copy; outside the mirror and any git repo (`ASE_LOCAL` overrides) |
 | `local_subjects` | `bch046_250816` | aselocal test subjects (space-separated) |
@@ -137,6 +138,8 @@ asesync speedtest --write    # and put it in the config (rsync_extra=--bwlimit=.
 ```
 
 Run it on each new network (a cable, home VPN, another Wi-Fi). It pulls zeros over ssh (nothing is written) at 0.5, 1, 2, 4, 8, 16, 32 MiB/s, 30 s each, and stops at the first rate not held (at least 80% of the target over the last third of the step): throttled if it collapsed below 30%, limited if the connection simply didn't reach it. After a throttle it waits 150 s, tries the midpoint between the last good rate and the throttled one, and waits again before finishing, so the next pull starts unthrottled. The result: a cap at the highest rate held, or no cap only if every rate was held (with `--write`, any `--bwlimit` is then removed). If even the first rate is not held the result is inconclusive and the config is left alone. `--rates`, `--seconds` and `--cooldown` change the protocol. It takes the mirror lock, so it refuses to run while a pull is running (the pull would skew the numbers).
+
+**Wired or wireless, checked at every pull.** The cap is for wireless networks: over Ethernet at Martinos (2026-12-16) every rate held up to the line rate, about 110 MiB/s, with no throttle. So each pull finds the interface the system routes the host through (`ssh -G` for the address, its ProxyJump host if it has one; then `route get` on macOS, `ip route get` on Linux) and, with `wired_uncapped=yes`, drops `rsync_extra`'s `--bwlimit` when that interface is wired. macOS: a hardware port named Wi-Fi is wireless, any other hardware port wired. Linux: an interface with `wireless` or `phy80211` in its sysfs folder is wireless, one with a `device` is wired. Anything else, such as a VPN tunnel (`utun`, `wg`), is unknown and keeps the cap, as the underlying network can't be seen. A pull with a cap in `rsync_extra` prints which applied (`Wired connection (en7): pulling uncapped`). Pull speeds are recorded with the connection kind, so time estimates come from pulls over the same kind. `speedtest` prints the connection too; on a wired one `--write` leaves `rsync_extra` alone, so the wireless cap survives a test over a cable: run `speedtest --write` on the wireless network to set it.
 
 Login to guasha uses your ssh key, with no Duo or password prompt. If that changes, ssh connection sharing lets one login cover every command for a few hours:
 
@@ -203,7 +206,7 @@ Agreed 2026-12-09, to be done after the `cleanup` branch is merged. The mirrorin
 - **Generic defaults.** A public repo carries no lab specifics: no host names, cluster paths or user names in defaults, docs or tests. Each mirror's config supplies them; the ASE settings live in ASE_Code (or its setup notes).
 - **Packaging:** standard library only, as now; installable with `pip`/`pipx` with the commands as entry points, replacing `install.sh`. Commands get a neutral name.
 - **Throttle-aware pulls.** A cap alone only delays the MGB Wi-Fi throttle: at 1 MiB/s it still tripped after about 1.4 GB / 38 min of near-continuous transfer, and it released after about 3 minutes idle, as after a burst (2026-12-09). So every pull (and `aselocal setup`) watches itself and waits the throttle out:
-  1. *Cap per network.* Caps are stored per network, keyed by the router's address and the interface (the Wi-Fi name needs location permission on recent macOS). On an unknown network, `speedtest` runs before the first large pull (or asks); a known network reuses its cap. `speedtest` can always be rerun by hand.
+  1. *Cap per network.* (Done in part, 2026-12-16: wired connections pull uncapped, wireless and unknown ones use the one cap.) Caps are stored per network, keyed by the router's address and the interface (the Wi-Fi name needs location permission on recent macOS). On an unknown network, `speedtest` runs before the first large pull (or asks); a known network reuses its cap. `speedtest` can always be rerun by hand.
   2. *Monitor.* Read rsync's progress; a speed under about 30% of the cap for about 30 s counts as a drop. The window matters: runs of small files legitimately go at 40–60% of the cap.
   3. *Confirm.* Stop rsync and send a 2 MB probe. Slow: throttled, so probe every ~45 s until one is fast, then resume. Fast: not the throttle (e.g. an rsync left stalled by a Wi-Fi drop, also seen 2026-12-09), so resume at once.
   4. *Resume.* Rerun the pull; completed files are recorded and skipped. Keep partial files (`--partial-dir` in the temp folder) so a large file continues instead of restarting.
