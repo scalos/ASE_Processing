@@ -28,6 +28,12 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
 % centred per region on the subjects in its model; a row without it is left out of that region's
 % models. A stat is never its own covariate (ncrc.bER_z as a stat is modelled without it).
 %
+% Derived measures (docs/derived-measures.md; settings group.derived, checked by lib/aseDerived.py): a stat
+% named in opts.derived (a JSON file from aseDerived.py resolve) is computed per subject and region from its
+% inputs: fit ROI-table columns, regional-source columns and numeric covariate-table columns (one value per
+% subject), by the expression in postfix order. Missing when any input is; its nVox (for minVox) is the
+% smallest of its fit and source inputs' (a source column's <measure>_nFinite where the table has it).
+%
 % Outputs in outDir:
 %   group_ROI_Stats.csv  one row per ROI (row names = ROI names, like the per-subject tables);
 %                        columns <stat>_n, _mean, _sd, _adjMean, and <stat>_<term>_beta/_se/_t/_p/_q
@@ -50,6 +56,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         opts.categorical = strings(0,1)       % numeric columns to treat as categorical (e.g. sex)
         opts.stats = ["OEF","R2P","vCBV"]
         opts.regionalCovariates = strings(0,1) % <source>.<measure>: per-region covariates
+        opts.derived (1,1) string = ""        % JSON of derived measures (aseDerived.py resolve); "" = none
         opts.fitTag = ""
         opts.tag = ""                         % this group run's label (aseGroupStats.sh --tag): manifest and report
         opts.fitsSubdir = "session_ase/fits"  % relative to each subject folder
@@ -69,8 +76,16 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     statsGiven = toStrings(opts.stats);
     [stats, statSrc, statMeas] = parseMeasures(statsGiven, "stats");
     [rcNames, rcSrc, rcMeas] = parseMeasures(toStrings(opts.regionalCovariates), "regionalCovariates");
-    srcUsed = unique([statSrc(strlength(statSrc) > 0); rcSrc], 'stable');
-    fitStats = stats(strlength(statSrc) == 0);
+    D = struct();
+    if strlength(opts.derived) > 0, D = jsondecode(fileread(opts.derived)); end
+    isDer = strlength(statSrc) == 0 & arrayfun(@(s) isfield(D, s), stats);
+    derSrc = strings(0,1);
+    for s = stats(isDer).'
+        in = D.(s).inputs;
+        derSrc = [derSrc; string({in(string({in.kind}) == "source").source}).']; %#ok<AGROW>
+    end
+    srcUsed = unique([statSrc(strlength(statSrc) > 0); rcSrc; derSrc], 'stable');
+    fitStats = stats(strlength(statSrc) == 0 & ~isDer);
     select = string(opts.select);  select = select(:);   % filters contain commas: never split
     v = opts.verbose;
     assert(isfolder(allSubjDir), 'allSubjDir not found: %s', allSubjDir);
@@ -115,6 +130,21 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         plotCols(end+1,1) = vn(hit); %#ok<AGROW>
     end
     plotCols = unique(plotCols, 'stable');
+    clash = intersect(lower(stats(isDer)), lower(vn));
+    assert(isempty(clash), 'Derived measure name %s is also a column of %s.', strjoin(clash, ', '), covTableFile);
+    % derived measures' covariate inputs (cov.<column>): numeric columns of the table
+    derCov = struct();                               % derived stat -> covariate column per input ("" otherwise)
+    for s = stats(isDer).'
+        in = D.(s).inputs;  cc = strings(numel(in),1);
+        for k = find(string({in.kind}) == "cov")
+            hit = find(strcmpi(vn, in(k).column) | strcmpi(vn, matlab.lang.makeValidName(in(k).column)), 1);
+            assert(~isempty(hit) && hit > 1, 'Derived measure %s: %s is not a column of %s (columns: %s).', ...
+                s, in(k).name, covTableFile, strjoin(vn(2:end), ', '));
+            assert(isnumeric(C.(vn(hit))), 'Derived measure %s: %s is not numeric.', s, in(k).name);
+            cc(k) = vn(hit);
+        end
+        derCov.(s) = cc;
+    end
     inSubsetAll = [];
     if strlength(strtrim(opts.subsetLine)) > 0
         inSubsetAll = applyCovFilters(C, opts.subsetLine);       % errors on a bad filter or column
@@ -253,7 +283,12 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         i = inc(j);
         parts = cell(numel(stats),1);
         for s = 1:numel(stats)
-            if strlength(statSrc(s)) == 0
+            if isDer(s)
+                [rn, val, nv] = derivedValues(D.(stats(s)), derCov.(stats(s)), tbls{i}, srcT{i}, S(i,:));
+                parts{s} = table(repmat(subj.id(i),numel(rn),1), rn, repmat(stats(s),numel(rn),1), val, nv, ...
+                    'VariableNames', {'subject','roi','stat','value','nVox'});
+                continue
+            elseif strlength(statSrc(s)) == 0
                 t = tbls{i};  col = stats(s);
             elseif isfield(srcT{i}, statSrc(s))
                 t = srcT{i}.(statSrc(s));  col = statMeas(s);
@@ -403,7 +438,13 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     for k = 1:numel(srcUsed), ST.(srcUsed(k) + "Table") = srcFile(:,k); end
     ST = [ST, S(:, 2:end)];
     writetable(ST, outFiles(3));
-    [W, wideNote] = wideTable(inc, subj.id, tbls, srcT, srcUsed, fitStats, stats, statSrc, statMeas, S(inc, :));
+    [W, wideNote] = wideTable(inc, subj.id, tbls, srcT, srcUsed, fitStats, stats(~isDer), statSrc(~isDer), statMeas(~isDer), S(inc, :));
+    for s = stats(isDer).'                                     % derived values as computed (before minVox)
+        Ld = L(L.stat == s, :);
+        W.(s) = NaN(height(W),1);
+        [hit, loc] = ismember(W.subject + "|" + W.roi, Ld.subject + "|" + Ld.roi);
+        W.(s)(hit) = Ld.value(loc(hit));
+    end
     writetable(W, outFiles(5));
     if strlength(wideNote) > 0, report(end+1,1) = wideNote; end
 
@@ -419,6 +460,13 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     R(end+1,1) = "model:          " + baseFormula + strjoin(" + " + rcNames(:).', "");
     if ~isempty(rcNames)
         R(end+1,1) = "regional covariates: " + strjoin(rcNames, ', ') + " (centred per region; a stat is not its own covariate)";
+    end
+    for s = stats(isDer).'
+        d = D.(s);
+        R(end+1,1) = "derived:        " + s + " = " + string(d.expr) + tern(strlength(string(d.doc)) > 0, "  (" + string(d.doc) + ")", ""); %#ok<AGROW>
+        for k = 1:numel(d.inputs)
+            R(end+1,1) = "                  " + string(d.inputs(k).name) + ": " + string(d.inputs(k).meaning); %#ok<AGROW>
+        end
     end
     R(end+1,1) = "minVox: " + opts.minVox + ", minN: " + opts.minN + ", settings check: " + opts.settingsCheck;
     R(end+1,1) = "";
@@ -495,7 +543,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         R = [R; "  " + roiNotes];
     end
     writelines(R, outFiles(4));
-    manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg, srcUsed, srcFile);
+    manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg, srcUsed, srcFile, D, stats(isDer));
     if v, fprintf('%s\n', strjoin(R, newline)); fprintf('Wrote %s\n', strjoin([outFiles, manFile], ', ')); end
 
     res = struct('table', out, 'long', Lw, 'wide', W, 'subjects', ST, 'unlisted', unlisted, ...
@@ -557,7 +605,7 @@ function [W, note] = wideTable(inc, ids, tbls, srcT, srcUsed, fitStats, stats, s
     W = W(:, ["subject", "roi", covCols, cols(:).']);
 end
 
-function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg, srcUsed, srcFile)
+function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg, srcUsed, srcFile, D, derNames)
 % group_manifest.json: what the run is made of, every path absolute (painting adds "painted")
     abs = @(p) string(absPath(char(p)));
     man = struct();
@@ -593,6 +641,17 @@ function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile
         end
     end
     man.sourceTables = st;
+    der = struct('name', {}, 'expr', {}, 'doc', {}, 'inputs', {});   % each derived measure and what its names meant
+    for s = derNames(:).'
+        d = D.(s);
+        in = struct('name', {}, 'meaning', {}, 'sourceDoc', {});
+        for k = 1:numel(d.inputs)
+            in(end+1) = struct('name', char(d.inputs(k).name), 'meaning', char(d.inputs(k).meaning), ...
+                'sourceDoc', char(d.inputs(k).sourceDoc)); %#ok<AGROW>
+        end
+        der(end+1) = struct('name', char(s), 'expr', char(d.expr), 'doc', char(d.doc), 'inputs', in); %#ok<AGROW>
+    end
+    man.derived = der;
     manFile = fullfile(string(outDir), "group_manifest.json");
     writelines(string(jsonencode(man, 'PrettyPrint', true)), manFile);
 end
@@ -604,6 +663,74 @@ function p = absPath(p)
         p = fullfile(pwd, p);
     end
     p = char(java.io.File(p).toPath().normalize().toString());   % links kept as given
+end
+
+function [rn, val, nv] = derivedValues(d, covCol, t, srcTi, covRow)
+% One subject's values of a derived measure: per region (the rows of its fit table and of the sources it
+% uses), each input's value (NaN where the region or the table is absent), combined by d.postfix; nv is the
+% smallest nVox of the fit and source inputs (a source column's <measure>_nFinite, else the table's nVox).
+    in = d.inputs;  nIn = numel(in);
+    rn = string(t.Properties.RowNames);
+    for k = 1:nIn
+        if in(k).kind == "source" && isfield(srcTi, in(k).source)
+            rn = union(rn, string(srcTi.(in(k).source).Properties.RowNames), 'stable');
+        end
+    end
+    nR = numel(rn);  X = cell(1, nIn);  cnt = NaN(nR, nIn);
+    for k = 1:nIn
+        switch string(in(k).kind)
+            case "cov"
+                x = double(covRow.(covCol(k)));
+                if isempty(x) || ismissing(x), x = NaN; end
+                X{k} = repmat(x, nR, 1);
+            otherwise
+                tk = [];  col = string(in(k).column);
+                if in(k).kind == "fit", tk = t;
+                elseif isfield(srcTi, in(k).source), tk = srcTi.(in(k).source);
+                end
+                X{k} = NaN(nR,1);
+                if isempty(tk), continue; end
+                vnk = string(tk.Properties.VariableNames);
+                [hit, loc] = ismember(rn, string(tk.Properties.RowNames));
+                if ismember(col, vnk), x = double(tk.(col)); X{k}(hit) = x(loc(hit)); end
+                cc = "nVox";
+                if in(k).kind == "source" && ismember(regexprep(col, "_med$", "") + "_nFinite", vnk)
+                    cc = regexprep(col, "_med$", "") + "_nFinite";
+                end
+                if ismember(cc, vnk), x = double(tk.(cc)); cnt(hit,k) = x(loc(hit)); end
+        end
+    end
+    val = evalPostfix(string(d.postfix), X, nR);
+    isReg = string({in.kind}) ~= "cov";
+    nv = min(cnt(:, isReg), [], 2);                 % NaN if any region input has no count
+end
+
+function v = evalPostfix(code, X, nR)
+% The expression in postfix order: numbers, $k (input k), + - * / ^ and neg (unary minus), elementwise
+    st = cell(0,1);
+    for tok = code(:).'
+        if startsWith(tok, "$")
+            st{end+1} = X{str2double(extractAfter(tok, 1))}; %#ok<AGROW>
+        elseif tok == "neg"
+            st{end} = -st{end};
+        elseif ismember(tok, ["+","-","*","/","^"])
+            b = st{end};  a = st{end-1};  st(end) = [];
+            switch tok
+                case "+", st{end} = a + b;
+                case "-", st{end} = a - b;
+                case "*", st{end} = a .* b;
+                case "/", st{end} = a ./ b;
+                case "^", st{end} = a .^ b;
+            end
+        else
+            x = str2double(tok);
+            assert(isfinite(x), 'Derived measure: cannot read the number "%s".', tok);
+            st{end+1} = x; %#ok<AGROW>
+        end
+    end
+    assert(isscalar(st), 'Derived measure: malformed expression.');
+    v = double(st{1}) + zeros(nR, 1);
+    v(~isfinite(v)) = NaN;                           % 0/0, x/0: missing, not infinite
 end
 
 function [names, src, meas] = parseMeasures(x, what)

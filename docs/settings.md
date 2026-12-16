@@ -172,7 +172,8 @@ Defaults from the `group` and `paths` sections; the flags replace them for one r
 | `--select` (repeatable) | `group.select` (study file: `group=ctrl,mdt`) | row filters, all must hold: `col=a,b`, `col!=a`, `col>x`, `col>=x`, `col<x`, `col<=x`. `--selectAll` uses every row. |
 | `--covariates` | `age` | covariate columns (`""` = none). Numeric ones are centred on the cohort mean. |
 | `--categorical` | none | numeric columns to treat as categorical (e.g. `sex`); text columns always are (reference = first level in sorted order) |
-| `--stats` | `OEF,R2P,vCBV` | measures to model: fit ROI-table columns, and regional-source measures `<source>.<measure>` (`ncrc.bER_z`; [regional sources](regional-sources.md)) |
+| `--stats` | `OEF,R2P,vCBV` | measures to model: fit ROI-table columns, regional-source measures `<source>.<measure>` (`ncrc.bER_z`; [regional sources](regional-sources.md)), and derived measures by name (`group.derived`; [derived measures](derived-measures.md)). `--listMeasures` lists every name. |
+| `group.derived` (settings only) | none | derived measures: `{name: {"expr": "fit.OEF * asl.CBF_pcasl_med", "doc": ...}}`, computed per subject and region and usable in `--stats` ([derived measures](derived-measures.md)) |
 | `--regionalCovariates` | `group.regionalCovariates` (none) | regional-source measures added to every model with the subject's value of the same region (`OEF ~ age + ncrc_bER_z` per region); centred per region ([regional sources](regional-sources.md)) |
 | `--minVox` | 0 | use a subject's ROI value only if its `nVox` ≥ this |
 | `--minN` | 5 | minimum subjects for a model (and ≥ coefficients + 2) |
