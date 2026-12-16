@@ -4,6 +4,8 @@ Inputs: Scripts/cbfIndexData.py's tables (docs/figures/cbf/cbf_index_{subjects,r
   $FSLDIR/bin/python Scripts/cbfIndexFigures.py docs/figures/cbf/cbf_index docs/figures/cbf
 """
 import sys, os, itertools
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cbfLobes import LOBES, LC, lobe_of
 import numpy as np, pandas as pd, matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -92,15 +94,7 @@ fig, ax = plt.subplots(1, 2, figsize=(13, 5.6), layout="constrained", gridspec_k
 a = ax[0]; mpc, mpa = Pv[pc].mean(1), Pv[pa].mean(1)
 lim = (0, max(mpc.max(), mpa.max()) * 1.08)
 a.plot(lim, lim, c="#888", lw=1, ls="--"); a.scatter(mpc, mpa, s=30, c="#333", zorder=3)
-LOBES = {"frontal": "superiorfrontal rostralmiddlefrontal caudalmiddlefrontal parsopercularis parstriangularis parsorbitalis "
-                     "lateralorbitofrontal medialorbitofrontal precentral paracentral frontalpole",
-         "parietal": "superiorparietal inferiorparietal supramarginal postcentral precuneus",
-         "lateral temporal": "superiortemporal middletemporal inferiortemporal bankssts fusiform transversetemporal",
-         "medial temporal and pole": "entorhinal parahippocampal temporalpole",
-         "occipital": "lateraloccipital lingual cuneus pericalcarine",
-         "cingulate and insula": "rostralanteriorcingulate caudalanteriorcingulate posteriorcingulate isthmuscingulate insula"}
-LC = dict(zip(LOBES, ["#1b9e77", "#e6ab02", "#7570b3", "#e7298a", "#66a61e", "#a6761d"]))    # Dark2 without its orange: blue and orange mean PASL and pCASL
-lobe = {r: next(k for k, v in LOBES.items() if r.split("-", 2)[2] in v.split()) for r in Pv.index}
+lobe = {r: lobe_of(r) for r in Pv.index}
 for k in LOBES:
     ix = [r for r in Pv.index if lobe[r] == k]
     a.scatter(mpc[ix], mpa[ix], s=34, c=LC[k], edgecolor="k", lw=.4, zorder=3, label=k)
