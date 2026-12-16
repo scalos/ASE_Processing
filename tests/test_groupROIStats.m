@@ -241,3 +241,103 @@ function testRegionalCovariateNameChecked(tc)
     tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), ...
         'covariates', "age", 'fitTag', "calib", 'regionalCovariates', "RERt", 'verbose', false), ?MException);
 end
+
+function writeDerived(file, defs)
+% a derived-measures file as aseDerived.py resolve writes it: {name: {expr, doc, postfix, inputs}}
+    writelines(string(jsonencode(defs)), file);
+end
+
+function in = dIn(name, kind, source, column)
+    in = struct('name', name, 'kind', kind, 'source', source, 'column', column, 'meaning', "m " + name, 'sourceDoc', "");
+end
+
+function testDerivedMeasure(tc)
+    [root, ages] = makeCohort(tc);
+    rois = {'Left-Caudate'; 'Right-Caudate'; 'ctx-lh-insula'};
+    for i = 1:7
+        id = sprintf('s%02d', i);
+        oef = 0.30 + 0.001*(ages(i) - 50) + [0; 0.01; 0.02];
+        writeRun(root, id, '20260201_120000_calib', oef, [100 100 100]);
+        if i < 7                                    % s07: no source table, so no derived value
+            cbf = 50 - 0.2*(ages(i) - 50) + [0; 5; 10];
+            nf = [400; 400; 20];                    % insula: few voxels with data
+            if i == 1, cbf(2) = NaN; end            % s01 Right-Caudate: input missing
+            d = fullfile(root, id, 'session_asl', 'tables');  mkdir(d);
+            t = table([500;500;500], cbf, cbf, nf, 'VariableNames', {'nVox','CBF','CBF_med','CBF_nFinite'}, 'RowNames', rois);
+            writetable(t, fullfile(d, 'asl_ROI_Stats.csv'), 'WriteRowNames', true);
+        end
+    end
+    % OMI = 2 * fit.OEF * asl.CBF_med - cov.age / 100: postfix 2 $1 * $2 * $3 100 / -
+    defs.OMI = struct('expr', "2*fit.OEF*asl.CBF_med - cov.age/100", 'doc', "test index", ...
+        'postfix', {{'2','$1','*','$2','*','$3','100','/','-'}}, ...
+        'inputs', [dIn("fit.OEF","fit","","OEF"), dIn("asl.CBF_med","source","asl","CBF_med"), dIn("cov.age","cov","","age")]);
+    dfile = fullfile(root, 'derived.json');  writeDerived(dfile, defs);
+    out = fullfile(root, 'out');
+    res = ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), out, 'select', "group=ctrl,mdt", ...
+        'covariates', "age", 'fitTag', "calib", 'stats', ["OEF","OMI"], 'derived', dfile, ...
+        'minVox', 50, 'minN', 3, 'verbose', false);
+    T = res.table;
+    % values: s02 Left-Caudate by hand
+    r = res.long(res.long.subject == "s02" & res.long.roi == "Left-Caudate" & res.long.stat == "OMI", :);
+    oef = 0.30 + 0.001*(ages(2) - 50);  cbf = 50 - 0.2*(ages(2) - 50);
+    tc.verifyEqual(r.value, 2*oef*cbf - ages(2)/100, 'AbsTol', 1e-9);
+    tc.verifyEqual(r.nVox, 100);                    % smallest of fit nVox 100 and CBF_nFinite 400
+    % missing input -> missing; no source table -> missing
+    r = res.long(res.long.subject == "s01" & res.long.roi == "Right-Caudate" & res.long.stat == "OMI", :);
+    tc.verifyTrue(isnan(r.value));
+    tc.verifyEqual(T{'Left-Caudate','OMI_n'}, 6);   % s07 has no asl table
+    tc.verifyEqual(T{'Right-Caudate','OMI_n'}, 5);  % and s01's value is missing
+    % minVox applies to the source's count: the insula's CBF_nFinite 20 < 50
+    tc.verifyEqual(T{'ctx-lh-insula','OMI_n'}, 0);
+    tc.verifyEqual(T{'ctx-lh-insula','OEF_n'}, 7);
+    tc.verifyTrue(ismember('OMI_age_beta', T.Properties.VariableNames));
+    % wide table, report and manifest
+    W = readtable(fullfile(out, 'tables', 'group_ROI_wide.csv'), 'TextType', 'string');
+    w = W(W.subject == "s02" & W.roi == "Left-Caudate", :);
+    tc.verifyEqual(w.OMI, 2*oef*cbf - ages(2)/100, 'AbsTol', 1e-9);
+    rep = fileread(fullfile(out, 'group_report.txt'));
+    tc.verifySubstring(rep, 'OMI = 2*fit.OEF*asl.CBF_med - cov.age/100');
+    tc.verifySubstring(rep, 'asl: 6 of 7 included subjects have a table');
+    man = jsondecode(fileread(fullfile(out, 'group_manifest.json')));
+    tc.verifyEqual(string(man.derived.name), "OMI");
+    tc.verifyEqual(string({man.derived.inputs.name}), ["fit.OEF","asl.CBF_med","cov.age"]);
+    tc.verifyEqual(numel(man.sourceTables), 6);
+end
+
+function testDerivedOperators(tc)
+    root = makeCohort(tc);
+    % -(fit.OEF)^2 / (fit.R2P - fit.R2P): unary minus, power, and x/0 -> missing
+    defs.A = struct('expr', "-fit.OEF^2", 'doc', "", 'postfix', {{'$1','2','^','neg'}}, ...
+        'inputs', dIn("fit.OEF","fit","","OEF"));
+    defs.B = struct('expr', "fit.OEF/(fit.R2P-fit.R2P)", 'doc', "", 'postfix', {{'$1','$2','$2','-','/'}}, ...
+        'inputs', [dIn("fit.OEF","fit","","OEF"), dIn("fit.R2P","fit","","R2P")]);
+    dfile = fullfile(root, 'derived.json');  writeDerived(dfile, defs);
+    res = ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out'), 'select', "group=ctrl,mdt", ...
+        'covariates', "age", 'fitTag', "calib", 'stats', ["OEF","A","B"], 'derived', dfile, 'minN', 3, 'verbose', false);
+    L = res.long;
+    a = L.value(L.stat == "A");  o = L.value(L.stat == "OEF");
+    tc.verifyEqual(a, -o.^2, 'AbsTol', 1e-12);
+    tc.verifyTrue(all(isnan(L.value(L.stat == "B"))));
+    tc.verifyEqual(res.table{'Left-Caudate','B_n'}, 0);
+end
+
+function testDerivedCovariateChecked(tc)
+    root = makeCohort(tc);
+    defs.C = struct('expr', "fit.OEF*cov.group", 'doc', "", 'postfix', {{'$1','$2','*'}}, ...
+        'inputs', [dIn("fit.OEF","fit","","OEF"), dIn("cov.group","cov","","group")]);
+    dfile = fullfile(root, 'derived.json');  writeDerived(dfile, defs);
+    tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), ...
+        'covariates', "age", 'fitTag', "calib", 'stats', "C", 'derived', dfile, 'verbose', false), ?MException);   % text column
+    defs.C.inputs(2) = dIn("cov.weight","cov","","weight");
+    writeDerived(dfile, defs);
+    tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o2'), ...
+        'covariates', "age", 'fitTag', "calib", 'stats', "C", 'derived', dfile, 'verbose', false), ?MException);   % no such column
+end
+
+function testDerivedNameClash(tc)
+    root = makeCohort(tc);
+    defs.age = struct('expr', "fit.OEF", 'doc', "", 'postfix', {{'$1'}}, 'inputs', dIn("fit.OEF","fit","","OEF"));
+    dfile = fullfile(root, 'derived.json');  writeDerived(dfile, defs);
+    tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), ...
+        'fitTag', "calib", 'stats', "age", 'derived', dfile, 'verbose', false), ?MException);
+end
