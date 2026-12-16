@@ -1,7 +1,9 @@
 """Figures for the 12/16 check-in: why OEF x CBF cannot be used with the current ASL maps.
 Inputs: Scripts/cbfIndexData.py's tables (docs/figures/cbf/cbf_index_{subjects,regions}.csv).
 
-  $FSLDIR/bin/python Scripts/cbfIndexFigures.py docs/figures/cbf/cbf_index docs/figures/cbf
+  $FSLDIR/bin/python Scripts/cbfIndexFigures.py docs/figures/cbf/cbf_index docs/figures/cbf [<ase folder>]
+With the ase folder (mirror/ase), also cbf_index_age_pasl.png: every PASL subject's cortical OEF read from its
+own qualityNew fit (the subjects outside the group run too).
 """
 import sys, os, itertools
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -11,6 +13,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from scipy import stats
 PRE, OUT = sys.argv[1:3]
+ASE = sys.argv[3] if len(sys.argv) > 3 else None
 S = pd.read_csv(PRE + "_subjects.csv"); R = pd.read_csv(PRE + "_regions.csv")
 C = {"PASL": "#2166ac", "pCASL": "#d95f02"}; MK = {"PASL": "o", "pCASL": "s"}
 plt.rcParams.update({"font.size": 10, "axes.titlesize": 10, "axes.grid": True, "grid.alpha": .3})
@@ -137,4 +140,32 @@ a.set_ylabel("Correlation of two subjects' regional profiles (r)"); a.grid(axis=
 a.set_title("Young subjects (30 or younger), pair by pair")
 fig.suptitle("The regional pattern: pCASL is reproducible between young subjects, PASL is not, and the two sequences disagree", x=.01, ha="left", fontsize=11)
 fig.savefig(os.path.join(OUT, "cbf_regional_pattern.png"), dpi=200); plt.close(fig)
+
+# 4. PASL: cortical OEF, CBF and OEF x CBF against age, every PASL subject (cortical OEF from each subject's own fit:
+#    the median of its cortical regions' ROI-fit OEF, as in the group run's values)
+if ASE:
+    import glob
+    def ctx_oef(s):
+        run = sorted(glob.glob(os.path.join(ASE, s, "session_ase", "fits", "*_qualityNew")))[-1]
+        t = pd.read_csv(os.path.join(run, "tables", "ase_fit_results_ROI_Stats.csv"), index_col=0)
+        return t.loc[[r for r in t.index if str(r).startswith("ctx-")], "OEF"].median()
+    P = S[S.seq == "PASL"].copy(); P["oef"] = P.subject.map(ctx_oef); P["idx"] = P.oef * P.gm
+    ck = P[P.inCohort]; assert np.allclose(ck.oef, ck.OEF_ctx), "cortical OEF differs from the group run's"
+    fig, ax = plt.subplots(1, 3, figsize=(15, 4.6), layout="constrained")
+    for a, col, lab in ((ax[0], "oef", "Cortical GM OEF (ROI fit, qualityNew)"), (ax[1], "gm", "Cortical GM CBF, PASL (ml/100 g/min)"),
+                        (ax[2], "idx", "OEF × cortical GM CBF, PASL (ml/100 g/min)")):
+        a.scatter(P.age, P[col], s=60, c=C["PASL"], edgecolor="k", lw=.5, zorder=3)
+        o = P[~P.inCohort]
+        a.scatter(o.age, o[col], s=170, facecolor="none", edgecolor="#999", lw=.9, zorder=2)
+        for _, p in P.iterrows():
+            a.annotate("%d" % p.age, (p.age, p[col]), xytext=(6, -3), textcoords="offset points", fontsize=8, color="#333")
+        t = []
+        for nm, d, ls in (("all %d" % len(P), P, "-"), ("cohort %d" % len(ck), P[P.inCohort], "--")):
+            b = stats.linregress(d.age, d[col]); xs = np.array([d.age.min(), d.age.max()])
+            a.plot(xs, b.intercept + b.slope * xs, c=C["PASL"], lw=1.4, alpha=.7, ls=ls)
+            t.append("%s: %.2g%%/yr of the mean, r = %.2f, p = %.2f, CV %.0f%%" % (nm, 100 * b.slope / d[col].mean(), b.rvalue, b.pvalue, 100 * cv(d[col])))
+        a.set_title("\n".join(t), fontsize=9); a.set_xlabel("Age (years)"); a.set_ylabel(lab)
+        a.set_ylim(bottom=0); a.set_xlim(15, 80); a.grid(alpha=.25)
+    fig.suptitle("PASL: cortical OEF, CBF and OEF × CBF against age. Solid line: all subjects; dashed: those in the 18-subject cohort; grey rings: not in it", fontsize=10.5)
+    fig.savefig(os.path.join(OUT, "cbf_index_age_pasl.png"), dpi=200); plt.close(fig)
 print("written")
