@@ -1,0 +1,157 @@
+# hemostat: from ASE fitting to a multi-modality pipeline (plan, 2026-12-17)
+
+The repo began as a tool to fit ASE data. With ASL processed from raw data (docs/cbf-plan.md), and NCRC
+coupling to be derived from raw fMRI and physio later, it becomes a general pipeline for cerebral
+oxygenation, flow and their coupling. This plan restructures it **before** ASL is added, so that ASL (and
+later NCRC) are extensions, not exceptions. The user plans to reprocess everything anyway, which makes
+changes to the data layout and settings cheapest now.
+
+## Decisions (2026-12-17)
+
+- **Name: hemostat**, command prefix `hemo` (`hemoSubmit.sh`, `lib/hemo*.py`). The ASE modality keeps `ase`
+  for what is ASE-specific (`ase.fit`, `aseFit`). The GitHub repo (`scalos/ASE_Processing`) is renamed at the
+  final merge; GitHub redirects the old URL.
+- **The project name never appears in settings keys, record fields or data folders below the root**: stages
+  are `anat`, `ase.preprocess`, `ase.fit`, `asl`; settings sections `anatomy`, `ase.*`, `asl.*`; records say
+  `"stage": "ase.fit"`. A later rename then touches code only. (The data root and BIDS's
+  `derivatives/<pipeline>/` folder are the exceptions: both are named once, in settings.)
+- **Multiple sessions per subject**, even though the current data have one each.
+- **BIDS** for raw data (validator-clean), BIDS-style naming for derivatives.
+- **NCRC from raw** will follow the collaborators' processing (AFNI); planned when raw processing starts.
+- **Main stays clean** (below): all of this happens on the branch `hemostat`, merged to main once, at the end.
+
+## Branches and safety
+
+- `main` is the production ASE pipeline (after PR #44). It is used for any ASE results needed in the
+  meantime, on the current data tree (`<cluster>/yen/ase`), with the current settings and compiled build.
+- `hemostat` branches from main. Each step below is a feature branch from `hemostat` with its PR based on
+  `hemostat` (as #43 was stacked on cbf-source). Nothing is merged to main as we go.
+- Fixes needed on main are made on a short branch from main, merged to main, then **merged forward** into
+  `hemostat`. Never the other way.
+- One final PR `hemostat` → `main`, after the verification below.
+- **Data:** the new pipeline works in a separate root beside `ase/`: `<cluster>/yen/hemoProc` (name to
+  confirm). It reads raw DICOMs from `o2co2_ase/raw_data` (read only, as now) and never writes into `ase/` or
+  `o2co2_ase/`. Main's runs and the new pipeline's runs cannot touch each other's data.
+- **Cluster code:** production keeps its main checkout and compiled MATLAB build; `hemostat` gets its own
+  checkout and build folder (`slurm.binRoot`), so a submit from one never runs the other's code.
+- **Mirror:** `hemoProc` is added to the asesync mirror beside `ase/` and `o2co2_ase/`; `aselocal` gets a
+  `hemostat` mode on the new layout (test subject bch046) while main's mode stays as it is.
+
+## Data layout (BIDS)
+
+`hemoProc/` is a BIDS dataset:
+
+```
+hemoProc/
+  dataset_description.json  README  participants.tsv (+ .json)   # sex, group, ... per subject
+  .bidsignore                                                    # the ase/ data type
+  sourcedata/sub-bch046/ses-250816/dicom/<series>/  -> o2co2_ase/raw_data/bch046_250816/dcm/<series>
+  sub-bch046/
+    sub-bch046_sessions.tsv                                      # age ... per session
+    ses-250816/
+      anat/  sub-bch046_ses-250816_T1w.nii.gz (+ .json)
+      perf/  ..._asl.nii.gz  ..._asl.json  ..._aslcontext.tsv
+      fmap/  ..._acq-pcasl_dir-AP_epi.nii.gz  ..._dir-PA_epi.nii.gz
+      func/  (later: resting BOLD, ..._physio.tsv.gz)
+      ase/   ..._echo-1_part-mag_ase.nii.gz (+ .json with dTE, z-shim per frame)   # not a BIDS type
+  derivatives/
+    freesurfer/sub-bch046_ses-250816/  -> o2co2_ase/fsrecon/bch046_250816 (as now; rerun later if wanted)
+    hemostat/                         dataset_description.json (GeneratedBy)
+      sub-bch046/ses-250816/
+        anat/   T1-space products: brain mask, segmentations, tissue posteriors   (step A)
+        ase/    preproc/ motion_qc/ anat_ase/ fits/<run>/{maps,model,quality,zshim,tables}
+        asl/    preproc/ anat_asl/ maps/ quality/
+      group/<run>/{tables,painted}  group_manifest.json
+      logs/
+```
+
+- **Identity:** subject `bch046`, session `250816`, from today's `bch046_250816` (`<subject>_<yymmdd>`; to be
+  checked for every folder before conversion). Records, manifests, group tables and the viewer key by
+  (subject, session). Group runs need a session rule (default: the only session; error if a subject has
+  several and none is chosen).
+- **Covariates:** the covariate table becomes `participants.tsv` (per subject: sex, group, ...) and
+  `sessions.tsv` (per session: age, ...). Excluding a subject (mdh186) moves from a commented row to an
+  exclusion setting or column, decided in step C.
+- **ASE in BIDS:** BIDS has no ASE data type; the `ase/` folder is listed in `.bidsignore` and named in BIDS
+  style, so the dataset still validates. The per-frame values now built from the image comments go into the
+  ASE sidecar as custom fields.
+- **ASL in BIDS** needs, per run: labeling type, post-labeling delays, label duration (pCASL) or bolus cut-off
+  (PASL, TI1), background suppression, M0 type, number of pairs, preparation TR, and an `aslcontext.tsv`
+  (label / control / m0scan / noRF per volume). Most of these are not in the DICOMs: they come from the
+  settings (step B), which records the timing we are missing anyway.
+
+## Steps (in this order)
+
+### B. DICOM → BIDS conversion (first)
+
+A stage `convert` per session: link the DICOM series into `sourcedata/`, read every series header once
+(inventory: number, description, image type, files, protocol), pick series by **rules in the settings** per
+modality (`ase`: `a_ep2d_ase_*` magnitude/phase per echo; `asl.pcasl`: `mbPCASLhr_PA` + its two
+`SpinEchoFieldMap` series; `asl.pasl`: `pasl_2d`, the later run if several; `anat`: the T1), convert with
+`dcm2niix`, write the BIDS names, sidecars and `aslcontext.tsv`. The ASE comment script runs here (it needs
+the DICOMs) instead of in preprocessing. Subsumes the deferred "DICOM naming and image comments" item and
+`Scripts/linkO2co2Ase.sh` / `dcm.index.dat`. Ends with the BIDS validator.
+
+Open: own converter on dcm2niix (rules in our settings) or dcm2bids / heudiconv (their own config files).
+Leaning: own, so that the rules live in the study settings with everything else.
+
+### C. Settings split
+
+Shared sections (`paths`, `anatomy`, `group`, `regional`, `slurm`, `matlab`) and one section per modality
+(`ase.acquisition`, `ase.preproc`, `ase.fit`, `asl.*`, later `ncrc.*`). Today's `acquisition`, `session` and
+`preproc` are ASE settings under general names; `session` also holds anatomy names (`fsVolumes`,
+`segNames`). A new `schemaVersion` with an automatic migration of older study files.
+
+### A. Anatomy as its own stage
+
+Today `asePreProcess.sh` stages 4, 8 and 9 (FreeSurfer volumes, segmentations, tissue posteriors, quality
+masks) write into `session_ase/anat/`. They become the stage `anat`, once per session, writing
+`derivatives/hemostat/.../anat/` in T1 space. Each modality keeps only its own grid copies (`anat_ase/`,
+`anat_asl/`). ASE preprocessing then starts from NIfTI + sidecar (step B) and registration.
+
+### D. Submission by stage
+
+`hemoSubmit.sh <stage>` from a short table of stages and prerequisites (`convert`, `anat`,
+`ase.preprocess`, `ase.fit`, `ase.sweep`, `asl`, later `ncrc`), replacing the fixed `preprocess / fit /
+sweep` of `aseSubmit.sh`.
+
+### Rename
+
+Scripts, libraries, viewer package, docs to `hemo*` / hemostat, done as one mechanical step once A–D
+stand (so the large diffs above stay readable). Old record fields (`"madeBy": "asePreProcess ..."`) stay as
+history. Local: the repo folder (`ASE_Code`) can be renamed too; Claude's memory for the project is keyed by
+that path and has to move with it.
+
+### ASL (then)
+
+The stage `asl` per session: FSL `oxford_asl` for both sequences (pCASL multi-delay with M0 calibration and
+topup from the spin-echo pair; PASL single TI with its M0 volume), registered to the session's T1 (our
+FreeSurfer anatomy), maps on the ASE grid for voxel products. Details: docs/cbf-plan.md (to be updated).
+
+### E. Pipeline outputs as regional sources
+
+Stage outputs (ASL CBF) become regional sources like external ones, so group runs use `asl.CBF` as they now
+use the collaborators' maps. The collaborators' maps stay, renamed (e.g. `asl_collab`), for comparison.
+
+### NCRC (later)
+
+Resting BOLD + physio through the collaborators' AFNI processing, as a stage `ncrc`. Planned when raw
+processing starts; it needs `func/` and `_physio` in step B, and AFNI-format anatomy may be needed from step A.
+
+## Verification before the final merge
+
+- Unit tests for every new module (conversion rules, identity, settings migration, stage table).
+- bch046 end to end with `aselocal` on the new layout, compared with main's outputs.
+- The whole cohort on the cluster from `hemostat` into `hemoProc`: ASE maps and group tables equal to a
+  main run with the same settings (or differences explained), ASL for the 11 subjects with raw ASL, BIDS
+  validator clean.
+- Then one PR `hemostat` → main, and the repo rename.
+
+## Open questions
+
+1. Root name on the cluster: `hemoProc`?
+2. Converter: own (dcm2niix + rules in settings) or dcm2bids / heudiconv?
+3. ASL timing (delays, label duration, TI, TI1): protocol printouts or the collaborators.
+4. bch001 (pCASL 048) and bch045 (PASL 120): their ASL DICOMs are not in `raw_data` yet.
+5. Exclusions (mdh186) in the BIDS tables: a column, or a setting?
+6. FreeSurfer: keep linking the collaborators' recons, or rerun per session in the new pipeline?
