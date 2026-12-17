@@ -17,7 +17,8 @@
     "markerBy": "sex",
     "wideTable": {
       "columns": {"nVox": "nVox_kept", "totalVox": "nVox"},
-      "recode": {"sex": {"1": "M", "2": "F"}}
+      "recode": {"sex": {"1": "M", "2": "F"}},
+      "rename": {"roi": "region"}
     }
   },
   "regional": {
