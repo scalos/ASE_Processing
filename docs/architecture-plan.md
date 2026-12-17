@@ -103,6 +103,13 @@ Shared sections (`paths`, `anatomy`, `group`, `regional`, `slurm`, `matlab`) and
 `preproc` are ASE settings under general names; `session` also holds anatomy names (`fsVolumes`,
 `segNames`). A new `schemaVersion` with an automatic migration of older study files.
 
+Decided 2026-12-17: no migration and no old names (nothing outside the repo uses them): old sections are refused
+with a hint. Exclusions: an `exclude` column in `participants.tsv` (the reason; `n/a` = included). **Built** on
+branch `settings-split` (from `bids-convert`): sections `paths`, `anatomy`, `ase.acquisition`, `ase.files`,
+`ase.preproc`, `ase.fit`, `matlab`, `group`, `regional`, `convert`, `slurm` (schemaVersion 3; docs/settings.md).
+Group statistics still read the covariate table and its `#` rows; they move to `participants.tsv` / `sessions.tsv`
+(and its `exclude`) with the switch to BIDS derivatives.
+
 ### A. Anatomy as its own stage
 
 Today `asePreProcess.sh` stages 4, 8 and 9 (FreeSurfer volumes, segmentations, tissue posteriors, quality
@@ -184,9 +191,13 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
     The complete runs are ASE 026–029 and PASL 034, as in the datalist.
   - bch040 has two AP pCASL fieldmaps (028, 029: run-1, run-2).
   - bch045 and bch046 have both the 2-echo and 3-echo ASE; mdh186 has only the 3-echo.
-- **Noted for the anatomy / NCRC steps:** NCRC has no Midbrain, Pons or Medulla values (0 voxels, NaN in the
-  wide tables). Its labels are aparc+aseg / wmparc in TT_N27, with the whole brainstem as Brain-Stem (16) only.
-  The brainstem substructures (173–175) come with NCRC in our own anatomy space, once BOLD is processed from raw.
+- **Noted for the anatomy / NCRC steps:** NCRC's labels (aparc+aseg / wmparc in TT_N27) have the whole brainstem
+  as Brain-Stem (16) only. Fixed on main for now (PR #45): `Scripts/makeNcrcBrainstemLabels.py` warps each
+  subject's brainstem substructures (173–175, 178) through the collaborators' own transforms. With NCRC processed
+  from raw they come from our own anatomy.
+- **Resumed 2026-12-17:** main (PR #45) merged forward into `hemostat` and `bids-convert`. `hemoConvert.sh run`
+  for bch046 checked by the user, then started for every session; `hemoProc` added to the mirror. Step C built
+  on `settings-split` (above), stacked on `bids-convert`.
 
 ## Open questions
 
@@ -196,7 +207,7 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
    pCASL from the collaborators' script (label 1.5 s, delays 0.2–2.2 s, unconfirmed; background suppression
    unknown). docs/bids-convert.md.
 4. bch001 (pCASL 048) and bch045 (PASL 120): their ASL DICOMs are not in `raw_data` yet.
-5. Exclusions (mdh186) in the BIDS tables: a column, or a setting?
+5. ~~Exclusions~~: an `exclude` column in `participants.tsv` (2026-12-17).
 6. FreeSurfer: keep linking the collaborators' recons, or rerun per session in the new pipeline?
 7. Raw T1 missing for 12 sessions: ask for the T1 series to be copied into `raw_data` (traceable to DICOM;
    recommended), or let the anatomy stage fall back to the FreeSurfer recon's T1.
