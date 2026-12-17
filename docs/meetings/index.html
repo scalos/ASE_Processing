@@ -2,7 +2,7 @@
 <!-- ASE check-in notes, one tab per meeting, newest first (docs/meetings/index.html).
      Figures load from docs/figures through the link docs/meetings/figures -> ../figures.
      New meeting: copy an <article class="mtg"> block to the top of <main>, give it id="m-YYYY-MM-DD",
-     and add its tab to the meetings bar (first in the bar = shown when the page opens). Each meeting shows
+     and add its <option> at the top of the meeting dropdown (#msel; first = shown when the page opens). Each meeting shows
      alone; a link to a section (#d1209-regime) opens that meeting's tab. Without script, all show in a row. Publishing: index.html plus each figure as figures/<path>. -->
 <html lang="en">
 <head>
@@ -12,6 +12,7 @@
 <meta name="claude:search" content="Lab check-in notes for an ASE MRI oxygen-extraction study, one tab per meeting. Each tab lists decisions with their basis, calibration and quality-mask results, cohort group statistics with figures, and questions to raise. Styled as a planning route sheet with stage stations and ruled tables.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE work: a lab status write-up, read before and during a check-in
@@ -73,9 +74,13 @@ code{font-size:.92em;overflow-wrap:anywhere}
 footer{color:var(--mute);font-size:14px}
 .mbar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:baseline;padding:12px max(5vw,16px);background:var(--ink);color:var(--bg);font-size:14px}
 .mbar strong{font-size:15px}
-.mbar a{color:var(--bg);opacity:.75;text-decoration:none;padding:4px 12px;border-radius:4px}
-.mbar a:hover{opacity:1}
-.mbar a.cur{opacity:1;background:var(--bg);color:var(--ink);font-weight:700}
+.mbar label{opacity:.75}
+details.math{margin-top:18px;border:1px solid var(--rule);background:var(--bg);padding:10px 16px;max-width:72rem}
+details.math summary{cursor:pointer;font-weight:700;min-height:28px}
+details.math .katex-display{overflow-x:auto;overflow-y:hidden;padding:4px 0}
+.mbar select{font:inherit;font-size:16px;font-weight:700;min-height:44px;padding:6px 40px 6px 14px;border:0;border-radius:4px;background:var(--bg);color:var(--ink);max-width:100%;cursor:pointer;appearance:none;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 20px) 50%,calc(100% - 14px) 50%;background-size:6px 6px;background-repeat:no-repeat}
+.mbar select:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
+.mbar .n{opacity:.75;font-size:13px}
 .mtg+.mtg{border-top:6px solid var(--ink)}
 figure img{cursor:zoom-in}
 dialog.lb{padding:0;border:0;max-width:none;max-height:none;width:100vw;height:100dvh;background:rgba(10,9,8,.94);color:#eee}
@@ -118,8 +123,222 @@ table{font-size:13px}
 </style>
 </head>
 <body>
-<div class="mbar"><strong>ASE check-ins</strong><a class="cur" href="#m-2026-12-15">2026-12-15 (coupling in the group analysis)</a><a href="#m-2026-12-11">2026-12-11 (first cohort results)</a><a href="#m-2026-12-09">2026-12-09 (changes since 12/4)</a><a href="#m-2026-12-04">2026-12-04 (changes since 12/1)</a></div>
+<div class="mbar"><strong>ASE check-ins</strong><label for="msel">Meeting</label><select id="msel"><option value="m-2026-12-16">2026-12-16 (CBF and the metabolism index)</option><option value="m-2026-12-15">2026-12-15 (coupling in the group analysis)</option><option value="m-2026-12-11">2026-12-11 (first cohort results)</option><option value="m-2026-12-09">2026-12-09 (changes since 12/4)</option><option value="m-2026-12-04">2026-12-04 (changes since 12/1)</option></select><span class="n">5 meetings, newest first</span></div>
 <main>
+<article class="mtg" id="m-2026-12-16">
+<header class="band">
+<div class="wrap">
+<h1>OEF × CBF: with the current ASL maps, the index would measure CBF, and PASL's CBF pattern is unreliable</h1>
+<p class="lede">The plan was a metabolism index, OEF × CBF, per region against age and sex. With these maps it can't be read as one. Between subjects, CBF varies 7 times as much as OEF across the cortex, so 98% of the index's spread is CBF's (r = 0.99 with CBF). Calibration isn't the issue, since a relative index removes the scale. The issue is that the CBF pattern itself is unreliable. In young subjects, the regional CBF profile repeats between pCASL scans (r = 0.90) but not between PASL scans (r = 0.31), and the two sequences disagree. PASL's gray-to-white contrast is low even in young subjects (1.8, against 3.1 with pCASL), and more of its cortical voxels have no signal in older subjects, so PASL cannot separate real age changes from acquisition effects. The ASL maps are now a regional source in the pipeline (one measure per sequence, plus CBF relative to the subject's cortex), ready for the viewer and group statistics once the maps can be trusted.</p>
+<div class="meta">CBF: the collaborators' maps (<code>o2co2_ase/analyzed/&lt;subj&gt;/session_{pasl,pcasl}/*_CBF_al</code>), 13 subjects; 0 counted as no data, region values are medians, relative CBF divided by the median of all cortical GM voxels · OEF: fit tag <code>qualityNew</code>, ROI fit, group run <code>20261215_152005_qualityNew__ncrcAgeSex</code> (18 healthy subjects) · <code>Scripts/cbfIndexData.py</code>, <code>Scripts/cbfIndexFigures.py</code>; numbers in <code>docs/figures/cbf/cbf_index_{subjects,regions}.csv</code></div>
+
+<div class="route" aria-label="Work since 12/15">
+<div class="st"><i class="dot"></i><div class="tag">Merged 12/15</div><b>Coupling names</b><span><code>bER_z</code>, wide table (PR #40)</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Checked 12/16</div><b>Group rerun</b><span>Identical to 12/14, value for value</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Built 12/16</div><b>ASL as a regional source</b><span>Per sequence, relative CBF (PR #41)</span></div>
+<div class="st"><i class="dot"></i><div class="tag">Checked 12/16</div><b>Can the index be used?</b><span>Not with these maps</span></div>
+<div class="st run"><i class="dot"></i><div class="tag">Ask today</div><b>ASL processing</b><span>Timing, calibration, raw data</span></div>
+</div>
+
+<div class="figs">
+<div><strong>98%</strong><small>Share of the index's between-subject variance that is CBF's (7 PASL subjects of the 18)</small></div>
+<div><strong>4% vs 27%</strong><small>Between-subject CV over the cortex: OEF against PASL CBF (per region: 8% vs 32%)</small></div>
+<div><strong>0.90 vs 0.31</strong><small>Agreement of regional CBF profiles between young subjects (r): pCASL pairs against PASL pairs</small></div>
+<div><strong>1.8 vs 3.1</strong><small>Gray-to-white CBF ratio in young subjects (30 or younger): PASL against pCASL</small></div>
+</div>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#d1216-decisions">Decisions</a><a href="#d1216-data">ASL data</a><a href="#d1216-index">The index is CBF</a><a href="#d1216-age">Contrast and missing signal</a><a href="#d1216-pattern">Regional pattern</a><a href="#d1216-protocol">Against the consensus</a><a href="#d1216-pipeline">In the pipeline</a><a href="#d1216-questions">Questions to raise</a><a href="#d1216-next">Next</a>
+</nav>
+
+<section class="band panel" id="d1216-decisions">
+<div class="wrap">
+<h2>Four decisions since 12/15</h2>
+<div class="tbl">
+<table class="stack">
+<thead><tr><th>Date</th><th>Decision</th><th>Basis</th></tr></thead>
+<tbody>
+<tr><td data-l="Date">12/16</td><td data-l="Decision"><b>Group run with the renamed coupling measures accepted</b></td><td data-l="Basis">The rerun (<code>20261215_152005</code>, mdh186 commented out in the covariate table) matches the 12/14 run value for value in every region table; only the names (<code>bER_z</code>) and how mdh186 is left out changed. The 12/15 results stand</td></tr>
+<tr><td data-l="Date">12/16</td><td data-l="Decision"><b>pCASL and PASL are two measures, never one</b></td><td data-l="Basis">No subject has both, the units differ (pCASL reads about a third of PASL), and the gray-to-white contrast differs. In the pipeline they are <code>CBF_pcasl</code> and <code>CBF_pasl</code>, so they can't be pooled by mistake</td></tr>
+<tr><td data-l="Date">12/16</td><td data-l="Decision"><b>Relative CBF defined in the study settings</b></td><td data-l="Basis">For an index, calibration doesn't matter: CBF divided by the subject's own median cortical CBF is unit-free. The rule is general (any measure, any named set of regions; divide, subtract or z-score), so it can be reused for other maps</td></tr>
+<tr><td data-l="Date">12/16</td><td data-l="Decision"><b>OEF × CBF on hold</b></td><td data-l="Basis">This page: the index would carry CBF's distortions (regional pattern, contrast, missing signal) almost unchanged. Revisit once the questions below are answered</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band" id="d1216-data">
+<div class="wrap two">
+<div>
+<h2>The ASL data: 13 subjects, two sequences, two processing routes</h2>
+<ul>
+<li><b>Who has ASL:</b> 4 pCASL (bch001, bch039, bch040, mdh199) and 9 PASL (bch044, bch045, bch046, bch048, mdh186, mdh200, mdh202, mdh205, mdh209). No one has both. The other subjects have no ASL series at all.</li>
+<li><b>In the 18 of the group analysis:</b> 7 PASL (ages 23–72) and 2 pCASL (both 20). Too few pCASL subjects for a sequence covariate; PASL alone is the only usable group.</li>
+<li><b>PASL</b> (Siemens <code>pasl_2d</code>): quantified by the collaborators' AFNI script in ml/100 g/min. Single inversion time (TI 1800 ms plus 43 ms per slice, bolus 600 ms), no transit-time correction, then clipped to 0–150.</li>
+<li><b>pCASL</b> (<code>mbPCASLhr_PA</code>, HCP-style multiband): an FSL <code>oxford_asl</code>-type <code>perfusion</code> map. Normally the uncalibrated one; its delays and calibration are not recorded in what we have.</li>
+</ul>
+</div>
+<div>
+<h3>How the values are taken</h3>
+<ul>
+<li><b>No data:</b> both maps store 0 outside the field of view, and PASL also where its signal was 0 or below (the collaborators' script sets negatives to 0.00001; the final resampling to the anatomy turns them into 0). These voxels are now left out of every value. Before, they pulled partly covered regions towards zero. Leaving them out drops each region's lowest values, so PASL medians read slightly high, more so in the older subjects.</li>
+<li><b>Regions:</b> each map is cut by the subject's own FreeSurfer labels in the collaborators' anatomy space, on the same grid, so nothing is resampled. Region value = median.</li>
+<li><b>Relative CBF:</b> a region's median divided by the median of all cortical GM voxels pooled (the 68 cortical regions). Unit-free, so pCASL and PASL can be compared on one scale.</li>
+<li><b>Index:</b> OEF (ROI fit) × CBF, per region or over the cortex (OEF: median of the cortical regions).</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="d1216-index">
+<div class="wrap">
+<h2>The index is CBF: OEF hardly varies between subjects, CBF varies a lot</h2>
+<figure><img src="figures/cbf/cbf_index_is_cbf.png" alt="Three panels: between-subject coefficient of variation of OEF, CBF and their product; the product against CBF, r = 0.99; the product against OEF, r = 0.21" loading="lazy"><figcaption>The 7 PASL subjects of the 18. Left: between-subject coefficient of variation, over the whole cortex (dark) and per cortical region (light, median of 68). Middle and right: the cortical index against each of its factors; numbers next to points are ages. <code>Scripts/cbfIndexFigures.py</code>.</figcaption></figure>
+<ul style="margin-top:16px">
+<li><b>Variance split</b> (on the log scale, where a product's variance is the sum of its factors' variances plus twice their covariance): OEF 2%, CBF 98%, covariance about 1%. OEF and CBF are uncorrelated across these subjects (r = 0.06).</li>
+<li><b>The same over all 18:</b> cortical OEF varies 4% between subjects, so this is not a quirk of the 7 with PASL.</li>
+<li><b>Reading:</b> wherever CBF is right, the index is fine, but it adds almost nothing to CBF between subjects. Wherever CBF is distorted, the index is distorted by the same amount. Its age and sex results would be CBF's.</li>
+</ul>
+<details class="math">
+<summary>How the 98% is calculated</summary>
+<p>Taking logs turns the product into a sum, and the variance of a sum splits exactly into its parts (sample variances across the 7 subjects):</p>
+<p>\[\ln I = \ln\mathrm{OEF} + \ln\mathrm{CBF}\quad\Rightarrow\quad \operatorname{Var}(\ln I) = \operatorname{Var}(\ln\mathrm{OEF}) + \operatorname{Var}(\ln\mathrm{CBF}) + 2\operatorname{Cov}(\ln\mathrm{OEF},\ln\mathrm{CBF})\]</p>
+<p>\[0.0809 = 0.0013 + 0.0790 + 0.0006 \qquad\Rightarrow\qquad \text{OEF } 1.6\%,\ \text{CBF } 97.7\%,\ \text{covariance } 0.8\%\]</p>
+<p>\(\operatorname{SD}(\ln x)\) is close to the CV of \(x\): 0.036 for OEF and 0.281 for CBF, so CBF's variance is about \(8^2 \approx 60\) times OEF's. The covariance is small because the two are nearly uncorrelated (\(r = 0.03\) on the log scale).</p>
+</details>
+<figure style="margin-top:20px"><img src="figures/cbf/cbf_index_age_pasl.png" alt="Three panels against age for the 9 PASL subjects: cortical OEF, nearly flat apart from one subject at 0.315; cortical CBF, a slight non-significant decline; OEF times CBF, no clear trend" loading="lazy"><figcaption>Against age: all 9 PASL subjects, with cortical OEF read from each subject's own fit (qualityNew; the median of its cortical regions' ROI-fit OEF, the same values as the group run for the 7 in it). Solid line: all 9; dashed: the 7 of the 18-subject cohort; grey rings: the 2 not in it, mdh209_260425 (53, group ipv) and mdh186_240824 (71, its row in the covariate table is commented out). Neither OEF × CBF trend is significant (all 9: r = −0.08, p = 0.84; cohort 7: r = −0.34, p = 0.45), and its spread (CV 26–27%) is CBF's. mdh186's cortical OEF (0.315, against 0.23–0.26 for the others) alone tilts the 9-subject OEF line upward; why its row is commented out should be checked before it counts.</figcaption></figure>
+</div>
+</section>
+
+<section class="band" id="d1216-age">
+<div class="wrap">
+<h2>PASL's gray-to-white contrast is low at every age, and more of its cortical voxels lose signal with age</h2>
+<figure><img src="figures/cbf/cbf_age_by_sequence.png" alt="Left: cortical GM CBF against cerebral WM CBF per subject on log scales, with lines of constant GM/WM ratio and arrows from young to old per sequence. Right: share of cortical voxels with a CBF value above 0 against age" loading="lazy"><figcaption>All 13 subjects with ASL; circles PASL, squares pCASL; numbers are ages; a grey ring marks the 4 not in the 18. Left: on log scales a sequence's scale difference moves points along the diagonals (constant GM/WM), a contrast difference moves them across. Arrows join the geometric mean of the young (30 or younger) to that of the old (60 or older) in each sequence: 3 to 4 PASL subjects, 3 to 1 pCASL subject. Right: share of cortical voxels with a CBF value above 0.</figcaption></figure>
+<figure style="margin-top:20px"><img src="figures/cbf/cbf_age_linear.png" alt="Three panels against age on linear axes: cortical GM CBF, cerebral WM CBF and GM/WM, with a fitted line per sequence. GM/WM falls with age in both sequences at about the same rate, from about 3.1 in young pCASL and 1.8 in young PASL" loading="lazy"><figcaption>The same subjects against age on linear axes, with a straight-line fit per sequence (slope, r and p above each panel); each sequence's CBF is in its own units, so only GM/WM compares between them. GM/WM falls at nearly the same rate in both (PASL −0.012 per year, r = −0.87, p = 0.002; pCASL −0.013 per year, p = 0.06, n = 4), but from different starting points: every PASL subject, the youngest included, is below the 82-year-old pCASL subject (2.33). PASL's GM and WM alone show no clear age trend (p = 0.46 and 0.44 here on the values; 0.38 and 0.51 in the text, on their logarithms).</figcaption></figure>
+<div class="two" style="margin-top:16px">
+<ul>
+<li><b>Contrast, at every age:</b> young pCASL subjects sit at GM/WM ≈ 3.1; every PASL subject, young or old, between 1.2 and 2.1 (young 1.8). This needs no age trend: in healthy 20-year-olds, PASL reads white matter too high relative to gray matter. The ASL consensus lists clear gray–white contrast as a quality check, its absence suggesting poor labeling or motion (<a href="https://doi.org/10.1002/mrm.25197">Alsop 2015</a>).</li>
+<li><b>A falling ratio with age is expected</b> (gray-matter CBF falls with age more than white-matter CBF, and atrophy mixes tissues in 3–4 mm ASL voxels). It falls by a similar fraction in both sequences here: PASL −29%, pCASL −25%.</li>
+<li><b>How it falls differs:</b> pCASL's GM and WM both fall (−54%, −39%); PASL's GM falls a little (−12%) and its WM rises (+24%). Rising white-matter CBF is not expected with age. Per subject these PASL trends are not significant (GM p = 0.38, WM p = 0.51): consistent with, not proof of, an acquisition effect.</li>
+</ul>
+<ul>
+<li><b>PASL reading white matter high is reported elsewhere.</b> In 26 healthy adults aged 56–84, multi-TI PASL against pCASL in the same session: gray matter 69.2 vs 69.8, white matter 41.7 vs 28.2 mL/100 g/min, GM/WM 1.68 vs 2.52 (<a href="https://doi.org/10.3389/fnins.2021.711898">Neumann 2021</a>). Their PASL had several inversion times and partial-volume correction, so the effect does not need our single TI.</li>
+<li><b>Likely contributors:</b> partial volume and blurring, which atrophy makes worse; the consensus notes that white-matter ASL signal "can easily be overwhelmed by gray matter signal due to blurring". A single inversion time does not explain it: late arrival leaves white matter reading <i>low</i>, and our effective delay (TI − TI1 = 1200 ms) is at or above the consensus value for PASL (1000 ms).</li>
+<li><b>The one older pCASL subject is mdh199 (82, AD group)</b>, not a healthy aging reference; part of its lower CBF may be disease.</li>
+<li><b>Missing signal, not missing coverage:</b> PASL has a CBF value above 0 in 97–98% of cortical voxels in the bch subjects (ages 23–53) and 89–94% in the mdh subjects (53–72; r = −0.78 with age); pCASL 99–100%. It is not the slab: no subject loses more than 1–3 mm at the top of the brain, and in the older subjects the missing voxels lie at every height. It is not a brain mask: the maps hold values outside the brain. The missing voxels are small patches (median 6–20 mm³) where the PASL signal was 0 or below, and the share of very low values (under 5) grows with age too (1–2% young, 3–7% older). Lower signal-to-noise, later arrival at a single inflow time, motion and thinner cortex could each contribute; these maps cannot separate them. Of these, late arrival is the best supported: arrival times measured in older adults exceed PASL's delay (see Against the consensus, below).</li>
+</ul>
+</div>
+<figure style="margin-top:20px"><img src="figures/cbf/cbf_contrast_maps.png" alt="Axial relative CBF maps: a young pCASL subject with a clear cortical ribbon, a young PASL subject and the two PASL subjects with GM/WM 1.20, whose white matter is often as bright as cortex" loading="lazy"><figcaption>What the ratio means on the maps. Relative CBF (each subject's cortical GM median = 1) on the slice with the most white matter; the blue line is the FreeSurfer white-matter boundary, grey is no ASL value (0). pCASL (bch039_250726, age 20, GM/WM 2.90) shows the clear cortical ribbon the consensus expects; PASL at 23 (bch045_250823, 1.72) is patchier, and at 67 and 72 (mdh205_250807, mdh202_250803, both 1.20) white matter is often as bright as cortex. The fair reference for "clear" is our own pCASL, measured with the same labels and pipeline: no fixed threshold is published, and ratios from other studies depend on their masks and partial-volume correction.</figcaption></figure>
+</div>
+</section>
+
+<section class="band panel" id="d1216-pattern">
+<div class="wrap">
+<h2>The regional pattern: reproducible with pCASL, not with PASL, and the two disagree</h2>
+<figure><img src="figures/cbf/cbf_regional_pattern.png" alt="Left: relative CBF of 68 cortical regions, young PASL against young pCASL, colored by lobe; the medial temporal regions sit far left of the agreement line. Right: correlation between pairs of young subjects' regional profiles: pCASL pairs 0.90, PASL pairs 0.31, cross pairs 0.12" loading="lazy"><figcaption>Subjects aged 30 or younger: 3 pCASL (18–20) and 3 PASL (23–27). Left: each cortical region's CBF over the subject's cortical median, averaged per sequence, colored by lobe; dashed line: agreement. The disagreement is grouped by location: medial temporal regions low in pCASL only, parietal regions lower in PASL, occipital higher in PASL. Right: correlation of two subjects' 68-region profiles, every pair.</figcaption></figure>
+<div class="two" style="margin-top:16px">
+<ul>
+<li><b>Within a sequence:</b> any two pCASL profiles correlate at 0.89–0.92; PASL pairs at 0.10–0.47. A relative index per region needs the first.</li>
+<li><b>Between sequences:</b> r = 0.19 on the group-average profiles. PASL reads far higher in medial temporal and frontal pole regions (entorhinal 3–4×, parahippocampal, temporal pole) and lower in superior parietal, supramarginal and paracentral cortex.</li>
+</ul>
+<ul>
+<li><b>Neither can be taken as the truth.</b> PASL's pattern fits label still in the large arteries (high next to them, low in distal parietal cortex). But pCASL has its own oddity: deep gray matter reads 0.31 of the cortical median in the young (thalamus 0.36, entorhinal 0.26, against about 1.1 and 1.0 in PASL). Healthy thalamus is usually close to cortex. That could be the pCASL processing (delays, partial volume, distortion correction near the temporal lobes).</li>
+<li><b>Named white-matter regions</b> mostly carry the neighboring cortex's signal (r 0.7–0.9; 12/15). Leave them out of any CBF analysis.</li>
+</ul>
+</div>
+<figure style="margin-top:20px"><img src="figures/cbf/cbf_lobe_map.png" alt="Left hemisphere pial surface in lateral, medial and ventral views, with the Desikan regions colored by the lobe groups of the figure above" loading="lazy"><figcaption>Where the lobe groups are: bch039_250726's left pial surface (FreeSurfer Desikan regions), colored as in the figure above; the right hemisphere is grouped the same way. The insula (with the cingulate) lies inside the lateral fissure and is hidden on this surface. Medial temporal and pole: entorhinal, parahippocampal and temporal pole, on the inner and lower face of the temporal lobe.</figcaption></figure>
+</div>
+</section>
+
+<section class="band" id="d1216-protocol">
+<div class="wrap">
+<h2>Our ASL against the consensus: PASL's single delay is the likely problem in older subjects</h2>
+<p>The consensus is the ISMRM perfusion study group's recommendation (<a href="https://doi.org/10.1002/mrm.25197">Alsop 2015</a>). Our PASL values come from the processing history stored in the maps. For pCASL only the series names are recorded: <code>mbPCASLhr_PA</code> with <code>PCASLhr_SpinEchoFieldMap_AP/PA</code> matches the Human Connectome Project-Aging (HCP-A) protocol, described by <a href="https://doi.org/10.1016/j.neuroimage.2021.117807">Juttukonda 2021</a> at Martinos; values marked "if HCP-A" rest on that match. The 2015 paper is still the base guideline: the ISMRM Perfusion Study Group's later papers extend it without replacing it, among them multi-delay ASL (<a href="https://doi.org/10.1002/mrm.30091">Woods 2024</a>) and clinical use, including neurodegeneration (<a href="https://doi.org/10.1002/mrm.29572">Lindner 2023</a>). Where they add to it, the table says so.</p>
+<table class="stack">
+<thead><tr><th>Setting</th><th>Consensus (<a href="https://doi.org/10.1002/mrm.25197">Alsop 2015</a>)</th><th>Our PASL (9 subjects)</th><th>Our pCASL (4 subjects)</th></tr></thead>
+<tbody>
+<tr><td data-l="Setting"><b>Labeling</b></td><td data-l="Consensus">pCASL recommended; PASL only when pCASL is unavailable</td><td data-l="Our PASL">Pulsed (<code>pasl_2d</code>)</td><td data-l="Our pCASL">Pseudo-continuous (<code>mbPCASLhr_PA</code>)</td></tr>
+<tr><td data-l="Setting"><b>Bolus</b></td><td data-l="Consensus">pCASL label 1800 ms; PASL needs QUIPSS II or Q2TIPS, TI1 800 ms</td><td data-l="Our PASL">TI1 600 ms in the quantification; whether QUIPSS II was used is not recorded</td><td data-l="Our pCASL">Label 1500 ms if HCP-A</td></tr>
+<tr><td data-l="Setting"><b>Delay</b></td><td data-l="Consensus">PLD, or PASL TI, of 1800 ms under 70 and 2000 ms over 70; PASL TI − TI1 = 1000–1200 ms. <a href="https://doi.org/10.1002/mrm.29572">Lindner 2023</a>: about 2500 ms where poorer cerebrovascular health lengthens arrival times</td><td data-l="Our PASL">TI 1800 ms at every age, plus 43 ms per slice; TI − TI1 = 1200 ms</td><td data-l="Our pCASL">5 PLDs, 200–2200 ms, if HCP-A</td></tr>
+<tr><td data-l="Setting"><b>Delays and arrival time</b></td><td data-l="Consensus">Single delay by default. <a href="https://doi.org/10.1002/mrm.30091">Woods 2024</a>: single delay "may not be well-suited" to aging populations; several delays and a model with arrival time, which ranges up to 2.5 s in older and clinical subjects (0.5–1.8 s in young healthy ones)</td><td data-l="Our PASL">Single delay, no arrival-time correction</td><td data-l="Our pCASL">Multiple delays if HCP-A; whether arrival time was fitted is not recorded</td></tr>
+<tr><td data-l="Setting"><b>Readout</b></td><td data-l="Consensus">Segmented 3D; 2D EPI acceptable</td><td data-l="Our PASL">2D (from the series name); other details not recorded</td><td data-l="Our pCASL">2D multiband gradient-echo EPI if HCP-A</td></tr>
+<tr><td data-l="Setting"><b>Background suppression</b></td><td data-l="Consensus">Recommended</td><td data-l="Our PASL">Not recorded</td><td data-l="Our pCASL">None in HCP-A</td></tr>
+<tr><td data-l="Setting"><b>Resolution</b></td><td data-l="Consensus">3–4 mm in-plane, 4–8 mm slices</td><td data-l="Our PASL">Not recorded (native images not shared)</td><td data-l="Our pCASL">2.5 mm isotropic if HCP-A</td></tr>
+<tr><td data-l="Setting"><b>M0</b></td><td data-l="Consensus">Separate image with TR ≥ 5 s and no background suppression</td><td data-l="Our PASL">First volume of the ASL series (TR 3.8 s), scaled by 1/(1 − e<sup>−1800/1249</sup>) / 0.730; the basis for these constants is not recorded</td><td data-l="Our pCASL">HCP-A acquires two M0 images; map units suggest no calibration (GM ≈ 19)</td></tr>
+<tr><td data-l="Setting"><b>Model</b></td><td data-l="Consensus">Single-compartment</td><td data-l="Our PASL">Single-compartment, same form as the consensus</td><td data-l="Our pCASL">Not recorded (<code>oxford_asl</code>)</td></tr>
+<tr><td data-l="Setting"><b>Labeling efficiency α</b></td><td data-l="Consensus">0.85 pCASL, 0.98 PASL</td><td data-l="Our PASL">0.95</td><td data-l="Our pCASL">Not recorded</td></tr>
+<tr><td data-l="Setting"><b>Partition coefficient λ</b></td><td data-l="Consensus">0.9 mL/g</td><td data-l="Our PASL">0.98</td><td data-l="Our pCASL">Not recorded</td></tr>
+<tr><td data-l="Setting"><b>Blood T1 (3T)</b></td><td data-l="Consensus">1650 ms</td><td data-l="Our PASL">1664 ms</td><td data-l="Our pCASL">Not recorded</td></tr>
+<tr><td data-l="Setting"><b>Post-processing</b></td><td data-l="Consensus">No clipping described</td><td data-l="Our PASL">Clipped to 0–150; negatives set to about 0, which removes them</td><td data-l="Our pCASL">None recorded</td></tr>
+<tr><td data-l="Setting"><b>Quality check</b></td><td data-l="Consensus">Clear gray–white contrast</td><td data-l="Our PASL">GM/WM 1.2–2.1</td><td data-l="Our pCASL">GM/WM ≈ 3.1 in the young (HCP-A: 2.85 at 36–49, 2.44 at 77–90)</td></tr>
+</tbody>
+</table>
+<ul style="margin-top:16px">
+<li><b>PASL's constants change only its scale.</b> In the formula, 0.98 sits where λ goes, and 0.98 is the consensus α for PASL: the two may be swapped. Against the consensus values, λ (0.98 vs 0.9) and α (0.95 vs 0.98) together raise every PASL value by about 12%. Ratios and relative CBF are unaffected.</li>
+<li><b>PASL's single delay is the likely problem in the older subjects.</b> Its effective delay (TI − TI1 = 1200 ms) matches the consensus setting for people over 70. But HCP-A measured gray-matter arrival times of 1.55 s at 61–77 and 1.63 s at 77–90 (<a href="https://doi.org/10.1016/j.neuroimage.2021.117807">Juttukonda 2021</a>). With a delay shorter than the arrival time, part of the labeled blood has not reached the cortex when the image is taken: low or negative cortical signal, as in the missing-signal finding above. The multi-delay guideline's PASL model says the same: the full signal needs TI − TI1 to exceed the arrival time, and there is none at all while TI is below it; it gives arrival times up to 2.5 s for older subjects and finds single-delay ASL poorly suited to aging populations (<a href="https://doi.org/10.1002/mrm.30091">Woods 2024</a>). The arrival times were measured with pCASL; PASL labels closer to the brain, so its arrival times are somewhat shorter.</li>
+<li><b>Our pCASL contrast agrees with HCP-A.</b> The young pCASL ratio (about 3.1) is close to HCP-A's 2.85 at 36–49. That supports pCASL as the reference for the contrast check, if it is the same protocol.</li>
+</ul>
+</div>
+</section>
+
+<section class="band panel" id="d1216-pipeline">
+<div class="wrap two">
+<div>
+<h2>In the pipeline: ASL as a regional source, ready for the viewer</h2>
+<ul>
+<li><b>Measures:</b> <code>asl.CBF_pasl</code>, <code>asl.CBF_pcasl</code>, and <code>asl.rCBF_pasl</code>, <code>asl.rCBF_pcasl</code> (relative to the cortical median). Each subject has one pair; the others are blank.</li>
+<li><b>Settings, not code:</b> the study file names the maps, labels, the value that means no data (0) and the normalization rule. The relative maps are written as volumes with their records, so the viewer shows them on each subject's own anatomy.</li>
+<li><b>Group statistics:</b> <code>--stats asl.rCBF_pasl</code> etc. like any measure. The pCASL measures stay below the 5-subject minimum and are not modelled.</li>
+</ul>
+</div>
+<div>
+<h3>State</h3>
+<ul>
+<li>Branch <code>cbf-source</code> (PR #41), not merged. Tested on two subjects locally; numbers match this page.</li>
+<li>Cluster run pending: region tables for the 13 subjects, then a group run with <code>OEF, asl.CBF_pasl, asl.rCBF_pasl</code> against age and sex.</li>
+<li>No index measure yet (a product of two measures per region): it waits on the questions below.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band" id="d1216-questions">
+<div class="wrap">
+<h2>Five questions to raise</h2>
+<ol class="qs">
+<li><b>pCASL processing:</b> the maps record only their last step (aligning <code>oxford_asl</code>'s <code>parametric/native_space/perfusion.nii.gz</code>); no log or intermediate file is in the shared folders. Which post-labeling delays and label duration, single or multiple delays, background suppression? Was <code>oxford_asl</code> run with an M0 calibration (is there a <code>perfusion_calib</code>), and with partial-volume correction? Why might deep gray matter read only a third of cortex?</li>
+<li><b>PASL timing and steps:</b> the script uses TI 1800 ms, bolus 600 ms, 43 ms per slice, the same in all 9 subjects. Is that the protocol? Is QUIPSS II used? Why clip at 150 and set negatives to almost zero? The step that makes <code>dM</code> from the averaged difference is not recorded: how was it done? bch045's map comes from run 120 (no series list), and mdh209's from the second of its two runs (34): why those?</li>
+<li><b>Raw data:</b> the ASL series were never copied to the shared <code>raw_data</code>, and the raw DICOMs are gone from the paths the series lists record (bch: the collaborators' cluster folder, which no longer exists; mdh: <code>/mnt/hogwarts</code>, not reachable from here). Do they still exist? Each session has <code>pasl_2d</code> and the scanner's <code>Perfusion_Weighted</code>, or <code>mbPCASLhr_PA</code> with its AP/PA field maps. With them we could read the protocol from the headers and reprocess both sequences with one model (for example BASIL, which fits arrival time and handles PASL too)? That's the only way to put them on one scale with arrival-time correction.</li>
+<li><b>Missing PASL signal:</b> in the older subjects about 10% of cortical voxels have PASL CBF of 0 or below, in small patches at every height and depth (not the slab). Is that expected for this protocol at these ages? Only the final aligned maps are shared: can we have the native-space <code>dM</code> and CBF images, to see where the signal goes negative?</li>
+<li><b>Going forward:</b> which ASL sequence will new subjects get? A multi-delay pCASL would fix the age problem for future scans.</li>
+</ol>
+</div>
+</section>
+
+<section class="band panel" id="d1216-next">
+<div class="wrap two">
+<div>
+<h2>Next</h2>
+<ul>
+<li>Run the <code>asl</code> source and a group run on the cluster; check the pipeline's tables reproduce this page; look at relative PASL maps per subject in the viewer.</li>
+<li>Depending on the answers: reprocess the ASL, or use only coarse PASL CBF (whole cortex, one value per subject) with its age caveat.</li>
+<li>Then the index: a derived measure in the group statistics (OEF × CBF per region), once one sequence gives a regional pattern that repeats between subjects.</li>
+</ul>
+</div>
+<div>
+<h3>Still open from 12/15</h3>
+<ul>
+<li>Coupling design: whole-brain coupling as a subject covariate, which measure, pre-specified regions.</li>
+<li>Hematocrit and atrophy (from 12/11).</li>
+</ul>
+</div>
+</div>
+</section>
+</article>
+
 <article class="mtg" id="m-2026-12-15">
 <header class="band">
 <div class="wrap">
@@ -1076,14 +1295,15 @@ Sources: <code>group_stats/20261210_131325_finalQuality</code> (group_ROI_Stats.
 <script>
 {
   // tabs: one meeting at a time; the hash picks the meeting (or a section inside it)
-  const arts = [...document.querySelectorAll('article.mtg')], tabs = [...document.querySelectorAll('.mbar a')];
+  const arts = [...document.querySelectorAll('article.mtg')], sel = document.getElementById('msel');
   const show = (hash, scroll) => {
     const el = hash && document.getElementById(hash);
     const art = (el && el.closest('article.mtg')) || arts[0];
     arts.forEach(a => { a.hidden = a !== art; });
-    tabs.forEach(t => t.classList.toggle('cur', t.getAttribute('href') === '#' + art.id));
+    sel.value = art.id;
     if (el && el !== art) el.scrollIntoView(); else if (scroll) window.scrollTo(0, 0);
   };
+  sel.addEventListener('change', () => { location.hash = sel.value; });
   window.addEventListener('hashchange', () => show(location.hash.slice(1), true));
   show(location.hash.slice(1), false);
 }
@@ -1154,6 +1374,11 @@ Sources: <code>group_stats/20261210_131325_finalQuality</code> (group_ROI_Stats.
   document.getElementById('lbclose').addEventListener('click', () => dlg.close());
   view.addEventListener('click', e => { if (e.target === view) dlg.close(); });
 }
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+{ try { renderMathInElement(document.body, {delimiters: [{left: '\\[', right: '\\]', display: true}, {left: '\\(', right: '\\)', display: false}]}); } catch (e) {} }
 </script>
 </body>
 </html>

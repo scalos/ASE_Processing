@@ -30,9 +30,47 @@ In the study file, one entry per source:
 - **Patterns:** a path, absolute or from `allSubjDir`, with `{subj}` for the subject ID and `*` for any text (here the resting-state series number). A pattern must match exactly one file. A list is tried in order, and the first pattern that matches is used (HR: the ECG when there is one, else the pulse oximeter).
 - **Labels:** the source's own label volumes, on the volumes' grid. A code may appear in several label volumes if it covers the same voxels (as in the fit). AFNI datasets (`+tlrc.HEAD`) are converted to NIfTI with `3dAFNItoNIFTI`, so AFNI must be on the PATH.
 - **`luts`:** the region list, empty for `paths.segLUTs`, the fit's own LUT. With the same LUT, region names match the fit's ROI tables, so the two join by name.
-- **`background`** (optional): anatomy on the volumes' grid, for viewers only (the Regional sources preset loads it underneath); a pattern like the others, recorded absolute in the source's `manifest.json`. Adding or changing it reaches subjects whose tables are up to date on the next `aseRegionStats` run, without redoing their tables.
+- **`background`** (optional): anatomy on the volumes' grid, for viewers only (the Regional sources preset loads it underneath); a pattern like the others (one template for every subject, or `{subj}` for each subject's own anatomy), recorded absolute in the source's `manifest.json`. An AFNI dataset is converted to NIfTI in `inputs/` (FSLeyes reads no AFNI), with its record, and the copy is what the manifest names. Adding or changing it reaches subjects whose tables are up to date on the next `aseRegionStats` run, without redoing their tables.
 
 `aseRegionStats --list` shows the sources and their measures.
+
+### Missing values and normalized measures
+
+Two optional keys of a source, and one shared setting (added 2026-12-16 for ASL; the `asl` source in the study
+file uses all three):
+
+```json
+"regional": {
+  "references": {"corticalGM": ["ctx-lh-*", "ctx-rh-*"]},
+  "sources": {"asl": {
+    "measures": {"CBF_pasl": "...", "CBF_pcasl": "..."},
+    "missing": 0,
+    "normalized": {"rCBF_pasl": {"measure": "CBF_pasl", "by": "corticalGM", "op": "divide", "stat": "median"}}
+  }}
+}
+```
+
+- **`missing`:** a value or list of values that mean "no data" in the source's volumes, such as 0 outside an
+  acquisition's slab. They are in no region value (mean, median, reference) and not counted in `_nFinite`, so
+  `_nFinite` against `nVox` gives a region's coverage. Without it every finite voxel counts, so a region the
+  slab covers partly would be pulled towards 0.
+- **`regional.references`:** named sets of regions, by region name patterns (`*` and `?`, matched against the
+  source's LUT names). Defined once, usable by every source.
+- **`normalized`:** measures made from another measure of the source and a reference, voxel by voxel. The
+  reference value is `stat` (`median`, the default, or `mean`) of the measure's voxels pooled over every
+  region of the reference (each voxel once, so large regions weigh by their size; `missing` values left out).
+  `op`: `divide` (the default; relative values, unit-free), `subtract`, or `zscore` (minus the reference
+  value, divided by its spread: the SD with `mean`, 1.4826 × MAD with `median`). A reference of 0 (or no
+  spread, for `zscore`) is an error for that subject. A normalized measure is made only for subjects that
+  have its measure.
+
+A normalized measure is a measure like the others from there on: a volume `maps/<name>.nii.gz` (float32, on
+the measure's grid, NaN where there is no data) with its record, columns `<name>`, `<name>_med`,
+`<name>_nFinite` in the table, an entry in the manifest (with its rule and reference value, which the viewer
+loads with the other measures), and `<source>.<name>` in group statistics. Its record holds the rule and the
+reference value (center, spread, voxel and region counts). Changing a rule, a reference's patterns or
+`missing` makes the tables out of date; a normalized measure dropped from the settings loses its volume on
+the next run.
 
 ## Making the tables (`aseRegionStats.sh`)
 
@@ -44,7 +82,7 @@ aseRegionStats --source ncrc                     # every subject of the data lis
 It runs MATLAB once for all subjects, which takes seconds per subject. A subject is
 
 - **done** when its labels and at least one measure are found. A missing measure is a note, and its columns are missing from that subject's table;
-- **skipped** when its labels or every measure are missing (the reason is printed), or when its table is current: its record matches its inputs and the measure names in the settings, so redoing it would change nothing. A measure renamed in the settings (RERt to bER_z, 2026-12-15) makes every table out of date, and its old input link is removed on the redo. `--overwrite` redoes it.
+- **skipped** when its labels or every measure are missing (the reason is printed), or when its table is current: its record matches its inputs and the source's settings (measure names, `missing`, normalized measures), and each normalized volume is there, so redoing it would change nothing. A measure renamed in the settings (RERt to bER_z, 2026-12-15) makes every table out of date, and its old input link is removed on the redo. `--overwrite` redoes it.
 
 Per subject, in `<allSubjDir>/<subj>/session_<source>/`:
 
@@ -52,6 +90,7 @@ Per subject, in `<allSubjDir>/<subj>/session_<source>/`:
 |---|---|
 | `inputs/` | links to the measure volumes (`<measure>.nii.gz`) and labels, relative so they also resolve in the mirror; AFNI labels as converted NIfTI with their records (`inputs/provenance/`) |
 | `tables/<source>_ROI_Stats.csv` | one row per LUT region (row names as in the fit's ROI tables): `nVox` (the region's voxels in the labels, 0 when it is not in them), then per measure `<measure>` (mean of the finite voxel values), `<measure>_med` (median), `<measure>_nFinite` |
+| `maps/<name>.nii.gz` | each normalized measure's volume, with its record in `maps/provenance/` |
 | `tables/provenance/<source>_ROI_Stats.json` | its record: inputs (volumes, labels, LUTs) with MD5, settings, code version |
 | `manifest.json` | the source, each measure's file and where it comes from, the labels, LUTs and table; every path absolute |
 
@@ -66,6 +105,7 @@ aseGroupStats --fitTag <label> --stats OEF,ncrc.bER_z --regionalCovariates ncrc.
 - **Names:** `ncrc.bER_z` is named `ncrc_bER_z` in the results: `ncrc_bER_z_adjMean`, `ncrc_bER_z_age_t`, and as a term `OEF_ncrc_bER_z_beta`. `ncrc.bER_z_med` uses the medians.
 - **As a measure:** the subject's table gives the value, and its `nVox` is used for `minVox`. A subject without the table has no values of it, and the report lists such subjects.
 - **As a regional covariate:** every model gets the term, using that region's value. It is centred per region, so `adjMean` is the region's mean at the mean coupling. A subject without a value for a region is left out of that region's models only. A measure is never its own covariate: `ncrc.bER_z` as a stat is modelled without it.
+- **Formulas:** a measure computed from a source's columns, the fit's and covariates (OEF × CBF) is a derived measure: [derived-measures.md](derived-measures.md).
 - **Outputs:** `group_ROI_wide.csv` has every measure of each source the run uses, modelled or not, beside the fit stats (one row per subject and region); `group_ROI_long.csv` gets a column per regional covariate (the raw values), `group_subjects.csv` a column `<source>Table` per source used, and `group_manifest.json` the settings (`regionalCovariates`) and `sourceTables`, each subject's table by absolute path.
 - **Viewer:** a regional covariate is a model term like age. Choosing it in the regions panel plots the value against the coupling, with the model's line. Two presets ([fsleyes.md](fsleyes.md)): **Regional covariate** opens a painted group run on OEF against the covariate (t map where p < 0.05; the plot and regions panel start on that term); **Regional sources** opens a subject's source volumes and labels from `session_<source>/manifest.json` (`aseView <subject> --preset "Regional sources" --source ncrc`; without `--source` it asks which). The NCRC maps are on the MDH template's grid (TT_N27 Talairach, 1 mm), so a subject's coupling map can be loaded beside the group run's painted maps.
 

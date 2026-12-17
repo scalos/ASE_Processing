@@ -163,7 +163,7 @@ flowchart TD
 | noise, SEs, quality | `matlab/fit/estimateRepNoise.m`, `matlab/fit/vcbvConsistency.m`, `matlab/quality/computeVoxelQuality.m`, `qualityDefaults.m` |
 | ROI membership | `matlab/rois/segToAseMembership.m`, `combineSegVols.m` |
 | viewing / painting / housekeeping | `bin/aseView.sh` (FSLeyes plugin `fsleyes_ase/`), `paintStats.sh` (`ASE_paintROIStats.m`), `aseManageSessions.sh` |
-| group statistics | `bin/aseGroupStats.sh` → `matlab/group/ASE_groupROIStats.m` (helpers: `matlab/group/readCovTable.m`, `applyCovFilters.m`, `findFitRun.m`, `bhFDR.m`) |
+| group statistics | `bin/aseGroupStats.sh` → `matlab/group/ASE_groupROIStats.m` (helpers: `matlab/group/readCovTable.m`, `applyCovFilters.m`, `findFitRun.m`, `bhFDR.m`); derived measures checked by `lib/aseDerived.py` ([derived-measures.md](derived-measures.md)) |
 | regional sources | `bin/aseRegionStats.sh` → `lib/aseSources.py` (find, link, records) and `matlab/rois/regionTable.m` (via `aseMatlab regionStats`); [regional-sources.md](regional-sources.md) |
 | analysis scripts | `Scripts/regimeBoundarySim.m` (regime-split bias, with noise), `Scripts/anLin2003DesignFit.m` (An & Lin 2003 design), `Scripts/compareAnatRoutes.m` (anatomy routes, [anat-route-report.md](anat-route-report.md)), `Scripts/makeDocFigures.m` (figures for these docs) |
 | tests | `tests/` (run `runtests('tests')` with `addpath(genpath('matlab'))`) |

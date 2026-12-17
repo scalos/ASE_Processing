@@ -209,7 +209,28 @@ def load_files(overlayList, displayCtx, entries):
     for ovl, e in out:
         if e.under:
             _to_bottom(overlayList, displayCtx, ovl)
+    world_if_axes_swapped(displayCtx)
     return [o for o, _ in out]
+
+
+def axes_swapped(affine):
+    """True when an affine's voxel axes are not in world axis order (x, y, z): e.g. FreeSurfer's conformed
+    LIA grid, whose second voxel axis runs along z. Flips and small obliquity do not count."""
+    import numpy as np
+    m = np.abs(np.asarray(affine, float)[:3, :3])
+    return list(m.argmax(axis=0)) != [0, 1, 2]
+
+
+def world_if_axes_swapped(displayCtx):
+    """Display in world space when the reference image (FSLeyes' display space: the first file loaded)
+    has its voxel axes in another order than the world's. FSLeyes draws a reference image's voxel axes as
+    the screen axes, flipping but never swapping them, so such a reference shows coronal slices in the
+    axial view. Images in world axis order (the ASE grid) stay the reference, keeping maps on their grid."""
+    ref = displayCtx.displaySpace
+    if isinstance(ref, str) or not axes_swapped(ref.voxToWorldMat):
+        return
+    log.info("display space set to world: %s has its voxel axes in another order", ref.name)
+    displayCtx.displaySpace = "world"
 
 
 def fit_display_name(path):

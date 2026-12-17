@@ -82,8 +82,10 @@ Defaults below come from the settings (config/schema.json < study file); flags r
   --selectAll             Use every uncommented row (no filter)
   --covariates <a,b>      Covariate columns ("" = none) [$(IFS=,; echo "${covArr[*]-}")]
   --categorical <a,b>     Numeric columns to treat as categorical (e.g. sex); text columns always are
-  --stats <a,b>           Measures to analyse: fit ROI-table columns (OEF, OEF_med) and regional-source
-                          measures <source>.<measure> (ncrc.bER_z; aseRegionStats.sh) [$(IFS=,; echo "${statArr[*]-}")]
+  --stats <a,b>           Measures to analyse: fit ROI-table columns (OEF, OEF_med), regional-source
+                          measures <source>.<measure> (ncrc.bER_z; aseRegionStats.sh) and derived measures
+                          by name (group.derived) [$(IFS=,; echo "${statArr[*]-}")]
+  --listMeasures          List every measure name (fit columns, source measures, derived measures) and exit
   --regionalCovariates <a,b>  Regional-source measures (<source>.<measure>) added to every model with the
                           subject's value of the same region ("" = none) [$(IFS=,; echo "${rcArr[*]-}")]
   --minVox <n>            Use an ROI value only if its nVox >= n [$minVox]
@@ -136,6 +138,7 @@ while [[ $# -gt 0 ]]; do
 		--paintStats)    need_arg "$@"; paintStatsList=$2; shift 2 ;;
 		--templateDir|--templateNames|--background|--LUTs|--omitCodes|--omitNames|--fillValue)
 		                 need_arg "$@"; paintArgs+=("$1" "$2"); shift 2 ;;
+		--listMeasures)  python3 "$repoDir/lib/aseDerived.py" list ${configArgs[@]+"${configArgs[@]}"}; exit $? ;;
 		-h|--help)       usage; exit 0 ;;
 		*)
 			echo "Unknown option: $1" >&2
@@ -181,6 +184,11 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
+# derived measures among the stats (group.derived): checked, and handed to MATLAB with what each input means
+derivedFile="$tmpDir/derived.json"
+python3 "$repoDir/lib/aseDerived.py" resolve --stats "$(IFS=,; echo "${statArr[*]-}")" --out "$derivedFile" \
+	${configArgs[@]+"${configArgs[@]}"} || exit 1
+
 mfile="$tmpDir/runGroup.m"
 cat > "$mfile" <<EOF
 addpath(genpath('$(mq "$matdir/matlab")'));
@@ -188,7 +196,7 @@ try
     ASE_groupROIStats('$(mq "$allSubjDir")', '$(mq "$covTable")', '$(mq "$outDir")', ...
         'select', $(make_str "${selects[@]}"), 'covariates', $(make_str "${covArr[@]}"), ...
         'categorical', $(make_str "${catArr[@]}"), 'stats', $(make_str "${statArr[@]}"), ...
-        'regionalCovariates', $(make_str "${rcArr[@]+"${rcArr[@]}"}"), ...
+        'regionalCovariates', $(make_str "${rcArr[@]+"${rcArr[@]}"}"), 'derived', "$(mq "$derivedFile")", ...
         'fitTag', "$(mq "$fitTag")", 'tag', "$(mq "$tag")", 'fitsSubdir', "$(mq "$fitsRelDir")", 'tableName', "$(mq "$tableName")", ...
         'minVox', $minVox, 'minN', $minN, 'settingsCheck', "$settingsCheck", ...
         'colorBy', "$(mq "$colorBy")", 'markerBy', "$(mq "$markerBy")", 'subsetLine', "$(mq "$subsetLine")");

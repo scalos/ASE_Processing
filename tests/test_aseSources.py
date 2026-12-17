@@ -154,6 +154,99 @@ class TestSources(unittest.TestCase):
         self.assertFalse(os.path.lexists(os.path.join(sess, "inputs", "RERt.nii.gz")))
         self.assertTrue(os.path.islink(os.path.join(sess, "inputs", "bER_z.nii.gz")))
 
+    def with_norm(self, rule=None, refs=None, **kw):
+        """The settings with references and a normalized measure rHR of HR (kw: other source keys)."""
+        d = json.loads(json.dumps(self.cfg["regional"]["sources"]["ncrc"]))
+        d["normalized"] = {"rRERt": rule or {"measure": "RERt", "by": "gm"}}
+        d.update(kw)
+        refs = refs if refs is not None else {"gm": ["ctx-*"]}
+        return aseConfig.load(self.study, ["regional.sources.ncrc=" + json.dumps(d),
+                                           "regional.references=" + json.dumps(refs)])
+
+    def run_matlab_norm_stand_in(self):
+        """MATLAB's part with normalized measures: the table, each volume and the reference values."""
+        J = self.run_matlab_stand_in()
+        for j in J["jobs"]:
+            info = []
+            for r in j["normalized"]:
+                touch(r["file"], b"norm")
+                info.append({"name": r["name"], "measure": r["measure"], "center": 2.5, "spread": 1.0,
+                             "nVox": 100, "nRegions": 2})
+            if info:
+                with open(j["normInfo"], "w") as f:
+                    json.dump(info[0] if len(info) == 1 else info, f)        # MATLAB: one struct is an object
+        return J
+
+    def test_normalized_definitions(self):
+        d = S.source_def(self.with_norm(missing=0), "ncrc")
+        self.assertEqual(d["missing"], [0.0])
+        self.assertEqual(d["normalized"]["rRERt"], {"measure": "RERt", "by": "gm", "regions": ["ctx-*"],
+                                                    "op": "divide", "stat": "median"})        # the defaults
+        for rule, refs in (({"measure": "nope", "by": "gm"}, None),            # not a measure
+                           ({"measure": "RERt", "by": "wm"}, None),            # not a reference
+                           ({"measure": "RERt", "by": "gm", "op": "ratio"}, None),
+                           ({"measure": "RERt", "by": "gm", "stat": "mode"}, None),
+                           ({"measure": "RERt", "by": "gm", "extra": 1}, None),
+                           ({"measure": "RERt", "by": "gm"}, {"gm": []})):     # an empty reference
+            with self.assertRaises(S.SourceError):
+                S.source_def(self.with_norm(rule, refs), "ncrc")
+        with self.assertRaises(S.SourceError):
+            S.source_def(self.with_norm(missing="0"), "ncrc")
+        bad = self.with_norm()
+        bad["regional"]["sources"]["ncrc"]["normalized"] = {"HR": {"measure": "RERt", "by": "gm"}}
+        with self.assertRaises(S.SourceError):
+            S.source_def(bad, "ncrc")                                          # the name of a measure
+
+    def test_normalized_prepare_and_record(self):
+        cfg = self.with_norm(missing=[0, -1])
+        S.prepare(cfg, self.args())
+        J = self.run_matlab_norm_stand_in()
+        s1 = J["jobs"][0]
+        sess = os.path.join(self.root, "s1", "session_ncrc")
+        vol = os.path.join(sess, "maps", "rRERt.nii.gz")
+        self.assertEqual(s1["missing"], [0.0, -1.0])
+        self.assertEqual([(r["name"], r["file"], r["regions"]) for r in s1["normalized"]], [("rRERt", vol, ["ctx-*"])])
+        self.assertEqual(S.record(cfg, SimpleNamespace(jobs=self.jobs)), 0)
+        rec = aseProvenance.load_record(vol)
+        self.assertEqual(rec["settings"]["reference"]["center"], 2.5)
+        self.assertEqual(rec["inputs"][0]["file"], os.path.join(sess, "inputs", "RERt.nii.gz"))
+        self.assertEqual(aseProvenance.status(vol)[0], "current")
+        with open(os.path.join(sess, "manifest.json")) as f:
+            m = json.load(f)
+        self.assertEqual(m["measures"]["rRERt"]["file"], vol)
+        self.assertEqual(m["measures"]["rRERt"]["normalized"]["by"], "gm")
+        self.assertEqual(m["missing"], [0.0, -1.0])
+        table = os.path.join(sess, "tables", "ncrc_ROI_Stats.csv")
+        self.assertEqual(aseProvenance.load_record(table)["settings"]["normalized"]["rRERt"]["stat"], "median")
+        # current: skipped; a rule changed, the reference's regions changed, or a volume gone: done again
+        S.prepare(cfg, self.args())
+        with open(self.jobs) as f:
+            self.assertEqual(json.load(f)["jobs"], [])
+        for changed in (self.with_norm({"measure": "RERt", "by": "gm", "stat": "mean"}, missing=[0, -1]),
+                        self.with_norm(refs={"gm": ["ctx-lh-*"]}, missing=[0, -1]),
+                        self.with_norm(missing=0)):
+            S.prepare(changed, self.args())
+            with open(self.jobs) as f:
+                self.assertEqual(len(json.load(f)["jobs"]), 2)
+        os.remove(vol)
+        S.prepare(cfg, self.args())
+        with open(self.jobs) as f:
+            self.assertEqual([j["subject"] for j in json.load(f)["jobs"]], ["s1"])
+        # the normalized measure dropped from the settings: its volume and record go
+        S.prepare(cfg, self.args())
+        self.run_matlab_norm_stand_in()
+        S.record(cfg, SimpleNamespace(jobs=self.jobs))
+        self.assertTrue(os.path.isfile(vol))
+        S.prepare(self.cfg, self.args())
+        self.assertFalse(os.path.exists(vol))
+        self.assertFalse(os.path.exists(aseProvenance.record_path(vol)))
+
+    def test_normalized_record_needs_matlab_output(self):
+        cfg = self.with_norm()
+        S.prepare(cfg, self.args())
+        self.run_matlab_stand_in()                                   # tables, but no volume or reference values
+        self.assertEqual(S.record(cfg, SimpleNamespace(jobs=self.jobs)), 1)
+
     def test_missing_labels_and_dry_run(self):
         os.remove(os.path.join(self.root, "s2", "labels", "aparc.nii.gz"))
         S.prepare(self.cfg, self.args(dryRun=True))
@@ -165,6 +258,35 @@ class TestSources(unittest.TestCase):
     def test_record_reports_unwritten_tables(self):
         S.prepare(self.cfg, self.args())
         self.assertEqual(S.record(self.cfg, SimpleNamespace(jobs=self.jobs)), 1)  # MATLAB wrote nothing
+
+    def test_afni_background_is_converted(self):
+        calls = []
+        def fake_convert(src, dest):                       # 3dAFNItoNIFTI's part: the NIfTI copy
+            calls.append((src, dest))
+            touch(dest, b"nifti")
+        touch(os.path.join(self.root, "s1", "anat", "brain_al+orig.HEAD"))
+        touch(os.path.join(self.root, "s1", "anat", "brain_al+orig.BRIK"))
+        cfg = self.with_source(background="{subj}/anat/brain_al+orig.HEAD")
+        real, S.convert = S.convert, fake_convert
+        try:
+            S.prepare(cfg, self.args(subjects="s1"))
+            self.run_matlab_stand_in()
+            S.record(cfg, SimpleNamespace(jobs=self.jobs))
+            sess = os.path.join(self.root, "s1", "session_ncrc")
+            want = os.path.join(sess, "inputs", "brain_al.nii.gz")
+            with open(os.path.join(sess, "manifest.json")) as f:
+                self.assertEqual(json.load(f)["background"], want)
+            self.assertEqual(calls[-1][1], want)
+            # an up-to-date subject gets it too, without its table being redone
+            os.remove(os.path.join(sess, "manifest.json"))
+            touch(os.path.join(sess, "manifest.json"), json.dumps({"kind": "regional source"}).encode())
+            S.prepare(cfg, self.args(subjects="s1"))
+            with open(self.jobs) as f:
+                self.assertEqual(json.load(f)["jobs"], [])
+            with open(os.path.join(sess, "manifest.json")) as f:
+                self.assertEqual(json.load(f)["background"], want)
+        finally:
+            S.convert = real
 
     def test_afni_names(self):
         self.assertTrue(S.is_afni("/x/anat_fs_aparc_aseg_al_al+tlrc.HEAD"))
