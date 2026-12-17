@@ -329,6 +329,24 @@ def plan_session(S, sid, workdir):
         if not jsons:
             entry["outputs"].append(collections.OrderedDict([("status", "no output from dcm2niix")]))
         series.append(entry)
+    # a folder that dcm2niix splits into several outputs with the same name: an aborted run, whose partial last
+    # volume dcm2niix writes as a renumbered series (folder 022 -> series 22 and 1022). The part with the
+    # folder's own (lowest) series number is converted; the split-off part is listed, not converted.
+    pieces = collections.OrderedDict()
+    for p in planned:
+        pieces.setdefault((p["folder"], p["datatype"], p["suffix"], tuple(p["entities"].items())), []).append(p)
+    fragments = []
+    for ps in pieces.values():
+        if len(ps) < 2:
+            continue
+        ps.sort(key=lambda p: (p["series"] if isinstance(p["series"], int) else 10 ** 9, p["stem"]))
+        for p in ps:
+            p["entry"]["note"] = "series %s split into %d outputs by dcm2niix (an aborted run?)" % (p["folder"], len(ps))
+        for p in ps[1:]:
+            p["entry"]["status"] = "split fragment"
+            p["entry"]["note"] += "; this split-off part (series %s) is not converted" % p["series"]
+            fragments.append(p)
+    planned = [p for p in planned if p not in fragments]
     # runs: several outputs with the same datatype, suffix and entities
     groups = collections.OrderedDict()
     for p in planned:
@@ -343,12 +361,6 @@ def plan_session(S, sid, workdir):
             p["name"] = bids_name(sub, ses, p["entities"], p["suffix"], run)
             p["rel"] = os.path.join("sub-" + sub, "ses-" + ses, p["datatype"], p["name"])
             p["entry"]["bids"] = p["rel"] + ".nii.gz"
-    # a folder that dcm2niix splits into several outputs to convert: usually an aborted run (partial volume)
-    per_folder = collections.Counter(p["folder"] for p in planned)
-    for p in planned:
-        if per_folder[p["folder"]] > 1:
-            p["entry"]["note"] = "series %s split into %d outputs by dcm2niix (an aborted run?)" \
-                % (p["folder"], per_folder[p["folder"]])
     return series, planned
 
 
@@ -506,6 +518,12 @@ def convert_session(S, sid, overwrite=False, log=print):
                 c = run_comment_script(S, p, dest_stem, warnings)
                 if c:
                     outs.append(c)
+                    with open(c) as f:
+                        ncom = sum(1 for l in f if l.strip())
+                    nvol = nifti_volumes(dest_stem + ext)
+                    if ncom != nvol:            # e.g. the kept part of a split series (aborted run)
+                        warnings.append("%s: the image comments list %d frames, the image has %d"
+                                        % (p["name"], ncom, nvol))
             for f in outs:
                 files.append(collections.OrderedDict([("file", os.path.relpath(f, S.bidsRoot)), ("md5", md5(f))]))
             log("  %s -> %s" % (p["folder"], p["rel"] + ext))

@@ -30,7 +30,9 @@ Common options as in every pipeline script: `--config <study file>`, `--set sect
    come from the rule, and can use the match's named groups (`{echo}`) or sidecar fields. Several outputs of one
    rule with the same entities get `run-1`, `run-2`, ... in the order of the source folders. dcm2niix splits
    the partial last volume of an aborted run into an output of its own, renumbered (series 022 of mdh209 gives
-   series 22 and 1022). Both stay with their folder, and the split is a warning (`<- split` in `list`). **Every run is kept**: which one the
+   series 22 and 1022). The part with the folder's own series number is converted and keeps the folder's place;
+   the split-off part (a partial volume) is listed in the record as `split fragment` and not converted, so it
+   takes no run number. The split is a warning (`<- split` in `list`). **Every run is kept**: which one the
    pipeline uses is decided later, by the stage that uses it.
 5. **Sidecars.** The `dcm2niix` sidecar, plus the rule's `sidecar` fields (`"{RepetitionTime}"` copies a field),
    plus `SourceSeries` (the series folder). Fields listed in the rule's `unconfirmed` are written, and also
@@ -42,7 +44,8 @@ Common options as in every pipeline script: `--config <study file>`, `--set sect
    left out and listed as warnings.
 7. **ASE.** A rule with `"commentScript": true` runs `ase.acquisition.commentScript` (the XA30 image-comment
    script) on the series. Its output (per frame: DICOM, acquisition number, time, comment with dTE and
-   z-moment) is saved beside the NIfTI as `<name>.comments.txt`. ASE has no BIDS data type. Its folder `ase/`
+   z-moment) is saved beside the NIfTI as `<name>.comments.txt`; a frame count that differs from the image's
+   is a warning (the comments cover the whole series folder, the kept part of a split series has fewer frames). ASE has no BIDS data type. Its folder `ase/`
    is listed in `.bidsignore`, so the dataset still validates.
 
 Checked on bch046 (2026-12-17): the converted `acq-2e_echo-1_part-mag_ase.nii.gz` has the same voxels, frame
