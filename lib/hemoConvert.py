@@ -203,6 +203,10 @@ def check_rule(name, r):
                                    % (name, part, bad, ", ".join(sorted(ASL_TYPES))))
         if not ac.get("repeat") and ac.get("pldBlocks"):
             raise ConvertError("convert.rules.%s.aslcontext: pldBlocks needs repeat" % name)
+    if r.get("belowMinVolumes", "warn") not in ("warn", "skip"):
+        raise ConvertError("convert.rules.%s.belowMinVolumes must be warn or skip" % name)
+    if r.get("belowMinVolumes") == "skip" and not r.get("minVolumes"):
+        raise ConvertError("convert.rules.%s: belowMinVolumes skip needs minVolumes" % name)
 
 
 def session_ids(S, given=None):
@@ -286,6 +290,23 @@ def bids_name(sub, ses, ents, suffix, run=None):
     return "_".join(parts) + "_" + suffix
 
 
+def number_runs(planned, sub, ses):
+    """BIDS names: several outputs with the same datatype, suffix and entities get run-1, run-2, ..."""
+    groups = collections.OrderedDict()
+    for p in planned:
+        groups.setdefault((p["datatype"], p["suffix"], tuple(p["entities"].items())), []).append(p)
+    for key, ps in groups.items():
+        # source folder first: dcm2niix renumbers a split-off part of a series (a partial last volume of an
+        # aborted run becomes series 1022 of folder 022), which must not move it behind later series
+        ps.sort(key=lambda p: (int(p["folder"]), p["series"] if isinstance(p["series"], int) else 10 ** 9,
+                               p["stem"]))
+        for i, p in enumerate(ps):
+            run = i + 1 if len(ps) > 1 else None
+            p["name"] = bids_name(sub, ses, p["entities"], p["suffix"], run)
+            p["rel"] = os.path.join("sub-" + sub, "ses-" + ses, p["datatype"], p["name"])
+            p["entry"]["bids"] = p["rel"] + ".nii.gz"
+
+
 def plan_session(S, sid, workdir):
     """Lists every series and matches its dcm2niix sidecars. Returns (series list, planned outputs)."""
     sub, ses = S.split_id(sid)
@@ -300,8 +321,9 @@ def plan_session(S, sid, workdir):
         try:
             jsons = run_dcm2niix(S, src, os.path.join(workdir, "inventory", folder), sidecar_only=True)
         except ConvertError as e:
-            entry["outputs"].append(collections.OrderedDict([("status", "unreadable"),
-                                                             ("error", str(e).splitlines()[0])]))
+            entry["outputs"].append(collections.OrderedDict([
+                ("status", "not converted"),
+                ("reason", "unreadable by dcm2niix: " + str(e).splitlines()[0])]))
             series.append(entry)
             continue
         for j in jsons:
@@ -314,11 +336,11 @@ def plan_session(S, sid, workdir):
                 ("ImageType", field_text(sc.get("ImageType", ""))),
                 ("rule", name)])
             if name is None:
-                o["status"] = "unmatched"
+                o["status"], o["reason"] = "not converted", "no rule matches"
             elif rule.get("ignore"):
                 o["status"] = "ignored"
             else:
-                o["status"] = "convert"
+                o["status"] = "to convert"
                 values = dict(sc)
                 values.update(groups)
                 p = {"folder": folder, "src": src, "stem": o["dcm2niix"], "rule": name, "groups": groups,
@@ -343,24 +365,13 @@ def plan_session(S, sid, workdir):
         for p in ps:
             p["entry"]["note"] = "series %s split into %d outputs by dcm2niix (an aborted run?)" % (p["folder"], len(ps))
         for p in ps[1:]:
-            p["entry"]["status"] = "split fragment"
-            p["entry"]["note"] += "; this split-off part (series %s) is not converted" % p["series"]
+            p["entry"]["status"] = "not converted"
+            p["entry"]["reason"] = "split-off part (series %s) of series %s: dcm2niix's partial last volume of " \
+                "an aborted run" % (p["series"], p["folder"])
+            del p["entry"]["note"]
             fragments.append(p)
     planned = [p for p in planned if p not in fragments]
-    # runs: several outputs with the same datatype, suffix and entities
-    groups = collections.OrderedDict()
-    for p in planned:
-        groups.setdefault((p["datatype"], p["suffix"], tuple(p["entities"].items())), []).append(p)
-    for key, ps in groups.items():
-        # source folder first: dcm2niix renumbers a split-off part of a series (a partial last volume of an
-        # aborted run becomes series 1022 of folder 022), which must not move it behind later series
-        ps.sort(key=lambda p: (int(p["folder"]), p["series"] if isinstance(p["series"], int) else 10 ** 9,
-                               p["stem"]))
-        for i, p in enumerate(ps):
-            run = i + 1 if len(ps) > 1 else None
-            p["name"] = bids_name(sub, ses, p["entities"], p["suffix"], run)
-            p["rel"] = os.path.join("sub-" + sub, "ses-" + ses, p["datatype"], p["name"])
-            p["entry"]["bids"] = p["rel"] + ".nii.gz"
+    number_runs(planned, sub, ses)
     return series, planned
 
 
@@ -413,8 +424,8 @@ def finish_output(S, p, rule, nii, sidecar, warnings, unconfirmed):
     unc = [f for f in rule.get("unconfirmed") or []]
     nvol = nifti_volumes(nii)
     if rule.get("minVolumes") and nvol < int(rule["minVolumes"]):
-        warnings.append("%s: %d volumes, fewer than minVolumes %s (an incomplete run?)"
-                        % (p["name"], nvol, rule["minVolumes"]))
+        warnings.append("%s: %d volumes, fewer than minVolumes %s (an incomplete run?; converted: "
+                        "belowMinVolumes is warn)" % (p["name"], nvol, rule["minVolumes"]))
     extra = {}
     ac = rule.get("aslcontext")
     if ac is not None:
@@ -479,8 +490,10 @@ def convert_session(S, sid, overwrite=False, log=print):
     warnings, unconfirmed, files = [], collections.OrderedDict(), []
     try:
         series, planned = plan_session(S, sid, work)
-        log("[%s] sub-%s ses-%s: %d series, %d outputs to convert" % (sid, sub, ses, len(series), len(planned)))
-        converted = {}
+        log("[%s] sub-%s ses-%s: %d series" % (sid, sub, ses, len(series)))
+        # 1. convert in the work folder; outputs that fail or are too short (belowMinVolumes skip) drop out
+        #    before the runs are numbered, so they take no run number
+        converted, kept = {}, []
         for p in planned:
             rule = S.rules[p["rule"]]
             if p["folder"] not in converted:
@@ -490,11 +503,27 @@ def convert_session(S, sid, overwrite=False, log=print):
             nii = [f for f in (os.path.join(cdir, p["stem"] + e) for e in (".nii.gz", ".nii")) if os.path.isfile(f)]
             js = os.path.join(cdir, p["stem"] + ".json")
             if not nii or not os.path.isfile(js):
-                warnings.append("%s: dcm2niix gave no %s.nii(.gz) when converting (sidecar-only run did)"
-                                % (p["name"], p["stem"]))
-                p["entry"]["status"] = "failed"
+                p["entry"]["status"] = "not converted"
+                p["entry"]["reason"] = "failed: dcm2niix gave no %s.nii(.gz) when converting (the sidecar-only " \
+                    "run did)" % p["stem"]
                 continue
-            nii = nii[0]
+            p["nii"], p["js"], p["cdir"] = nii[0], js, cdir
+            nvol = nifti_volumes(nii[0])
+            if rule.get("belowMinVolumes") == "skip" and nvol < int(rule["minVolumes"]):
+                p["entry"]["status"] = "not converted"
+                p["entry"]["reason"] = "%d volumes, fewer than minVolumes %s (an incomplete run; " \
+                    "belowMinVolumes is skip)" % (nvol, rule["minVolumes"])
+                continue
+            kept.append(p)
+        for p in planned:
+            if p not in kept:
+                p["entry"].pop("bids", None)
+        number_runs(kept, sub, ses)
+        planned = kept
+        # 2. name, complete and move the kept outputs
+        for p in planned:
+            rule = S.rules[p["rule"]]
+            nii, js, cdir = p["nii"], p["js"], p["cdir"]
             sidecar = read_json(js)
             extra = finish_output(S, p, rule, nii, sidecar, warnings, unconfirmed)
             dest_dir = os.path.join(S.bidsRoot, os.path.dirname(p["rel"]))
@@ -526,11 +555,12 @@ def convert_session(S, sid, overwrite=False, log=print):
                                         % (p["name"], ncom, nvol))
             for f in outs:
                 files.append(collections.OrderedDict([("file", os.path.relpath(f, S.bidsRoot)), ("md5", md5(f))]))
+            p["entry"]["status"] = "converted"
             log("  %s -> %s" % (p["folder"], p["rel"] + ext))
         # scans.tsv
         sesdir = os.path.join(S.bidsRoot, "sub-" + sub, "ses-" + ses)
         rows = [(e["bids"], p["folder"], p["entry"]["SeriesDescription"])
-                for p in planned for e in [p["entry"]] if e.get("status") == "convert" and "bids" in e]
+                for p in planned for e in [p["entry"]] if e.get("status") == "converted" and "bids" in e]
         if rows:
             scans = os.path.join(sesdir, "sub-%s_ses-%s_scans.tsv" % (sub, ses))
             with open(scans, "w") as f:
@@ -548,15 +578,20 @@ def convert_session(S, sid, overwrite=False, log=print):
             os.symlink(dicomdir, link)
         for note in sorted({p["entry"]["note"] for p in planned if p["entry"].get("note")}):
             warnings.append(note)
+        # what was not converted (apart from series a rule ignores on purpose), and why
+        not_conv = []
+        for e in series:
+            for o in e["outputs"]:
+                if o.get("status") == "not converted":
+                    not_conv.append(collections.OrderedDict([
+                        ("folder", e["folder"]), ("series", o.get("SeriesNumber")),
+                        ("description", o.get("SeriesDescription")), ("reason", o.get("reason", ""))]))
+        for n in not_conv:
+            log("  %s    NOT CONVERTED: %s (%s)" % (n["folder"], n["reason"], n["description"] or "?"))
         for w in warnings:
-            log("  warning: " + w)
-        unmatched = [o["SeriesDescription"] for e in series for o in e["outputs"] if o.get("status") == "unmatched"]
-        if unmatched:
-            log("  not converted (no rule): " + ", ".join(sorted(set(map(str, unmatched)))))
-        unreadable = [e["folder"] for e in series for o in e["outputs"] if o.get("status") == "unreadable"]
-        if unreadable:
-            log("  unreadable by dcm2niix (not converted): series " + ", ".join(unreadable))
-            warnings.append("unreadable by dcm2niix: series " + ", ".join(unreadable))
+            log("  warning (converted, check): " + w)
+        nign = sum(1 for e in series for o in e["outputs"] if o.get("status") == "ignored")
+        log("  %d converted, %d not converted, %d ignored by rule" % (len(planned), len(not_conv), nign))
         record = collections.OrderedDict([
             ("stage", "convert"), ("id", sid), ("subject", sub), ("session", ses),
             ("dicomDir", dicomdir), ("made", now()), ("code", code_version()),
@@ -564,7 +599,8 @@ def convert_session(S, sid, overwrite=False, log=print):
             ("settings", collections.OrderedDict([("dcm2niixArgs", S.dcm2niixArgs),
                                                   ("idPattern", S.idPattern.pattern),
                                                   ("rules", S.rules)])),
-            ("series", series), ("files", files), ("warnings", warnings), ("unconfirmed", unconfirmed)])
+            ("series", series), ("files", files), ("notConverted", not_conv), ("warnings", warnings),
+            ("unconfirmed", unconfirmed)])
         write_json(rec_path, record)
         return record
     finally:
@@ -682,7 +718,17 @@ def cmd_list(S, ids, log=print):
         log("[%s] sub-%s ses-%s" % (sid, sub, ses))
         for e in series:
             for o in e["outputs"]:
-                what = (o.get("bids") or o.get("status")) + ("   <- split" if o.get("note") else "")
+                what = o.get("bids") or o.get("status")
+                rule = S.rules.get(o.get("rule")) or {}
+                if o.get("reason"):
+                    what += ": " + o["reason"]
+                elif o.get("note"):
+                    what += "   <- split"
+                if o.get("bids") and rule.get("minVolumes") and e["files"] < int(rule["minVolumes"]):
+                    # volumes are counted at conversion; one DICOM file per volume is the usual case
+                    what += "   <- %d DICOM files, minVolumes %s: %s" % (
+                        e["files"], rule["minVolumes"],
+                        "probably not converted" if rule.get("belowMinVolumes") == "skip" else "a warning")
                 log("  %-4s %-48s %-12s %s" % (e["folder"], str(o.get("SeriesDescription", ""))[:48],
                                                o.get("rule") or "-", what))
 

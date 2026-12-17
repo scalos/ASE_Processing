@@ -133,13 +133,17 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(bids["40_ase"], "sub-sa01_ses-250101_acq-2e_run-3_echo-1_part-mag_ase.nii.gz")
         self.assertTrue(any("series 020 split into 2 outputs" in w for w in rec["warnings"]))
         frag = [o for e in rec["series"] for o in e["outputs"] if o.get("dcm2niix") == "1020_ase"][0]
-        self.assertEqual(frag["status"], "split fragment")
+        self.assertEqual(frag["status"], "not converted")
         self.assertNotIn("sub-sa01_ses-250101_acq-2e_run-4_echo-1_part-mag_ase.nii.gz", " ".join(got))
         self.assertIn("ase/sub-sa01_ses-250101_acq-2e_echo-2_part-phase_ase.nii.gz", got)       # one: no run
         status = {e["folder"]: [o["status"] for o in e["outputs"]] for e in recs["sa01_250101"]["series"]}
         self.assertEqual(status["005"], ["ignored"])
-        self.assertEqual(status["031"], ["unmatched"])
-        self.assertEqual(status["050"], ["unreadable"])
+        self.assertEqual(status["031"], ["not converted"])                      # no rule
+        self.assertEqual(status["050"], ["not converted"])                      # unreadable
+        reasons = {n["folder"]: n["reason"] for n in rec["notConverted"]}
+        self.assertEqual(reasons["031"], "no rule matches")
+        self.assertTrue(reasons["050"].startswith("unreadable by dcm2niix"))
+        self.assertTrue(reasons["020"].startswith("split-off part (series 1020)"))
         self.assertNotIn("deleteme", status)
         with open(os.path.join(S.bidsRoot, ".bidsignore")) as f:
             self.assertEqual(f.read().split(), ["**/ase/"])
@@ -192,6 +196,27 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual([r[0] for r in rows[1:]], ["sub-sa01", "sub-sa02"])          # sa09: no data
         with open(os.path.join(S.bidsRoot, "sub-sa02", "sub-sa02_sessions.tsv")) as f:
             self.assertEqual(f.read().splitlines(), ["session_id\tage\texcluded", "ses-250202\t40\ttrue"])
+
+    def test_below_min_volumes_skip(self):
+        rules = json.loads(json.dumps(RULES))
+        rules["ase"].update(minVolumes=10, belowMinVolumes="skip")
+        S = self.settings(rules=rules)
+        H.write_dataset_files(S, log=lambda *a: None)
+        lines = []
+        rec = H.convert_session(S, "sa01_250101", log=lines.append)
+        bids = {o.get("dcm2niix"): o.get("bids", "").split("/")[-1] for e in rec["series"] for o in e["outputs"]}
+        self.assertEqual(bids["20_ase"], "")                                     # 3 volumes: not converted
+        self.assertEqual(bids["22_ase"], "sub-sa01_ses-250101_acq-2e_run-1_echo-1_part-mag_ase.nii.gz")
+        self.assertEqual(bids["40_ase"], "sub-sa01_ses-250101_acq-2e_run-2_echo-1_part-mag_ase.nii.gz")
+        reasons = [n["reason"] for n in rec["notConverted"] if n["folder"] == "020"]
+        self.assertTrue(any(r.startswith("3 volumes, fewer than minVolumes 10") for r in reasons), reasons)
+        self.assertTrue(any("020    NOT CONVERTED: 3 volumes" in l for l in lines), lines)
+        self.assertFalse(any("020" in w for w in rec["warnings"]))               # not a warning: not converted
+        self.assertTrue(any("warning (converted, check)" in l and "minVolumes 14" in l for l in lines))  # pCASL: warn
+        with self.assertRaises(H.ConvertError):
+            H.check_rule("x", dict(rules["ase"], belowMinVolumes="drop"))
+        with self.assertRaises(H.ConvertError):
+            H.check_rule("x", dict(RULES["ase"], belowMinVolumes="skip"))       # needs minVolumes
 
     def test_bad_rules(self):
         with self.assertRaises(H.ConvertError):
