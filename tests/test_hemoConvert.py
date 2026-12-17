@@ -128,10 +128,13 @@ class ConvertTest(unittest.TestCase):
         rec = recs["sa01_250101"]
         bids = {o.get("dcm2niix"): o.get("bids", "").split("/")[-1] for e in rec["series"] for o in e["outputs"]}
         self.assertEqual(bids["20_ase"], "sub-sa01_ses-250101_acq-2e_run-1_echo-1_part-mag_ase.nii.gz")
-        self.assertEqual(bids["1020_ase"], "sub-sa01_ses-250101_acq-2e_run-2_echo-1_part-mag_ase.nii.gz")
-        self.assertEqual(bids["22_ase"], "sub-sa01_ses-250101_acq-2e_run-3_echo-1_part-mag_ase.nii.gz")
-        self.assertEqual(bids["40_ase"], "sub-sa01_ses-250101_acq-2e_run-4_echo-1_part-mag_ase.nii.gz")
+        self.assertEqual(bids["1020_ase"], "")                       # split-off part of folder 020: not converted
+        self.assertEqual(bids["22_ase"], "sub-sa01_ses-250101_acq-2e_run-2_echo-1_part-mag_ase.nii.gz")
+        self.assertEqual(bids["40_ase"], "sub-sa01_ses-250101_acq-2e_run-3_echo-1_part-mag_ase.nii.gz")
         self.assertTrue(any("series 020 split into 2 outputs" in w for w in rec["warnings"]))
+        frag = [o for e in rec["series"] for o in e["outputs"] if o.get("dcm2niix") == "1020_ase"][0]
+        self.assertEqual(frag["status"], "split fragment")
+        self.assertNotIn("sub-sa01_ses-250101_acq-2e_run-4_echo-1_part-mag_ase.nii.gz", " ".join(got))
         self.assertIn("ase/sub-sa01_ses-250101_acq-2e_echo-2_part-phase_ase.nii.gz", got)       # one: no run
         status = {e["folder"]: [o["status"] for o in e["outputs"]] for e in recs["sa01_250101"]["series"]}
         self.assertEqual(status["005"], ["ignored"])
