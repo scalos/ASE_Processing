@@ -134,6 +134,21 @@ FreeSurfer anatomy), maps on the ASE grid for voxel products. Details: docs/cbf-
 Stage outputs (ASL CBF) become regional sources like external ones, so group runs use `asl.CBF` as they now
 use the collaborators' maps. The collaborators' maps stay, renamed (e.g. `asl_collab`), for comparison.
 
+### Group outputs (requested 2026-12-17)
+
+The wide table (`group_ROI_wide.csv`) gets two additions, next to `group.wideTable` (main since 2026-12-17:
+extra fit / source columns, region flags, recoded covariates, appended at the end):
+
+- **A column dictionary**, `group_ROI_wide.json` (the BIDS convention for a `.tsv`): per column, what it is and
+  where it came from (fit ROI table, regional source and its `doc`, covariate table, derived measure, region
+  flag and its list, recode), so names like `nVox_kept` or `bER_z_nFinite` explain themselves. The same for the
+  long table and `group_ROI_Stats.csv`.
+- **Any column order:** `group.wideTable.order`, a list of column names with `*` for every column not named, in
+  its current place (`["subject", "roi", "age", "sex", "*", "nVox", "totalVox", "aPriori"]`); names that match no
+  column are noted in the report.
+
+Done with the switch to BIDS derivatives, when the group outputs' names and locations change anyway.
+
 ### NCRC (later)
 
 Resting BOLD + physio through the collaborators' AFNI processing, as a stage `ncrc`. Planned when raw
