@@ -81,7 +81,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     [rcNames, rcSrc, rcMeas] = parseMeasures(toStrings(opts.regionalCovariates), "regionalCovariates");
     D = struct();
     if strlength(opts.derived) > 0, D = jsondecode(fileread(opts.derived)); end
-    WT = struct('columns', [], 'regionFlags', [], 'recode', []);
+    WT = struct('columns', [], 'regionFlags', [], 'recode', [], 'rename', []);
     if strlength(opts.wideTable) > 0, WT = jsondecode(fileread(opts.wideTable)); end
     isDer = strlength(statSrc) == 0 & arrayfun(@(s) isfield(D, s), stats);
     derSrc = strings(0,1);
@@ -623,7 +623,7 @@ end
 
 function [W, notes] = wideTableExtras(W, WT)
 % group.wideTable: region flags (1/0), relabelled covariate values, the extra columns moved to the end
-% (columns, then flags, in the settings' order); notes for the report
+% (columns, then flags, in the settings' order), then columns renamed; notes for the report
     notes = strings(0,1);
     extra = strings(0,1);
     for k = 1:numel(WT.columns)
@@ -670,6 +670,20 @@ function [W, notes] = wideTableExtras(W, WT)
     if ~isempty(extra)                            % at the end
         vn = string(W.Properties.VariableNames);
         W = W(:, [vn(~ismember(vn, extra)), extra(:).']);
+    end
+    if isfield(WT, 'rename')                      % last, so every other key uses the usual names
+        for k = 1:numel(WT.rename)
+            a = string(WT.rename(k).from);  b = string(WT.rename(k).to);
+            vn = string(W.Properties.VariableNames);
+            if ~ismember(a, vn)
+                notes(end+1,1) = "Note: group.wideTable.rename: no column " + a + " in the wide table"; %#ok<AGROW>
+                continue
+            end
+            if ismember(lower(b), lower(vn(vn ~= a)))
+                error('group.wideTable.rename: %s -> %s: the wide table already has a column %s', a, b, b);
+            end
+            W = renamevars(W, a, b);
+        end
     end
 end
 

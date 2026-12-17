@@ -13,10 +13,12 @@ group.wideTable = {
                                                                     absolute or from allSubjDir
   "recode":      {"<covariate column>": {"<value>": "<label>", ...}}  e.g. {"sex": {"1": "M", "2": "F"}}; the wide
                                                                     table only (models keep the table's coding)
+  "rename":      {"<column>": "<new name>", ...}                    e.g. {"roi": "region"}; applied last, so the
+                                                                    other keys use the usual names
 }
 The extra columns go at the end of the table: columns, then region flags, in the order given.
 Resolved JSON: {"columns": [{"name", "source", "column"}] (source "" = the fit), "regionFlags": [{"name", "patterns", "file"}],
-                "recode": [{"column", "pairs": [{"from", "to"}]}]}
+                "recode": [{"column", "pairs": [{"from", "to"}]}], "rename": [{"from", "to"}]}
 """
 import argparse
 import json
@@ -28,7 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aseConfig  # noqa: E402
 
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
-KEYS = ("columns", "regionFlags", "recode")
+KEYS = ("columns", "regionFlags", "recode", "rename")
 SOURCE_COL = re.compile(r"^(?:([A-Za-z0-9]+)\.)?([A-Za-z0-9_]+)$")
 
 
@@ -54,7 +56,7 @@ def resolve(spec, allSubjDir):
     bad = [k for k in spec if k not in KEYS]
     if bad:
         raise WideTableError("group.wideTable: unknown keys %s (known: %s)" % (bad, ", ".join(KEYS)))
-    out = {"columns": [], "regionFlags": [], "recode": []}
+    out = {"columns": [], "regionFlags": [], "recode": [], "rename": []}
     names = set()
 
     def new_name(n, where):
@@ -102,6 +104,19 @@ def resolve(spec, allSubjDir):
         if not isinstance(m, dict) or not m:
             raise WideTableError("group.wideTable.recode.%s: give {value: label, ...}" % col)
         out["recode"].append({"column": col, "pairs": [{"from": str(k), "to": str(x)} for k, x in m.items()]})
+
+    rn = spec.get("rename") or {}
+    if not isinstance(rn, dict):
+        raise WideTableError("group.wideTable.rename must be an object {column: new name}")
+    targets = set()
+    for old, new in rn.items():
+        if not isinstance(new, str) or not NAME.match(new):
+            raise WideTableError("group.wideTable.rename.%s: new name %r: letters, digits and _, starting with a "
+                                 "letter" % (old, new))
+        if new.lower() in targets:
+            raise WideTableError("group.wideTable.rename: %s given twice as a new name" % new)
+        targets.add(new.lower())
+        out["rename"].append({"from": old, "to": new})
     return out
 
 
