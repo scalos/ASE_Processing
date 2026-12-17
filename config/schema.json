@@ -15,6 +15,7 @@
         "paintLUTs": {"type": "pathlist", "default": "", "base": "allSubjDir", "doc": "Painting LUT(s): regions are placed in this order and a region overlapping an earlier one is dropped whole. Empty: segLUTs."},
         "groupStatsDir": {"type": "path", "default": "group_stats", "base": "allSubjDir", "doc": "Group statistics runs go to <groupStatsDir>/<timestamp>[_<fitTag>]/."},
         "sweepRoot": {"type": "string", "default": "sweeps", "doc": "Calibration sweeps: <allSubjDir>/<sweepRoot>/<sweep>/, and each session's <sweepRoot>/<sweep>/."},
+        "bidsRoot": {"type": "path", "default": "", "base": "allSubjDir", "doc": "The BIDS dataset the conversion writes (hemoConvert.py; docs/bids-convert.md): sub-<subject>/ses-<session>/, sourcedata/ (links to the DICOM series and each session's conversion record), derivatives/. Relative: from allSubjDir. Empty: no conversion."},
         "logDir": {"type": "path", "default": "logs", "base": "allSubjDir", "doc": "Run logs (prepASE_failures_*, fitASE_failures_*): preprocessing, fitting and aseSubmit.sh write them here, and --retryMostRecent looks here. Relative: from allSubjDir; empty: allSubjDir itself."}
       }
     },
@@ -140,6 +141,19 @@
       "keys": {
         "sources": {"type": "object", "default": {}, "doc": "Named sources, each {\"doc\": text, \"measures\": {name: pattern or [patterns]}, \"labels\": [patterns], \"luts\": LUT paths (comma-separated; empty: paths.segLUTs), \"background\": anatomy on the volumes' grid for viewers (a pattern; optional, recorded in the source's manifest)}. A pattern is a path, absolute or from allSubjDir, with {subj} for the subject and * for any text; it must match one file (a list: the first pattern that does). Labels must share the volumes' grid. Optional: \"missing\": a value or list of values that mean no data (e.g. 0 outside a slab; left out of every region value); \"normalized\": {name: {\"measure\": one of the source's measures, \"by\": a reference of regional.references, \"op\": divide (default), subtract or zscore, \"stat\": median (default) or mean}}, each a volume in session_<source>/maps/ and columns of the table like a measure."},
         "references": {"type": "object", "default": {}, "doc": "Named reference regions for normalized measures: {name: [region name patterns]} (* and ?, matched against the source's LUT names, e.g. [\"ctx-lh-*\", \"ctx-rh-*\"]). A reference value is the stat of the measure's voxels pooled over every matching region."}
+      }
+    },
+    "convert": {
+      "doc": "DICOM to BIDS conversion (hemoConvert.py; docs/bids-convert.md). Every series of a session is listed from its dcm2niix sidecar and matched against the rules; matching series are converted and named by their rule, the rest are listed in the session's record and left out.",
+      "keys": {
+        "dicomDir": {"type": "string", "default": "", "doc": "Folder of one session's DICOM series (one folder per series), with {id} for the session's ID as the source names it (e.g. bch046_250816). Absolute, or from allSubjDir."},
+        "idPattern": {"type": "string", "default": "^(?P<subject>[A-Za-z]+[0-9]+)_(?P<session>[0-9]+)$", "doc": "Regular expression splitting a source ID into the named groups subject and session (BIDS labels: letters and digits only). Covariate-table IDs are split the same way."},
+        "sessions": {"type": "list", "default": [], "doc": "Source IDs to convert. Empty: every folder dicomDir matches (its {id} part) whose name fits idPattern."},
+        "rules": {"type": "object", "default": {}, "doc": "Named rules, tried in order; the first that matches an output of dcm2niix names it. Each: \"match\": {sidecar field: regular expression} (searched; a list value is joined with \\; named groups can be used in entities and sidecar values as {name}); \"datatype\" (anat, perf, fmap, func, ... or a non-BIDS one such as ase, then listed in .bidsignore); \"suffix\"; \"entities\": {acq, ce, rec, dir, echo, part, ...: a value, {group} or {SidecarField}}. Optional: \"ignore\": true (known, not converted); \"sidecar\": {field: value} added to the JSON (a value \"{Field}\" copies a sidecar field or group); \"unconfirmed\": [fields whose values are placeholders: listed in the sidecar as UnconfirmedFields and in warnings]; \"aslcontext\": {\"head\": [types], \"repeat\": [types], \"tail\": [types], \"pldBlocks\": [[delay, pairs], ...]} (volume types for <name>_aslcontext.tsv, repeat filling the volumes between head and tail; pldBlocks: PostLabelingDelay per volume, pairs per delay in order, the last block may be short); \"minVolumes\" (fewer: a warning); \"commentScript\": true (acquisition.commentScript on the series, output beside the NIfTI as <name>.comments.txt). Outputs of one rule with the same entities in a session get run-1, run-2, ... in series order."},
+        "dcm2niix": {"type": "string", "default": "dcm2niix", "doc": "The dcm2niix command."},
+        "dcm2niixArgs": {"type": "string", "default": "-z y -ba y", "doc": "Options passed to dcm2niix when converting (-b, -f and -o are set by the converter)."},
+        "sessionColumns": {"type": "list", "default": ["age"], "doc": "Covariate-table columns that belong to a session (sub-<subject>_sessions.tsv); the other columns go to participants.tsv. A row commented out with '#' is kept, with excluded = true."},
+        "datasetName": {"type": "string", "default": "", "doc": "Name in dataset_description.json (written once; edit it there afterwards). Empty: the bidsRoot folder name."}
       }
     },
     "fit": {

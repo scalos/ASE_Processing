@@ -92,8 +92,9 @@ modality (`ase`: `a_ep2d_ase_*` magnitude/phase per echo; `asl.pcasl`: `mbPCASLh
 the DICOMs) instead of in preprocessing. Subsumes the deferred "DICOM naming and image comments" item and
 `Scripts/linkO2co2Ase.sh` / `dcm.index.dat`. Ends with the BIDS validator.
 
-Open: own converter on dcm2niix (rules in our settings) or dcm2bids / heudiconv (their own config files).
-Leaning: own, so that the rules live in the study settings with everything else.
+Decided 2026-12-17: our own converter on dcm2niix, with the rules in the study settings; repeated runs kept as
+`run-1`, `run-2` (which one is used is decided downstream); placeholders allowed for values not known yet, marked
+unconfirmed. **Built** on branch `bids-convert`: `lib/hemoConvert.py`, docs/bids-convert.md.
 
 ### C. Settings split
 
@@ -149,9 +150,11 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
 
 ## Open questions
 
-1. Root name on the cluster: `hemoProc`?
-2. Converter: own (dcm2niix + rules in settings) or dcm2bids / heudiconv?
-3. ASL timing (delays, label duration, TI, TI1): protocol printouts or the collaborators.
+1. ~~Root name~~: `hemoProc` (2026-12-17).
+2. ~~Converter~~: own, on dcm2niix (2026-12-17).
+3. ASL timing: PASL from the protocol printout (TI 1800 ms, TI1 600 ms; the Q2TIPS train's end still open);
+   pCASL from the collaborators' script (label 1.5 s, delays 0.2–2.2 s, unconfirmed; background suppression
+   unknown). docs/bids-convert.md.
 4. bch001 (pCASL 048) and bch045 (PASL 120): their ASL DICOMs are not in `raw_data` yet.
 5. Exclusions (mdh186) in the BIDS tables: a column, or a setting?
 6. FreeSurfer: keep linking the collaborators' recons, or rerun per session in the new pipeline?

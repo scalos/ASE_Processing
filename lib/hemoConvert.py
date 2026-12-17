@@ -1,0 +1,715 @@
+#!/usr/bin/env python3
+"""hemoConvert.py: DICOM series to a BIDS dataset (docs/bids-convert.md). Python 3.6+, standard library only.
+
+  hemoConvert.py list     [--sessions a,b]                 each series, the rule it matches and its BIDS name
+  hemoConvert.py run      [--sessions a,b] [--overwrite]   convert, then write the dataset files and tables
+  hemoConvert.py tables                                    participants.tsv and sessions.tsv from the covariate table
+  hemoConvert.py validate                                  the BIDS validator on the dataset, if it is installed
+Common options: --config FILE, --set section.key=value (repeatable), as every pipeline script.
+
+A session is one folder of DICOM series (convert.dicomDir with {id}); its ID (e.g. bch046_250816) is split by
+convert.idPattern into subject and session. Every series folder (a folder named by digits) is listed with
+dcm2niix (sidecar only), each output is matched against convert.rules, and the series with a match are
+converted. The dataset (paths.bidsRoot) then holds, per session:
+  sub-<s>/ses-<t>/<datatype>/sub-<s>_ses-<t>[_<entity>-<v>...]_<suffix>.nii.gz (+ .json, _aslcontext.tsv, ...)
+  sub-<s>/ses-<t>/sub-<s>_ses-<t>_scans.tsv              every file with its source series
+  sourcedata/sub-<s>/ses-<t>/dicom -> the DICOM folder    (not checked by BIDS validators)
+  sourcedata/sub-<s>/ses-<t>/convert.json                 the record: settings, every series and what became
+                                                          of it, outputs with MD5, warnings, unconfirmed values
+A session with a record is skipped unless --overwrite (which first removes the files its record lists).
+"""
+import argparse
+import collections
+import csv
+import datetime
+import glob
+import gzip
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import aseConfig  # noqa: E402
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIDS_VERSION = "1.10.0"
+# BIDS entity order in file names (after sub and ses)
+ENTITY_ORDER = ["task", "acq", "ce", "rec", "dir", "run", "mod", "echo", "flip", "inv", "mt", "part", "chunk"]
+BIDS_DATATYPES = {"anat", "func", "dwi", "fmap", "perf", "beh", "eeg", "meg", "ieeg", "pet", "micr", "nirs",
+                  "motion", "mrs"}
+ASL_REQUIRED = ["ArterialSpinLabelingType", "PostLabelingDelay", "BackgroundSuppression", "M0Type",
+                "TotalAcquiredPairs", "RepetitionTimePreparation"]
+ASL_REQUIRED_BY_TYPE = {"PCASL": ["LabelingDuration"], "CASL": ["LabelingDuration"], "PASL": ["BolusCutOffFlag"]}
+ASL_TYPES = {"label", "control", "m0scan", "noRF", "deltam", "cbf"}
+
+
+class ConvertError(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ small helpers
+def md5(path):
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def now():
+    return datetime.datetime.now().replace(microsecond=0).isoformat()
+
+
+def code_version():
+    try:
+        r = subprocess.run(["git", "-C", REPO, "describe", "--always", "--dirty"], stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, universal_newlines=True)
+        return r.stdout.strip() or "unknown"
+    except OSError:
+        return "unknown"
+
+
+def write_json(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(obj, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def read_json(path):
+    with open(path) as f:
+        return json.load(f, object_pairs_hook=collections.OrderedDict)
+
+
+def nifti_volumes(path):
+    """Number of volumes (dim[4], 1 for 3D) from a NIfTI-1 header, .nii or .nii.gz."""
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rb") as f:
+        hdr = f.read(348)
+    for end in ("<", ">"):
+        if struct.unpack(end + "i", hdr[:4])[0] == 348:
+            dim = struct.unpack(end + "8h", hdr[40:56])
+            return dim[4] if dim[0] >= 4 else 1
+    raise ConvertError("not a NIfTI-1 header: %s" % path)
+
+
+def label(text):
+    """A BIDS label: letters and digits only."""
+    return re.sub(r"[^A-Za-z0-9]", "", str(text))
+
+
+def field_text(v):
+    if isinstance(v, list):
+        return "\\".join(field_text(x) for x in v)
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    return str(v)
+
+
+def fill(template, values):
+    """Replaces {name} by values[name]; a template that is exactly one {name} keeps the value's type."""
+    if not isinstance(template, str):
+        return template
+    m = re.fullmatch(r"\{(\w+)\}", template)
+    if m:
+        if m.group(1) not in values:
+            raise ConvertError("no value for {%s}" % m.group(1))
+        return values[m.group(1)]
+
+    def rep(mm):
+        if mm.group(1) not in values:
+            raise ConvertError("no value for {%s}" % mm.group(1))
+        return field_text(values[mm.group(1)])
+    return re.sub(r"\{(\w+)\}", rep, template)
+
+
+# ------------------------------------------------------------------ settings and sessions
+class Settings(object):
+    def __init__(self, cfg):
+        self.cfg = cfg
+        p, c = cfg["paths"], cfg["convert"]
+        self.allSubjDir = p["allSubjDir"]
+        self.bidsRoot = os.path.normpath(p["bidsRoot"]) if p["bidsRoot"] else ""
+        self.covTable = p["covTable"]
+        d = c["dicomDir"]
+        if d and not os.path.isabs(d):
+            d = os.path.normpath(os.path.join(self.allSubjDir, d))
+        self.dicomDir = d
+        self.idPattern = re.compile(c["idPattern"])
+        if not {"subject", "session"} <= set(self.idPattern.groupindex):
+            raise ConvertError("convert.idPattern needs the named groups subject and session")
+        self.sessions = [s for s in (c["sessions"] or []) if s]
+        self.rules = c["rules"] or collections.OrderedDict()
+        self.dcm2niix = c["dcm2niix"]
+        self.dcm2niixArgs = shlex.split(c["dcm2niixArgs"] or "")
+        self.sessionColumns = list(c["sessionColumns"] or [])
+        self.datasetName = c["datasetName"]
+        a = cfg["acquisition"]
+        self.commentScript = os.path.join(REPO, "lib", "scanners", a["commentScript"]) if a["commentScript"] else ""
+        self.scannerCode = a["scannerCode"]
+        for name, r in self.rules.items():
+            check_rule(name, r)
+
+    def require(self):
+        if not self.bidsRoot:
+            raise ConvertError("paths.bidsRoot is not set (the BIDS dataset to write)")
+        if not self.dicomDir or "{id}" not in self.dicomDir:
+            raise ConvertError("convert.dicomDir must be set and hold {id} (e.g. .../raw_data/{id}/dcm)")
+        if not self.rules:
+            raise ConvertError("convert.rules is empty: nothing would be converted")
+
+    def split_id(self, sid):
+        m = self.idPattern.match(sid)
+        if not m:
+            return None
+        sub, ses = label(m.group("subject")), label(m.group("session"))
+        return (sub, ses) if sub and ses else None
+
+
+def check_rule(name, r):
+    if not isinstance(r, dict):
+        raise ConvertError("convert.rules.%s must be an object" % name)
+    if not isinstance(r.get("match"), dict) or not r["match"]:
+        raise ConvertError("convert.rules.%s: \"match\" must be a non-empty object" % name)
+    for f, rx in r["match"].items():
+        try:
+            re.compile(rx)
+        except (re.error, TypeError) as e:
+            raise ConvertError("convert.rules.%s.match.%s: bad regular expression (%s)" % (name, f, e))
+    if r.get("ignore"):
+        return
+    for k in ("datatype", "suffix"):
+        if not r.get(k) or not isinstance(r[k], str):
+            raise ConvertError("convert.rules.%s: \"%s\" is required" % (name, k))
+    bad = [e for e in (r.get("entities") or {}) if e not in ENTITY_ORDER or e == "run"]
+    if bad:
+        raise ConvertError("convert.rules.%s: unknown entities %s (run is set by the converter)" % (name, bad))
+    ac = r.get("aslcontext")
+    if ac is not None:
+        if not isinstance(ac, dict):
+            raise ConvertError("convert.rules.%s.aslcontext must be an object" % name)
+        for part in ("head", "repeat", "tail"):
+            bad = [t for t in ac.get(part) or [] if t not in ASL_TYPES]
+            if bad:
+                raise ConvertError("convert.rules.%s.aslcontext.%s: unknown volume types %s (BIDS: %s)"
+                                   % (name, part, bad, ", ".join(sorted(ASL_TYPES))))
+        if not ac.get("repeat") and ac.get("pldBlocks"):
+            raise ConvertError("convert.rules.%s.aslcontext: pldBlocks needs repeat" % name)
+
+
+def session_ids(S, given=None):
+    if given:
+        return list(given)
+    if S.sessions:
+        return list(S.sessions)
+    pre, post = S.dicomDir.split("{id}", 1)
+    out = []
+    for p in sorted(glob.glob(pre + "*" + post)):
+        sid = p[len(pre):len(p) - len(post)] if post else p[len(pre):]
+        if "/" not in sid and S.split_id(sid):
+            out.append(sid)
+    return out
+
+
+def series_folders(dicomdir):
+    """Series folders: the folders named by digits, in series order."""
+    out = [d for d in os.listdir(dicomdir) if d.isdigit() and os.path.isdir(os.path.join(dicomdir, d))]
+    return sorted(out, key=lambda d: (int(d), d))
+
+
+# ------------------------------------------------------------------ dcm2niix
+def run_dcm2niix(S, folder, outdir, sidecar_only):
+    os.makedirs(outdir, exist_ok=True)
+    args = [S.dcm2niix] + ([] if sidecar_only else S.dcm2niixArgs) + \
+        ["-b", "o" if sidecar_only else "y", "-f", "%s_%d", "-o", outdir, folder]
+    try:
+        r = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    except OSError as e:
+        raise ConvertError("cannot run %s: %s" % (S.dcm2niix, e))
+    if r.returncode != 0:
+        raise ConvertError("dcm2niix failed for %s:\n%s" % (folder, r.stdout[-2000:]))
+    return sorted(glob.glob(os.path.join(outdir, "*.json")))
+
+
+def dcm2niix_version(S):
+    try:
+        r = subprocess.run([S.dcm2niix, "-v"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           universal_newlines=True)
+        m = re.search(r"v\d[\w.]*", r.stdout)
+        return m.group(0) if m else r.stdout.strip().splitlines()[0]
+    except (OSError, IndexError):
+        return "unknown"
+
+
+# ------------------------------------------------------------------ matching and naming
+def match(S, sidecar):
+    """(rule name, rule, groups) of the first rule whose every field matches, or (None, None, None)."""
+    for name, r in S.rules.items():
+        groups = {}
+        for f, rx in r["match"].items():
+            if f not in sidecar:
+                break
+            m = re.search(rx, field_text(sidecar[f]))
+            if not m:
+                break
+            groups.update({k: v for k, v in m.groupdict().items() if v is not None})
+        else:
+            return name, r, groups
+    return None, None, None
+
+
+def entities(rule, values):
+    out = collections.OrderedDict()
+    for e in ENTITY_ORDER:
+        if e in (rule.get("entities") or {}):
+            v = label(fill(str(rule["entities"][e]), values))
+            if v:
+                out[e] = v
+    return out
+
+
+def bids_name(sub, ses, ents, suffix, run=None):
+    parts = ["sub-" + sub, "ses-" + ses]
+    for e in ENTITY_ORDER:
+        if e == "run" and run is not None:
+            parts.append("run-%d" % run)
+        elif e in ents:
+            parts.append("%s-%s" % (e, ents[e]))
+    return "_".join(parts) + "_" + suffix
+
+
+def plan_session(S, sid, workdir):
+    """Lists every series and matches its dcm2niix sidecars. Returns (series list, planned outputs)."""
+    sub, ses = S.split_id(sid)
+    dicomdir = S.dicomDir.replace("{id}", sid)
+    if not os.path.isdir(dicomdir):
+        raise ConvertError("%s: no DICOM folder %s" % (sid, dicomdir))
+    series, planned = [], []
+    for folder in series_folders(dicomdir):
+        src = os.path.join(dicomdir, folder)
+        nfiles = sum(1 for f in os.listdir(src) if os.path.isfile(os.path.join(src, f)))
+        entry = collections.OrderedDict([("folder", folder), ("files", nfiles), ("outputs", [])])
+        try:
+            jsons = run_dcm2niix(S, src, os.path.join(workdir, "inventory", folder), sidecar_only=True)
+        except ConvertError as e:
+            entry["outputs"].append(collections.OrderedDict([("status", "unreadable"),
+                                                             ("error", str(e).splitlines()[0])]))
+            series.append(entry)
+            continue
+        for j in jsons:
+            sc = read_json(j)
+            name, rule, groups = match(S, sc)
+            o = collections.OrderedDict([
+                ("dcm2niix", os.path.splitext(os.path.basename(j))[0]),
+                ("SeriesNumber", sc.get("SeriesNumber")),
+                ("SeriesDescription", sc.get("SeriesDescription")),
+                ("ImageType", field_text(sc.get("ImageType", ""))),
+                ("rule", name)])
+            if name is None:
+                o["status"] = "unmatched"
+            elif rule.get("ignore"):
+                o["status"] = "ignored"
+            else:
+                o["status"] = "convert"
+                values = dict(sc)
+                values.update(groups)
+                p = {"folder": folder, "src": src, "stem": o["dcm2niix"], "rule": name, "groups": groups,
+                     "datatype": rule["datatype"], "suffix": rule["suffix"],
+                     "entities": entities(rule, values), "series": sc.get("SeriesNumber"), "entry": o}
+                planned.append(p)
+            entry["outputs"].append(o)
+        if not jsons:
+            entry["outputs"].append(collections.OrderedDict([("status", "no output from dcm2niix")]))
+        series.append(entry)
+    # runs: several outputs with the same datatype, suffix and entities
+    groups = collections.OrderedDict()
+    for p in planned:
+        groups.setdefault((p["datatype"], p["suffix"], tuple(p["entities"].items())), []).append(p)
+    for key, ps in groups.items():
+        ps.sort(key=lambda p: (p["series"] if isinstance(p["series"], int) else 10 ** 9, p["folder"], p["stem"]))
+        for i, p in enumerate(ps):
+            run = i + 1 if len(ps) > 1 else None
+            p["name"] = bids_name(sub, ses, p["entities"], p["suffix"], run)
+            p["rel"] = os.path.join("sub-" + sub, "ses-" + ses, p["datatype"], p["name"])
+            p["entry"]["bids"] = p["rel"] + ".nii.gz"
+    return series, planned
+
+
+# ------------------------------------------------------------------ ASL
+def asl_context(spec, nvol):
+    """Volume types for nvol volumes from head + repeat... + tail; (types, problem or None)."""
+    head, rep, tail = list(spec.get("head") or []), list(spec.get("repeat") or []), list(spec.get("tail") or [])
+    middle = nvol - len(head) - len(tail)
+    if middle < 0 or (rep and middle % len(rep)) or (not rep and middle):
+        return None, "%d volumes do not fit head %s + n x %s + tail %s" % (nvol, head, rep, tail)
+    return head + rep * (middle // len(rep) if rep else 0) + tail, None
+
+
+def pld_per_volume(types, blocks):
+    """PostLabelingDelay per volume: label/control pairs take the blocks' delays in order; other volumes 0."""
+    delays = []
+    for d, n in blocks:
+        delays += [d] * int(n)
+    out, pair, seen = [], 0, set()
+    problem = None
+    for t in types:
+        if t in ("label", "control"):
+            if t in seen:                       # a new pair starts when a type repeats
+                pair += 1
+                seen = set()
+            seen.add(t)
+            if pair >= len(delays):
+                problem = "more label/control pairs than pldBlocks gives (%d)" % len(delays)
+                out.append(delays[-1] if delays else 0)
+            else:
+                out.append(delays[pair])
+        else:
+            out.append(0)
+    npairs = pair + 1 if seen else pair
+    if problem is None and npairs < len(delays):
+        problem = "short run: %d pairs of the %d pldBlocks give" % (npairs, len(delays))
+    return out, problem
+
+
+# ------------------------------------------------------------------ conversion
+def finish_output(S, p, rule, nii, sidecar, warnings, unconfirmed):
+    """Adds the rule's sidecar fields and ASL files; returns the extra files to move {suffix: path}."""
+    values = dict(sidecar)
+    values.update(p["groups"])
+    for k, v in (rule.get("sidecar") or {}).items():
+        try:
+            sidecar[k] = fill(v, values)
+        except ConvertError as e:
+            warnings.append("%s: sidecar field %s left out (%s)" % (p["name"], k, e))
+    unc = [f for f in rule.get("unconfirmed") or []]
+    nvol = nifti_volumes(nii)
+    if rule.get("minVolumes") and nvol < int(rule["minVolumes"]):
+        warnings.append("%s: %d volumes, fewer than minVolumes %s (an incomplete run?)"
+                        % (p["name"], nvol, rule["minVolumes"]))
+    extra = {}
+    ac = rule.get("aslcontext")
+    if ac is not None:
+        types, problem = asl_context(ac, nvol)
+        if problem:
+            warnings.append("%s: aslcontext not written: %s" % (p["name"], problem))
+        else:
+            extra["_aslcontext.tsv"] = "volume_type\n" + "\n".join(types) + "\n"
+            sidecar["TotalAcquiredPairs"] = min(types.count("label"), types.count("control"))
+            if ac.get("pldBlocks"):
+                pld, prob = pld_per_volume(types, ac["pldBlocks"])
+                sidecar["PostLabelingDelay"] = pld
+                if prob:
+                    warnings.append("%s: %s" % (p["name"], prob))
+    if p["suffix"] == "asl":
+        req = ASL_REQUIRED + ASL_REQUIRED_BY_TYPE.get(sidecar.get("ArterialSpinLabelingType"), [])
+        missing = [f for f in req if sidecar.get(f) is None]
+        for f in missing:
+            sidecar.pop(f, None)
+        if missing:
+            warnings.append("%s: required ASL fields missing: %s" % (p["name"], ", ".join(missing)))
+        if "_aslcontext.tsv" not in extra:
+            warnings.append("%s: no aslcontext (a BIDS requirement for asl)" % p["name"])
+    if unc:
+        sidecar["UnconfirmedFields"] = unc
+        unconfirmed[p["rel"] + ".nii.gz"] = unc
+    sidecar["SourceSeries"] = p["folder"]
+    return extra
+
+
+def run_comment_script(S, p, dest_stem, warnings):
+    if not S.commentScript or not os.path.isfile(S.commentScript):
+        warnings.append("%s: comment script not found (%s)" % (p["name"], S.commentScript))
+        return None
+    out = dest_stem + ".comments.txt"
+    r = subprocess.run(["bash", S.commentScript, p["src"], "-", p["folder"], str(S.scannerCode), out],
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    if r.returncode != 0 or not os.path.isfile(out):
+        warnings.append("%s: comment script failed: %s" % (p["name"], r.stdout.strip()[-500:]))
+        return None
+    return out
+
+
+def remove_recorded(S, record):
+    for o in record.get("files", []):
+        f = os.path.join(S.bidsRoot, o["file"])
+        if os.path.isfile(f) or os.path.islink(f):
+            os.remove(f)
+
+
+def convert_session(S, sid, overwrite=False, log=print):
+    sub, ses = S.split_id(sid)
+    srcdir = os.path.join(S.bidsRoot, "sourcedata", "sub-" + sub, "ses-" + ses)
+    rec_path = os.path.join(srcdir, "convert.json")
+    if os.path.isfile(rec_path):
+        if not overwrite:
+            log("[%s] converted already (%s); --overwrite to redo" % (sid, rec_path))
+            return None
+        remove_recorded(S, read_json(rec_path))
+    os.makedirs(S.bidsRoot, exist_ok=True)
+    work = tempfile.mkdtemp(prefix=".convert_", dir=S.bidsRoot)
+    warnings, unconfirmed, files = [], collections.OrderedDict(), []
+    try:
+        series, planned = plan_session(S, sid, work)
+        log("[%s] sub-%s ses-%s: %d series, %d outputs to convert" % (sid, sub, ses, len(series), len(planned)))
+        converted = {}
+        for p in planned:
+            rule = S.rules[p["rule"]]
+            if p["folder"] not in converted:
+                run_dcm2niix(S, p["src"], os.path.join(work, "convert", p["folder"]), sidecar_only=False)
+                converted[p["folder"]] = True
+            cdir = os.path.join(work, "convert", p["folder"])
+            nii = [f for f in (os.path.join(cdir, p["stem"] + e) for e in (".nii.gz", ".nii")) if os.path.isfile(f)]
+            js = os.path.join(cdir, p["stem"] + ".json")
+            if not nii or not os.path.isfile(js):
+                warnings.append("%s: dcm2niix gave no %s.nii(.gz) when converting (sidecar-only run did)"
+                                % (p["name"], p["stem"]))
+                p["entry"]["status"] = "failed"
+                continue
+            nii = nii[0]
+            sidecar = read_json(js)
+            extra = finish_output(S, p, rule, nii, sidecar, warnings, unconfirmed)
+            dest_dir = os.path.join(S.bidsRoot, os.path.dirname(p["rel"]))
+            os.makedirs(dest_dir, exist_ok=True)
+            dest_stem = os.path.join(S.bidsRoot, p["rel"])
+            ext = ".nii.gz" if nii.endswith(".gz") else ".nii"
+            moved = [(nii, dest_stem + ext)]
+            for other in glob.glob(os.path.join(cdir, p["stem"] + ".*")):     # bval, bvec, ...
+                e = other[len(os.path.join(cdir, p["stem"])):]
+                if e not in (".nii.gz", ".nii", ".json"):
+                    moved.append((other, dest_stem + e))
+            for a, b in moved:
+                shutil.move(a, b)
+            write_json(dest_stem + ".json", sidecar)
+            outs = [b for _, b in moved] + [dest_stem + ".json"]
+            for suffix, text in extra.items():
+                with open(dest_stem + suffix, "w") as f:
+                    f.write(text)
+                outs.append(dest_stem + suffix)
+            if rule.get("commentScript"):
+                c = run_comment_script(S, p, dest_stem, warnings)
+                if c:
+                    outs.append(c)
+            for f in outs:
+                files.append(collections.OrderedDict([("file", os.path.relpath(f, S.bidsRoot)), ("md5", md5(f))]))
+            log("  %s -> %s" % (p["folder"], p["rel"] + ext))
+        # scans.tsv
+        sesdir = os.path.join(S.bidsRoot, "sub-" + sub, "ses-" + ses)
+        rows = [(e["bids"], p["folder"], p["entry"]["SeriesDescription"])
+                for p in planned for e in [p["entry"]] if e.get("status") == "convert" and "bids" in e]
+        if rows:
+            scans = os.path.join(sesdir, "sub-%s_ses-%s_scans.tsv" % (sub, ses))
+            with open(scans, "w") as f:
+                f.write("filename\tsource_series\tsource_description\n")
+                for b, folder, desc in rows:
+                    f.write("%s\t%s\t%s\n" % (os.path.relpath(os.path.join(S.bidsRoot, b), sesdir), folder, desc))
+            files.append(collections.OrderedDict([("file", os.path.relpath(scans, S.bidsRoot)), ("md5", md5(scans))]))
+        # sourcedata: the DICOM folder and the record
+        os.makedirs(srcdir, exist_ok=True)
+        link = os.path.join(srcdir, "dicom")
+        dicomdir = os.path.abspath(S.dicomDir.replace("{id}", sid))
+        if os.path.islink(link):
+            os.remove(link)
+        if not os.path.exists(link):
+            os.symlink(dicomdir, link)
+        for w in warnings:
+            log("  warning: " + w)
+        unmatched = [o["SeriesDescription"] for e in series for o in e["outputs"] if o.get("status") == "unmatched"]
+        if unmatched:
+            log("  not converted (no rule): " + ", ".join(sorted(set(map(str, unmatched)))))
+        unreadable = [e["folder"] for e in series for o in e["outputs"] if o.get("status") == "unreadable"]
+        if unreadable:
+            log("  unreadable by dcm2niix (not converted): series " + ", ".join(unreadable))
+            warnings.append("unreadable by dcm2niix: series " + ", ".join(unreadable))
+        record = collections.OrderedDict([
+            ("stage", "convert"), ("id", sid), ("subject", sub), ("session", ses),
+            ("dicomDir", dicomdir), ("made", now()), ("code", code_version()),
+            ("dcm2niix", dcm2niix_version(S)),
+            ("settings", collections.OrderedDict([("dcm2niixArgs", S.dcm2niixArgs),
+                                                  ("idPattern", S.idPattern.pattern),
+                                                  ("rules", S.rules)])),
+            ("series", series), ("files", files), ("warnings", warnings), ("unconfirmed", unconfirmed)])
+        write_json(rec_path, record)
+        return record
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# ------------------------------------------------------------------ dataset files and tables
+def write_dataset_files(S, log=print):
+    root = S.bidsRoot
+    os.makedirs(root, exist_ok=True)
+    dd = os.path.join(root, "dataset_description.json")
+    if not os.path.isfile(dd):
+        write_json(dd, collections.OrderedDict([
+            ("Name", S.datasetName or os.path.basename(os.path.normpath(root))),
+            ("BIDSVersion", BIDS_VERSION), ("DatasetType", "raw")]))
+        log("wrote " + dd)
+    readme = os.path.join(root, "README")
+    if not os.path.isfile(readme):
+        with open(readme, "w") as f:
+            f.write("Converted from DICOM by the pipeline's convert stage (docs/bids-convert.md). The record of each "
+                    "session is sourcedata/sub-*/ses-*/convert.json.\n")
+    own = sorted({r["datatype"] for r in S.rules.values() if not r.get("ignore") and r["datatype"] not in BIDS_DATATYPES})
+    ign = os.path.join(root, ".bidsignore")
+    lines = open(ign).read().splitlines() if os.path.isfile(ign) else []
+    add = [l for l in ["**/%s/" % d for d in own] if l not in lines]
+    if add:
+        with open(ign, "w") as f:
+            f.write("\n".join(lines + add) + "\n")
+
+
+def read_cov_table(path):
+    """(columns, rows): rows as (id, {column: value}, excluded); '#' rows are excluded, the header is line 1."""
+    with open(path) as f:
+        lines = [l.rstrip("\n") for l in f if l.strip()]
+    if not lines:
+        raise ConvertError("empty covariate table: %s" % path)
+    cols = lines[0].lstrip("#").split()
+    rows = []
+    for l in lines[1:]:
+        excluded = l.lstrip().startswith("#")
+        vals = l.lstrip().lstrip("#").split()
+        if not vals:
+            continue
+        vals += ["NA"] * (len(cols) - len(vals))
+        rows.append((vals[0], collections.OrderedDict(zip(cols[1:], vals[1:])), excluded))
+    return cols, rows
+
+
+def tsv_value(v):
+    return "n/a" if v in ("NA", "NaN", "nan", "") else v
+
+
+def write_tables(S, log=print):
+    if not S.covTable or not os.path.isfile(S.covTable):
+        log("no covariate table (%s): participants.tsv and sessions.tsv not written" % S.covTable)
+        return
+    cols, rows = read_cov_table(S.covTable)
+    sescols = [c for c in cols[1:] if c in S.sessionColumns]
+    partcols = [c for c in cols[1:] if c not in S.sessionColumns]
+    parts, sessions = collections.OrderedDict(), collections.OrderedDict()
+    for sid, vals, excluded in rows:
+        ids = S.split_id(sid)
+        if not ids:
+            log("covariate table: %s does not fit convert.idPattern, left out" % sid)
+            continue
+        sub, ses = ids
+        if not os.path.isdir(os.path.join(S.bidsRoot, "sub-" + sub, "ses-" + ses)):
+            continue                                    # only sessions in the dataset
+        pv = [tsv_value(vals.get(c, "NA")) for c in partcols]
+        if sub in parts and parts[sub] != pv:
+            log("covariate table: sub-%s has different subject values in two rows; the first is kept" % sub)
+        parts.setdefault(sub, pv)
+        sessions.setdefault(sub, []).append(
+            ["ses-" + ses] + [tsv_value(vals.get(c, "NA")) for c in sescols] + ["true" if excluded else "false"])
+    src = os.path.abspath(S.covTable)
+    with open(os.path.join(S.bidsRoot, "participants.tsv"), "w") as f:
+        f.write("\t".join(["participant_id"] + partcols) + "\n")
+        for sub, pv in parts.items():
+            f.write("\t".join(["sub-" + sub] + pv) + "\n")
+    desc = collections.OrderedDict((c, {"Description": "Column %s of the covariate table %s." % (c, src)})
+                                   for c in partcols)
+    write_json(os.path.join(S.bidsRoot, "participants.json"), desc)
+    sdesc = collections.OrderedDict((c, {"Description": "Column %s of the covariate table %s." % (c, src)})
+                                    for c in sescols)
+    sdesc["excluded"] = {"Description": "true: the session's row is commented out in the covariate table "
+                                        "(left out of group statistics)."}
+    for sub, rws in sessions.items():
+        d = os.path.join(S.bidsRoot, "sub-" + sub)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "sub-%s_sessions.tsv" % sub), "w") as f:
+            f.write("\t".join(["session_id"] + sescols + ["excluded"]) + "\n")
+            for r in rws:
+                f.write("\t".join(r) + "\n")
+    write_json(os.path.join(S.bidsRoot, "sessions.json"), sdesc)
+    present = {(s, t) for s, t in (S.split_id(r[0]) or (None, None) for r in rows)}
+    for d in sorted(glob.glob(os.path.join(S.bidsRoot, "sub-*", "ses-*"))):
+        sub, ses = os.path.basename(os.path.dirname(d))[4:], os.path.basename(d)[4:]
+        if (sub, ses) not in present:
+            log("covariate table: no row for sub-%s ses-%s" % (sub, ses))
+    log("wrote participants.tsv (%d subjects) and sessions.tsv per subject" % len(parts))
+
+
+# ------------------------------------------------------------------ commands
+def cmd_list(S, ids, log=print):
+    for sid in ids:
+        if not S.split_id(sid):
+            log("[%s] does not fit convert.idPattern" % sid)
+            continue
+        work = tempfile.mkdtemp(prefix="hemoConvert_list_")
+        try:
+            series, planned = plan_session(S, sid, work)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        sub, ses = S.split_id(sid)
+        log("[%s] sub-%s ses-%s" % (sid, sub, ses))
+        for e in series:
+            for o in e["outputs"]:
+                what = o.get("bids") or o.get("status")
+                log("  %-4s %-48s %-12s %s" % (e["folder"], str(o.get("SeriesDescription", ""))[:48],
+                                               o.get("rule") or "-", what))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument("command", choices=["list", "run", "tables", "validate"])
+    ap.add_argument("--sessions", default="", help="source IDs, comma-separated [convert.sessions, else all]")
+    ap.add_argument("--overwrite", action="store_true", help="redo converted sessions")
+    ap.add_argument("--config", default=None)
+    ap.add_argument("--set", action="append", default=[], dest="sets")
+    a = ap.parse_args(argv)
+    try:
+        S = Settings(aseConfig.load(config=a.config, sets=a.sets))
+        if a.command == "tables":
+            if not S.bidsRoot:
+                raise ConvertError("paths.bidsRoot is not set")
+            os.makedirs(S.bidsRoot, exist_ok=True)
+            write_tables(S)
+            return 0
+        if a.command == "validate":
+            if not S.bidsRoot:
+                raise ConvertError("paths.bidsRoot is not set")
+            exe = shutil.which("bids-validator")
+            if not exe:
+                print("bids-validator not found; install it (https://bids-validator.readthedocs.io), or use deno: "
+                      "deno run -ERWN jsr:@bids/validator %s" % S.bidsRoot)
+                return 2
+            return subprocess.call([exe, S.bidsRoot])
+        S.require()
+        ids = session_ids(S, [s for s in a.sessions.split(",") if s])
+        if not ids:
+            raise ConvertError("no sessions (convert.sessions, --sessions, or folders matching %s)" % S.dicomDir)
+        if a.command == "list":
+            cmd_list(S, ids)
+            return 0
+        write_dataset_files(S)
+        nfail = 0
+        for sid in ids:
+            if not S.split_id(sid):
+                print("[%s] does not fit convert.idPattern; skipped" % sid)
+                nfail += 1
+                continue
+            try:
+                convert_session(S, sid, overwrite=a.overwrite)
+            except ConvertError as e:
+                print("[%s] failed: %s" % (sid, e))
+                nfail += 1
+        write_tables(S)
+        print("Done: %d session(s), %d failed" % (len(ids), nfail))
+        return 1 if nfail else 0
+    except (ConvertError, aseConfig.ConfigError) as e:
+        print("Error: %s" % e, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

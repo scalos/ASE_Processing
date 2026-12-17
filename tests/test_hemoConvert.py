@@ -1,0 +1,197 @@
+"""Tests of lib/hemoConvert.py on synthetic sessions, with a stand-in for dcm2niix (no DICOMs needed).
+
+Each series folder holds spec.json: [{"stem": ..., "sidecar": {...}, "nvol": n}]; the stand-in writes the sidecars
+(and, when converting, a NIfTI-1 header with that many volumes).
+Run: python3 -m unittest tests.test_hemoConvert"""
+import gzip
+import json
+import os
+import shutil
+import struct
+import sys
+import tempfile
+import textwrap
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "lib"))
+import aseConfig  # noqa: E402
+import hemoConvert as H  # noqa: E402
+
+FAKE = textwrap.dedent('''\
+    #!/usr/bin/env python3
+    import gzip, json, os, struct, sys
+    a = sys.argv[1:]
+    if a == ["-v"]:
+        print("fake dcm2niix v1.0.test"); sys.exit(0)
+    b = a[a.index("-b") + 1]; out = a[a.index("-o") + 1]; folder = a[-1]
+    spec = os.path.join(folder, "spec.json")
+    if not os.path.isfile(spec):
+        print("no DICOMs"); sys.exit(2)
+    for o in json.load(open(spec)):
+        json.dump(o["sidecar"], open(os.path.join(out, o["stem"] + ".json"), "w"))
+        if b == "y":
+            dim = [4, 2, 2, 1, o.get("nvol", 1), 1, 1, 1]
+            hdr = struct.pack("<i", 348) + b"\\0" * 36 + struct.pack("<8h", *dim) + b"\\0" * (348 - 56)
+            with gzip.open(os.path.join(out, o["stem"] + ".nii.gz"), "wb") as f:
+                f.write(hdr + b"\\0" * 4)
+''')
+
+RULES = {
+    "skip": {"match": {"SeriesDescription": "^setter$"}, "ignore": True},
+    "t1": {"match": {"SeriesDescription": "^T1 RMS$", "ImageTypeText": "NORM"}, "datatype": "anat",
+           "suffix": "T1w", "entities": {"rec": "norm"}},
+    "ase": {"match": {"SeriesDescription": "^ase_(?P<necho>[0-9])e_(?P<part>mag|phase)_e(?P<echo>[0-9])$"},
+            "datatype": "ase", "suffix": "ase", "entities": {"acq": "{necho}e", "echo": "{echo}", "part": "{part}"}},
+    "pcasl": {"match": {"SeriesDescription": "^pcasl$"}, "datatype": "perf", "suffix": "asl",
+              "entities": {"acq": "pcasl", "dir": "PA"},
+              "sidecar": {"ArterialSpinLabelingType": "PCASL", "LabelingDuration": 1.5, "M0Type": "Included",
+                          "BackgroundSuppression": False, "RepetitionTimePreparation": "{RepetitionTime}"},
+              "aslcontext": {"repeat": ["label", "control"], "tail": ["noRF", "noRF", "m0scan", "m0scan"],
+                             "pldBlocks": [[0.2, 2], [0.7, 3]]},
+              "unconfirmed": ["LabelingDuration"], "minVolumes": 14},
+}
+
+
+def series(root, sid, folder, outputs):
+    d = os.path.join(root, "raw", sid, "dcm", folder)
+    os.makedirs(d)
+    open(os.path.join(d, "MR.1"), "w").close()
+    json.dump(outputs, open(os.path.join(d, "spec.json"), "w"))
+
+
+def out(stem, desc, number, nvol=1, **extra):
+    sc = {"SeriesDescription": desc, "SeriesNumber": number, "ImageType": ["ORIGINAL", "PRIMARY"],
+          "RepetitionTime": 3.5}
+    sc.update(extra)
+    return {"stem": stem, "sidecar": sc, "nvol": nvol}
+
+
+class ConvertTest(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="hemoconvert_test_")
+        fake = os.path.join(self.d, "dcm2niix")
+        with open(fake, "w") as f:
+            f.write(FAKE)
+        os.chmod(fake, 0o755)
+        os.makedirs(os.path.join(self.d, "ase"))
+        with open(os.path.join(self.d, "none.json"), "w") as f:
+            f.write("{}")
+        with open(os.path.join(self.d, "ase", "cov"), "w") as f:
+            f.write("#subj sex age group\nsa01_250101 1 30 ctrl\n#sa02_250202 2 40 ctrl\nsa09_250909 1 50 x\n")
+        # session sa01: T1 (two series, one NORM), ASE 2 echoes mag/phase twice (runs), pCASL short, setter, other
+        series(self.d, "sa01_250101", "005", [out("5_setter", "setter", 5)])
+        series(self.d, "sa01_250101", "010", [out("10_T1", "T1 RMS", 10, ImageTypeText=["M", "ND"])])
+        series(self.d, "sa01_250101", "011", [out("11_T1", "T1 RMS", 11, ImageTypeText=["M", "ND", "NORM"])])
+        for n, (e, p) in zip(range(22, 26), [(1, "mag"), (1, "phase"), (2, "mag"), (2, "phase")]):
+            series(self.d, "sa01_250101", "%03d" % n, [out("%d_ase" % n, "ase_2e_%s_e%d" % (p, e), n, nvol=98)])
+        series(self.d, "sa01_250101", "040", [out("40_ase", "ase_2e_mag_e1", 40, nvol=98)])
+        series(self.d, "sa01_250101", "030", [out("30_pcasl", "pcasl", 30, nvol=12)])
+        series(self.d, "sa01_250101", "031", [out("31_bold", "bold_rest", 31)])
+        os.makedirs(os.path.join(self.d, "raw", "sa01_250101", "dcm", "deleteme"))
+        series(self.d, "sa01_250101", "050", [])
+        os.remove(os.path.join(self.d, "raw", "sa01_250101", "dcm", "050", "spec.json"))   # unreadable
+        series(self.d, "sa02_250202", "030", [out("30_pcasl", "pcasl", 30, nvol=14)])
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def settings(self, **conv):
+        sets = ["paths.allSubjDir=%s" % os.path.join(self.d, "ase"), "paths.bidsRoot=../bids",
+                "paths.covTable=cov", "convert.dicomDir=../raw/{id}/dcm",
+                "convert.dcm2niix=%s" % os.path.join(self.d, "dcm2niix"),
+                "convert.rules=%s" % json.dumps(RULES)]
+        sets += ["convert.%s=%s" % (k, json.dumps(v)) for k, v in conv.items()]
+        return H.Settings(aseConfig.load(config=os.path.join(self.d, "none.json"), sets=sets))
+
+    def run_all(self):
+        S = self.settings()
+        H.write_dataset_files(S, log=lambda *a: None)
+        recs = {sid: H.convert_session(S, sid, log=lambda *a: None) for sid in H.session_ids(S)}
+        H.write_tables(S, log=lambda *a: None)
+        return S, recs
+
+    def test_session_ids_and_split(self):
+        S = self.settings()
+        self.assertEqual(H.session_ids(S), ["sa01_250101", "sa02_250202"])
+        self.assertEqual(S.split_id("sa01_250101"), ("sa01", "250101"))
+        self.assertIsNone(S.split_id("nounderscore"))
+
+    def test_names_runs_and_ignore(self):
+        S, recs = self.run_all()
+        ses = os.path.join(S.bidsRoot, "sub-sa01", "ses-250101")
+        got = sorted(os.path.relpath(os.path.join(dp, f), ses) for dp, _, fs in os.walk(ses) for f in fs)
+        self.assertIn("anat/sub-sa01_ses-250101_rec-norm_T1w.nii.gz", got)
+        self.assertNotIn("anat/sub-sa01_ses-250101_T1w.nii.gz", got)          # series 10: no rule matches
+        self.assertIn("ase/sub-sa01_ses-250101_acq-2e_run-1_echo-1_part-mag_ase.nii.gz", got)   # 022
+        self.assertIn("ase/sub-sa01_ses-250101_acq-2e_run-2_echo-1_part-mag_ase.nii.gz", got)   # 040
+        self.assertIn("ase/sub-sa01_ses-250101_acq-2e_echo-2_part-phase_ase.nii.gz", got)       # one: no run
+        status = {e["folder"]: [o["status"] for o in e["outputs"]] for e in recs["sa01_250101"]["series"]}
+        self.assertEqual(status["005"], ["ignored"])
+        self.assertEqual(status["031"], ["unmatched"])
+        self.assertEqual(status["050"], ["unreadable"])
+        self.assertNotIn("deleteme", status)
+        with open(os.path.join(S.bidsRoot, ".bidsignore")) as f:
+            self.assertEqual(f.read().split(), ["**/ase/"])
+
+    def test_asl(self):
+        S, recs = self.run_all()
+        perf = os.path.join(S.bidsRoot, "sub-sa01", "ses-250101", "perf")
+        stem = os.path.join(perf, "sub-sa01_ses-250101_acq-pcasl_dir-PA_asl")
+        with open(stem + "_aslcontext.tsv") as f:
+            types = f.read().split()[1:]
+        self.assertEqual(types, ["label", "control"] * 4 + ["noRF", "noRF", "m0scan", "m0scan"])
+        sc = H.read_json(stem + ".json")
+        self.assertEqual(sc["TotalAcquiredPairs"], 4)
+        self.assertEqual(sc["PostLabelingDelay"], [0.2] * 4 + [0.7] * 4 + [0, 0, 0, 0])
+        self.assertEqual(sc["RepetitionTimePreparation"], 3.5)
+        self.assertEqual(sc["UnconfirmedFields"], ["LabelingDuration"])
+        self.assertEqual(sc["SourceSeries"], "030")
+        w = " ".join(recs["sa01_250101"]["warnings"])
+        self.assertIn("fewer than minVolumes", w)
+        self.assertIn("short run: 4 pairs of the 5", w)
+        self.assertEqual(recs["sa02_250202"]["warnings"], [])                 # 14 volumes: 5 pairs, complete
+
+    def test_asl_layout_mismatch(self):
+        types, problem = H.asl_context({"head": ["m0scan"], "repeat": ["label", "control"]}, 6)
+        self.assertIsNone(types)
+        self.assertIn("do not fit", problem)
+
+    def test_record_skip_and_overwrite(self):
+        S, recs = self.run_all()
+        rec = os.path.join(S.bidsRoot, "sourcedata", "sub-sa01", "ses-250101", "convert.json")
+        self.assertTrue(os.path.isfile(rec))
+        self.assertTrue(os.path.islink(os.path.join(os.path.dirname(rec), "dicom")))
+        self.assertEqual(recs["sa01_250101"]["stage"], "convert")
+        self.assertIsNone(H.convert_session(S, "sa01_250101", log=lambda *a: None))    # skipped
+        RULES_NO_T1 = dict(RULES)
+        del RULES_NO_T1["t1"]
+        S2 = H.Settings(aseConfig.load(config=os.path.join(self.d, "none.json"), sets=[
+            "paths.allSubjDir=%s" % os.path.join(self.d, "ase"), "paths.bidsRoot=../bids",
+            "convert.dicomDir=../raw/{id}/dcm", "convert.dcm2niix=%s" % os.path.join(self.d, "dcm2niix"),
+            "convert.rules=%s" % json.dumps(RULES_NO_T1)]))
+        H.convert_session(S2, "sa01_250101", overwrite=True, log=lambda *a: None)
+        self.assertFalse(os.path.exists(os.path.join(S.bidsRoot, "sub-sa01", "ses-250101", "anat",
+                                                     "sub-sa01_ses-250101_rec-norm_T1w.nii.gz")))
+
+    def test_tables(self):
+        S, _ = self.run_all()
+        with open(os.path.join(S.bidsRoot, "participants.tsv")) as f:
+            rows = [l.split("\t") for l in f.read().splitlines()]
+        self.assertEqual(rows[0], ["participant_id", "sex", "group"])
+        self.assertEqual([r[0] for r in rows[1:]], ["sub-sa01", "sub-sa02"])          # sa09: no data
+        with open(os.path.join(S.bidsRoot, "sub-sa02", "sub-sa02_sessions.tsv")) as f:
+            self.assertEqual(f.read().splitlines(), ["session_id\tage\texcluded", "ses-250202\t40\ttrue"])
+
+    def test_bad_rules(self):
+        with self.assertRaises(H.ConvertError):
+            H.check_rule("x", {"match": {"SeriesDescription": "("}, "datatype": "anat", "suffix": "T1w"})
+        with self.assertRaises(H.ConvertError):
+            H.check_rule("x", {"match": {"A": "b"}, "datatype": "anat", "suffix": "T1w", "entities": {"run": "1"}})
+        with self.assertRaises(H.ConvertError):
+            H.check_rule("x", {"match": {"A": "b"}, "datatype": "perf", "suffix": "asl",
+                               "aslcontext": {"repeat": ["tag"]}})
+
+
+if __name__ == "__main__":
+    unittest.main()

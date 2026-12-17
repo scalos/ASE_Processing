@@ -1,0 +1,116 @@
+# DICOM to BIDS (`hemoConvert.py`)
+
+Step B of [architecture-plan.md](architecture-plan.md) (branch `hemostat`, 2026-12-17). The converter turns each
+session's DICOM series into a [BIDS](https://bids-specification.readthedocs.io) dataset, `paths.bidsRoot`
+(`hemoProc/` beside `ase/` on the cluster). It reads the DICOMs only. It never writes into `ase/` or `o2co2_ase/`.
+
+```
+bin/hemoConvert.sh list  [--sessions bch046_250816]   # what each series would become; converts nothing
+bin/hemoConvert.sh run   [--sessions a,b] [--overwrite]
+bin/hemoConvert.sh tables                              # participants.tsv and sessions.tsv only
+bin/hemoConvert.sh validate                            # the BIDS validator, if installed
+```
+
+Common options as in every pipeline script: `--config <study file>`, `--set section.key=value`.
+
+## How a session is converted
+
+1. **Sessions.** A session is one folder of DICOM series, `convert.dicomDir` with `{id}`
+   (`../o2co2_ase/raw_data/{id}/dcm`). Its source ID (`bch046_250816`) is split by `convert.idPattern` into
+   subject `bch046` and session `250816`. Without `--sessions` (or `convert.sessions`), every folder that matches
+   is a session.
+2. **Inventory.** Every series folder (a folder named by digits; `deleteme`, `log` and the like are skipped) is
+   run through `dcm2niix` for its sidecars only. A series `dcm2niix` cannot read is recorded as `unreadable`.
+3. **Rules.** Each sidecar is matched against `convert.rules`, in order; the first rule whose every `match`
+   field fits (a regular expression, searched; a list such as `ImageType` joined with `\`) decides. Its
+   status is `convert`, `ignored` (a rule with `"ignore": true`: known, left out on purpose) or `unmatched` (no
+   rule: listed in the record and the log, left out).
+4. **Conversion.** The series with an output to convert go through `dcm2niix` (`convert.dcm2niixArgs`). Each
+   output is named `sub-<s>_ses-<t>[_<entity>-<v>...]_<suffix>` in `sub-<s>/ses-<t>/<datatype>/`. Its entities
+   come from the rule, and can use the match's named groups (`{echo}`) or sidecar fields. Several outputs of one
+   rule with the same entities get `run-1`, `run-2`, ... in series order. **Every run is kept**: which one the
+   pipeline uses is decided later, by the stage that uses it.
+5. **Sidecars.** The `dcm2niix` sidecar, plus the rule's `sidecar` fields (`"{RepetitionTime}"` copies a field),
+   plus `SourceSeries` (the series folder). Fields listed in the rule's `unconfirmed` are written, and also
+   named in `UnconfirmedFields`.
+6. **ASL.** A rule's `aslcontext` gives the volume types: `head`, then `repeat` as often as fits, then `tail`.
+   From them the converter writes `<name>_aslcontext.tsv` and `TotalAcquiredPairs`, and with `pldBlocks`
+   (`[[delay, pairs], ...]`) `PostLabelingDelay` per volume. The last block may be short (a warning). A volume
+   count that does not fit is a warning, and no aslcontext is written. Required ASL fields that are missing are
+   left out and listed as warnings.
+7. **ASE.** A rule with `"commentScript": true` runs `acquisition.commentScript` (the XA30 image-comment
+   script) on the series. Its output (per frame: DICOM, acquisition number, time, comment with dTE and
+   z-moment) is saved beside the NIfTI as `<name>.comments.txt`. ASE has no BIDS data type. Its folder `ase/`
+   is listed in `.bidsignore`, so the dataset still validates.
+
+Checked on bch046 (2026-12-17): the converted `acq-2e_echo-1_part-mag_ase.nii.gz` has the same voxels, frame
+for frame, as `session_ase/raw/ase_022.nii.gz` from `asePreProcess.sh`. The headers differ only because
+preprocessing de-obliques its copy (and will keep doing so).
+
+## What a converted dataset holds
+
+```
+hemoProc/
+  dataset_description.json  README  .bidsignore           written once (edit freely afterwards)
+  participants.tsv (+ .json)                               per subject: covariate-table columns but sessionColumns
+  sub-bch046/sub-bch046_sessions.tsv (+ sessions.json)     per session: sessionColumns, excluded
+  sub-bch046/ses-250816/
+    anat/sub-bch046_ses-250816_acq-memprage_rec-rmsnorm_T1w.nii.gz (+ .json)
+    ase/sub-bch046_ses-250816_acq-2e_echo-1_part-mag_ase.nii.gz (+ .json, .comments.txt)
+    perf/sub-bch046_ses-250816_acq-pasl_asl.nii.gz (+ .json, _aslcontext.tsv)
+    sub-bch046_ses-250816_scans.tsv                        every file, its source series and description
+  sourcedata/sub-bch046/ses-250816/
+    dicom -> .../o2co2_ase/raw_data/bch046_250816/dcm      the session's DICOMs (a link)
+    convert.json                                           the record (below)
+```
+
+**Tables.** They come from the covariate table (`paths.covTable`), for the sessions in the dataset only.
+Columns in `convert.sessionColumns` (default `age`) belong to the session; the others belong to the subject.
+`NA` becomes `n/a`. A row commented out with `#` (mdh186) is kept, with `excluded` = true in `sessions.tsv`.
+
+**The record** (`sourcedata/.../convert.json`, `"stage": "convert"`) holds:
+- when the conversion ran, and the code and `dcm2niix` versions;
+- the rules and options it used;
+- every series: its file count, and each output with its description, image type, rule and status;
+- every file written, with its MD5;
+- the warnings, and the unconfirmed fields per file.
+
+A session with a record is skipped. `--overwrite` first removes the files its record lists, then converts again.
+
+## The study's rules (`config/study.json`, 2026-12-17)
+
+| rule | series | becomes |
+|---|---|---|
+| `T1w_setter`, `T1w_echoes` | `ABCD_T1w_MPR_vNav_setter`, the single echoes of the multi-echo MPRAGE | ignored |
+| `T1w_rms_norm` | `ABCD_T1w_MPR_vNav RMS`, prescan-normalized (`NORM`): the image FreeSurfer was run on | `anat/..._acq-memprage_rec-rmsnorm_T1w` |
+| `T1w_rms` | the same without normalization | `anat/..._acq-memprage_rec-rms_T1w` |
+| `ase` | `a_ep2d_ase_*_<n>e_*_<mag|phase>_e<k>` | `ase/..._acq-<n>e_echo-<k>_part-<mag|phase>_ase` (+ comments) |
+| `pasl` | `pasl_2d` | `perf/..._acq-pasl_asl`: M0 first, then label–control pairs |
+| `pcasl` | `mbPCASLhr_PA` | `perf/..._acq-pcasl_dir-PA_asl`: pairs, 2 no-RF, 2 M0; delays per volume |
+| `pcasl_fieldmap` | `PCASLhr_SpinEchoFieldMap_AP` / `_PA` | `fmap/..._acq-pcasl_dir-<AP|PA>_epi` (B0FieldIdentifier `pcasl`) |
+
+Everything else (BOLD, SWI, diffusion, the scanner's derived ASL series, ...) is `unmatched`: listed, and not
+converted until a rule is added.
+
+**Where the ASL values come from, and what is still open:**
+
+- **PASL**: the protocol printout (`Mindfulness_64ch_260201.pdf`). PICORE with Q2TIPS, bolus (TI1) 600 ms, TI
+  1800 ms, a 100 mm labeling slab, no background suppression. In the data (bch046), volume 1 is M0 and label
+  comes first. **Open:** the end of the Q2TIPS saturation train (`BolusCutOffDelayTime`), which the printout
+  does not show.
+- **pCASL**: the collaborators' `oxford_asl` script. Label 1.5 s; delays 0.2, 0.7, 1.2, 1.7 and 2.2 s with 6, 6,
+  6, 10 and 15 pairs; label first. Both values are marked **unconfirmed** (from a script, not a protocol).
+  **Open:** background suppression, so the required field is missing and the converter warns about it. The
+  volume layout comes from the data: mdh199 has 90 volumes, the full design. bch039 has 86, with only 13 pairs
+  in the last block, so it is converted with a short-run warning.
+- The ASL processing stage will refuse runs whose timing is unconfirmed or missing. A placeholder never becomes
+  a CBF value silently.
+
+## Not yet
+
+- **A volume signal check**, e.g. no-RF volumes near zero and M0 brighter than the pairs. It needs NIfTI data,
+  not just headers.
+- **BOLD and physio** (NCRC), with rules once raw processing starts.
+- **The BIDS validator** is not installed locally or on the cluster yet (`validate` says how to run it with deno).
+- **Submission through SLURM**, as a stage (step D). For now, `run` goes session by session in one process:
+  about 2 minutes for bch046, most of it the ASE series.

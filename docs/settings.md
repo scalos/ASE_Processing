@@ -194,6 +194,21 @@ Model per ROI and stat: `value ~ 1 + covariates` (`fitlm`). A subject's value is
 
 Per-subject volumes from outside the pipeline (NCRC coupling maps, …), cut into regions by the source's own labels: each source names its measures' and labels' files by path patterns (`{subj}`, `*`). Definition, outputs and use in group statistics: [regional-sources.md](regional-sources.md). `aseRegionStats.sh` flags: `--source <name>`, `--subjects`, `--overwrite`, `--dryRun`, `--list`.
 
+## DICOM to BIDS (`convert`, `paths.bidsRoot`; `hemoConvert.py`)
+
+The BIDS dataset of the restructured pipeline (branch `hemostat`; [architecture-plan.md](architecture-plan.md)). Rules, outputs and records: [bids-convert.md](bids-convert.md).
+
+| key | default | meaning |
+|---|---|---|
+| `paths.bidsRoot` | empty (study file: `../hemoProc`) | the BIDS dataset written by the conversion; relative: from `allSubjDir` |
+| `dicomDir` | empty (study file: `../o2co2_ase/raw_data/{id}/dcm`) | one session's series folders, `{id}` the source ID (e.g. `bch046_250816`) |
+| `idPattern` | `^(?P<subject>[A-Za-z]+[0-9]+)_(?P<session>[0-9]+)$` | splits a source ID into subject and session |
+| `sessions` | `[]` (every folder `dicomDir` matches) | source IDs to convert |
+| `rules` | `{}` (study file: T1, ASE, PASL, pCASL and its fieldmaps) | named rules, first match wins: `match` (sidecar field → regular expression), `datatype`, `suffix`, `entities`; optional `ignore`, `sidecar`, `unconfirmed`, `aslcontext`, `minVolumes`, `commentScript` |
+| `dcm2niix`, `dcm2niixArgs` | `dcm2niix`, `-z y -ba y` | the converter and its options |
+| `sessionColumns` | `["age"]` | covariate-table columns that go to `sessions.tsv`; the rest go to `participants.tsv` |
+| `datasetName` | empty (the folder name) | `Name` in `dataset_description.json`, written once |
+
 ## Painting (`paintStats.sh` → `ASE_paintROIStats.m`)
 
 | flag | default | meaning |
