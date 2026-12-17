@@ -17,7 +17,7 @@ Requirements:
 - No FreeSurfer: the `.mgz` volumes are read with nibabel.
 
 Settings:
-- `paths.bidsRoot` and `paths.derivativesDir` (default `derivatives/hemostat`).
+- `paths.allSubjDir` (the derivatives dataset, `hemoProc/derivatives/hemostat`) and `paths.bidsRoot` (`../..`).
 - The `anatomy` keys `fsRecon`, `derivedVolumes`, `regTargetName`, `tissueMaskName` and `xventExcludeLabels` ([settings.md](settings.md)).
 
 ## What a session gets
@@ -80,7 +80,7 @@ Once the missing T1s are copied and reconverted, `run` picks them up: the trace 
 
 ## Relation to `asePreProcess.sh`
 
-`asePreProcess.sh` stage 4 still makes its own copy of the anatomy in each `session_ase/anat/` until step A2. At A2, ASE preprocessing reads the BIDS data and this stage's outputs.
+Since step A2 (2026-12-17), `asePreProcess.sh` stage 4 links the session's `ase/anat/` files (`anat_fs_*`, names from `anatomy.fsVolumes`) to this stage's outputs, with a record per link, and stops with "run hemoAnat.sh run" when one is missing or not current. It no longer converts the recon itself.
 
 The old AFNI anatomy route was removed on 2026-12-17:
 - the `session_afni_nortc` "_al" volumes;

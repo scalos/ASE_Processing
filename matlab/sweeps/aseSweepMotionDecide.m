@@ -27,7 +27,7 @@ function T = aseSweepMotionDecide(allSubjDir, subjects, tag, motionFile, opts)
         tag (1,:) char
         motionFile (1,:) char
         opts.resultFile (1,:) char = ''
-        opts.aseSubjDir (1,:) char = 'session_ase'
+        opts.aseSubjDir (1,:) char = 'ase'
         opts.outDir (1,:) char = ''                         % relative to the session folder
         opts.hdrFileName (1,:) char = ''
         opts.baseName (1,:) char = ''
@@ -61,7 +61,7 @@ function T = aseSweepMotionDecide(allSubjDir, subjects, tag, motionFile, opts)
         strings(n,1), strings(n,1), strings(n,1), strings(n,1), strings(n,1), 'VariableNames', ...
         {'subject','ok','decision','applied','nExcluded','repDropped','nEchos','raw','matFile','baseFile','message','window'});
     for k = 1:n
-        sd = fullfile(allSubjDir, subjects{k}, opts.aseSubjDir);
+        sd = fullfile(aseSessionRoot(allSubjDir, subjects{k}), opts.aseSubjDir);
         F = @(f) fullfile(sd, f);
         O = @(f) fullfile(sd, opts.outDir, f);                 % the sweep's files
         if ~isempty(opts.outDir) && ~isfolder(fullfile(sd, opts.outDir)), mkdir(fullfile(sd, opts.outDir)); end

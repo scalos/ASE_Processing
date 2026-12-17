@@ -137,13 +137,32 @@ for manual intervention, never resolved silently. Split in two:
   - `lib/aseProvenance.py` writes and reads BIDS URIs (`bids::`, `bids:<DatasetLinks name>:`), and checks raw
     inputs against `convert.json`.
   - The AFNI route is removed from `asePreProcess.sh`, `aseFit.sh`, the settings and `linkO2co2Ase.sh` (no more
-    `ase/<subj>/session_afni_nortc` links). `asePreProcess.sh` still makes its own anatomy until A2.
+    `ase/<subj>/session_afni_nortc` links). `asePreProcess.sh` made its own anatomy until A2.
   - The converter's `sourcedata/.../dicom` link is relative (new conversions).
   - Checked on bch046: all eight outputs identical to stage 4's `anat_fs_*`; the trace finds `rec-rmsnorm`
     (identical voxels); staleness follows a changed raw T1 down to the registration target; `asePreProcess.sh`
     still runs and keeps its registration.
-- **A2 (next):** ASE preprocessing from the BIDS NIfTIs and A1's anatomy, writing `derivatives/hemostat/.../ase/`;
-  the `sessions.tsv` run choice; group stats read `participants.tsv` `exclude`.
+- **A2 (built 2026-12-17, on `anat-stage`; [sessions.md](sessions.md)):**
+  - Sessions are `sub-X_ses-Y`; `paths.allSubjDir` is the derivatives dataset (`hemoProc/derivatives/hemostat`,
+    `bidsRoot` `../..`); the ASE folder is `sub-X/ses-Y/ase/` (`aseSubjDir` default `ase`). Every stage, the
+    submission script, sweeps, the session manager, the viewer, regional sources and `aselocal` use them
+    (`lib/hemoSessions.py`, `aseConfigLib.sh`, `matlab/io/aseSessionRoot.m`). `paths.dataList` is now an
+    optional subset list of session IDs (default: every BIDS session); `paths.covTable` moved to
+    `convert.covTable`; new `convert.seedList` (the legacy datalist).
+  - The run choice: `ase_run` in `sessions.tsv`, seeded by `hemoConvert.sh tables` from the seed list; a
+    disagreement is a CONFLICT and `tables` fails; several runs and no choice stop the session.
+  - Stage 1 copies the chosen run's echoes, sidecars and comments from BIDS into `raw/` (other runs' copies
+    removed); stage 4 links A1's outputs and stops when they are not current.
+  - Group stats build their covariate table from `participants.tsv` (+ `sessions.tsv`): `exclude` subjects
+    are `#` rows; the table and its sources' MD5s are kept in the run.
+  - Converter: runs numbered per acquisition (echoes and parts share a run). No converted session has two runs
+    of one acquisition (mdh209's aborted run is not converted), so nothing needs reconverting.
+  - Removed: `aseManageSessions.sh --migrate` / `--legacy` (`lib/aseLayout.py`); the unused settings
+    `fsSubjDir`, `rawDataDir`, `dcmIndexFile`, `echoSpacing`.
+  - Checked on bch046 (laptop, against main's cluster session): raw echoes, base, anatomy and motion
+    parameters identical; the registration within ~0.1 mm (laptop AFNI; same inputs and settings); a rerun
+    redoes nothing; switching `ase_run` to `acq-3e` and back redid the session and cleaned `raw/`; a fit
+    completes on the new layout.
 
 ### D. Submission by stage
 
@@ -230,8 +249,10 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
   `settings-split`). mdh209 redone after the split-fragment fix (728dc1d): ASE 022 = run-1 (aborted, 3 frames),
   026 = run-2; PASL 030 = run-1 (aborted, 6 volumes, no aslcontext), 034 = run-2. bch039 and bch040 pCASL: 86
   volumes (mdh199: 90); `minVolumes` / `pldBlocks` wait for the pCASL protocol printout (question 3).
-- **Step A1 built (2026-12-17)** on `anat-stage` (stacked on `settings-split`); see step A above. Next: the user
-  runs `hemoAnat.sh run` on the cluster; then A2.
+- **Step A1 built (2026-12-17)** on `anat-stage` (stacked on `settings-split`); see step A above. The user ran
+  `hemoAnat.sh run` on the cluster for every session (no issues).
+- **Step A2 built (2026-12-17)** on `anat-stage`; see step A above. Next: on the cluster, `hemoConvert.sh tables`
+  (seeds `ase_run`), then preprocessing and a fit into `hemoProc/derivatives/hemostat`.
 
 ## Open questions
 

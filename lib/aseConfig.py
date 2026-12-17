@@ -269,13 +269,14 @@ def _resolve(S, cfg, where):
     def absol(p):
         p = os.path.expanduser(p)
         return p if (not p or os.path.isabs(p)) else os.path.join(root, p)
-    for key, spec in S["sections"]["paths"]["keys"].items():
-        v = cfg["paths"][key]
-        if spec.get("base") == "allSubjDir" and v:
-            if spec["type"] == "path":
-                cfg["paths"][key] = absol(v)
-            elif spec["type"] == "pathlist":
-                cfg["paths"][key] = ",".join(absol(p.strip()) for p in v.split(",") if p.strip())
+    for sec, sd in S["sections"].items():                 # every key with "base": "allSubjDir"
+        for key, spec in sd["keys"].items():
+            v = section(cfg, sec)[key]
+            if spec.get("base") == "allSubjDir" and v:
+                if spec["type"] == "path":
+                    section(cfg, sec)[key] = absol(v)
+                elif spec["type"] == "pathlist":
+                    section(cfg, sec)[key] = ",".join(absol(p.strip()) for p in v.split(",") if p.strip())
     if not cfg["paths"]["paintLUTs"]:
         cfg["paths"]["paintLUTs"] = cfg["paths"]["segLUTs"]
 

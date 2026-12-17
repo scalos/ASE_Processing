@@ -27,22 +27,21 @@ def touch(p, data=b"x"):
 class TestSources(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="asesources_test_")
-        self.root = os.path.join(self.tmp, "ase")
+        self.root = os.path.join(self.tmp, "bids", "derivatives", "hemostat")      # allSubjDir
         ext = os.path.join(self.tmp, "ext")                  # data outside allSubjDir
         for subj, run in (("s1", "012"), ("s2", "014")):
             touch(os.path.join(ext, "%s_rest_%s_RERt.nii.gz" % (subj, run)), subj.encode())
-            touch(os.path.join(self.root, subj, "labels", "aparc.nii.gz"), b"L" + subj.encode())
+            touch(os.path.join(self.root, "sub-" + subj, "ses-1", "labels", "aparc.nii.gz"), b"L" + subj.encode())
+            os.makedirs(os.path.join(self.tmp, "bids", "sub-" + subj, "ses-1"))     # the BIDS sessions
         touch(os.path.join(ext, "s1_rest_012_HR.nii.gz"))     # s2 has no HR
         touch(os.path.join(self.root, "lut.txt"), b"10\tLeft-Thalamus\n")
-        with open(os.path.join(self.root, "datalist_ase"), "w") as f:
-            f.write("#subjinit\ns1\ns2\n#s3\n")
         self.study = os.path.join(self.tmp, "study.json")
         with open(self.study, "w") as f:
-            json.dump({"paths": {"allSubjDir": self.root, "segLUTs": "lut.txt"},
+            json.dump({"paths": {"allSubjDir": self.root, "bidsRoot": "../..", "segLUTs": "lut.txt"},
                        "regional": {"sources": {"ncrc": {
-                           "doc": "test", "labels": ["{subj}/labels/aparc.nii.gz"],
-                           "measures": {"RERt": "../ext/{subj}_rest_*_RERt.nii.gz",
-                                        "HR": ["../ext/{subj}_rest_*_ekg.nii.gz", "../ext/{subj}_rest_*_HR.nii.gz"]}}}}}, f)
+                           "doc": "test", "labels": ["sub-{subject}/ses-{session}/labels/aparc.nii.gz"],
+                           "measures": {"RERt": "../../../ext/{subject}_rest_*_RERt.nii.gz",
+                                        "HR": ["../../../ext/{subject}_rest_*_ekg.nii.gz", "../../../ext/{subject}_rest_*_HR.nii.gz"]}}}}}, f)
         self.cfg = aseConfig.load(self.study)
         self.jobs = os.path.join(self.tmp, "jobs.json")
 
@@ -70,7 +69,7 @@ class TestSources(unittest.TestCase):
 
     def test_definition_checks(self):
         d = S.source_def(self.cfg, "ncrc")
-        self.assertEqual(d["measures"]["RERt"], ["../ext/{subj}_rest_*_RERt.nii.gz"])
+        self.assertEqual(d["measures"]["RERt"], ["../../../ext/{subject}_rest_*_RERt.nii.gz"])
         self.assertEqual(d["luts"], [os.path.join(self.root, "lut.txt")])        # paths.segLUTs by default
         with self.assertRaises(S.SourceError):
             S.source_def(self.cfg, "nope")
@@ -82,23 +81,23 @@ class TestSources(unittest.TestCase):
             S.source_def(bad, "z")                                                # labels required
 
     def test_find(self):
-        f, w = S.find("../ext/{subj}_rest_*_RERt.nii.gz", "s2", self.root)
+        f, w = S.find("../../../ext/{subject}_rest_*_RERt.nii.gz", "sub-s2_ses-1", self.root)
         self.assertEqual(f, os.path.join(self.tmp, "ext", "s2_rest_014_RERt.nii.gz"))
         touch(os.path.join(self.tmp, "ext", "s2_rest_099_RERt.nii.gz"))
-        f, w = S.find("../ext/{subj}_rest_*_RERt.nii.gz", "s2", self.root)
+        f, w = S.find("../../../ext/{subject}_rest_*_RERt.nii.gz", "sub-s2_ses-1", self.root)
         self.assertIsNone(f)
         self.assertIn("2 files match", w)
-        f, _ = S.find_any(["../ext/{subj}_x.nii.gz", "../ext/{subj}_rest_*_HR.nii.gz"], "s1", self.root)
+        f, _ = S.find_any(["../../../ext/{subject}_x.nii.gz", "../../../ext/{subject}_rest_*_HR.nii.gz"], "sub-s1_ses-1", self.root)
         self.assertTrue(f.endswith("s1_rest_012_HR.nii.gz"))
 
     def test_prepare_links_and_record(self):
         self.assertEqual(S.prepare(self.cfg, self.args()), 0)
         J = self.run_matlab_stand_in()
-        self.assertEqual([j["subject"] for j in J["jobs"]], ["s1", "s2"])        # the data list, without #s3
+        self.assertEqual([j["subject"] for j in J["jobs"]], ["sub-s1_ses-1", "sub-s2_ses-1"])        # every session of the BIDS dataset
         s1, s2 = J["jobs"]
         self.assertEqual(s1["measureNames"], ["RERt", "HR"])
         self.assertEqual(s2["measureNames"], ["RERt"])                            # s2 goes ahead without HR
-        sess = os.path.join(self.root, "s1", "session_ncrc")
+        sess = os.path.join(self.root, "sub-s1", "ses-1", "session_ncrc")
         link = os.path.join(sess, "inputs", "RERt.nii.gz")
         self.assertTrue(os.path.islink(link))
         self.assertFalse(os.path.isabs(os.readlink(link)))                        # relative: works in a copy
@@ -116,13 +115,13 @@ class TestSources(unittest.TestCase):
         self.assertNotIn("background", m)                                         # none in the settings
         # a background added later reaches the manifests of up-to-date subjects without redoing them
         touch(os.path.join(self.tmp, "templates", "brain.nii"))
-        withbg = self.with_source(background="../templates/brain.nii")
+        withbg = self.with_source(background="../../../templates/brain.nii")
         S.prepare(withbg, self.args())
         with open(self.jobs) as f:
             self.assertEqual(json.load(f)["jobs"], [])
         with open(os.path.join(sess, "manifest.json")) as f:
             self.assertEqual(json.load(f)["background"], os.path.join(self.tmp, "templates", "brain.nii"))
-        bad = self.with_source(background="../templates/none.nii")
+        bad = self.with_source(background="../../../templates/none.nii")
         S.prepare(bad, self.args(overwrite=True))
         with open(self.jobs) as f:
             self.assertEqual(json.load(f)["jobs"], [])                            # a missing background: skipped
@@ -133,13 +132,13 @@ class TestSources(unittest.TestCase):
         touch(os.path.join(self.tmp, "ext", "s1_rest_012_RERt.nii.gz"), b"changed")
         S.prepare(self.cfg, self.args())
         with open(self.jobs) as f:
-            self.assertEqual([j["subject"] for j in json.load(f)["jobs"]], ["s1"])
-        S.prepare(self.cfg, self.args(overwrite=True, subjects="s2"))
+            self.assertEqual([j["subject"] for j in json.load(f)["jobs"]], ["sub-s1_ses-1"])
+        S.prepare(self.cfg, self.args(overwrite=True, subjects="sub-s2_ses-1"))
         with open(self.jobs) as f:
-            self.assertEqual([j["subject"] for j in json.load(f)["jobs"]], ["s2"])
+            self.assertEqual([j["subject"] for j in json.load(f)["jobs"]], ["sub-s2_ses-1"])
         # a measure renamed in the settings: the tables are redone (inputs unchanged), the old link removed
-        renamed = self.with_source(measures={"bER_z": "../ext/{subj}_rest_*_RERt.nii.gz",
-                                             "HR": ["../ext/{subj}_rest_*_HR.nii.gz"]})
+        renamed = self.with_source(measures={"bER_z": "../../../ext/{subject}_rest_*_RERt.nii.gz",
+                                             "HR": ["../../../ext/{subject}_rest_*_HR.nii.gz"]})
         S.prepare(self.cfg, self.args(overwrite=True))
         self.run_matlab_stand_in()
         S.record(self.cfg, SimpleNamespace(jobs=self.jobs))
@@ -149,7 +148,7 @@ class TestSources(unittest.TestCase):
         S.prepare(renamed, self.args())
         with open(self.jobs) as f:
             J = json.load(f)["jobs"]
-        self.assertEqual(sorted(j["subject"] for j in J), ["s1", "s2"])
+        self.assertEqual(sorted(j["subject"] for j in J), ["sub-s1_ses-1", "sub-s2_ses-1"])
         self.assertEqual(J[0]["measureNames"][0], "bER_z")
         self.assertFalse(os.path.lexists(os.path.join(sess, "inputs", "RERt.nii.gz")))
         self.assertTrue(os.path.islink(os.path.join(sess, "inputs", "bER_z.nii.gz")))
@@ -202,7 +201,7 @@ class TestSources(unittest.TestCase):
         S.prepare(cfg, self.args())
         J = self.run_matlab_norm_stand_in()
         s1 = J["jobs"][0]
-        sess = os.path.join(self.root, "s1", "session_ncrc")
+        sess = os.path.join(self.root, "sub-s1", "ses-1", "session_ncrc")
         vol = os.path.join(sess, "maps", "rRERt.nii.gz")
         self.assertEqual(s1["missing"], [0.0, -1.0])
         self.assertEqual([(r["name"], r["file"], r["regions"]) for r in s1["normalized"]], [("rRERt", vol, ["ctx-*"])])
@@ -231,7 +230,7 @@ class TestSources(unittest.TestCase):
         os.remove(vol)
         S.prepare(cfg, self.args())
         with open(self.jobs) as f:
-            self.assertEqual([j["subject"] for j in json.load(f)["jobs"]], ["s1"])
+            self.assertEqual([j["subject"] for j in json.load(f)["jobs"]], ["sub-s1_ses-1"])
         # the normalized measure dropped from the settings: its volume and record go
         S.prepare(cfg, self.args())
         self.run_matlab_norm_stand_in()
@@ -248,12 +247,12 @@ class TestSources(unittest.TestCase):
         self.assertEqual(S.record(cfg, SimpleNamespace(jobs=self.jobs)), 1)
 
     def test_missing_labels_and_dry_run(self):
-        os.remove(os.path.join(self.root, "s2", "labels", "aparc.nii.gz"))
+        os.remove(os.path.join(self.root, "sub-s2", "ses-1", "labels", "aparc.nii.gz"))
         S.prepare(self.cfg, self.args(dryRun=True))
         with open(self.jobs) as f:
             J = json.load(f)
-        self.assertEqual([j["subject"] for j in J["jobs"]], ["s1"])              # s2 lacks its labels
-        self.assertFalse(os.path.exists(os.path.join(self.root, "s1", "session_ncrc")))   # dry run: nothing made
+        self.assertEqual([j["subject"] for j in J["jobs"]], ["sub-s1_ses-1"])              # s2 lacks its labels
+        self.assertFalse(os.path.exists(os.path.join(self.root, "sub-s1", "ses-1", "session_ncrc")))   # dry run: nothing made
 
     def test_record_reports_unwritten_tables(self):
         S.prepare(self.cfg, self.args())
@@ -264,15 +263,15 @@ class TestSources(unittest.TestCase):
         def fake_convert(src, dest):                       # 3dAFNItoNIFTI's part: the NIfTI copy
             calls.append((src, dest))
             touch(dest, b"nifti")
-        touch(os.path.join(self.root, "s1", "anat", "brain_al+orig.HEAD"))
-        touch(os.path.join(self.root, "s1", "anat", "brain_al+orig.BRIK"))
-        cfg = self.with_source(background="{subj}/anat/brain_al+orig.HEAD")
+        touch(os.path.join(self.root, "sub-s1", "ses-1", "anat", "brain_al+orig.HEAD"))
+        touch(os.path.join(self.root, "sub-s1", "ses-1", "anat", "brain_al+orig.BRIK"))
+        cfg = self.with_source(background="sub-{subject}/ses-{session}/anat/brain_al+orig.HEAD")
         real, S.convert = S.convert, fake_convert
         try:
-            S.prepare(cfg, self.args(subjects="s1"))
+            S.prepare(cfg, self.args(subjects="sub-s1_ses-1"))
             self.run_matlab_stand_in()
             S.record(cfg, SimpleNamespace(jobs=self.jobs))
-            sess = os.path.join(self.root, "s1", "session_ncrc")
+            sess = os.path.join(self.root, "sub-s1", "ses-1", "session_ncrc")
             want = os.path.join(sess, "inputs", "brain_al.nii.gz")
             with open(os.path.join(sess, "manifest.json")) as f:
                 self.assertEqual(json.load(f)["background"], want)
@@ -280,7 +279,7 @@ class TestSources(unittest.TestCase):
             # an up-to-date subject gets it too, without its table being redone
             os.remove(os.path.join(sess, "manifest.json"))
             touch(os.path.join(sess, "manifest.json"), json.dumps({"kind": "regional source"}).encode())
-            S.prepare(cfg, self.args(subjects="s1"))
+            S.prepare(cfg, self.args(subjects="sub-s1_ses-1"))
             with open(self.jobs) as f:
                 self.assertEqual(json.load(f)["jobs"], [])
             with open(os.path.join(sess, "manifest.json")) as f:

@@ -35,8 +35,9 @@ n=0
 while IFS= read -r s; do
 	[[ -z $s ]] && continue
 	n=$((n + 1))
-	mkdir -p "$root/$s/session_ase/fits/20261203_000000_$tag"
-	echo '{}' > "$root/$s/session_ase/fits/20261203_000000_$tag/config_resolved.json"
+	d="$root/${s%%_ses-*}/ses-${s#*_ses-}/ase/fits/20261203_000000_$tag"     # sub-X_ses-Y -> sub-X/ses-Y
+	mkdir -p "$d"
+	echo '{}' > "$d/config_resolved.json"
 	echo "Current Subject: $s ($n/1)"
 done < "$root/$list"
 """
@@ -61,7 +62,7 @@ def install_config(tmp):
     os.makedirs(os.path.join(tmp, "repo", "config"), exist_ok=True)
     shutil.copy(os.path.join(REPO, "config", "schema.json"), os.path.join(tmp, "repo", "config"))
     with open(os.path.join(tmp, "repo", "config", "study.json"), "w") as f:
-        f.write('{"paths": {"allSubjDir": "%s"}}\n' % os.path.join(tmp, "ase"))
+        f.write('{"paths": {"allSubjDir": "%s", "bidsRoot": "."}}\n' % os.path.join(tmp, "ase"))
 
 class TestUnitLock(unittest.TestCase):
     def setUp(self):
@@ -76,13 +77,13 @@ class TestUnitLock(unittest.TestCase):
         self.write("bin/run_aseMatlab.sh", "#!/bin/bash\nexit 0\n", mode=0o755)
         os.makedirs(os.path.join(self.tmp, "runtime"))
         self.write("squeue", FAKE_SQUEUE, mode=0o755)
-        os.makedirs(os.path.join(self.root, "subjA", "session_ase", "fits"))
+        os.makedirs(os.path.join(self.root, "sub-subjA", "ses-1", "ase", "fits"))
         self.sweep = os.path.join(self.root, "sweeps", "sw")
         os.makedirs(os.path.join(self.sweep, "units"))
         os.makedirs(os.path.join(self.sweep, "logs"))
         self.write("ase/sweeps/sw/plan.tsv", "condition\ttag\tnSubjects\tfitOverrides\nc1\tsw-sw-c1\t1\t{}\n")
         self.write("ase/sweeps/sw/sweep.env", "name=sw\nexpectedSecPerSubject=60\nunits=c1\nmotion=0\n")
-        self.write("ase/sweeps/sw/units/c1.subjects", "subjA\n")
+        self.write("ase/sweeps/sw/units/c1.subjects", "sub-subjA_ses-1\n")
         self.write("ase/sweeps/sw/units/c1.args", "--tag\nsw-sw-c1\n")
         self.lock = os.path.join(self.sweep, "units", "c1.lock")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("SLURM_")}
@@ -117,7 +118,7 @@ class TestUnitLock(unittest.TestCase):
                               capture_output=True, text=True, env=e)
 
     def fitted(self):
-        return os.path.exists(os.path.join(self.root, "subjA", "session_ase", "fits",
+        return os.path.exists(os.path.join(self.root, "sub-subjA", "ses-1", "ase", "fits",
                                            "20261203_000000_sw-sw-c1", "config_resolved.json"))
 
     def test_free_unit_records_its_slurm_job(self):
@@ -205,11 +206,11 @@ class TestEstimates(unittest.TestCase):
         for cond, status, nDone in units:
             tag = f"sw-{name}-{cond}"
             plan += f"{cond}\t{tag}\t10\t{{}}\n"
-            self.write(f"ase/sweeps/{name}/units/{cond}.subjects", "\n".join(subj) + "\n")
+            self.write(f"ase/sweeps/{name}/units/{cond}.subjects", "".join(f"sub-{s}_ses-1\n" for s in subj))
             if status:
                 self.write(f"ase/sweeps/{name}/units/{cond}.status", status)
             for s in subj[:nDone]:
-                self.write(f"ase/{s}/session_ase/fits/20261203_000000_{tag}/config_resolved.json", "{}")
+                self.write(f"ase/sub-{s}/ses-1/ase/fits/20261203_000000_{tag}/config_resolved.json", "{}")
         self.write(f"ase/sweeps/{name}/plan.tsv", plan)
         self.write(f"ase/sweeps/{name}/sweep.env", f"name={name}\nexpectedSecPerSubject={expected}\nunits=x\nmotion=0\n")
         return os.path.join(self.root, "sweeps", name)
@@ -276,7 +277,7 @@ p=""; while [[ $# -gt 0 ]]; do
 	case $1 in -prefix) p=$2 ;; -dfile|-1Dmatrix_save) echo "0 0 0" > "$2" ;; esac; shift
 done
 [[ $p == NULL ]] && p=/dev/null
-touch "$p" && echo "$(basename "$0") $(basename "$(dirname "$PWD")")/$(basename "$PWD") $p" >> "$FAKE_AFNI_LOG"
+touch "$p" && echo "$(basename "$0") $(basename "$(dirname "$(dirname "$PWD")")")/$(basename "$(dirname "$PWD")")/$(basename "$PWD") $p" >> "$FAKE_AFNI_LOG"
 """
 
 
@@ -299,14 +300,14 @@ class TestPrepSets(unittest.TestCase):
         plan = "condition\ttag\tnSubjects\tfitOverrides\n"
         for u in ("u1", "u2"):
             plan += f"{u}\tsw-p-{u}\t2\t{{}}\n"
-            self.write(f"ase/sweeps/p/units/{u}.subjects", "sA\nsB\n")
+            self.write(f"ase/sweeps/p/units/{u}.subjects", "sub-sA_ses-1\nsub-sB_ses-1\n")
             self.write(f"ase/sweeps/p/units/{u}.motion", "motionThreshLow=0\n")
             self.write(f"ase/sweeps/p/units/{u}.args", f"--tag\nsw-p-{u}\n")
         self.write("ase/sweeps/p/plan.tsv", plan)
         self.write("ase/sweeps/p/sweep.env", "name=p\nexpectedSecPerSubject=60\nunits=u1,u2\nmotion=1\n")
         os.makedirs(os.path.join(self.sweep, "logs"))
         for sub in ("sA", "sB"):
-            os.makedirs(os.path.join(self.root, sub, "session_ase", "fits"))
+            os.makedirs(os.path.join(self.root, "sub-" + sub, "ses-1", "ase", "fits"))
         self.afniLog = os.path.join(self.tmp, "afni.log")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("SLURM_")}
         self.env.update(PATH=os.path.join(self.tmp, "afni") + os.pathsep + os.environ["PATH"],
@@ -334,37 +335,37 @@ class TestPrepSets(unittest.TestCase):
         return open(self.afniLog).read().splitlines() if os.path.exists(self.afniLog) else []
 
     def link(self, sub, unit, e=1):
-        return os.path.join(self.root, sub, "session_ase", "sweeps", "p", f"ase_e{e}_proc_sw-p-{unit}.nii.gz")
+        return os.path.join(self.root, "sub-" + sub, "ses-1", "ase", "sweeps", "p", f"ase_e{e}_proc_sw-p-{unit}.nii.gz")
 
     def test_sets_of_one_subject_then_units_only_fit(self):
-        r = self.run_sweep("--prepSets", "sA")
+        r = self.run_sweep("--prepSets", "sub-sA_ses-1")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         b = self.builds()
         self.assertEqual(len(b), 2, b)                                         # corrected set, 2 echoes, once
-        self.assertTrue(all("3dAllineate sA/session_ase" in x for x in b), b)
+        self.assertTrue(all("3dAllineate sub-sA/ses-1/ase" in x for x in b), b)
         for u in ("u1", "u2"):                                                  # linked for both units
             self.assertTrue(os.path.lexists(self.link("sA", u)) and os.path.exists(self.link("sA", u)))
         self.assertFalse(os.path.lexists(self.link("sB", "u1")))
-        self.assertIn("sets sA: 2 unit(s) ready, 0 failed", r.stdout)
+        self.assertIn("sets sub-sA_ses-1: 2 unit(s) ready, 0 failed", r.stdout)
         # the unit then builds only what is missing (sB), and fits both subjects
         r = self.run_sweep("--only", "u1")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         b = self.builds()
         self.assertEqual(len(b), 4, b)
-        self.assertTrue(all("sB/session_ase" in x for x in b[2:]), b)
+        self.assertTrue(all("sub-sB/ses-1/ase" in x for x in b[2:]), b)
         for sub in ("sA", "sB"):
-            self.assertTrue(os.path.exists(os.path.join(self.root, sub, "session_ase", "fits",
+            self.assertTrue(os.path.exists(os.path.join(self.root, "sub-" + sub, "ses-1", "ase", "fits",
                                                         "20261203_000000_sw-p-u1", "config_resolved.json")))
         # again: u1 is fitted for sA (skipped), u2 still needs it, its set exists: nothing built
-        r = self.run_sweep("--prepSets", "sA")
-        self.assertIn("sets sA: 1 unit(s) ready", r.stdout)
+        r = self.run_sweep("--prepSets", "sub-sA_ses-1")
+        self.assertIn("sets sub-sA_ses-1: 1 unit(s) ready", r.stdout)
         self.assertEqual(len(self.builds()), 4)
         self.assertEqual([f for f in os.listdir(os.path.join(self.sweep, "units")) if f.startswith(".sets_")], [])
 
     def test_anchor_window_registered_once_and_corrected(self):
         # sessions as preprocessed with an 8 ms window; unit u2 asks for 4 ms
         for sub in ("sA", "sB"):
-            sd = f"ase/{sub}/session_ase"
+            sd = f"ase/sub-{sub}/ses-1/ase"
             self.write(f"{sd}/preproc/ase_motion_decision.json",
                        '{"motionMode": "anchors", "settings": {"anchorMaxDTE_ms": 8, "volregOpts": "-Fourier"}}')
             dte = list(range(0, 10)) * 2 + [9, 9]                            # 2 repetitions of dTE 0..9, 2 z-shim
@@ -372,7 +373,7 @@ class TestPrepSets(unittest.TestCase):
                                                                    "MaxDTE_ms": 9, "StepDTE_ms": 1}]}))
         self.write("ase/sweeps/p/units/u1.motion", "motionThreshLow=0\nmotionAnchorMaxDTE=8\n")
         self.write("ase/sweeps/p/units/u2.motion", "motionThreshLow=0\nmotionAnchorMaxDTE=4\n")
-        r = self.run_sweep("--prepSets", "sA")
+        r = self.run_sweep("--prepSets", "sub-sA_ses-1")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         b = self.builds()
         reg = [x for x in b if x.startswith("3dvolreg")]
@@ -381,22 +382,22 @@ class TestPrepSets(unittest.TestCase):
         self.assertEqual(len(al), 4, b)                                        # corr and corr-w4, 2 echoes each
         self.assertFalse([x for x in b if x.startswith("3dTcat")], b)          # neither is a raw copy
         self.assertTrue(any("corr-w4" in x for x in al), al)
-        d = os.path.join(self.root, "sA", "session_ase", "sweeps", "p")
+        d = os.path.join(self.root, "sub-sA", "ses-1", "ase", "sweeps", "p")
         self.assertEqual(open(os.path.join(d, "ase_e1_mc_anchor_w4.frames")).read().strip(), "0,1,2,3,4,10,11,12,13,14")
         self.assertEqual(os.readlink(self.link("sA", "u2")), "ase_e1_proc_sw-p-corr-w4.nii.gz")
         self.assertEqual(os.readlink(self.link("sA", "u1")), "ase_e1_proc_sw-p-corr.nii.gz")
         self.assertIn("anchor window 4 ms: 10 anchor frames registered", r.stdout)
-        r = self.run_sweep("--prepSets", "sA")                                 # again: nothing new
+        r = self.run_sweep("--prepSets", "sub-sA_ses-1")                                 # again: nothing new
         self.assertEqual(len(self.builds()), len(b))
 
     def test_subject_not_in_the_sweep(self):
-        r = self.run_sweep("--prepSets", "zz")
+        r = self.run_sweep("--prepSets", "sub-zz_ses-1")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("sets zz: 0 unit(s) ready, 0 failed", r.stdout)
+        self.assertIn("sets sub-zz_ses-1: 0 unit(s) ready, 0 failed", r.stdout)
         self.assertEqual(self.builds(), [])
 
     def test_needs_a_planned_sweep(self):
-        r = subprocess.run([BASH, SWEEP, "--prepSets", "sA", "--spec", "x.json"], capture_output=True, text=True)
+        r = subprocess.run([BASH, SWEEP, "--prepSets", "sub-sA_ses-1", "--spec", "x.json"], capture_output=True, text=True)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("--prepSets needs --sweepDir", r.stderr)
 
@@ -406,7 +407,7 @@ class TestPruneSets(TestUnitLock):
 
     def setUp(self):
         TestUnitLock.setUp(self)
-        d = os.path.join(self.root, "subjA", "session_ase", "sweeps", "sw")
+        d = os.path.join(self.root, "sub-subjA", "ses-1", "ase", "sweeps", "sw")
         os.makedirs(d)
         self.d = d
         for n in ("ase_e1_proc_sw-sw-corr-w60.nii.gz", "ase_e1_proc_sw-sw-corr.nii.gz",

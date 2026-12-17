@@ -125,8 +125,8 @@ asefree --dry-run 'bch*/session_ase/fits/*_sw-*'
 | `wired_uncapped` | `yes` | on a wired connection to the host, pull without `rsync_extra`'s `--bwlimit` |
 | `remote_rsync`, `remote_find` | `rsync`, `find` | cluster programs (`find` must be GNU find) |
 | `local_work_root` | `~/ase_local` | aselocal working copy; outside the mirror and any git repo (`ASE_LOCAL` overrides) |
-| `local_subjects` | `bch046_250816` | aselocal test subjects (space-separated) |
-| `local_skip` | `session_ase/fits` | subject subfolders aselocal does not copy |
+| `local_subjects` | `bch046_250816` | aselocal test sessions (space-separated; source IDs or `sub-X_ses-Y`) |
+| `local_skip` | `ase/fits` (set it in an existing config: was `session_ase/fits`) | subfolders of a session's derivatives folder aselocal does not copy |
 
 ### Throttled networks: `asesync speedtest`
 
@@ -181,12 +181,12 @@ aselocal path                                    # the copy's subjects folder, f
 aselocal status | refresh | reset | clean
 ```
 
-- **Downloads live in the mirror.** `setup` pulls the test subject's whole tree except `session_ase/fits` (the session, raw DICOMs, `session_afni_nortc` and `fsrecon` through their links into `o2co2_ase`), plus the files of the subjects folder the settings name (`paths.dataList`, `paths.covTable`, `paths.segLUTs`). The mirror stays the one local store of cluster data.
+- **Downloads live in the mirror.** `setup` pulls each test session (since 2026-12-17, the BIDS layout, [sessions.md](sessions.md)): its raw BIDS folder (`hemoProc/sub-X/ses-Y`), its derivatives folder (`hemoProc/derivatives/hemostat/sub-X/ses-Y`, without the `local_skip` subfolders) and recon link (`derivatives/freesurfer/sub-X_ses-Y`, followed into `o2co2_ase/fsrecon`), the subject's `sessions.tsv`, the session's conversion record, the dataset's tables and descriptions, and the settings' files under the mirror (`paths.segLUTs`, `convert.seedList`, `convert.covTable`). The mirror stays the one local store of cluster data.
 - **Checked against the cluster before every run.** `run` lists the subject on the cluster and re-downloads what changed (and any placeholder). If the cluster can't be reached it says so and uses the mirror as it is; it refuses if a needed file was never downloaded. `--offline` skips the check.
-- **The working copy** (`local_work_root`, default `~/ase_local`; `ASE_LOCAL` overrides) has the cluster's layout and is rebuilt from the mirror for each run with APFS clones: as fast as links and no extra disk space, but a write changes only the clone, never the mirror. So each run starts clean and the previous run's outputs are discarded; nothing there is kept. Its `datalist_ase` lists only the test subjects.
+- **The working copy** (`local_work_root`, default `~/ase_local`; `ASE_LOCAL` overrides) has the cluster's layout and is rebuilt from the mirror for each run with APFS clones: as fast as links and no extra disk space, but a write changes only the clone, never the mirror. So each run starts clean and the previous run's outputs are discarded; nothing there is kept. Only the test sessions are in it, so a run without `--singleSubjID` stays local.
 - **Pipeline settings:** scripts get `--config <root>/ase_config.local.json`: the merged settings (`config/schema.json` and the study file) with the cluster root replaced by the working copy's root (`allSubjDir`, `segLUTs`, templates). Pass your own `--config` to override.
 - **Safety:** the working copy must be outside the mirror and outside any git repo, and `aselocal` only deletes a folder it made (marked by its `.aselocal` file). It is outside Dropbox by default, so sync can't interfere with runs.
-- **Settings** (asesync config, see Settings): `local_work_root`, `local_subjects`, `local_skip`. The subjects folder is the pipeline's `paths.allSubjDir` (it must be under `remote_root`).
+- **Settings** (asesync config, see Settings): `local_work_root`, `local_subjects` (source IDs such as `bch046_250816`, or `sub-X_ses-Y`), `local_skip` (`ase/fits`). The derivatives folder is the pipeline's `paths.allSubjDir` and the BIDS dataset its `paths.bidsRoot` (both under `remote_root`).
 - **Example sweeps** `calibration/sweeps/example*-local.json` are the local smoke tests of the sweep machinery.
 
 Anything worth keeping goes to the cluster or into a git-tracked folder, not here. (This replaces `testData/`, removed 2026-12-08.)
@@ -198,7 +198,7 @@ Agreed 2026-12-09, to be done after the `cleanup` branch is merged. The mirrorin
 **What moves and what stays.** About three quarters of `asesync.py` is already generic and moves: placeholders and their attributes, the `.asesync/` bookkeeping, listing and reconciling, `pull`, `free`, `status`, `--prune`/`--exact`, links, globs, the lock, the git-ignore check, the config machinery and `speedtest`. The ASE-specific parts don't move:
 
 - **Shortcuts are dropped** (done 2026-12-14: `latest [tag]`, `--maps`, `--sweep`, `preproc`, `--all`, with `subjects_dir` and bare subject names, `ase_subdir`, `fits_subdir`, `preproc_set`; `install.sh` removes those settings from an existing config). The usual way of working is to browse the placeholders and pull files by path, which needs none of them. If "newest folder matching a pattern" is ever missed, a generic `--newest` on pulls covers it.
-- **`aselocal` stays in ASE_Code.** Its generic step (clone a subset of a mirror into a disposable working copy) could become a core command; rewriting `ase_config.json`, trimming `datalist_ase` and running pipeline scripts stay here as a thin layer on the package's API.
+- **`aselocal` stays in ASE_Code.** Its generic step (clone a subset of a mirror into a disposable working copy) could become a core command; rewriting `ase_config.json`, picking a session's files and running pipeline scripts stay here as a thin layer on the package's API.
 
 **Design changes in the new repo:**
 

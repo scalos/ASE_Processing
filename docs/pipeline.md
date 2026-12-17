@@ -7,17 +7,15 @@ This page explains, step by step, how raw ASE DICOMs become OEF, R2′, vCBV and
 ```mermaid
 flowchart TD
     subgraph IN["Inputs, per subject"]
-        DCM["ASE DICOMs<br/>raw_data/dcm/{series}"]
-        ANAT["FreeSurfer recon<br/>fsrecon/mri/*.mgz"]
-        LIST["datalist_ase<br/>(subject → echo-1 series)"]
+        DCM["ASE echoes in the BIDS dataset<br/>(hemoConvert; run: ase_run in sessions.tsv)"]
+        ANAT["anatomy stage outputs<br/>(hemoAnat, from the FreeSurfer recon)"]
     end
 
     subgraph PRE["asePreProcess.sh: run once per subject; existing outputs are skipped"]
-        S1["1. dcm2niix → ase_{series}.nii + json sidecar"]
-        S2["2. dTE / z-moment table from image comments<br/>(Siemens_ase_XA30.sh)"]
+        S1["1. copy the chosen run's echoes, sidecars and image comments<br/>into raw/ (de-obliqued)"]
+        S2["2. (the dTE / z-moment table comes with the echoes)"]
         S3["3. combined header ase_hdr.json<br/>(TEs, dTEs, z-moments, slice thickness)"]
-        S4["4. FreeSurfer volumes → NIfTI (mri_convert);<br/>target = T1 × step(aseg), unifized; xvent mask"]
-        S4b["4b. legacy route only: SynthSeg tissue fraction"]
+        S4["4. link the anatomy stage's volumes, target and tissue mask<br/>(stops if they are missing or not current)"]
         S5["5. register ase_base (raw echo-1 frame 0) to the anatomy<br/>(12 parameters by default); inverse matrix"]
         S6["6. brain mask → ASE grid (ase_brain_mask)"]
         S7["7. motion: 3dvolreg on the short-τ anchor frames, interpolated;<br/>decision (none / correct), frame use and motion report (MATLAB);<br/>echo 1's transforms for all echoes"]
@@ -26,7 +24,6 @@ flowchart TD
         S1 --> S2 --> S3 --> S5
         S4 --> S5 --> S6 --> S7
         S5 --> S8 --> S9
-        S4b -.-> S9
     end
 
     subgraph FIT["aseFit.sh → runASEFromConfig.m → ASE_fitting.m"]
@@ -37,7 +34,6 @@ flowchart TD
     end
 
     DCM --> S1
-    LIST --> PRE
     ANAT --> S4
     S7 --> FIT
     S3 --> FIT

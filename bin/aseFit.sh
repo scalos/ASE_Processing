@@ -54,8 +54,8 @@ Config:
 
 Pipeline options (override the config; defaults in brackets):
   --allSubjDir <path>         [$allSubjDir]
-  --singleSubjID <id>         Process one subject only
-  --dataList <file>           [$dataList]
+  --singleSubjID <id>         One session only, sub-<s>_ses-<t> (default: every session)
+  --dataList <file>           Session list in allSubjDir instead of every session [$dataList]
   --aseSubjDir <dir>          [$aseSubjDir]
   --nEchos <n>                [$nEchos]
   --aseProcName <pattern>     Processed echo file name; must contain $echoTok when nEchos > 1 [$aseProcName]
@@ -248,17 +248,15 @@ elif ! command -v "$matlabBin" > /dev/null 2>&1; then
 		exit 1
 	fi
 fi
-# accept a subject folder path as well as a bare ID
-if [[ -n $singleSubjID ]]; then
-	singleSubjID=${singleSubjID%/}
-	singleSubjID=${singleSubjID##*/}
+# accept a session folder path (.../sub-<s>/ses-<t>[/...]) as well as an ID
+if [[ $singleSubjID =~ (^|/)sub-([A-Za-z0-9]+)/ses-([A-Za-z0-9]+)(/|$) ]]; then
+	singleSubjID="sub-${BASH_REMATCH[2]}_ses-${BASH_REMATCH[3]}"
 fi
 cd "$allSubjDir" || { echo "Error: cannot cd to $allSubjDir" >&2; exit 1; }
 if [ -z "$singleSubjID" ]; then
+	ids=$(ase_session_ids "$dataList") || exit 1
 	subjlist=()
-	while IFS= read -r line; do
-		subjlist+=("$line")
-	done < <(grep -v '#' "$allSubjDir/$dataList" | awk 'NF {print $1}')
+	while IFS= read -r line; do [[ -n $line ]] && subjlist+=("$line"); done <<< "$ids"
 else
 	subjlist=("$singleSubjID")
 fi
@@ -316,11 +314,13 @@ for x in "${subjlist[@]}"; do
 		fi
 	fi
 
-	subjBase="$allSubjDir/$x/$aseSubjDir"
 	okay=1; missingReasons=""; warnMsg=""
-
+	if ! subjBase=$(ase_session_base "$x" 2>&1); then
+		record_fail "Skipping $x:${nl}  - not a session ID (sub-<subject>_ses-<session>)${nl}"
+		continue
+	fi
 	if [[ ! -d $subjBase ]]; then
-		record_fail "Skipping $x:${nl}  - subject directory not found: $subjBase${nl}"
+		record_fail "Skipping $x:${nl}  - session folder not found: $subjBase${nl}"
 		continue
 	fi
 	cd "$subjBase" || continue

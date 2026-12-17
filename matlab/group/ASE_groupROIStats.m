@@ -59,7 +59,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         opts.derived (1,1) string = ""        % JSON of derived measures (aseDerived.py resolve); "" = none
         opts.fitTag = ""
         opts.tag = ""                         % this group run's label (aseGroupStats.sh --tag): manifest and report
-        opts.fitsSubdir = "session_ase/fits"  % relative to each subject folder
+        opts.fitsSubdir = "ase/fits"          % relative to each session folder (aseSessionRoot)
         opts.tableName = "ase_fit_results_ROI_Stats.csv"
         opts.minVox (1,1) double = 0
         opts.minN (1,1) double = 5
@@ -169,9 +169,9 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     srcFile = strings(nSel, numel(srcUsed));      % "" = the subject has no table of that source
     for i = 1:nSel
         if ~subj.included(i), continue; end
-        sdir = fullfile(allSubjDir, subj.id(i));
+        sdir = aseSessionRoot(allSubjDir, subj.id(i));
         if ~isfolder(sdir)
-            subj.included(i) = false;  subj.reason(i) = "no subject folder";  continue
+            subj.included(i) = false;  subj.reason(i) = "no session folder";  continue
         end
         [runDir, rinfo] = findFitRun(fullfile(sdir, opts.fitsSubdir), opts.fitTag);
         if strlength(runDir) == 0
@@ -212,20 +212,17 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
 
     %% ---- subjects with fits that are not in the table ----
     listed = [C.subject; cinfo.commented];
-    d = dir(allSubjDir);
-    d = d([d.isdir] & ~startsWith({d.name}, '.'));
     unlisted = strings(0,1);
-    for k = 1:numel(d)
-        id = string(d(k).name);
+    for id = aseSessionRoot(allSubjDir).'
         if ismember(id, listed), continue; end
-        if strlength(findFitRun(fullfile(allSubjDir, id, opts.fitsSubdir), opts.fitTag)) > 0
+        if strlength(findFitRun(fullfile(aseSessionRoot(allSubjDir, id), opts.fitsSubdir), opts.fitTag)) > 0
             unlisted(end+1,1) = id; %#ok<AGROW>
         end
     end
     commentedWithFit = strings(0,1);
     for id = cinfo.commented.'
-        if isfolder(fullfile(allSubjDir, id)) && ...
-                strlength(findFitRun(fullfile(allSubjDir, id, opts.fitsSubdir), opts.fitTag)) > 0
+        if isfolder(aseSessionRoot(allSubjDir, id)) && ...
+                strlength(findFitRun(fullfile(aseSessionRoot(allSubjDir, id), opts.fitsSubdir), opts.fitTag)) > 0
             commentedWithFit(end+1,1) = id; %#ok<AGROW>
         end
     end

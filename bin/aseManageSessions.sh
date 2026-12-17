@@ -12,12 +12,6 @@
 #     by exact name: ase_frame_use_<tag>.1D, ase_motion_decision_<tag>.json, ase_e<k>_proc_<tag>.nii.gz
 #     and the image sets ase_e<k>_proc_sw-<sweep>-corr|raw.nii.gz; and with --sweepFolder the sweep's
 #     own folder in <allSubjDir>/sweeps/
-#   - with --legacy, the anatomy of the old afni route in <aseSubjDir> (BOLD-aligned, from
-#     session_afni_nortc): anat_fs_*_al.nii*, anat_fs_*_al_ase.nii*, anat_fs_*_al_mask.nii*. That
-#     route was removed (2026-12-17); nothing reads them. ase_base_al* (the registration to the
-#     FreeSurfer anatomy) never matches.
-#   - --migrate moves sessions written in the old flat layout into the session subfolders
-#     (lib/aseLayout.py; docs/outputs.md, Session layout): a dry run unless --apply.
 # --sweep takes the sweep's exact tags from its plan (<allSubjDir>/sweeps/<name>/plan.tsv) and compares
 # whole names: sweep and condition names can begin other names (example / example-motion,
 # correct-low0 / correct-low0.15), so prefixes are never used. A subject's sweeps/<sweep>/ folder holds
@@ -35,10 +29,6 @@ tagGlob=""
 sweep=""
 sweepFolder=0
 keepRuns=0
-legacy=0
-migrate=0
-migrateApply=0
-dropQCVolumes=0
 olderThan=""
 untagged=0
 keepLatestN=""
@@ -59,8 +49,8 @@ Settings:
   --set key=value          Override a setting (repeatable)
 Subjects:
   --allSubjDir <path>      [$allSubjDir]
-  --singleSubjID <id>      One subject only (default: every subject in dataList)
-  --dataList <file>        Subject list in allSubjDir [$dataList]
+  --singleSubjID <id>      One session only, sub-<s>_ses-<t> (default: every session)
+  --dataList <file>        Session list in allSubjDir instead of every session [$dataList]
   --aseSubjDir <dir>       [$aseSubjDir]
   --fitsSubdir <dir>       [$fitsSubdir]
 
@@ -74,13 +64,6 @@ Selection (fit runs must match every run filter given):
   --sweepFolder            With --sweep: also its folder <allSubjDir>/sweeps/<name> (plan, logs, metrics)
   --keepRuns               With --sweep: only the session files (each subject's sweeps/<name>/ and the
                            older files in the session folder); the sweep's fit runs are kept
-  --legacy                 The old afni route's anatomy in the session folder (anat_fs_*_al*, 8 files per
-                           subject); that route was removed, nothing reads them
-  --migrate                Old flat sessions -> the session subfolders (raw/, preproc/, anat/, anat_ase/,
-                           motion_qc/): lists the moves; with --apply does them (never overwrites;
-                           records follow; lib/aseLayout.py). Run on the cluster, not in a local mirror
-  --apply                  With --migrate: do it
-  --dropQCVolumes          With --migrate: also remove the 4D motion QC images (summaries kept)
   --keepLatestN <n>        Per subject, select all but the n latest runs (of those matching the filters)
   --rmLatestN <n>          Per subject, select the n latest runs (of those matching the filters)
   --allRuns                Every run (the old --clearAllFits)
@@ -94,9 +77,6 @@ Examples:
   $0 --sweep example-motion                   # what removing that sweep would free
   $0 --sweep example-motion --delete          # remove its runs and session files
   $0 --sweep 's*' --keepRuns --delete         # every s* sweep's session files; fit runs and sweep folders kept
-  $0 --legacy                                 # the old afni-route anatomy files: what removing them frees
-  $0 --migrate                                # what moving old flat sessions into subfolders would do
-  $0 --migrate --apply --dropQCVolumes        # do it, and drop the 4D motion QC images
   $0 --tag 'calDiag-*' --keepLatestN 1 --delete
 EOF
 }
@@ -115,10 +95,6 @@ while [[ $# -gt 0 ]]; do
 		--sweep)        need_arg "$@"; sweep=$2;        shift 2 ;;
 		--sweepFolder)  sweepFolder=1; shift ;;
 		--keepRuns)     keepRuns=1; shift ;;
-		--legacy)       legacy=1; shift ;;
-		--migrate)      migrate=1; shift ;;
-		--apply)        migrateApply=1; shift ;;
-		--dropQCVolumes) dropQCVolumes=1; shift ;;
 		--keepLatestN)  need_arg "$@"; keepLatestN=$2;  shift 2 ;;
 		--rmLatestN)    need_arg "$@"; rmLatestN=$2;    shift 2 ;;
 		--allRuns|--clearAllFits) allRuns=1; shift ;;
@@ -128,16 +104,6 @@ while [[ $# -gt 0 ]]; do
 		*) echo "Unknown option: $1 (use --help)" >&2; exit 1 ;;
 	esac
 done
-
-if ((migrate == 1)); then
-	target=$allSubjDir
-	[[ -n $singleSubjID ]] && target="$allSubjDir/$singleSubjID/$aseSubjDir"
-	margs=()
-	((migrateApply == 1)) && margs+=(--apply)
-	((dropQCVolumes == 1)) && margs+=(--dropQCVolumes)
-	exec python3 "$aseLibDir/aseLayout.py" migrate "$target" ${configArgs[@]+"${configArgs[@]}"} ${margs[@]+"${margs[@]}"}
-fi
-if ((migrateApply == 1 || dropQCVolumes == 1)); then echo "Error: --apply and --dropQCVolumes go with --migrate" >&2; exit 1; fi
 
 for v in keepLatestN rmLatestN; do
 	if [[ -n ${!v} && ! ${!v} =~ ^[0-9]+$ ]]; then echo "Error: --$v needs a whole number" >&2; exit 1; fi
@@ -155,7 +121,7 @@ if [[ -n $sweep && $sweep == *[/]* ]]; then echo "Error: --sweep takes a name or
 
 selecting=0
 [[ -n $tagGlob || -n $olderThan || -n $sweep || -n $keepLatestN || -n $rmLatestN ]] && selecting=1
-((untagged == 1 || allRuns == 1 || legacy == 1)) && selecting=1
+((untagged == 1 || allRuns == 1)) && selecting=1
 runFilter=0
 [[ -n $tagGlob || -n $olderThan ]] && runFilter=1
 [[ -n $sweep ]] && ((keepRuns == 0)) && runFilter=1
@@ -200,8 +166,8 @@ subjlist=()
 if [[ -n $singleSubjID ]]; then
 	subjlist=("$singleSubjID")
 else
-	[[ -e $dataList ]] || { echo "Error: data list not found: $allSubjDir/$dataList" >&2; exit 1; }
-	while IFS= read -r line; do subjlist+=("$line"); done < <(grep -v '^[[:space:]]*#' "$dataList" | awk 'NF {print $1}')
+	ids=$(ase_session_ids "$dataList") || exit 1
+	while IFS= read -r line; do [[ -n $line ]] && subjlist+=("$line"); done <<< "$ids"
 fi
 
 # ---------- helpers ----------
@@ -221,11 +187,11 @@ run_matches() {
 	return 0
 }
 
-totRunsK=0; totRuns=0; totFilesK=0; totFiles=0; allRunsN=0; allFilesN=0; totLegK=0; totLeg=0
+totRunsK=0; totRuns=0; totFilesK=0; totFiles=0; allRunsN=0; allFilesN=0
 say() { ((quiet == 0)) && printf '%s\n' "$*"; }
 
 for subj in "${subjlist[@]}"; do
-	sb="$allSubjDir/$subj/$aseSubjDir"
+	sb=$(ase_session_base "$subj") || continue
 	[[ -d $sb ]] || continue
 	shopt -s nullglob
 	runs=( "$sb/$fitsSubdir"/[0-9]*_[0-9]* )
@@ -273,14 +239,7 @@ for subj in "${subjlist[@]}"; do
 		done
 		continue
 	fi
-	# legacy afni-route anatomy (--legacy)
-	lsel=()
-	if ((legacy == 1)); then
-		shopt -s nullglob
-		lsel=( "$sb"/anat_fs_*_al.nii* "$sb"/anat_fs_*_al_ase.nii* "$sb"/anat_fs_*_al_mask.nii* )
-		shopt -u nullglob
-	fi
-	((${#sel[@]} + ${#fsel[@]} + ${#lsel[@]} > 0)) || continue
+	((${#sel[@]} + ${#fsel[@]} > 0)) || continue
 	say "$subj:"
 	for d in "${sel[@]}"; do
 		k=$(sizeK "$d"); totRunsK=$((totRunsK + k)); totRuns=$((totRuns + 1))
@@ -292,11 +251,6 @@ for subj in "${subjlist[@]}"; do
 		totFilesK=$((totFilesK + k)); totFiles=$((totFiles + 1))
 		say "  file  ${f#"$sb"/}  $(human "$k")"
 		((doDelete == 1)) && rm -rf "$f"
-	done
-	for f in "${lsel[@]+"${lsel[@]}"}"; do
-		k=$(sizeK "$f"); totLegK=$((totLegK + k)); totLeg=$((totLeg + 1))
-		say "  legacy  $(basename "$f")  $(human "$k")"
-		((doDelete == 1)) && rm -f "$f"
 	done
 	if ((doDelete == 1)); then                        # a sweep's session folder, once empty
 		for d in "$sb"/$sweepRoot/*/ "$sb"/$sweepRoot/; do [[ -d $d ]] && rmdir "$d" 2>/dev/null; done
@@ -321,9 +275,9 @@ if ((selecting == 0)); then
 	echo "Listed: $allRunsN fit run(s) ($(human $totRunsK)), $allFilesN sweep file(s) ($(human $totFilesK)) in ${#subjlist[@]} subject(s)."
 	echo "Nothing selected; see --help to choose what to remove."
 else
-	tot=$((totRunsK + totFilesK + folderK + totLegK))
+	tot=$((totRunsK + totFilesK + folderK))
 	verb="Would remove"; ((doDelete == 1)) && verb="Removed"
-	echo "$verb: $totRuns fit run(s) ($(human $totRunsK)), $totFiles sweep file(s) ($(human $totFilesK))$( ((sweepFolder == 1)) && printf ', %d sweep folder(s) (%s)' "${#folders[@]}" "$(human $folderK)")$( ((legacy == 1)) && printf ', %d legacy file(s) (%s)' "$totLeg" "$(human $totLegK)"); $(human $tot) in all."
+	echo "$verb: $totRuns fit run(s) ($(human $totRunsK)), $totFiles sweep file(s) ($(human $totFilesK))$( ((sweepFolder == 1)) && printf ', %d sweep folder(s) (%s)' "${#folders[@]}" "$(human $folderK)"); $(human $tot) in all."
 	((doDelete == 0)) && echo "Dry run: nothing removed. Add --delete to remove."
 fi
 exit 0

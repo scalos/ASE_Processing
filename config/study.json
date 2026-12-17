@@ -1,15 +1,17 @@
 {
-  "_doc": "Yen lab ASE study on the Martinos cluster. Only what differs from config/schema.json. Relative paths in 'paths' are from allSubjDir.",
+  "_doc": "Yen lab study on the Martinos cluster. Only what differs from config/schema.json. allSubjDir is the pipeline's derivatives dataset (yen/hemoProc/derivatives/hemostat); relative paths are from it, so ../../../ is yen/. The covariate table, the datalist and the segmentation LUT still live in the old tree (yen/ase).",
   "paths": {
-    "allSubjDir": "/autofs/space/guasha_004/users/crbc/yen/ase",
-    "segLUTs": "GM_WM_long.txt",
+    "allSubjDir": "/autofs/space/guasha_004/users/crbc/yen/hemoProc/derivatives/hemostat",
+    "segLUTs": "../../../ase/GM_WM_long.txt",
     "templateDir": "/autofs/space/guasha_004/users/crbc/yen/templates",
     "templateNames": "MDH_aparc_aseg_brainstemSs_al.nii,MDH_wmparc_al.nii",
     "templateBackground": "MDH_brain_al.nii",
-    "bidsRoot": "../hemoProc"
+    "bidsRoot": "../.."
   },
   "convert": {
-    "dicomDir": "../o2co2_ase/raw_data/{id}/dcm",
+    "dicomDir": "../../../o2co2_ase/raw_data/{id}/dcm",
+    "covTable": "../../../ase/cov_table_ase",
+    "seedList": "../../../ase/datalist_ase",
     "rules": {
       "T1w_setter": {"match": {"SeriesDescription": "^ABCD_T1w_MPR_vNav_setter$"}, "ignore": true},
       "T1w_echoes": {"match": {"SeriesDescription": "^ABCD_T1w_MPR_vNav$"}, "ignore": true,
@@ -46,7 +48,7 @@
     }
   },
   "anatomy": {
-    "fsRecon": "../o2co2_ase/fsrecon/{subject}_{session}"
+    "fsRecon": "../../../o2co2_ase/fsrecon/{subject}_{session}"
   },
   "group": {
     "covariates": ["age", "sex"],
@@ -66,27 +68,27 @@
       "ncrc": {
         "doc": "Neuro-cardiorespiratory coupling of resting-state BOLD with each physiological trace: Fisher z of AFNI 3ddelay's correlation at each voxel's best lag (sub-brick FisherZ). bER_z: with breath-by-breath bER = dO2/dCO2 (the collaborators' RERt trace); HR_z: with heart rate; deltaO2_z, deltaCO2_z: with each gas alone. Every measure is a Fisher z, hence _z. TT_N27 (Talairach) space, 1 mm, from the o2co2_ase AFNI analysis; labels: each subject's own FreeSurfer labels warped to TT_N27 by the same analysis.",
         "measures": {
-          "bER_z": "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_RERt_delay_al.nii.gz",
+          "bER_z": "../../../o2co2_ase/analysis_group_ncrc/{subject}_{session}_bold_rest_*_RERt_delay_al.nii.gz",
           "HR_z": [
-            "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_ekg_RRmaxt_delay_al.nii.gz",
-            "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_spo_RRmaxt_delay_al.nii.gz"
+            "../../../o2co2_ase/analysis_group_ncrc/{subject}_{session}_bold_rest_*_ekg_RRmaxt_delay_al.nii.gz",
+            "../../../o2co2_ase/analysis_group_ncrc/{subject}_{session}_bold_rest_*_spo_RRmaxt_delay_al.nii.gz"
           ],
-          "deltaO2_z": "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_deltaO2_delay_al.nii.gz",
-          "deltaCO2_z": "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_deltaCO2_delay_al.nii.gz"
+          "deltaO2_z": "../../../o2co2_ase/analysis_group_ncrc/{subject}_{session}_bold_rest_*_deltaO2_delay_al.nii.gz",
+          "deltaCO2_z": "../../../o2co2_ase/analysis_group_ncrc/{subject}_{session}_bold_rest_*_deltaCO2_delay_al.nii.gz"
         },
         "labels": [
-          "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_aparc_aseg_al_al+tlrc.HEAD",
-          "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_wmparc_al_al+tlrc.HEAD",
-          "{subj}/session_ncrc/labels/brainstemSs_al_al_tlrc.nii.gz"
+          "../../../o2co2_ase/analyzed/{subject}_{session}/session_afni_nortc/anat_fs_aparc_aseg_al_al+tlrc.HEAD",
+          "../../../o2co2_ase/analyzed/{subject}_{session}/session_afni_nortc/anat_fs_wmparc_al_al+tlrc.HEAD",
+          "../../../ase/{subject}_{session}/session_ncrc/labels/brainstemSs_al_al_tlrc.nii.gz"
         ],
         "luts": "",
-        "background": "../templates/MDH_brain_al.nii"
+        "background": "../../../templates/MDH_brain_al.nii"
       },
       "asl": {
         "doc": "ASL cerebral blood flow, one measure per sequence (no subject has both; the two are not comparable, docs/cbf-sequence-comparison.md): CBF_pcasl, an oxford_asl perfusion map (units to be confirmed); CBF_pasl, the collaborators' AFNI quantification (ml/100 g/min, clipped to 0-150). 0 is no data: outside the field of view, or a value of 0 or below (PASL: the collaborators' script sets negatives to 0.00001, which the final resampling to the anatomy turns into 0; pCASL has no negative values, so its in-brain zeros may be clipped noise too). rCBF_*: CBF relative to the subject's median cortical GM CBF (unit-free). In the collaborators' anatomy space (anat_fs_brain_al+orig, 1 mm), from o2co2_ase/analyzed/<subj>/session_{pcasl,pasl}; labels: the subject's FreeSurfer labels in the same space (session_afni_nortc). docs/cbf-plan.md.",
         "measures": {
-          "CBF_pcasl": "../o2co2_ase/analyzed/{subj}/session_pcasl/pcasl_*_CBF_al.nii.gz",
-          "CBF_pasl": "../o2co2_ase/analyzed/{subj}/session_pasl/pasl_*_CBF_al.nii.gz"
+          "CBF_pcasl": "../../../o2co2_ase/analyzed/{subject}_{session}/session_pcasl/pcasl_*_CBF_al.nii.gz",
+          "CBF_pasl": "../../../o2co2_ase/analyzed/{subject}_{session}/session_pasl/pasl_*_CBF_al.nii.gz"
         },
         "missing": 0,
         "normalized": {
@@ -94,11 +96,11 @@
           "rCBF_pasl": {"measure": "CBF_pasl", "by": "corticalGM", "op": "divide", "stat": "median"}
         },
         "labels": [
-          "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_aparc_aseg_al+orig.HEAD",
-          "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_wmparc_al+orig.HEAD"
+          "../../../o2co2_ase/analyzed/{subject}_{session}/session_afni_nortc/anat_fs_aparc_aseg_al+orig.HEAD",
+          "../../../o2co2_ase/analyzed/{subject}_{session}/session_afni_nortc/anat_fs_wmparc_al+orig.HEAD"
         ],
         "luts": "",
-        "background": "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_brain_al+orig.HEAD"
+        "background": "../../../o2co2_ase/analyzed/{subject}_{session}/session_afni_nortc/anat_fs_brain_al+orig.HEAD"
       }
     }
   },

@@ -37,6 +37,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aseConfig  # noqa: E402
+import hemoSessions  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIDS_VERSION = "1.10.0"
@@ -138,7 +139,7 @@ class Settings(object):
         p, c = cfg["paths"], cfg["convert"]
         self.allSubjDir = p["allSubjDir"]
         self.bidsRoot = os.path.normpath(p["bidsRoot"]) if p["bidsRoot"] else ""
-        self.covTable = p["covTable"]
+        self.covTable = c["covTable"]
         d = c["dicomDir"]
         if d and not os.path.isabs(d):
             d = os.path.normpath(os.path.join(self.allSubjDir, d))
@@ -291,18 +292,29 @@ def bids_name(sub, ses, ents, suffix, run=None):
 
 
 def number_runs(planned, sub, ses):
-    """BIDS names: several outputs with the same datatype, suffix and entities get run-1, run-2, ..."""
+    """BIDS names: repeated acquisitions (same datatype, suffix and entities apart from echo and part) get
+    run-1, run-2, ... The echoes and parts of one acquisition share its run: in source-folder order, an
+    acquisition ends when an echo/part it already has comes again (so the echo 2 of the second run of a
+    session whose first run was aborted after echo 1 is run-2, like its echo 1)."""
     groups = collections.OrderedDict()
     for p in planned:
-        groups.setdefault((p["datatype"], p["suffix"], tuple(p["entities"].items())), []).append(p)
+        ents = tuple((k, v) for k, v in p["entities"].items() if k not in ("echo", "part"))
+        groups.setdefault((p["datatype"], p["suffix"], ents), []).append(p)
     for key, ps in groups.items():
         # source folder first: dcm2niix renumbers a split-off part of a series (a partial last volume of an
         # aborted run becomes series 1022 of folder 022), which must not move it behind later series
         ps.sort(key=lambda p: (int(p["folder"]), p["series"] if isinstance(p["series"], int) else 10 ** 9,
                                p["stem"]))
-        for i, p in enumerate(ps):
-            run = i + 1 if len(ps) > 1 else None
-            p["name"] = bids_name(sub, ses, p["entities"], p["suffix"], run)
+        run, seen = 1, set()
+        for p in ps:
+            ep = (p["entities"].get("echo"), p["entities"].get("part"))
+            if ep in seen:
+                run, seen = run + 1, set()
+            seen.add(ep)
+            p["_run"] = run
+        for p in ps:
+            p["name"] = bids_name(sub, ses, p["entities"], p["suffix"], p.pop("_run") if run > 1 else None)
+            p.pop("_run", None)
             p["rel"] = os.path.join("sub-" + sub, "ses-" + ses, p["datatype"], p["name"])
             p["entry"]["bids"] = p["rel"] + ".nii.gz"
 
@@ -711,20 +723,38 @@ def write_tables(S, log=print):
     write_json(os.path.join(S.bidsRoot, "participants.json"), desc)
     sdesc = collections.OrderedDict((c, {"Description": "Column %s of the covariate table %s." % (c, src)})
                                     for c in sescols)
+    sdesc[hemoSessions.RUN_COLUMN] = {"Description": hemoSessions.RUN_DOC}
+    seeds = hemoSessions.seed_from_list(S.cfg, S.split_id, log)
+    conflicts, unchosen = [], []
     for sub, rws in sessions.items():
         d = os.path.join(S.bidsRoot, "sub-" + sub)
         os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, "sub-%s_sessions.tsv" % sub), "w") as f:
-            f.write("\t".join(["session_id"] + sescols) + "\n")
-            for r in rws:
-                f.write("\t".join(r) + "\n")
+        path = os.path.join(d, "sub-%s_sessions.tsv" % sub)
+        _, old = hemoSessions.read_tsv(path)
+        oldrun = dict((r.get("session_id"), r.get(hemoSessions.RUN_COLUMN, "")) for r in old)
+        srows = [collections.OrderedDict(zip(["session_id"] + sescols, r)) for r in rws]
+        for r in srows:
+            r[hemoSessions.RUN_COLUMN] = oldrun.get(r["session_id"], "")
+        conflicts += hemoSessions.apply_run_choice(S.bidsRoot, sub, srows, seeds, log)
+        hemoSessions.write_tsv(path, ["session_id"] + sescols + [hemoSessions.RUN_COLUMN], srows)
+        for r in srows:
+            n = len(hemoSessions.ase_runs(S.bidsRoot, sub, r["session_id"][4:]))
+            if r[hemoSessions.RUN_COLUMN] == "n/a" and n > 1:
+                unchosen.append("sub-%s %s: %d ASE runs, no ase_run" % (sub, r["session_id"], n))
     write_json(os.path.join(S.bidsRoot, "sessions.json"), sdesc)
+    for u in unchosen:
+        log("ase_run not chosen (ASE processing stops for it until set): " + u)
+    for c in conflicts:
+        log("CONFLICT: " + c)
     present = {(s, t) for s, t in (S.split_id(r[0]) or (None, None) for r in rows)}
     for d in sorted(glob.glob(os.path.join(S.bidsRoot, "sub-*", "ses-*"))):
         sub, ses = os.path.basename(os.path.dirname(d))[4:], os.path.basename(d)[4:]
         if (sub, ses) not in present:
             log("covariate table: no row for sub-%s ses-%s" % (sub, ses))
     log("wrote participants.tsv (%d subjects) and sessions.tsv per subject" % len(parts))
+    if conflicts:
+        raise ConvertError("%d ase_run conflict(s) between sessions.tsv and convert.seedList: resolve them by hand"
+                           % len(conflicts))
 
 
 # ------------------------------------------------------------------ commands

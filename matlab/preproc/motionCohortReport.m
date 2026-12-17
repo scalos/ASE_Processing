@@ -2,7 +2,7 @@ function T = motionCohortReport(allSubjDir, opts)
 % motionCohortReport  Motion across a cohort, from each subject's ase_motion_decision.json
 % (asePreProcess.sh stage 7, motionMode=anchors). See docs/motion-correction-plan.md.
 %
-%   T = motionCohortReport(allSubjDir)               subjects from <allSubjDir>/datalist_ase
+%   T = motionCohortReport(allSubjDir)               every session (sub-*/ses-*) under allSubjDir
 %   T = motionCohortReport(allSubjDir, 'subjects', {'id1','id2'}, 'outFile', 'motion_cohort.png')
 %
 % Writes <outFile> (default <allSubjDir>/motion_cohort.png) and a table with one row per subject
@@ -19,9 +19,8 @@ function T = motionCohortReport(allSubjDir, opts)
 % Thresholds drawn are the most common settings in the cohort (opts can override them).
     arguments
         allSubjDir (1,:) char
-        opts.dataList (1,:) char = 'datalist_ase'
-        opts.subjects cell = {}
-        opts.aseSubjDir (1,:) char = 'session_ase'
+        opts.subjects = {}
+        opts.aseSubjDir (1,:) char = 'ase'
         opts.decisionName (1,:) char = ''                  % session-relative; empty: from the settings
         opts.outFile (1,:) char = ''
         opts.threshLow double = []
@@ -31,17 +30,16 @@ function T = motionCohortReport(allSubjDir, opts)
     if isempty(opts.decisionName), opts.decisionName = aseSessionName('motionDecisionName'); end
     if isempty(opts.outFile), opts.outFile = fullfile(allSubjDir, 'motion_cohort.png'); end
     subj = opts.subjects;
-    if isempty(subj)
-        L = splitlines(fileread(fullfile(allSubjDir, opts.dataList)));
-        L = strtrim(L(~startsWith(strtrim(L), '#') & strlength(strtrim(L)) > 0));
-        subj = cellfun(@(l) strtok(l), L, 'UniformOutput', false);
+    if ischar(subj) || isstring(subj)          % "a,b,c" (asePreProcess.sh's cohort.json)
+        subj = cellstr(split(string(subj), ","));  subj = subj(strlength(string(subj)) > 0);
     end
+    if isempty(subj), subj = cellstr(aseSessionRoot(allSubjDir)); end   % every session folder
     subj = subj(:);
 
     % ---------- read the decisions ----------
     n = numel(subj);  have = false(n,1);  S = cell(n,1);
     for k = 1:n
-        f = fullfile(allSubjDir, subj{k}, opts.aseSubjDir, opts.decisionName);
+        f = fullfile(aseSessionRoot(allSubjDir, subj{k}), opts.aseSubjDir, opts.decisionName);
         if isfile(f), S{k} = jsondecode(fileread(f)); have(k) = true; end
     end
     missing = subj(~have);

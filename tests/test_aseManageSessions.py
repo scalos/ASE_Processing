@@ -16,34 +16,35 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(REPO, "bin", "aseManageSessions.sh")
 BASH = shutil.which("bash") or "/bin/bash"
 
-SUBJ = "subj01"
+SUBJ = "sub-01/ses-1/ase"          # the session's ASE folder, under allSubjDir (a BIDS derivatives dataset)
 
 
 class ManageSessionsTest(unittest.TestCase):
     def setUp(self):
-        self.root = tempfile.mkdtemp()
-        self.write("datalist_ase", SUBJ + "\n")
+        self.base = tempfile.mkdtemp()
+        self.root = os.path.join(self.base, "derivatives", "hemostat")
+        os.makedirs(os.path.join(self.base, "sub-01", "ses-1"))              # the raw BIDS session
         for name, conds in (("s2", ["noDB", "dB"]), ("s2-old", ["noDB"])):
             plan = "condition\ttag\tnSubjects\tfitOverrides\n"
             plan += "".join(f"{c}\tsw-{name}-{c}\t1\t{{}}\n" for c in conds)
             self.write(f"sweeps/{name}/plan.tsv", plan)
             self.write(f"sweeps/{name}/metrics/metrics.csv", "x\n")
             for c in conds:
-                self.write(f"{SUBJ}/session_ase/fits/20261204_000000_sw-{name}-{c}/ase_fit_results_OEF.nii", "x")
-        sw = f"{SUBJ}/session_ase/sweeps/s2/"
+                self.write(f"{SUBJ}/fits/20261204_000000_sw-{name}-{c}/ase_fit_results_OEF.nii", "x")
+        sw = f"{SUBJ}/sweeps/s2/"
         for f in ("ase_e1_proc_sw-s2-corr-w17.nii.gz", "ase_e1_mc_anchor_w17.1D", "ase_e1_mc_anchor_w17.frames",
                   "ase_e1_mc_anchor_mat_w17.aff12.1D", "ase_e1_mc_mat_w17.aff12.1D",
                   "ase_frame_use_sw-s2-dB.1D", "ase_motion_decision_sw-s2-dB.json"):
             self.write(sw + f, "x" * 100)
         os.symlink("ase_e1_proc_sw-s2-corr-w17.nii.gz", self.path(sw + "ase_e1_proc_sw-s2-noDB.nii.gz"))
-        self.write(f"{SUBJ}/session_ase/sweeps/s2-old/ase_e1_mc_anchor_w17.1D", "x")
+        self.write(f"{SUBJ}/sweeps/s2-old/ase_e1_mc_anchor_w17.1D", "x")
         # older layout, in the session folder itself
-        self.write(f"{SUBJ}/session_ase/ase_frame_use_sw-s2-noDB.1D", "x")
-        self.write(f"{SUBJ}/session_ase/ase_frame_use_sw-s2-noDB-extra.1D", "x")   # not a tag of s2
-        self.write(f"{SUBJ}/session_ase/ase_e1_proc.nii.gz", "x")                  # preprocessing output
+        self.write(f"{SUBJ}/ase_frame_use_sw-s2-noDB.1D", "x")
+        self.write(f"{SUBJ}/ase_frame_use_sw-s2-noDB-extra.1D", "x")   # not a tag of s2
+        self.write(f"{SUBJ}/ase_e1_proc.nii.gz", "x")                  # preprocessing output
 
     def tearDown(self):
-        shutil.rmtree(self.root)
+        shutil.rmtree(self.base)
 
     def path(self, rel):
         return os.path.join(self.root, rel)
@@ -70,11 +71,11 @@ class ManageSessionsTest(unittest.TestCase):
         self.assertNotIn("sweeps/s2-old/", out)
         self.assertNotIn("noDB-extra", out)
         self.assertIn("Would remove: 0 fit run(s)", out)
-        self.assertTrue(self.exists(f"{SUBJ}/session_ase/sweeps/s2/ase_e1_mc_anchor_w17.1D"))
+        self.assertTrue(self.exists(f"{SUBJ}/sweeps/s2/ase_e1_mc_anchor_w17.1D"))
 
     def test_keepRuns_delete(self):
         self.run_script("--sweep", "s2", "--keepRuns", "--delete")
-        sa = f"{SUBJ}/session_ase/"
+        sa = f"{SUBJ}/"
         self.assertFalse(self.exists(sa + "sweeps/s2"))                       # emptied and removed
         self.assertFalse(self.exists(sa + "ase_frame_use_sw-s2-noDB.1D"))
         self.assertTrue(self.exists(sa + "ase_frame_use_sw-s2-noDB-extra.1D"))
@@ -85,7 +86,7 @@ class ManageSessionsTest(unittest.TestCase):
 
     def test_sweep_without_keepRuns_removes_runs(self):
         self.run_script("--sweep", "s2", "--delete")
-        fits = f"{SUBJ}/session_ase/fits/"
+        fits = f"{SUBJ}/fits/"
         self.assertFalse(self.exists(fits + "20261204_000000_sw-s2-dB"))
         self.assertFalse(self.exists(fits + "20261204_000000_sw-s2-noDB"))
         self.assertTrue(self.exists(fits + "20261204_000000_sw-s2-old-noDB"))
@@ -93,8 +94,8 @@ class ManageSessionsTest(unittest.TestCase):
 
     def test_glob_selects_both_sweeps(self):
         self.run_script("--sweep", "s2*", "--keepRuns", "--delete")
-        self.assertFalse(self.exists(f"{SUBJ}/session_ase/sweeps"))
-        self.assertTrue(self.exists(f"{SUBJ}/session_ase/fits/20261204_000000_sw-s2-old-noDB"))
+        self.assertFalse(self.exists(f"{SUBJ}/sweeps"))
+        self.assertTrue(self.exists(f"{SUBJ}/fits/20261204_000000_sw-s2-old-noDB"))
 
     def test_keepRuns_needs_sweep_and_no_run_filters(self):
         self.assertNotEqual(self.run_script("--keepRuns", ok=False).returncode, 0)

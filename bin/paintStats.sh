@@ -75,7 +75,8 @@ Options (defaults from the settings: config/schema.json < study file; flags repl
   --set key=value          Override a setting (repeatable)
   --allSubjDir <path>      Directory containing all subjects [$allSubjDir]
   --singleSubjID <id>      Paint one subject only
-  --dataList <name>        Subject list in allSubjDir (first column = subject ID; '#' lines skipped) [$dataList]
+  --dataList <name>        Session list in allSubjDir (first column sub-<s>_ses-<t>; '#' lines skipped); empty:
+                           every session [$dataList]
   --fitsRelDir <path>      Fits folder relative to each subject [$fitsRelDir]
   --tableName <name>       ROI table name inside a fit run [$tableName]
   --fitTag <label>         Use the latest run tagged <label> (aseFit.sh --tag); default: latest run
@@ -201,9 +202,9 @@ if [[ -n $table ]]; then
 else
 	# ---- per-subject mode ----
 	if [[ -z $singleSubjID ]]; then
-		[[ -e $allSubjDir/$dataList ]] || { echo "Error: data list not found: $allSubjDir/$dataList" >&2; exit 1; }
+		ids=$(ase_session_ids "$dataList") || exit 1
 		subjIDs=()
-		while IFS= read -r line; do subjIDs+=("$line"); done < <(grep -v '^[[:space:]]*#' "$allSubjDir/$dataList" | awk 'NF {print $1}')
+		while IFS= read -r line; do [[ -n $line ]] && subjIDs+=("$line"); done <<< "$ids"
 	else
 		subjIDs=("$singleSubjID")
 	fi
@@ -211,7 +212,7 @@ else
 	subjIdx=0
 	for subjID in "${subjIDs[@]}"; do
 		((subjIdx++))
-		fitsDir="$allSubjDir/$subjID/$fitsRelDir"
+		fitsDir="$(ase_session_root "$subjID")/$fitsRelDir" || continue
 		if [[ ! -d $fitsDir ]]; then
 			echo "No fits folder for $subjID ($fitsDir); skipped."
 			continue

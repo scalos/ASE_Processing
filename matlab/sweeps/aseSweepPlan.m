@@ -11,7 +11,8 @@ function P = aseSweepPlan(specFile, opts)
 %   name                  sweep name: letters, digits, ".", "_", "-"
 %   description           free text (optional)
 %   subjects              list of subject IDs (optional; default: first column of dataList)
-%   dataList              subject list file in allSubjDir (default: paths.dataList of the config), used without subjects
+%   dataList              session list file in allSubjDir (default: paths.dataList of the config; empty: every
+%                         session folder), used without subjects
 %   expectedSecPerSubject time per subject for the ETA until one is measured (default 60)
 %   reference             condition the metrics compare against (aseSweepCollect; default: the first)
 %   aseFitArgs            extra aseFit.sh arguments for every unit, e.g. ["--segLUTs", "%ALLSUBJDIR%/x.txt"]
@@ -96,9 +97,14 @@ function P = aseSweepPlan(specFile, opts)
         subj = cellstr(string(spec.subjects));
     else
         dl = cfg.paths.dataList;  if isfield(spec, 'dataList'), dl = spec.dataList; end
-        L = strtrim(splitlines(fileread(fullfile(root, dl))));
-        L = L(~startsWith(L, '#') & strlength(L) > 0);
-        subj = cellfun(@strtok, L, 'UniformOutput', false);
+        if isempty(dl)                                   % every session folder (sub-*/ses-*)
+            subj = cellstr(aseSessionRoot(root));
+        else
+            if ~startsWith(dl, filesep), dl = fullfile(root, dl); end
+            L = strtrim(splitlines(fileread(dl)));
+            L = L(~startsWith(L, '#') & strlength(L) > 0);
+            subj = cellfun(@strtok, L, 'UniformOutput', false);
+        end
     end
     subj = subj(:);
     assert(~isempty(subj), 'Spec %s: no subjects.', specFile);

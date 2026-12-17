@@ -7,9 +7,9 @@ function setupOnce(tc)
     root = fileparts(fileparts(mfilename('fullpath')));
     tc.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'matlab'),'IncludingSubfolders',true));
     tc.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture);
-    mkdir('subj');
-    fid = fopen(fullfile('subj','datalist_ase'),'w');
-    fprintf(fid, '#subj col2\ns1 a\n\ns2 b\n# s3 excluded\n');  fclose(fid);
+    for s = {'s1','s2','s3'}, mkdir(fullfile('subj', ['sub-' s{1}], 'ses-1')); end    % session folders
+    fid = fopen(fullfile('subj','sessions_sub'),'w');
+    fprintf(fid, '#session\nsub-s1_ses-1\n\nsub-s2_ses-1\n# sub-s3_ses-1 left out\n');  fclose(fid);
 end
 
 function writeSpec(f, s)
@@ -29,8 +29,10 @@ function testConditionsMergeOntoBaseline(tc)
     tc.verifyEqual({P.units.name}, {'a','b'});
     tc.verifyEqual(P.units(1).tag, 'sw-t1-a');
     tc.verifyEqual(P.units(2).overrides, '{"quality":{"enabled":true,"snr_min":5}}');   % merged key by key
-    tc.verifyEqual(P.subjects, {'s1';'s2'});                                            % from datalist_ase
+    tc.verifyEqual(P.subjects, {'sub-s1_ses-1';'sub-s2_ses-1';'sub-s3_ses-1'});        % every session folder
     a = strtrim(splitlines(fileread(fullfile('subj','sweeps','t1','units','a.args'))));
+    s.name = 't1b';  s.dataList = 'sessions_sub';                                       % a subset list
+    tc.verifyEqual(plan(s).subjects, {'sub-s1_ses-1';'sub-s2_ses-1'});
     tc.verifyEqual(a(1:6)', {'--tag','sw-t1-a','--fit','dBCorr=true','--fit','quality={"enabled":true,"snr_min":10}'});
 end
 

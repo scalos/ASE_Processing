@@ -429,8 +429,11 @@ run_submit() {
 	elif [[ -n $subjects ]]; then
 		IFS=',' read -ra list <<< "$subjects"
 	else
-		[[ -e $allSubjDir/$dataList ]] || die "data list not found: $allSubjDir/$dataList"
-		while IFS= read -r s; do list+=("$s"); done < <(grep -v '#' "$allSubjDir/$dataList" | awk 'NF {print $1}')
+		local ids sub=""                            # every session of the BIDS dataset, or paths.dataList's
+		[[ -n $dataList ]] && { sub=$dataList; [[ $sub == /* ]] || sub="$allSubjDir/$sub"; }
+		ids=$(python3 "$repoDir/lib/hemoSessions.py" ids ${sub:+--subset "$sub"} ${config:+--config "$config"} \
+			--set "paths.allSubjDir=$allSubjDir") || die "cannot list the sessions"
+		while IFS= read -r s; do [[ -n $s ]] && list+=("$s"); done <<< "$ids"
 	fi
 	if [[ -n $retry ]]; then
 		[[ -e $retry ]] || die "run log not found: $retry"
@@ -453,9 +456,15 @@ run_submit() {
 				sessDir=${BASH_REMATCH[2]}
 			fi
 		done
+		local have sd
+		have=$(python3 "$repoDir/lib/hemoSessions.py" ids ${config:+--config "$config"} \
+			--set "paths.allSubjDir=$allSubjDir") || die "cannot list the sessions"
 		for s in "${list[@]}"; do
-			if [[ -z $s || $s == */* || ! -d $allSubjDir/$s ]]; then bad+=("$s: no folder $allSubjDir/$s")
-			elif [[ $kind == fit && ! -d $allSubjDir/$s/$sessDir ]]; then bad+=("$s: no session folder $allSubjDir/$s/$sessDir")
+			if [[ ! $s =~ ^sub-([A-Za-z0-9]+)_ses-([A-Za-z0-9]+)$ ]]; then bad+=("$s: not a session ID (sub-<subject>_ses-<session>)")
+			elif ! grep -qxF -- "$s" <<< "$have"; then bad+=("$s: not a session of the BIDS dataset")
+			else
+				sd="$allSubjDir/sub-${BASH_REMATCH[1]}/ses-${BASH_REMATCH[2]}/$sessDir"
+				[[ $kind == fit && ! -d $sd ]] && bad+=("$s: no session folder $sd")
 			fi
 		done
 		if ((${#bad[@]} > 0)); then

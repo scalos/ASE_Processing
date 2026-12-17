@@ -10,9 +10,9 @@ Settings come in three layers, the later winning:
 
 | section | holds |
 |---|---|
-| `paths` | where the study's data are: `allSubjDir`, `dataList`, `covTable`, `segLUTs`, templates, `groupStatsDir`, `sweepRoot`, `bidsRoot`, `logDir` |
-| `anatomy` | the subject's anatomy, shared by every modality: the FreeSurfer recon (`fsSubjDir`, `fsVolumes`; for `hemoAnat.sh`, `fsRecon` and `derivedVolumes`), the segmentations (`segNames`), the registration target (`regBaseName`), tissue and brain masks (`xventName`, `qualityMaskNames`, `brainMaskSource`, …) |
-| `ase.acquisition` | how the ASE scanner data are laid out: `echo1Col`, `echoSpacing`, `nEchos`, `rawDataDir`, `dcmIndexFile`, `scannerCode`, `commentScript`, `B0` |
+| `paths` | where the study's data are: `allSubjDir`, `bidsRoot`, `dataList`, `segLUTs`, templates, `groupStatsDir`, `sweepRoot`, `logDir` ([sessions.md](sessions.md)) |
+| `anatomy` | the subject's anatomy, shared by every modality: the FreeSurfer recon (`hemoAnat.sh`: `fsRecon`, `derivedVolumes`; the session's links to them: `fsVolumes`), the segmentations (`segNames`), the registration target (`regBaseName`), tissue and brain masks (`xventName`, `qualityMaskNames`, `brainMaskSource`, …) |
+| `ase.acquisition` | the ASE acquisition: `nEchos`, `echo1Col` (seeding `ase_run`), `scannerCode`, `commentScript` (read by `hemoConvert`), `B0` |
 | `ase.files` | file and folder names inside a subject's ASE session (every ASE `*Name`, `rawNii`, `pattern_*`, `aseGridDir`, `segSuffix`, `fitsSubdir`, `outPref`, …). The file names include their subfolder (`preproc/ase_e%ECHO%_proc.nii.gz`): the session layout is these defaults (outputs.md, Session layout) |
 | `ase.preproc` | ASE preprocessing choices: motion, base frame, registration to the anatomy, brain mask on the ASE grid |
 | `ase.fit` | ASE fit options, read by `runASEFromConfig.m` |
@@ -43,13 +43,13 @@ The tables below describe the keys by topic; the section each key belongs to is 
 
 | key | default | meaning |
 |---|---|---|
-| `allSubjDir` | required (study file: `/autofs/…/yen/ase`) | folder holding all subject folders, `dataList` and `covTable` |
+| `allSubjDir` | required (study file: `/autofs/…/yen/hemoProc/derivatives/hemostat`) | the derivatives dataset: one folder per session, `sub-X/ses-Y/` ([sessions.md](sessions.md)). Since 2026-12-17 (step A2); before, `/autofs/…/yen/ase` with `<subject>/session_ase/` |
+| `bidsRoot` | (study: `../..`, relative to `allSubjDir`) | the BIDS dataset whose sessions are processed ([bids-convert.md](bids-convert.md)) |
 | `logDir` | `logs` (in `allSubjDir`) | run logs (`prepASE_failures_<timestamp>.txt`, `fitASE_failures_<timestamp>.txt`): preprocessing, fitting and `aseSubmit.sh` write them here and `--retryMostRecent` looks here; empty: `allSubjDir` itself. Since 2026-12-14; older logs stay where they were. Sweeps keep theirs in the sweep's `logs/`. |
-| `dataList` | `datalist_ase` | subject list: column 1 is the subject ID, column `echo1Col` the echo-1 series |
-| `echo1Col`, `echoSpacing`, `nEchos` | 28, 2, 2 | echo-k series = echo-1 series + (k−1)·echoSpacing |
-| `aseSubjDir` | `session_ase` | per-subject working folder |
-| `rawDataDir`, `dcmIndexFile` | `raw_data/dcm`, `dcm.index.dat` | DICOM location (one folder per series). The index is passed to the comment script but no longer used: it reads every DICOM in the series folder and stops if the folder mixes series (2026-11-24). |
-| `scannerCode`, `commentScript` | 3, `Siemens_ase_XA30.sh` | decodes dTE / z-moment from the DICOM image comments |
+| `dataList` | empty | empty: every session of the BIDS dataset. Otherwise a file (in `allSubjDir`) of session IDs to process, one per line, `#` lines skipped |
+| `echo1Col`, `nEchos` | 28, 2 | `echo1Col`: the column of `convert.seedList` (the legacy datalist) holding the echo-1 series, used only to seed `ase_run` ([sessions.md](sessions.md)). The echoes are the chosen run's `echo-1`…`echo-<nEchos>` files |
+| `aseSubjDir` | `ase` (changed 2026-12-17; was `session_ase`) | the session's ASE folder, in `<allSubjDir>/sub-X/ses-Y/` |
+| `scannerCode`, `commentScript` | 3, `Siemens_ase_XA30.sh` | decodes dTE / z-moment from the DICOM image comments, at conversion (`hemoConvert`, the `.comments.txt` beside each ASE echo) |
 | `rawNii`, `pattern_dicomHdr`, `pattern_dteHdr` | `raw/ase_%SERIES%.nii.gz`, `raw/dcm_hdr_%SERIES%.json`, `raw/dcm_hdr_%SERIES%_dtes.txt` | names of the converted series and their headers |
 | `hdrFileName` | `ase_hdr.json` | combined header (TEs, dTEs, z-moments, `SliceThickness_mm`) |
 | `aseProcName`, `motionParamName` | `preproc/ase_e%ECHO%_proc.nii.gz`, `preproc/ase_e%ECHO%_mc.1D` | motion-corrected data and motion parameters |
@@ -71,9 +71,8 @@ The tables below describe the keys by topic; the section each key belongs to is 
 | `motionAnchorMatName`, `motionAnchorParName`, `motionDecisionName`, `frameUseName` | `preproc/ase_e1_mc_anchor_mat.aff12.1D`, `preproc/ase_e1_mc_anchor.1D`, `preproc/ase_motion_decision.json`, `preproc/ase_frame_use.1D` | `anchors` outputs (see outputs.md) |
 | `baseName` | `preproc/ase_base.nii.gz` | motion and registration reference: a raw echo-1 spin echo (`baseSpinEcho`) or any frame (`baseFrame`) |
 | `baseSpinEcho`, `baseFrame` | `middle`, empty | the base is the spin echo of repetition `baseSpinEcho` (`1`, `2`, …) or `middle` (the spin echo nearest the middle of the series: frame 45 of 98 with 2 repetitions), so slow drift is split around it; `baseFrame` (0-based echo-1 frame) takes precedence when set (`baseFrame=0`: the first spin echo, the default before 2026-12-02). A change rebuilds `ase_base` and redoes the registration, brain mask, motion, segmentation and quality-mask stages; all displacements (and so `motionThreshLow` / `motionThreshHigh`) are measured from the base |
-| `fsRecon`, `derivedVolumes`, `regTargetName`, `tissueMaskName` | `../o2co2_ase/fsrecon/{subject}_{session}` (study); T1, aseg, aparc+aseg, wmparc, brainstem, brainmask; `desc-regtarget_T1w`; `desc-tissue_mask` | **`hemoAnat.sh`** (the anatomy stage, [anatomy.md](anatomy.md)): the session's recon (BIDS labels; relative to `allSubjDir`), the volumes converted and their BIDS names. A study file adds to `derivedVolumes`; an empty name leaves a default out. |
-| `fsSubjDir` | `fsrecon` | FreeSurfer subject folder, converted with `mri_convert` (needs FreeSurfer on PATH; [anat-route-report.md](anat-route-report.md)): subject-relative, or absolute with `%SUBJ%` for the subject ID, e.g. `/autofs/…/fsrecon/%SUBJ%`. `Scripts/linkO2co2Ase.sh` links `<subj>/fsrecon`. |
-| `fsVolumes` | T1, aseg, aparc+aseg, wmparc, brainstemSsLabels.v13.FSvoxelSpace | `<file in fsSubjDir/mri>=<name>` pairs (names in `anat/` by default), converted into the session. `T1.mgz` and `aseg.mgz` are required (registration target); `aparc+aseg.mgz` is required when the xvent mask is used. A missing segmentation (e.g. no brainstem module) is left out with a warning. |
+| `fsRecon`, `derivedVolumes`, `regTargetName`, `tissueMaskName` | `../../../o2co2_ase/fsrecon/{subject}_{session}` (study); T1, aseg, aparc+aseg, wmparc, brainstem, brainmask; `desc-regtarget_T1w`; `desc-tissue_mask` | **`hemoAnat.sh`** (the anatomy stage, [anatomy.md](anatomy.md)): the session's recon (BIDS labels; relative to `allSubjDir`), the volumes converted and their BIDS names. A study file adds to `derivedVolumes`; an empty name leaves a default out. |
+| `fsVolumes` | T1, aseg, aparc+aseg, wmparc, brainstemSsLabels.v13.FSvoxelSpace, brainmask | `<recon volume>=<name>` pairs: the session's `anat/` links to the anatomy stage's outputs (`anatomy.derivedVolumes` names them by the same keys; preprocessing stops if one is missing or not current: run `hemoAnat.sh run`). `T1.mgz` and `aseg.mgz` are required; `aparc+aseg.mgz` is required when the xvent mask is used. A missing optional segmentation (e.g. no brainstem module) is left out with a warning. |
 | `xventName`, `xventExcludeLabels` | `anat/anat_fs_xvent_mask.nii.gz`, every non-tissue label of FreeSurfer's color table (below) | tissue mask built from aparc+aseg: labelled voxels minus these labels. Unlabelled voxels (sulcal CSF, outside the brain) are 0 too. (CSF) fraction (quality bit 4) = 1 − this mask on the ASE grid: not only CSF, every non-tissue label. A mask made with other labels is rebuilt on the next run (its provenance records them). |
 | `regBaseName` | `auto` | registration target. `auto`: `anat_fs_brain.nii.gz` in the folder of the `T1.mgz` entry of `fsVolumes` (T1 × step(aseg), 3dUnifize, built in stage 4) |
 | **`registerDof`** | **12** | parameters of the ASE → anatomy registration: 12 (affine), 9 (shift, rotation, scale) or 6 (rigid). 12 matches the old route; a rigid fit misses the ~3–4% anterior–posterior compression of the EPI (report §3). Changing it re-registers on the next run. |
@@ -175,7 +174,7 @@ Defaults from the `group` and `paths` sections; the flags replace them for one r
 
 | flag | default | meaning |
 |---|---|---|
-| `--covTable` | `paths.covTable` (`cov_table_ase`, in `allSubjDir`) | **Defines the subjects.** Header line (may start with `#`), one row per subject, first column = subject ID. `#` rows are excluded; `NA` = missing. The data list is not used. |
+| `--covTable` | none: built from `participants.tsv` and `sessions.tsv` ([sessions.md](sessions.md)) | **Defines the sessions.** Header line (may start with `#`), one row per session, first column the session ID (`sub-X_ses-Y`). `#` rows are excluded (a subject with an `exclude` reason); `NA` = missing. The data list is not used. The table used is kept in the run as `covariates.txt`. |
 | `--select` (repeatable) | `group.select` (study file: `group=ctrl,mdt`) | row filters, all must hold: `col=a,b`, `col!=a`, `col>x`, `col>=x`, `col<x`, `col<=x`. `--selectAll` uses every row. |
 | `--covariates` | `age` | covariate columns (`""` = none). Numeric ones are centred on the cohort mean. |
 | `--categorical` | none | numeric columns to treat as categorical (e.g. `sex`); text columns always are (reference = first level in sorted order) |
@@ -207,12 +206,14 @@ The BIDS dataset of the restructured pipeline (branch `hemostat`; [architecture-
 
 | key | default | meaning |
 |---|---|---|
-| `paths.bidsRoot` | empty (study file: `../hemoProc`) | the BIDS dataset written by the conversion; relative: from `allSubjDir` |
-| `dicomDir` | empty (study file: `../o2co2_ase/raw_data/{id}/dcm`) | one session's series folders, `{id}` the source ID (e.g. `bch046_250816`) |
+| `paths.bidsRoot` | empty (study file: `../..`) | the BIDS dataset written by the conversion; relative: from `allSubjDir` |
+| `dicomDir` | empty (study file: `../../../o2co2_ase/raw_data/{id}/dcm`) | one session's series folders, `{id}` the source ID (e.g. `bch046_250816`) |
 | `idPattern` | `^(?P<subject>[A-Za-z]+[0-9]+)_(?P<session>[0-9]+)$` | splits a source ID into subject and session |
 | `sessions` | `[]` (every folder `dicomDir` matches) | source IDs to convert |
 | `rules` | `{}` (study file: T1, ASE, PASL, pCASL and its fieldmaps) | named rules, first match wins: `match` (sidecar field → regular expression), `datatype`, `suffix`, `entities`; optional `ignore`, `sidecar`, `unconfirmed`, `aslcontext`, `minVolumes`, `commentScript` |
 | `dcm2niix`, `dcm2niixArgs` | `dcm2niix`, `-z y -ba y` | the converter and its options |
+| `covTable` | empty (study file: `../../../ase/cov_table_ase`) | the covariate table `tables` turns into `participants.tsv` and `sessions.tsv` (moved from `paths.covTable`, 2026-12-17) |
+| `seedList` | empty (study file: `../../../ase/datalist_ase`) | the legacy datalist: seeds each session's `ase_run` in `sessions.tsv` from its echo-1 series (column `ase.acquisition.echo1Col`); a disagreement with a value already there is a conflict ([sessions.md](sessions.md)) |
 | `sessionColumns` | `["age"]` | covariate-table columns that go to `sessions.tsv`; the rest go to `participants.tsv` |
 | `datasetName` | empty (the folder name) | `Name` in `dataset_description.json`, written once |
 

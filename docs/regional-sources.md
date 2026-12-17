@@ -84,7 +84,7 @@ It runs MATLAB once for all subjects, which takes seconds per subject. A subject
 - **done** when its labels and at least one measure are found. A missing measure is a note, and its columns are missing from that subject's table;
 - **skipped** when its labels or every measure are missing (the reason is printed), or when its table is current: its record matches its inputs and the source's settings (measure names, `missing`, normalized measures), and each normalized volume is there, so redoing it would change nothing. A measure renamed in the settings (RERt to bER_z, 2026-12-15) makes every table out of date, and its old input link is removed on the redo. `--overwrite` redoes it.
 
-Per subject, in `<allSubjDir>/<subj>/session_<source>/`:
+Per session, in `<allSubjDir>/sub-X/ses-Y/session_<source>/`:
 
 | file | content |
 |---|---|

@@ -354,7 +354,7 @@ def session_manifest(session, files):
             if rec.get("made") and (st["last"] is None or rec["made"] > st["last"]):
                 st["last"] = rec["made"]
     fits = fit_runs(session)
-    return {"kind": "session", "written": now(), "session": os.path.basename(os.path.dirname(session)),
+    return {"kind": "session", "written": now(), "session": session_id_of(session),
             "acquisition": acq, "stages": stages, "settings": _settings_files(session), "motion": motion,
             "fitRuns": [prov.absolute(d) for d in fits],
             "layout": layout_record(session),
@@ -631,11 +631,22 @@ def refresh_fit_runs(session):
 
 
 # ------------------------------------------------------------------ sessions under a root
-def sessions_under(root, aseSubjDir="session_ase"):
+def session_id_of(session):
+    """The session ID of a session's modality folder: sub-<s>_ses-<t> from .../sub-<s>/ses-<t>/<folder>."""
+    ses = os.path.dirname(os.path.abspath(session))
+    sub = os.path.dirname(ses)
+    b, s = os.path.basename(ses), os.path.basename(sub)
+    if b.startswith("ses-") and s.startswith("sub-"):
+        return "%s_%s" % (s, b)
+    return b
+
+
+def sessions_under(root, aseSubjDir="ase"):
+    """The ASE folders of every session under root (<root>/sub-*/ses-*/<aseSubjDir>), or root itself."""
     root = os.path.abspath(root)
     if glob.glob(os.path.join(root, "ase_hdr.json")) or os.path.basename(root) == aseSubjDir:
         return [root]
-    return sorted(d for d in glob.glob(os.path.join(root, "*", aseSubjDir)) if os.path.isdir(d))
+    return sorted(d for d in glob.glob(os.path.join(root, "sub-*", "ses-*", aseSubjDir)) if os.path.isdir(d))
 
 
 def fit_runs(session):
@@ -910,17 +921,17 @@ def add_commands(sub):
     f.set_defaults(func=cmd_fitrun)
     b = sub.add_parser("backfill", help="session + fitrun --unknown for every session under a folder")
     b.add_argument("root")
-    b.add_argument("--aseSubjDir", default="session_ase")
+    b.add_argument("--aseSubjDir", default="ase")
     b.add_argument("--quiet", action="store_true")
     b.set_defaults(func=cmd_backfill)
     st = sub.add_parser("storage", help="bytes per file class, per session and in total")
     st.add_argument("root")
-    st.add_argument("--aseSubjDir", default="session_ase")
+    st.add_argument("--aseSubjDir", default="ase")
     st.add_argument("--csv", help="also write the table (bytes) as CSV")
     st.set_defaults(func=do_storage)
     c = sub.add_parser("compress", help="gzip the .nii files of old fit runs (checked; manifests and records follow)")
     c.add_argument("root")
-    c.add_argument("--aseSubjDir", default="session_ase")
+    c.add_argument("--aseSubjDir", default="ase")
     c.add_argument("--dryRun", action="store_true", help="list what would be compressed")
     c.add_argument("--quiet", action="store_true")
     c.set_defaults(func=cmd_compress)

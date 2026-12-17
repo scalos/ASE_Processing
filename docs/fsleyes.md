@@ -22,7 +22,7 @@ bash bin/aseView.sh <subject>                         # views and panels, no vol
 bash bin/aseView.sh <subject> --preset "Fit review"   # asks which fit run (nothing preselected)
 bash bin/aseView.sh <subject> --preset "Fit review" --run finalQuality   # the run by tag or folder name
 bash bin/aseView.sh <subject> --preset "Regional sources" --source ncrc   # one regional source (else asked)
-bash bin/aseView.sh <subject>/session_ase/fits/<run>  # that run, "Fit review"
+bash bin/aseView.sh <session>/ase/fits/<run>          # that run, "Fit review"
 bash bin/aseView.sh <file.nii.gz>                     # "Layout" with the file loaded
 bash bin/aseView.sh <subject> --preset "Motion QC"
 bash bin/aseView.sh <subject> --download              # fetch placeholders the preset needs (asepull)

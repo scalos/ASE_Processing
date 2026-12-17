@@ -38,12 +38,16 @@ Common options as in every pipeline script: `--config <study file>`, `--set sect
 4. **Conversion.** The series with an output to convert go through `dcm2niix` (`convert.dcm2niixArgs`). Each
    output is named `sub-<s>_ses-<t>[_<entity>-<v>...]_<suffix>` in `sub-<s>/ses-<t>/<datatype>/`. Its entities
    come from the rule, and can use the match's named groups (`{echo}`) or sidecar fields. Several outputs of one
-   rule with the same entities get `run-1`, `run-2`, ... in the order of the source folders. dcm2niix splits
+   rule with the same entities get `run-1`, `run-2`, ... in the order of the source folders. A run is one
+   acquisition: its echoes and parts share the run number, and a repeated echo/part starts the next run (fixed
+   2026-12-17: before, echo 2 of a second run could be numbered `run-1`; reconvert a session with several runs
+   of one acquisition with `--overwrite`). dcm2niix splits
    the partial last volume of an aborted run into an output of its own, renumbered (series 022 of mdh209 gives
    series 22 and 1022). The part with the folder's own series number is converted and keeps the folder's place;
    the split-off part (a partial volume) is not converted, so it takes no run number. Outputs that are not
    converted (above) take no run number either: runs are numbered after them. The kept part's split is a warning. **Every run is kept**: which one the
-   pipeline uses is decided later, by the stage that uses it.
+   pipeline uses is decided later, by the stage that uses it (ASE: the `ase_run` column of `sessions.tsv`,
+   [sessions.md](sessions.md)).
 5. **Sidecars.** The `dcm2niix` sidecar, plus the rule's `sidecar` fields (`"{RepetitionTime}"` copies a field),
    plus `SourceSeries` (the series folder). Fields listed in the rule's `unconfirmed` are written, and also
    named in `UnconfirmedFields`.
@@ -79,7 +83,7 @@ hemoProc/
     convert.json                                           the record (below)
 ```
 
-**Tables.** They come from the covariate table (`paths.covTable`), for the sessions in the dataset only.
+**Tables.** They come from the covariate table (`convert.covTable`), for the sessions in the dataset only.
 Columns in `convert.sessionColumns` (default `age`) belong to the session; the others belong to the subject.
 `NA` becomes `n/a`.
 
@@ -87,8 +91,13 @@ Columns in `convert.sessionColumns` (default `age`) belong to the session; the o
 statistics, `n/a` when it is included. Edit it there: writing the tables again keeps every value already in it, and
 fills it only for a subject new to the table (`commented out in the covariate table` for a row commented out with
 `#`, as mdh186). BIDS has no standard field for this; any column in `participants.tsv` is allowed when
-`participants.json` describes it, which the converter does. Group statistics read it once they move to the BIDS
-tables (architecture-plan.md); until then they follow the covariate table's comments.
+`participants.json` describes it, which the converter does. Group statistics leave these subjects out
+([sessions.md](sessions.md)).
+
+**The ASE run:** `sessions.tsv` has an `ase_run` column, the ASE run each session's preprocessing uses. A value
+already there is kept; `n/a` is seeded from `convert.seedList` (the legacy datalist). A seed that disagrees with the
+value there is reported as a CONFLICT and `tables` exits with an error after writing the tables
+([sessions.md](sessions.md)).
 
 **The record** (`sourcedata/.../convert.json`, `"stage": "convert"`) holds:
 - when the conversion ran, and the code and `dcm2niix` versions;

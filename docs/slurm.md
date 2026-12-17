@@ -34,8 +34,8 @@ On the MLSC login node, from the checkout:
 
 ```bash
 bash bin/aseSubmit.sh preprocess --dryRun                          # make the run folder, show the jobs
-bash bin/aseSubmit.sh preprocess -- --set motionQC=true            # every subject of datalist_ase
-bash bin/aseSubmit.sh preprocess --subjects bch046_250816,mdh198_250412
+bash bin/aseSubmit.sh preprocess -- --set motionQC=true            # every session of the BIDS dataset (or paths.dataList's)
+bash bin/aseSubmit.sh preprocess --subjects sub-bch046_ses-250816,sub-mdh198_ses-250412
 bash bin/aseSubmit.sh status                                       # the latest run (or: status <run>)
 bash bin/aseSubmit.sh status --follow                              # shown again every 30 s until the run has ended (--interval <s>)
 bash bin/aseSubmit.sh preprocess --retry <allSubjDir>/logs/prepASE_failures_<run>.txt   # what did not complete

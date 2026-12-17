@@ -66,3 +66,33 @@ ase_session_dirs() {
 	local d
 	for d in ${sessionDirs[@]+"${sessionDirs[@]}"}; do mkdir -p "$d" || return 1; done
 }
+
+# ---- sessions (lib/hemoSessions.py; docs/sessions.md) ----
+# A session's ID is sub-<subject>_ses-<session>; its folders are <allSubjDir>/sub-<subject>/ses-<session>/.
+
+# ase_session_ids [<list file>]: the session IDs, one per line: every session of the BIDS dataset, or those of
+# the list (first column; '#' lines skipped; relative: from allSubjDir). Exits on an error.
+ase_session_ids() {
+	local subset=${1:-}
+	[[ -n $subset && $subset != /* ]] && subset="$allSubjDir/$subset"
+	python3 "$aseLibDir/hemoSessions.py" ids ${subset:+--subset "$subset"} ${configArgs[@]+"${configArgs[@]}"} || exit 1
+}
+
+# ase_session_split <id>: sets sessSub, sessSes (the BIDS labels); false for an ID that is not sub-X_ses-Y
+ase_session_split() {
+	[[ $1 =~ ^sub-([A-Za-z0-9]+)_ses-([A-Za-z0-9]+)$ ]] || return 1
+	sessSub=${BASH_REMATCH[1]}; sessSes=${BASH_REMATCH[2]}
+}
+
+# ase_session_root <id>: <allSubjDir>/sub-<s>/ses-<t> (the session's folders: anat/, ase/, ...)
+ase_session_root() {
+	ase_session_split "$1" || { echo "Error: $1 is not a session ID (sub-<subject>_ses-<session>)" >&2; return 1; }
+	printf '%s/sub-%s/ses-%s' "$allSubjDir" "$sessSub" "$sessSes"
+}
+
+# ase_session_base <id>: the session's ASE folder, <allSubjDir>/sub-<s>/ses-<t>/<aseSubjDir>
+ase_session_base() {
+	local r
+	r=$(ase_session_root "$1") || return 1
+	printf '%s/%s' "$r" "$aseSubjDir"
+}

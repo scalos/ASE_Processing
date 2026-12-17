@@ -1,6 +1,6 @@
 # Outputs reference
 
-## Preprocessing (`<subject>/session_ase/`)
+## Preprocessing (`<allSubjDir>/sub-X/ses-Y/ase/`, [sessions.md](sessions.md))
 
 ### Session layout (since 2026-12-11)
 
@@ -9,16 +9,16 @@ Every session file name is a setting (`session.*` in `config/schema.json`, marke
 | folder | content |
 |---|---|
 | top level | `ase_hdr.json`, `manifest.json` |
-| `raw/` | converted series (`ase_<series>.nii.gz`, gzipped since 2026-12-11) and the DICOM header files |
+| `raw/` | the chosen run's echoes copied from the BIDS dataset (`ase_<series>.nii.gz`, de-obliqued), their sidecars (`dcm_hdr_<series>.json`) and image comments (`dcm_hdr_<series>_dtes.txt`); only the chosen run's (`ase_run`) |
 | `preproc/` | the base, the motion-corrected echoes, motion parameters, transforms, frame use, the motion decision, the brain mask, the ASE → anatomy matrices and their settings stamps |
-| `anat/` | the anatomy grid: FreeSurfer volumes, registration target, tissue mask, `ase_base_al` (the ASE base on the anatomy grid) |
+| `anat/` | the anatomy grid: links to the anatomy stage's FreeSurfer volumes, registration target and tissue mask ([anatomy.md](anatomy.md)), and `ase_base_al` (the ASE base on the anatomy grid) |
 | `anat_ase/` (`ase.files.aseGridDir`) | segmentations and masks moved to the ASE grid (`*_ase.nii.gz`; also `anat_fs_wmgmbs_ase` from `Scripts/makeRegionSeg.m`) |
 | `motion_qc/` (`ase.files.motionQCDir`) | the motion report, its report-only registrations and the QC images |
 | `fits/`, `sweeps/` | fit runs and calibration sweeps, as before |
 
-Each folder has its own `provenance/` for the records of its files. Files of the removed AFNI anatomy route (`anat_fs_*_al*`) may still be at the top level of older sessions; nothing reads them (`aseManageSessions.sh --legacy` lists them).
+Each folder has its own `provenance/` for the records of its files. Files of the removed AFNI anatomy route (`anat_fs_*_al*`) may still be at the top level of older sessions; nothing reads them.
 
-**Older sessions** (flat): `python3 lib/aseLayout.py migrate <allSubjDir | session> [--apply] [--dropQCVolumes]`. Without `--apply` it lists what it would do. With it, each file the settings name moves from its old name (the name without its folder) to its new one, `.nii` series are gzipped (checked by decompressing), settings stamps follow their files, and the names and MD5s inside the stamps, the header and the motion decision are updated so the pipeline sees nothing changed. Provenance records move with their files; records and fit-run manifests that name a moved file follow it, and any relative path in a record becomes absolute. It never overwrites: a file whose new name exists stays and is reported. Fit runs stay as they are (flat inside). The session manifest records each migration (`layout.migrations`: old → new names, gzipped, dropped, left). `--dropQCVolumes` removes the 4D motion QC images when `ase.preproc.motionQCVolumes` is false. It refuses to write into a local mirror: run it on the cluster. Tested 2026-12-11 on bch046 (aselocal): provenance states unchanged; a rerun of preprocessing redid only the new motion QC summaries; a fit gave identical maps. A full rerun in the new layout (`--regenNifti --regenRegister` and a fit) gave the same session images (20), fit maps (35) and ROI table as the old layout.
+**Older sessions** (flat, or in the old `ase/<subject>/session_ase/` tree): not migrated; they are reprocessed in the new layout (sessions.md).
 
 | file (default name) | from stage | content |
 |---|---|---|
@@ -73,7 +73,7 @@ Where it is checked:
 Every NIfTI of a session now has a record, the same `provenance/<name>.json`, which doubles as its **sidecar**: besides the provenance fields it may hold `description` (one line), `manifest` (the directory manifest it belongs to), `frames` (one row per volume, with the field the 1D plot uses as its x-axis), `display` (FSLeyes overlay type, color map, range, lookup table) and, for `_aseSorted`, `encoding`. The rules that turn file names into descriptions are in `lib/aseSidecars.py`.
 
 - Files without a real record get one marked `"provenance": "unknown"`: `check` reports them as unknown, and they never make a file made from them stale.
-- `asePreProcess.sh` writes the session's sidecars after stage 9 (`aseProvenance.py session`), plus `session_ase/manifest.json` (acquisition, stages, settings, motion summary, fit runs, layout, files) and `motion_qc/manifest.json`.
+- `asePreProcess.sh` writes the session's sidecars after stage 9 (`aseProvenance.py session`), plus `ase/manifest.json` (acquisition, stages, settings, motion summary, fit runs, layout, files) and `motion_qc/manifest.json`.
 - `aseFit.sh` writes each fit run's sidecars after the fit (`aseProvenance.py fitrun --code <commit>`): real records, with the MD5 of every input. The run's own `_manifest.json` is its directory manifest.
 - Sessions processed earlier: `python3 lib/aseProvenance.py backfill <allSubjDir>` (descriptions only, provenance unknown; real records are kept).
 - `python3 lib/aseProvenance.py storage <allSubjDir> [--csv f]`: disk use per file class (raw, processed, segmentations, anatomy, QC, fit maps, aseSorted, other fit files, sweep image sets) per session and in total.
@@ -86,7 +86,7 @@ Every NIfTI of a session now has a record, the same `provenance/<name>.json`, wh
 | `motion_cohort.png` | motion across the cohort: per subject, largest displacement and jump against the thresholds, displacement per frame, calibration curves for the thresholds, summary (`motionCohortReportName`) |
 | `motion_cohort.csv` | one row per subject: decision, largest displacement (voxels, mm), largest jump (voxels), largest translation (mm) and rotation (rad) change between anchors, jump rule and the number of anchors with a jump, worst frame, frames excluded, repetitions dropped, brain mask, settings |
 
-## Fit run (`<subject>/session_ase/fits/<timestamp>[_<tag>]/`, prefix `ase_fit_results`)
+## Fit run (`sub-X/ses-Y/ase/fits/<timestamp>[_<tag>]/`, prefix `ase_fit_results`)
 
 The run folder is `<timestamp>` or, with `aseFit.sh --tag <label>`, `<timestamp>_<label>`.
 
@@ -196,7 +196,7 @@ Each condition's fit runs are ordinary fit runs tagged `sw-<name>-<condition>` i
 
 Metric names, units and definitions: `matlab/sweeps/metrics/sweepMetricInfo.m`.
 
-**Motion sweeps** also write, in each subject's `session_ase/sweeps/<sweep>/` (since 2026-12-02; before, in `session_ase/` itself; the session's own files are not touched). `aseManageSessions.sh --sweep <name>` lists and removes them (the whole `sweeps/<name>/` folder per subject, with its fit runs; `--keepRuns` keeps the runs):
+**Motion sweeps** also write, in each session's `ase/sweeps/<sweep>/` (since 2026-12-02; before, in the session folder itself; the session's own files are not touched). `aseManageSessions.sh --sweep <name>` lists and removes them (the whole `sweeps/<name>/` folder per subject, with its fit runs; `--keepRuns` keeps the runs):
 
 | file | contents |
 |---|---|
@@ -223,7 +223,7 @@ A sweep with `"analysis": "sensitivity"` (aseSweepPlan.m) writes `axes.tsv` (eac
 | `sensitivity_main.png`, `sensitivity_lobes.png` | one axis (200 dpi): change against the setting (OEF and vCBV in %, so their changes in percentage points; R2′ and R2 in 1/s), per region and parameter, ROI fit and voxel median: median, IQR (dotted), each subject; the reference value above each panel; reference dashed; × where no subject has a value |
 | `sensitivity_roi_*.png`, `sensitivity_vox_*.png`, `sensitivity_slices.png` | two axes (200 dpi): heatmaps of the median change (units as above) per region and parameter (one color scale per parameter, the reference outlined with its value above the panel, values in the cells), and the lines through the reference along each axis |
 
-## Regional sources (`<subj>/session_<source>/`, `aseRegionStats.sh`)
+## Regional sources (`sub-X/ses-Y/session_<source>/`, `aseRegionStats.sh`)
 
 `inputs/` (links to the source's volumes and labels), `tables/<source>_ROI_Stats.csv` (per region: `nVox`, and per measure the mean, `_med`, `_nFinite`) with its record, and `manifest.json`. See [regional-sources.md](regional-sources.md).
 

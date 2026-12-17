@@ -46,8 +46,10 @@ repoDir="$(cd "$scriptDir/.." && pwd)"
 
 # ---- settings: config/schema.json < study file (--config) < --set and the flags below ----
 # Model defaults (group.select, covariates, categorical, stats, minVox, minN, settingsCheck, paintStats)
-# and paths (paths.covTable, paths.groupStatsDir) come from the settings; flags replace them.
-configFlagKeys="allSubjDir covTable outPath:groupStatsDir minVox minN settingsCheck colorBy markerBy subsetLine matDir:matdir matlabBin"
+# and paths (paths.groupStatsDir) come from the settings; flags replace them. The covariates: participants.tsv
+# and sessions.tsv of the BIDS dataset (lib/hemoSessions.py covtable), unless --covTable names a table.
+covTable=""
+configFlagKeys="allSubjDir outPath:groupStatsDir minVox minN settingsCheck colorBy markerBy subsetLine matDir:matdir matlabBin"
 source "$scriptDir/../lib/aseConfigLib.sh"
 ase_config_load "$configFlagKeys" "$@"
 [[ -n $matdir ]] || matdir=$repoDir
@@ -75,8 +77,10 @@ Defaults below come from the settings (config/schema.json < study file); flags r
   --config <file>         Study file (default: \$ASE_CONFIG, else config/study.json)
   --set key=value         Override a setting (repeatable), e.g. --set group.minN=6
   --allSubjDir <path>     Directory containing the subject folders [$allSubjDir]
-  --covTable <file>       Covariate table: header line (may start with #), one row per subject,
-                          first column = subject ID; '#' rows are excluded [$covTable]
+  --covTable <file>       Covariate table instead of the BIDS dataset's: header line (may start with #), one
+                          row per session, first column the session ID (sub-<s>_ses-<t>); '#' rows excluded.
+                          Default: participants.tsv + sessions.tsv (subjects with an exclude reason left out),
+                          written into the run as covariates.txt with the MD5s of its sources
   --select <filter>       Row filter, repeatable (all must hold): col=a,b  col!=a  col>x  col>=x
                           col<x  col<=x   [group.select: ${selectDefault[*]-none}]
   --selectAll             Use every uncommented row (no filter)
@@ -122,7 +126,8 @@ EOF
 selectAll=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		--config|--set|--allSubjDir|--covTable|--outPath|--minVox|--minN|--settingsCheck|--colorBy|--markerBy|--subsetLine|--matDir|--matlabBin)
+		--covTable)      need_arg "$@"; covTable=$2;      shift 2 ;;
+		--config|--set|--allSubjDir|--outPath|--minVox|--minN|--settingsCheck|--colorBy|--markerBy|--subsetLine|--matDir|--matlabBin)
 		                 need_arg "$@"; shift 2 ;;        # settings: read by ase_config_load
 		--select)        need_arg "$@"; selects+=("$2");  shift 2 ;;
 		--selectAll)     selectAll=1;                     shift ;;
@@ -151,8 +156,10 @@ done
 # ---- checks ----
 [[ -d $allSubjDir ]] || { echo "Error: allSubjDir not found: $allSubjDir" >&2; exit 1; }
 allSubjDir="$(cd "$allSubjDir" && pwd)"
-[[ -e $covTable ]] || { echo "Error: covariate table not found: $covTable" >&2; exit 1; }
-covTable="$(cd "$(dirname "$covTable")" && pwd)/$(basename "$covTable")"
+if [[ -n $covTable ]]; then
+	[[ -e $covTable ]] || { echo "Error: covariate table not found: $covTable" >&2; exit 1; }
+	covTable="$(cd "$(dirname "$covTable")" && pwd)/$(basename "$covTable")"
+fi
 if [[ -n $fitTag && ! $fitTag =~ ^[A-Za-z0-9._-]+$ ]]; then
 	echo "Error: --fitTag may contain only letters, digits, \".\", \"_\" and \"-\" (got: $fitTag)" >&2; exit 1
 fi
@@ -183,6 +190,15 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+
+# the covariates: from the BIDS dataset (participants.tsv exclude -> '#' rows), kept in the run with their sources
+if [[ -z $covTable ]]; then
+	covTable="$outDir/covariates.txt"
+	python3 "$repoDir/lib/hemoSessions.py" covtable "$covTable" ${configArgs[@]+"${configArgs[@]}"} \
+		> "$outDir/covariates_sources.tsv" || { rm -f "$covTable" "$outDir/covariates_sources.tsv"; exit 1; }
+	echo "Covariates: participants.tsv and sessions.tsv -> $covTable"
+	grep '^#sub-' "$covTable" | sed 's/^#\([^ ]*\).*/  excluded (participants.tsv exclude): \1/'
+fi
 
 # derived measures among the stats (group.derived): checked, and handed to MATLAB with what each input means
 derivedFile="$tmpDir/derived.json"

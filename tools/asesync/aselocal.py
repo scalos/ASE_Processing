@@ -19,8 +19,10 @@ the mirror with APFS clones: as fast as links and no extra disk space, but a wri
 clone, never the mirror. Each run starts from a fresh copy, so earlier outputs are discarded; --keep
 skips the rebuild, to chain stages (preprocess, then fit). Nothing in the working copy is kept.
 
-Settings (asesync config): local_work_root, local_subjects (space-separated), local_skip (subject
-subfolders not copied, default session_ase/fits). Pipeline scripts get --config <root>/ase_config.local.json:
+Settings (asesync config): local_work_root, local_subjects (space-separated test sessions: source IDs such
+as bch046_250816, or sub-<s>_ses-<t>), local_skip (subfolders of a session's derivatives folder not copied,
+e.g. ase/fits). A test session's copy: its raw BIDS folder, its derivatives folder (allSubjDir/sub-<s>/ses-<t>)
+and recon link, the subject's sessions.tsv, its conversion record and the dataset's tables. Pipeline scripts get --config <root>/ase_config.local.json:
 the merged settings (lib/aseConfig.py: config/schema.json and the study file) with the cluster root
 replaced by the working copy's root. Full description:
 docs/asesync.md (Local working copy).
@@ -43,16 +45,48 @@ import aseConfig as C  # noqa: E402
 MARKER = ".aselocal"
 
 
-def shared_files() -> list[str]:
-    """Files of the subjects folder the scripts read, relative to it: the data list, the covariate table
-    and the segmentation LUTs (from the settings; those outside the subjects folder are not copied)."""
+def session_of(name: str) -> tuple[str, str]:
+    """(subject, session) BIDS labels of a test session: sub-<s>_ses-<t>, or a source ID (convert.idPattern)."""
+    import re
+    m = re.match(r"^sub-([A-Za-z0-9]+)_ses-([A-Za-z0-9]+)$", name)
+    if m:
+        return m.group(1), m.group(2)
+    m = re.match(C.load()["convert"]["idPattern"], name)
+    if not m:
+        raise A.AseError(f"local_subjects: {name} is neither sub-<s>_ses-<t> nor a source ID (convert.idPattern)")
+    lab = lambda x: re.sub(r"[^A-Za-z0-9]", "", x)       # noqa: E731
+    return lab(m.group("subject")), lab(m.group("session"))
+
+
+def layout(m: "A.Mirror", subjs: list[str]) -> tuple[list[str], list[str], list[str]]:
+    """Mirror-relative (session roots, optional roots, shared files) of the test sessions. Roots: each
+    session's raw BIDS folder; optional (made by the pipeline, may not exist yet): its derivatives folder
+    and recon link; shared: the tables and dataset descriptions the stages read, the subject's sessions.tsv,
+    the conversion record, and the settings' files under the mirror (segmentation LUTs, the conversion's seed
+    list and covariate table)."""
     p = C.load()["paths"]
-    root = p["allSubjDir"].rstrip("/") + "/"
-    out = [p["dataList"]]
-    for f in [p["covTable"]] + p["segLUTs"].split(","):
-        if f.startswith(root):
-            out.append(f[len(root):])
-    return list(dict.fromkeys(f for f in out if f))
+    sd = subjdir(m)
+    bids = m.remote_to_rel(os.path.normpath(p["bidsRoot"])) if p["bidsRoot"] else None
+    if bids is None:
+        raise A.AseError(f"the pipeline's paths.bidsRoot {p['bidsRoot']} is not under the mirror's remote_root")
+    j = lambda *x: "/".join(y for y in x if y)           # noqa: E731
+    roots, optional, shared = [], [], []
+    for s in subjs:
+        sub, ses = session_of(s)
+        roots.append(j(bids, f"sub-{sub}", f"ses-{ses}"))
+        optional += [j(sd, f"sub-{sub}", f"ses-{ses}"), j(bids, "derivatives", "freesurfer", f"sub-{sub}_ses-{ses}")]
+        shared += [j(bids, f"sub-{sub}", f"sub-{sub}_sessions.tsv"),
+                   j(bids, "sourcedata", f"sub-{sub}", f"ses-{ses}", "convert.json")]
+    shared += [j(bids, f) for f in ("dataset_description.json", "participants.tsv", "participants.json", "sessions.json")]
+    shared += [j(sd, "dataset_description.json"), j(bids, "derivatives", "freesurfer", "dataset_description.json")]
+    c = C.load()["convert"]
+    for f in p["segLUTs"].split(",") + [c["seedList"], c["covTable"]]:
+        r = m.remote_to_rel(os.path.normpath(f)) if f else None
+        if r:
+            shared.append(r)
+    return roots, optional, list(dict.fromkeys(shared))
+
+
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
 
@@ -110,24 +144,21 @@ def check_root(m: A.Mirror, root: str, create: bool) -> None:
 # ---------------------------------------------------------------- what a test subject needs
 
 def wanted(m: A.Mirror, cfg: dict, subjs: list[str], offline: bool) -> list[str]:
-    """Mirror-relative files of the test subjects (following links, e.g. into o2co2_ase), without the
-    skipped subfolders, plus the shared files of the subjects folder. Lists the cluster first unless
+    """Mirror-relative files of the test sessions (following links, e.g. into o2co2_ase), without the
+    skipped subfolders of their derivatives folders, plus the shared files. Lists the cluster first unless
     offline (then the last listing is used)."""
-    sd = subjdir(m)
-    base = (sd + "/") if sd else ""
-    roots = [base + s for s in subjs]
-    shared = [base + f for f in shared_files()]
+    roots, optional, shared = layout(m, subjs)
     if offline:
         files, unlisted = [], set()
-        for r in roots + shared:
+        for r in roots + optional + shared:
             if r in m.index:
                 files += A.expand_entry(m, r, unlisted)
     else:
-        files, missing = A.resolve_paths(m, roots + shared)
+        files, missing = A.resolve_paths(m, roots + optional + shared)
         gone = [x for x in missing if x in roots]
         if gone:
             raise A.AseError(f"not found on the cluster: {', '.join(gone)}")
-    skip = [r + "/" + s.strip("/") for r in roots for s in cfg["local_skip"].split()]
+    skip = [r + "/" + s.strip("/") for r in optional for s in cfg["local_skip"].split()]
     return [f for f in dict.fromkeys(files) if not any(A.under(f, s) for s in skip)]
 
 
@@ -180,9 +211,9 @@ def build(m: A.Mirror, cfg: dict, root: str) -> dict:
             shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
     subjs = subjects(cfg)
     sdr = subjdir(m)
-    base = (sdr + "/") if sdr else ""
-    skip = {base + s + "/" + k.strip("/") for s in subjs for k in cfg["local_skip"].split()}
-    queue = [base + s for s in subjs]
+    roots, optional, shared = layout(m, subjs)
+    skip = {r + "/" + k.strip("/") for r in optional for k in cfg["local_skip"].split()}
+    queue = roots + [r for r in optional + shared if os.path.lexists(m.path(r))]
     done, n = set(), {"files": 0, "links": 0, "placeholders": []}
 
     def copy_entry(rel: str) -> None:
@@ -214,20 +245,7 @@ def build(m: A.Mirror, cfg: dict, root: str) -> dict:
 
     while queue:
         copy_entry(queue.pop(0))
-    sd = os.path.join(root, sdr) if sdr else root
-    os.makedirs(sd, exist_ok=True)
-    dataList = C.load()["paths"]["dataList"]
-    for f in shared_files():
-        src = os.path.join(m.path(sdr), f) if sdr else m.path(f)
-        if not os.path.isfile(src) or A.is_placeholder(src):
-            continue
-        if f == dataList:                          # only the test subjects, so a run without
-            with open(src) as fi, open(os.path.join(sd, f), "w") as fo:   # --singleSubjID stays local
-                for i, line in enumerate(fi):
-                    if i == 0 or (line.split() and line.split()[0] in subjs):
-                        fo.write(line)
-        else:
-            clone(src, os.path.join(sd, f))
+    os.makedirs(os.path.join(root, sdr) if sdr else root, exist_ok=True)
     write_config(m, root)
     return n
 

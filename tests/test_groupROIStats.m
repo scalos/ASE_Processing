@@ -17,7 +17,7 @@ end
 %% ---- fixture helpers ----
 function writeRun(root, id, runName, oef, nVox, fit)
 % one fit run with a 3-ROI table: OEF given, R2P = 10*OEF, vCBV fixed
-    d = fullfile(root, id, 'session_ase', 'fits', runName);  mkdir(d);
+    d = fullfile(aseSessionRoot(root, id), 'ase', 'fits', runName);  mkdir(d);
     rois = {'Left-Caudate'; 'Right-Caudate'; 'ctx-lh-insula'};
     t = table(oef(:), 10*oef(:), 0.03*ones(3,1), nVox(:), 'VariableNames', {'OEF','R2P','vCBV','nVox'}, 'RowNames', rois);
     writetable(t, fullfile(d, 'ase_fit_results_ROI_Stats.csv'), 'WriteRowNames', true);
@@ -32,25 +32,25 @@ function [root, ages] = makeCohort(tc)
     base  = [0.30; 0.35; 0.40];
     rng(3);
     for i = 1:numel(ages)
-        id = sprintf('s%02d', i);
+        id = sprintf('sub-s%02d_ses-1', i);
         oef = base + slope*(ages(i) - 50) + 0.0005*randn(3,1);
         writeRun(root, id, '20260101_120000', oef + 0.5, [100 100 100]);      % older untagged run: must be ignored
         writeRun(root, id, '20260201_120000_calib', oef, [100 100 3]);       % tagged run
     end
     % subject with a tagged run but no row in the table (should be warned about)
-    writeRun(root, 'x99', '20260201_120000_calib', [0.3 0.3 0.3], [100 100 100]);
+    writeRun(root, 'sub-x99_ses-1', '20260201_120000_calib', [0.3 0.3 0.3], [100 100 100]);
     % commented-out subject with a run
-    writeRun(root, 'c01', '20260201_120000_calib', [0.3 0.3 0.3], [100 100 100]);
+    writeRun(root, 'sub-c01_ses-1', '20260201_120000_calib', [0.3 0.3 0.3], [100 100 100]);
     % listed subject with no tagged run
-    writeRun(root, 'n01', '20260101_120000', [0.3 0.3 0.3], [100 100 100]);
+    writeRun(root, 'sub-n01_ses-1', '20260101_120000', [0.3 0.3 0.3], [100 100 100]);
     lines = "#subjinit sex age group";
     grp = ["ctrl","mdt","ctrl","mdt","ctrl","mdt","ctrl","AD"];
     for i = 1:numel(ages)
-        lines(end+1) = sprintf('s%02d %d %d %s', i, mod(i,2)+1, ages(i), grp(i)); %#ok<AGROW>
+        lines(end+1) = sprintf('sub-s%02d_ses-1 %d %d %s', i, mod(i,2)+1, ages(i), grp(i)); %#ok<AGROW>
     end
-    lines(end+1) = "#c01 1 50 ctrl";
-    lines(end+1) = "n01 1 50 ctrl";
-    lines(end+1) = "s09 2 NA ctrl";            % no folder and missing age
+    lines(end+1) = "#sub-c01_ses-1 1 50 ctrl";
+    lines(end+1) = "sub-n01_ses-1 1 50 ctrl";
+    lines(end+1) = "sub-s09_ses-1 2 NA ctrl";            % no folder and missing age
     writelines(lines, fullfile(root, 'cov_table_ase'));
 end
 
@@ -61,13 +61,13 @@ function testSelectionAndModel(tc)
     res = ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), out, ...
         'select', "group=ctrl,mdt", 'covariates', "age", 'fitTag', "calib", 'minN', 3, 'verbose', false);
     inc = res.subjects.subject(res.subjects.included);
-    tc.verifyEqual(sort(inc), "s0" + string(1:7).');           % s08 is AD
-    tc.verifyFalse(any(res.subjects.subject == "s08"));
-    r = res.subjects(res.subjects.subject == "n01", :);
+    tc.verifyEqual(sort(inc), "sub-s0" + string(1:7).' + "_ses-1");           % s08 is AD
+    tc.verifyFalse(any(res.subjects.subject == "sub-s08_ses-1"));
+    r = res.subjects(res.subjects.subject == "sub-n01_ses-1", :);
     tc.verifyFalse(r.included);  tc.verifySubstring(char(r.reason), 'no run tagged');
-    r = res.subjects(res.subjects.subject == "s09", :);
+    r = res.subjects(res.subjects.subject == "sub-s09_ses-1", :);
     tc.verifyFalse(r.included);  tc.verifySubstring(char(r.reason), 'missing covariate');
-    tc.verifyEqual(res.unlisted, "x99");
+    tc.verifyEqual(res.unlisted, "sub-x99_ses-1");
     % tagged runs were used (the untagged runs are offset by +0.5)
     tc.verifyTrue(all(endsWith(res.subjects.runDir(res.subjects.included), "_calib")));
     T = res.table;
@@ -82,7 +82,7 @@ function testSelectionAndModel(tc)
     tc.verifyEqual(T{'Left-Caudate','OEF_n'}, 7);
     tc.verifyTrue(all(isfile(res.files)));
     rep = fileread(res.files(4));
-    tc.verifySubstring(rep, 'x99');  tc.verifySubstring(rep, 'c01');
+    tc.verifySubstring(rep, 'sub-x99_ses-1');  tc.verifySubstring(rep, 'sub-c01_ses-1');
 end
 
 function testMinVoxAndMinN(tc)
@@ -111,7 +111,7 @@ end
 function testSettingsMismatch(tc)
     root = makeCohort(tc);
     f = struct('StO2_max',0.7,'tCrit_buffer',[3 12],'verbose',false);
-    writeRun(root, 's03', '20260301_120000_calib', [0.3 0.35 0.4], [100 100 100], f);
+    writeRun(root, 'sub-s03_ses-1', '20260301_120000_calib', [0.3 0.35 0.4], [100 100 100], f);
     args = {'select', "group=ctrl,mdt", 'covariates', "age", 'fitTag', "calib", 'minN', 3, 'verbose', false};
     tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o1'), args{:}), ?MException);
     try
@@ -180,7 +180,7 @@ end
 
 function writeSource(root, id, rois, vals, nVox)
 % a regional-source table (aseRegionStats.sh layout): session_ncrc/tables/ncrc_ROI_Stats.csv
-    d = fullfile(root, id, 'session_ncrc', 'tables');  mkdir(d);
+    d = fullfile(aseSessionRoot(root, id), 'session_ncrc', 'tables');  mkdir(d);
     t = table(nVox(:), vals(:), vals(:), 2*vals(:), 2*vals(:), 'VariableNames', {'nVox','RERt','RERt_med','HR','HR_med'}, 'RowNames', rois);
     writetable(t, fullfile(d, 'ncrc_ROI_Stats.csv'), 'WriteRowNames', true);
 end
@@ -190,7 +190,7 @@ function testRegionalSource(tc)
     rois = {'Left-Caudate'; 'Right-Caudate'; 'ctx-lh-insula'};
     rng(7);
     for i = 1:7                                     % s01..s07 (ctrl/mdt); s07 gets no source table
-        id = sprintf('s%02d', i);
+        id = sprintf('sub-s%02d_ses-1', i);
         fz = 0.08 - 0.0005*(ages(i) - 50) + 0.01*randn(3,1);     % coupling falls with age, plus its own scatter
         oef = 0.30 + 2*(fz - 0.08) + 0.001*(ages(i) - 50);       % OEF: +2 per unit coupling, +0.001 per year
         writeRun(root, id, '20260201_120000_calib', oef, [100 100 100]);
@@ -212,9 +212,9 @@ function testRegionalSource(tc)
     tc.verifyLessThan(T{'Left-Caudate','ncrc_RERt_age_beta'}, 0);
     % long table: the covariate column per row; subjects table and manifest name the source tables
     tc.verifyTrue(ismember('ncrc_RERt', res.long.Properties.VariableNames));
-    r = res.long(res.long.subject == "s01" & res.long.roi == "Left-Caudate" & res.long.stat == "OEF", :);
+    r = res.long(res.long.subject == "sub-s01_ses-1" & res.long.roi == "Left-Caudate" & res.long.stat == "OEF", :);
     tc.verifyFalse(isnan(r.ncrc_RERt));
-    tc.verifyEqual(res.subjects.ncrcTable(res.subjects.subject == "s07"), "");
+    tc.verifyEqual(res.subjects.ncrcTable(res.subjects.subject == "sub-s07_ses-1"), "");
     man = jsondecode(fileread(fullfile(out, 'group_manifest.json')));
     tc.verifyEqual(numel(man.sourceTables), 6);
     tc.verifyEqual(string(man.settings.regionalCovariates), "ncrc.RERt");
@@ -225,15 +225,15 @@ function testRegionalSource(tc)
     tc.verifyTrue(all(ismember(["age","group","OEF","ncrc_RERt","ncrc_HR"], string(W.Properties.VariableNames))));
     tc.verifyFalse(ismember("ncrc_HR_med", string(W.Properties.VariableNames)));     % medians only when asked
     tc.verifyEqual(height(W), 7*3);                                                  % s07 too, without coupling
-    w = W(W.subject == "s01" & W.roi == "Left-Caudate", :);
-    r = res.long(res.long.subject == "s01" & res.long.roi == "Left-Caudate" & res.long.stat == "OEF", :);
+    w = W(W.subject == "sub-s01_ses-1" & W.roi == "Left-Caudate", :);
+    r = res.long(res.long.subject == "sub-s01_ses-1" & res.long.roi == "Left-Caudate" & res.long.stat == "OEF", :);
     tc.verifyEqual(w.OEF, r.value, 'AbsTol', 1e-12);
     tc.verifyEqual(w.ncrc_RERt, r.ncrc_RERt, 'AbsTol', 1e-12);
     tc.verifyEqual(w.ncrc_HR, 2*w.ncrc_RERt, 'AbsTol', 1e-12);
-    tc.verifyTrue(all(isnan(W.ncrc_HR(W.subject == "s07"))));
+    tc.verifyTrue(all(isnan(W.ncrc_HR(W.subject == "sub-s07_ses-1"))));
     rep = fileread(fullfile(out, 'group_report.txt'));
     tc.verifySubstring(rep, 'ncrc: 6 of 7 included subjects have a table');
-    tc.verifySubstring(rep, 's07');
+    tc.verifySubstring(rep, 'sub-s07_ses-1');
 end
 
 function testRegionalCovariateNameChecked(tc)
@@ -255,14 +255,14 @@ function testDerivedMeasure(tc)
     [root, ages] = makeCohort(tc);
     rois = {'Left-Caudate'; 'Right-Caudate'; 'ctx-lh-insula'};
     for i = 1:7
-        id = sprintf('s%02d', i);
+        id = sprintf('sub-s%02d_ses-1', i);
         oef = 0.30 + 0.001*(ages(i) - 50) + [0; 0.01; 0.02];
         writeRun(root, id, '20260201_120000_calib', oef, [100 100 100]);
         if i < 7                                    % s07: no source table, so no derived value
             cbf = 50 - 0.2*(ages(i) - 50) + [0; 5; 10];
             nf = [400; 400; 20];                    % insula: few voxels with data
             if i == 1, cbf(2) = NaN; end            % s01 Right-Caudate: input missing
-            d = fullfile(root, id, 'session_asl', 'tables');  mkdir(d);
+            d = fullfile(aseSessionRoot(root, id), 'session_asl', 'tables');  mkdir(d);
             t = table([500;500;500], cbf, cbf, nf, 'VariableNames', {'nVox','CBF','CBF_med','CBF_nFinite'}, 'RowNames', rois);
             writetable(t, fullfile(d, 'asl_ROI_Stats.csv'), 'WriteRowNames', true);
         end
@@ -278,12 +278,12 @@ function testDerivedMeasure(tc)
         'minVox', 50, 'minN', 3, 'verbose', false);
     T = res.table;
     % values: s02 Left-Caudate by hand
-    r = res.long(res.long.subject == "s02" & res.long.roi == "Left-Caudate" & res.long.stat == "OMI", :);
+    r = res.long(res.long.subject == "sub-s02_ses-1" & res.long.roi == "Left-Caudate" & res.long.stat == "OMI", :);
     oef = 0.30 + 0.001*(ages(2) - 50);  cbf = 50 - 0.2*(ages(2) - 50);
     tc.verifyEqual(r.value, 2*oef*cbf - ages(2)/100, 'AbsTol', 1e-9);
     tc.verifyEqual(r.nVox, 100);                    % smallest of fit nVox 100 and CBF_nFinite 400
     % missing input -> missing; no source table -> missing
-    r = res.long(res.long.subject == "s01" & res.long.roi == "Right-Caudate" & res.long.stat == "OMI", :);
+    r = res.long(res.long.subject == "sub-s01_ses-1" & res.long.roi == "Right-Caudate" & res.long.stat == "OMI", :);
     tc.verifyTrue(isnan(r.value));
     tc.verifyEqual(T{'Left-Caudate','OMI_n'}, 6);   % s07 has no asl table
     tc.verifyEqual(T{'Right-Caudate','OMI_n'}, 5);  % and s01's value is missing
@@ -293,7 +293,7 @@ function testDerivedMeasure(tc)
     tc.verifyTrue(ismember('OMI_age_beta', T.Properties.VariableNames));
     % wide table, report and manifest
     W = readtable(fullfile(out, 'tables', 'group_ROI_wide.csv'), 'TextType', 'string');
-    w = W(W.subject == "s02" & W.roi == "Left-Caudate", :);
+    w = W(W.subject == "sub-s02_ses-1" & W.roi == "Left-Caudate", :);
     tc.verifyEqual(w.OMI, 2*oef*cbf - ages(2)/100, 'AbsTol', 1e-9);
     rep = fileread(fullfile(out, 'group_report.txt'));
     tc.verifySubstring(rep, 'OMI = 2*fit.OEF*asl.CBF_med - cov.age/100');

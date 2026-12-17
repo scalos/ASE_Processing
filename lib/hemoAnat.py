@@ -7,7 +7,7 @@ every modality (step A1 of docs/architecture-plan.md; docs/anatomy.md).
 Common options: --config FILE, --set K=V (repeatable). Sessions: BIDS labels (sub-bch046_ses-250816) or source
 IDs (bch046_250816, split by convert.idPattern); default: every session of the BIDS dataset.
 
-Per session (BIDS dataset paths.bidsRoot, derivatives paths.derivativesDir):
+Per session (BIDS dataset paths.bidsRoot, derivatives paths.allSubjDir):
   derivatives/freesurfer/sub-<s>_ses-<t>   -> the recon (anatomy.fsRecon), a relative link: the recon is not
                                                run here, and its files stay where they are
   <derivatives>/sub-<s>/ses-<t>/anat/
@@ -55,7 +55,7 @@ class Settings(object):
             raise AnatError("paths.bidsRoot is not set (the BIDS dataset)")
         self.allSubjDir = p["allSubjDir"]
         self.bidsRoot = os.path.normpath(p["bidsRoot"])
-        self.derivRoot = os.path.normpath(os.path.join(self.bidsRoot, p["derivativesDir"]))
+        self.derivRoot = os.path.normpath(p["allSubjDir"])
         self.fsRoot = os.path.join(self.bidsRoot, "derivatives", "freesurfer")
         self.fsRecon = a["fsRecon"]
         self.volumes = collections.OrderedDict(a["derivedVolumes"] or {})

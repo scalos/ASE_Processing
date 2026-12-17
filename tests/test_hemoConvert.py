@@ -16,6 +16,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
 import aseConfig  # noqa: E402
+import hemoSessions  # noqa: E402
 import hemoConvert as H  # noqa: E402
 
 FAKE = textwrap.dedent('''\
@@ -100,7 +101,7 @@ class ConvertTest(unittest.TestCase):
 
     def settings(self, **conv):
         sets = ["paths.allSubjDir=%s" % os.path.join(self.d, "ase"), "paths.bidsRoot=../bids",
-                "paths.covTable=cov", "convert.dicomDir=../raw/{id}/dcm",
+                "convert.covTable=cov", "convert.dicomDir=../raw/{id}/dcm",
                 "convert.dcm2niix=%s" % os.path.join(self.d, "dcm2niix"),
                 "convert.rules=%s" % json.dumps(RULES)]
         sets += ["convert.%s=%s" % (k, json.dumps(v)) for k, v in conv.items()]
@@ -135,7 +136,8 @@ class ConvertTest(unittest.TestCase):
         frag = [o for e in rec["series"] for o in e["outputs"] if o.get("dcm2niix") == "1020_ase"][0]
         self.assertEqual(frag["status"], "not converted")
         self.assertNotIn("sub-sa01_ses-250101_acq-2e_run-4_echo-1_part-mag_ase.nii.gz", " ".join(got))
-        self.assertIn("ase/sub-sa01_ses-250101_acq-2e_echo-2_part-phase_ase.nii.gz", got)       # one: no run
+        # echoes share their acquisition's run: echo 2 belongs to run 2 (series 22-25), not run-1
+        self.assertIn("ase/sub-sa01_ses-250101_acq-2e_run-2_echo-2_part-phase_ase.nii.gz", got)
         status = {e["folder"]: [o["status"] for o in e["outputs"]] for e in recs["sa01_250101"]["series"]}
         self.assertEqual(status["005"], ["ignored"])
         self.assertEqual(status["031"], ["not converted"])                      # no rule
@@ -196,7 +198,7 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual([r[0] for r in rows[1:]], ["sub-sa01", "sub-sa02"])          # sa09: no data
         self.assertEqual([r[-1] for r in rows[1:]], ["n/a", "commented out in the covariate table"])
         with open(os.path.join(S.bidsRoot, "sub-sa02", "sub-sa02_sessions.tsv")) as f:
-            self.assertEqual(f.read().splitlines(), ["session_id\tage", "ses-250202\t40"])
+            self.assertEqual(f.read().splitlines(), ["session_id\tage\tase_run", "ses-250202\t40\tn/a"])
         # a reason written into participants.tsv is kept when the tables are written again
         p = os.path.join(S.bidsRoot, "participants.tsv")
         with open(p) as f:
@@ -207,6 +209,55 @@ class ConvertTest(unittest.TestCase):
         with open(p) as f:
             rows = [l.split("\t") for l in f.read().splitlines()]
         self.assertEqual([r[-1] for r in rows[1:]], ["motion", "commented out in the covariate table"])
+
+    def test_run_choice_and_sessions(self):
+        S, _ = self.run_all()
+        with open(os.path.join(self.d, "ase", "dl"), "w") as f:
+            f.write("#subj ase\nsa01_250101 ase_022\n#sa01_250101 ase_040\n")
+        sets = ["paths.allSubjDir=%s" % os.path.join(self.d, "ase"), "paths.bidsRoot=../bids",
+                "convert.covTable=cov", "convert.seedList=dl", "ase.acquisition.echo1Col=2"]
+        cfg = aseConfig.load(config=os.path.join(self.d, "none.json"), sets=sets)
+        S.cfg = cfg
+        quiet = lambda *a: None                                                    # noqa: E731
+        H.write_tables(S, log=quiet)
+        st = os.path.join(S.bidsRoot, "sub-sa01", "sub-sa01_sessions.tsv")
+        self.assertEqual(open(st).read().splitlines()[1], "ses-250101\t30\tacq-2e_run-2")   # seeded
+        label, files, how = hemoSessions.ase_run(cfg, "sub-sa01_ses-250101")
+        self.assertEqual(label, "acq-2e_run-2")
+        self.assertEqual([os.path.basename(f) for f in files],
+                         ["sub-sa01_ses-250101_acq-2e_run-2_echo-1_part-mag_ase.nii.gz",
+                          "sub-sa01_ses-250101_acq-2e_run-2_echo-2_part-mag_ase.nii.gz"])
+        self.assertIn("ase_run in sub-sa01/sub-sa01_sessions.tsv", how)
+        # a hand edit is kept; disagreeing with the seed list is a conflict that stops the tables
+        with open(st, "w") as f:
+            f.write("session_id\tage\tase_run\nses-250101\t30\tacq-2e_run-3\n")
+        lines = []
+        with self.assertRaises(H.ConvertError):
+            H.write_tables(S, log=lines.append)
+        self.assertTrue(any(l.startswith("CONFLICT: sub-sa01 ses-250101: ase_run is acq-2e_run-3") for l in lines))
+        self.assertTrue(open(st).read().endswith("acq-2e_run-3\n"))
+        with self.assertRaises(hemoSessions.SessionError) as e:                # run-3 has echo 1 only
+            hemoSessions.ase_run(cfg, "sub-sa01_ses-250101")
+        self.assertIn("no echo 2", str(e.exception))
+        # no choice and several runs: stop, never guess
+        with open(st, "w") as f:
+            f.write("session_id\tage\tase_run\nses-250101\t30\tn/a\n")
+        with self.assertRaises(hemoSessions.SessionError) as e:
+            hemoSessions.ase_run(cfg, "sub-sa01_ses-250101")
+        self.assertIn("3 ASE runs (acq-2e_run-1, acq-2e_run-2, acq-2e_run-3) and no choice", str(e.exception))
+        with self.assertRaises(hemoSessions.SessionError):
+            hemoSessions.ase_run(cfg, "sub-sa02_ses-250202")                     # no ASE at all
+        # sessions, folders, covariates
+        self.assertEqual(hemoSessions.session_ids(cfg), ["sub-sa01_ses-250101", "sub-sa02_ses-250202"])
+        self.assertEqual(hemoSessions.session_dir(cfg, "sub-sa01_ses-250101"),
+                         os.path.join(self.d, "ase", "sub-sa01", "ses-250101", "ase"))
+        with self.assertRaises(hemoSessions.SessionError):
+            hemoSessions.split_id("sa01_250101")
+        out = os.path.join(self.d, "cov.txt")
+        src = hemoSessions.covariate_table(cfg, out)
+        self.assertEqual(open(out).read().splitlines(),
+                         ["#subject sex group age", "sub-sa01_ses-250101 1 ctrl 30", "#sub-sa02_ses-250202 2 ctrl 40"])
+        self.assertEqual(len(src), 3)                    # participants.tsv and two sessions.tsv, with MD5s
 
     def test_below_min_volumes_skip(self):
         rules = json.loads(json.dumps(RULES))

@@ -4,7 +4,7 @@
 
   aseSources.py prepare --source <name> [--subjects a,b] [--overwrite] [--dryRun] --jobs <file> [config options]
       For each subject: find its volumes and labels (the source's patterns in regional.sources), link
-      them into <allSubjDir>/<subj>/session_<name>/inputs/ (AFNI datasets are converted to NIfTI there),
+      them into <allSubjDir>/sub-<s>/ses-<t>/session_<name>/inputs/ (AFNI datasets are converted to NIfTI there),
       and add a job for the region table to <file> (JSON, for aseMatlab regionStats). A subject whose
       table is current (its record matches its inputs and the source's settings) is skipped unless --overwrite.
       Normalized measures (the source's "normalized", by a reference of regional.references) are made
@@ -33,6 +33,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aseConfig      # noqa: E402
 import aseProvenance  # noqa: E402
+import hemoSessions  # noqa: E402
 
 SOURCE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")          # no "_": <source>_<measure> stays readable
 MEASURE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
@@ -168,8 +169,12 @@ def set_background(manifest, background):
 
 
 def find(pattern, subj, root):
-    """The one file a pattern matches for a subject: (path, None) or (None, reason)."""
+    """The one file a pattern matches for a session: (path, None) or (None, reason). Tokens: {subj} the
+    session ID (sub-<s>_ses-<t>), {subject} and {session} its labels (bch046, 250816)."""
     p = pattern.replace("{subj}", subj)
+    if "{subject}" in p or "{session}" in p:
+        sub, ses = hemoSessions.split_id(subj)
+        p = p.replace("{subject}", sub).replace("{session}", ses)
     if not os.path.isabs(p):
         p = os.path.join(root, p)
     p = os.path.normpath(p)
@@ -195,18 +200,18 @@ def subjects_of(cfg, given):
     if given:
         return [s.strip() for s in given.split(",") if s.strip()]
     dl = cfg["paths"]["dataList"]
-    dl = dl if os.path.isabs(dl) else os.path.join(cfg["paths"]["allSubjDir"], dl)
-    out = []
-    with open(dl) as fh:
-        for line in fh:
-            w = line.split()
-            if w and not w[0].startswith("#"):
-                out.append(w[0])
-    return out
+    if dl and not os.path.isabs(dl):
+        dl = os.path.join(cfg["paths"]["allSubjDir"], dl)
+    return hemoSessions.session_ids(cfg, dl)
+
+
+def session_root(root, subj):
+    sub, ses = hemoSessions.split_id(subj)
+    return os.path.join(root, "sub-" + sub, "ses-" + ses)
 
 
 def session_dir(root, subj, name):
-    return os.path.join(root, subj, "session_" + name)
+    return os.path.join(session_root(root, subj), "session_" + name)
 
 
 def table_path(sess, name):
@@ -336,8 +341,8 @@ def prepare(cfg, a):
             raise SourceError("LUT not found: %s" % lut)
     jobs, skipped, failed, notes = [], [], [], []
     for subj in subjects_of(cfg, a.subjects):
-        if not os.path.isdir(os.path.join(root, subj)):
-            failed.append((subj, "no subject folder in %s" % root))
+        if not os.path.isdir(session_root(root, subj)):
+            failed.append((subj, "no session folder in %s" % root))
             continue
         why, files, lacking = [], {}, []
         for m, pats in d["measures"].items():

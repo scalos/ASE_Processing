@@ -5,9 +5,8 @@
     "paths": {
       "doc": "Where the study's data lives. Belongs in the study file.",
       "keys": {
-        "allSubjDir": {"type": "path", "required": true, "doc": "Folder holding every subject folder, the data list and the covariate table. Relative paths elsewhere in this section are taken from here."},
-        "dataList": {"type": "string", "default": "datalist_ase", "doc": "Subject list in allSubjDir: column 1 the subject ID, column echo1Col the echo-1 series; '#' lines skipped."},
-        "covTable": {"type": "path", "default": "cov_table_ase", "base": "allSubjDir", "doc": "Covariate table: header line, one row per subject, first column the subject ID; '#' rows excluded. Defines the subjects of group statistics and every grouping."},
+        "allSubjDir": {"type": "path", "required": true, "doc": "The pipeline's BIDS derivatives dataset: every session's working folders (sub-<s>/ses-<t>/anat, .../ase), logs, sweeps and group runs. Relative paths in the settings are taken from here."},
+        "dataList": {"type": "string", "default": "", "doc": "Optional session list in allSubjDir (column 1 a session ID, sub-<s>_ses-<t>; '#' lines skipped) to process a subset. Empty: every session of the BIDS dataset (docs/sessions.md)."},
         "segLUTs": {"type": "pathlist", "default": "", "base": "allSubjDir", "doc": "LUT(s) of the segmentations (comma-separated), one per entry of session.segNames."},
         "templateDir": {"type": "path", "default": "", "doc": "Folder with the template segmentation(s) that ROI values are painted onto."},
         "templateNames": {"type": "string", "default": "", "doc": "Template segmentation file name(s) in templateDir, comma-separated."},
@@ -15,16 +14,14 @@
         "paintLUTs": {"type": "pathlist", "default": "", "base": "allSubjDir", "doc": "Painting LUT(s): regions are placed in this order and a region overlapping an earlier one is dropped whole. Empty: segLUTs."},
         "groupStatsDir": {"type": "path", "default": "group_stats", "base": "allSubjDir", "doc": "Group statistics runs go to <groupStatsDir>/<timestamp>[_<fitTag>]/."},
         "sweepRoot": {"type": "string", "default": "sweeps", "doc": "Calibration sweeps: <allSubjDir>/<sweepRoot>/<sweep>/, and each session's <sweepRoot>/<sweep>/."},
-        "derivativesDir": {"type": "string", "default": "derivatives/hemostat", "doc": "The pipeline's BIDS derivatives dataset, relative to bidsRoot."},
-        "bidsRoot": {"type": "path", "default": "", "base": "allSubjDir", "doc": "The BIDS dataset the conversion writes (hemoConvert.py; docs/bids-convert.md): sub-<subject>/ses-<session>/, sourcedata/ (links to the DICOM series and each session's conversion record), derivatives/. Relative: from allSubjDir. Empty: no conversion."},
+        "bidsRoot": {"type": "path", "default": "", "base": "allSubjDir", "doc": "The raw BIDS dataset (allSubjDir is its derivatives/<pipeline>, so usually ../..) the conversion writes (hemoConvert.py; docs/bids-convert.md): sub-<subject>/ses-<session>/, sourcedata/ (links to the DICOM series and each session's conversion record), derivatives/. Relative: from allSubjDir. Empty: no conversion."},
         "logDir": {"type": "path", "default": "logs", "base": "allSubjDir", "doc": "Run logs (prepASE_failures_*, fitASE_failures_*): preprocessing, fitting and aseSubmit.sh write them here, and --retryMostRecent looks here. Relative: from allSubjDir; empty: allSubjDir itself."}
       }
     },
     "anatomy": {
       "doc": "The subject's anatomy, shared by every modality: the FreeSurfer recon it comes from, the volumes and segmentations taken from it and the masks built from it.",
       "keys": {
-        "fsSubjDir": {"type": "string", "default": "fsrecon", "doc": "FreeSurfer subject folder (asePreProcess.sh): subject-relative, or absolute with %SUBJ% for the subject ID."},
-        "fsVolumes": {"type": "string", "file": "map", "default": "T1.mgz=anat/anat_fs_T1.nii.gz,aseg.mgz=anat/anat_fs_aseg.nii.gz,aparc+aseg.mgz=anat/anat_fs_aparc_aseg.nii.gz,wmparc.mgz=anat/anat_fs_wmparc.nii.gz,brainstemSsLabels.v13.FSvoxelSpace.mgz=anat/anat_fs_bstem.nii.gz,brainmask.mgz=anat/anat_fs_brainmask.nii.gz", "doc": "<file in fsSubjDir/mri>=<name in the session>, comma-separated. Must include T1.mgz and aseg.mgz."},
+        "fsVolumes": {"type": "string", "file": "map", "default": "T1.mgz=anat/anat_fs_T1.nii.gz,aseg.mgz=anat/anat_fs_aseg.nii.gz,aparc+aseg.mgz=anat/anat_fs_aparc_aseg.nii.gz,wmparc.mgz=anat/anat_fs_wmparc.nii.gz,brainstemSsLabels.v13.FSvoxelSpace.mgz=anat/anat_fs_bstem.nii.gz,brainmask.mgz=anat/anat_fs_brainmask.nii.gz", "doc": "<recon volume>=<name in the session>, comma-separated: the session's links to the anatomy stage's outputs (hemoAnat.sh, anatomy.derivedVolumes; the volume names are its keys). Must include T1.mgz and aseg.mgz."},
         "xventName": {"type": "string", "file": "one", "default": "anat/anat_fs_xvent_mask.nii.gz", "doc": "Tissue mask built from aparc+aseg minus anatomy.xventExcludeLabels."},
         "regBaseName": {"type": "string", "file": "one", "default": "auto", "doc": "Registration target. auto: anat_fs_brain.nii.gz in the folder of the converted T1."},
         "segNames": {"type": "string", "file": "list", "default": "auto", "doc": "Segmentations moved to ASE space for the ROI table, comma-separated; empty: no ROI stats. auto: the fsVolumes names of aparc+aseg, wmparc and the brainstem labels."},
@@ -40,11 +37,8 @@
     "ase.acquisition": {
       "doc": "ASE: how the scanner data are laid out and named.",
       "keys": {
-        "echo1Col": {"type": "int", "default": 28, "doc": "Data-list column holding the echo-1 series (<n> or ase_<n>)."},
-        "echoSpacing": {"type": "int", "default": 2, "doc": "Echo-k series = echo-1 series + (k-1) x echoSpacing."},
+        "echo1Col": {"type": "int", "default": 28, "doc": "Column of convert.seedList (the legacy datalist) holding each session's echo-1 series (ase_<NNN>): seeds the ase_run column of sessions.tsv."},
         "nEchos": {"type": "int", "default": 2, "doc": "Number of echoes."},
-        "rawDataDir": {"type": "string", "default": "raw_data/dcm", "doc": "DICOM folder, subject-relative: one folder per series, named by the zero-padded series number."},
-        "dcmIndexFile": {"type": "string", "default": "dcm.index.dat", "doc": "DICOM index, subject-relative; passed to the comment script."},
         "scannerCode": {"type": "int", "default": 3, "doc": "Passed to the comment script."},
         "commentScript": {"type": "string", "default": "Siemens_ase_XA30.sh", "doc": "Script in lib/scanners that decodes dTE and z-moments from the DICOM image comments."},
         "B0": {"type": "number", "default": null, "null": true, "doc": "Field strength (T). null: the actual field from each subject's header (B0_T)."}
@@ -53,7 +47,7 @@
     "ase.files": {
       "doc": "ASE: file and folder names inside a subject's ASE session folder (aseSubjDir).",
       "keys": {
-        "aseSubjDir": {"type": "string", "default": "session_ase", "doc": "Per-subject working folder."},
+        "aseSubjDir": {"type": "string", "default": "ase", "doc": "A session's ASE working folder, in <allSubjDir>/sub-<s>/ses-<t>/."},
         "hdrFileName": {"type": "string", "file": "one", "default": "ase_hdr.json", "doc": "Combined header (TEs, dTEs, z-moments)."},
         "rawNii": {"type": "string", "file": "one", "default": "raw/ase_%SERIES%.nii.gz", "doc": "Converted series; must contain %SERIES%."},
         "pattern_dicomHdr": {"type": "string", "file": "one", "default": "raw/dcm_hdr_%SERIES%.json", "doc": "dcm2niix sidecar of a series; must contain %SERIES%."},
@@ -224,7 +218,9 @@
         "rules": {"type": "object", "default": {}, "doc": "Named rules, tried in order; the first that matches an output of dcm2niix names it. Each: \"match\": {sidecar field: regular expression} (searched; a list value is joined with \\; named groups can be used in entities and sidecar values as {name}); \"datatype\" (anat, perf, fmap, func, ... or a non-BIDS one such as ase, then listed in .bidsignore); \"suffix\"; \"entities\": {acq, ce, rec, dir, echo, part, ...: a value, {group} or {SidecarField}}. Optional: \"ignore\": true (known, not converted); \"sidecar\": {field: value} added to the JSON (a value \"{Field}\" copies a sidecar field or group); \"unconfirmed\": [fields whose values are placeholders: listed in the sidecar as UnconfirmedFields and in warnings]; \"aslcontext\": {\"head\": [types], \"repeat\": [types], \"tail\": [types], \"pldBlocks\": [[delay, pairs], ...]} (volume types for <name>_aslcontext.tsv, repeat filling the volumes between head and tail; pldBlocks: PostLabelingDelay per volume, pairs per delay in order, the last block may be short); \"minVolumes\" and \"belowMinVolumes\": warn (default: an output with fewer volumes is converted, with a warning) or skip (it is not converted, takes no run number, and is listed with the reason in the record's notConverted); \"commentScript\": true (ase.acquisition.commentScript on the series, output beside the NIfTI as <name>.comments.txt). Outputs of one rule with the same entities in a session get run-1, run-2, ... in series order."},
         "dcm2niix": {"type": "string", "default": "dcm2niix", "doc": "The dcm2niix command."},
         "dcm2niixArgs": {"type": "string", "default": "-z y -ba y", "doc": "Options passed to dcm2niix when converting (-b, -f and -o are set by the converter)."},
-        "sessionColumns": {"type": "list", "default": ["age"], "doc": "Covariate-table columns that belong to a session (sub-<subject>_sessions.tsv); the other columns go to participants.tsv. A row commented out with '#' is kept, with excluded = true."},
+        "covTable": {"type": "path", "default": "", "base": "allSubjDir", "doc": "The study's covariate table (header line, one row per session with its source ID first; '#' rows excluded), read by hemoConvert.py tables into participants.tsv and sessions.tsv. Group statistics read those, not this."},
+        "seedList": {"type": "path", "default": "", "base": "allSubjDir", "doc": "A datalist (column 1 the source ID, column ase.acquisition.echo1Col the echo-1 series as ase_<NNN>) that seeds the ase_run column of sessions.tsv (hemoConvert.py tables; docs/sessions.md). Empty: no seeding."},
+        "sessionColumns": {"type": "list", "default": ["age"], "doc": "Covariate-table columns that belong to a session (sub-<subject>_sessions.tsv); the other columns go to participants.tsv. A row commented out with '#' gives the subject an exclude reason in participants.tsv."},
         "datasetName": {"type": "string", "default": "", "doc": "Name in dataset_description.json (written once; edit it there afterwards). Empty: the bidsRoot folder name."}
       }
     },

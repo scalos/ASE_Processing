@@ -48,8 +48,8 @@ class TestAnat(unittest.TestCase):
         nib.save(nib.Nifti1Image(self.t1[::-1].copy(), aff), os.path.join(anat, "sub-s1_ses-1_acq-x_T1w.nii.gz"))
         cfg = os.path.join(self.d, "study.json")
         with open(cfg, "w") as f:
-            json.dump({"paths": {"allSubjDir": self.d, "bidsRoot": "hemoProc"},
-                       "anatomy": {"fsRecon": "recons/{subject}_{session}",
+            json.dump({"paths": {"allSubjDir": os.path.join(self.bids, "derivatives", "hemostat"), "bidsRoot": "../.."},
+                       "anatomy": {"fsRecon": "../../../recons/{subject}_{session}",
                                    "derivedVolumes": {"T1.mgz": "desc-fs_T1w", "aseg.mgz": "desc-aseg_dseg",
                                                       "aparc+aseg.mgz": "desc-aparcaseg_dseg",
                                                       "wmparc.mgz": "desc-wmparc_dseg", "brainmask.mgz": "",

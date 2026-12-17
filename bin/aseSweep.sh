@@ -212,7 +212,7 @@ owner_state() {
 # a completed run of this subject with this tag (config_resolved.json is written after the fit)
 subject_done() {
 	local d
-	for d in "$allSubjDir/$1/$aseSubjDir/$fitsSubdir"/*_"$2"; do
+	for d in "$(ase_session_base "$1")/$fitsSubdir"/*_"$2"; do
 		[[ -e $d/config_resolved.json ]] && return 0
 	done
 	return 1
@@ -325,7 +325,7 @@ print_status() {
 # ---------- motion sweeps: decisions and image sets ----------
 # ensure_set <subject> <corr|raw> <nEchos> <raw files, comma-separated> <transforms> <base> <interp>
 ensure_set() {
-	local sb="$allSubjDir/$1/$aseSubjDir" kind=$2 nE=$3 raws=$4 mat=$5 base=$6 interp=$7 e rawf tgt tmp
+	local sb="$(ase_session_base "$1")" kind=$2 nE=$3 raws=$4 mat=$5 base=$6 interp=$7 e rawf tgt tmp
 	local sub="sweeps/$name"                         # the sweep's own folder in the session
 	[[ $nE =~ ^[1-9][0-9]*$ ]] || { echo "ensure_set: bad echo count '$nE' for $1" >> "$unitLog"; return 1; }
 	mkdir -p "$sb/$sub" || return 1
@@ -365,7 +365,7 @@ ensure_set() {
 # session's motion decision and header (anchors: 0-based sweep frames with dTE <= W, as asePreProcess.sh's
 # motion_frames picks them); W in $1's second argument. python3: standard library only.
 win_info() {
-	python3 - "$allSubjDir/$1/$aseSubjDir" "$2" "$rawNii" "$baseName" "$motionDecisionName" "$hdrFileName" <<-'PY'
+	python3 - "$(ase_session_base "$1")" "$2" "$rawNii" "$baseName" "$motionDecisionName" "$hdrFileName" <<-'PY'
 	import json, os, sys
 	sd, W, rawNii, base, decName, hdrName = sys.argv[1], float(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
 	J = json.load(open(os.path.join(sd, decName)))
@@ -382,7 +382,7 @@ win_info() {
 # asePreProcess.sh stage 7 part A) into the session's sweeps/<sweep>/ folder, once per subject and window
 # (a lock, like the image sets); nothing for the session's own window
 register_window() {
-	local subj=$1 W=$2 sb="$allSubjDir/$1/$aseSubjDir" sub="sweeps/$name" info sessW anch raw vro base mat par fr t0 waited=0
+	local subj=$1 W=$2 sb="$(ase_session_base "$1")" sub="sweeps/$name" info sessW anch raw vro base mat par fr t0 waited=0
 	info=$(win_info "$subj" "$W" 2>> "$unitLog") || { echo "register_window: $subj: cannot read its decision / header" >> "$unitLog"; return 1; }
 	IFS='|' read -r sessW anch raw vro base <<< "$info"
 	awk -v a="$W" -v b="$sessW" 'BEGIN { exit !(a - b < 1e-9 && b - a < 1e-9) }' && return 0   # the session's window
@@ -420,7 +420,7 @@ prep_motion() {
 	local subj ok decision applied nEx rep nE raws mat base msg win kind
 	while IFS= read -r s; do                               # no stale links or frame use from earlier attempts
 		[[ -z $s ]] && continue
-		sb="$allSubjDir/$s/$aseSubjDir"
+		sb="$(ase_session_base "$s")"
 		rm -f "$sb/sweeps/$name/ase_frame_use_$tag.1D" "$sb/sweeps/$name/ase_motion_decision_$tag.json" "$sb/sweeps/$name"/ase_e*_proc_"$tag".nii.gz
 	done < "$todoF"
 	rm -f "$res"
@@ -456,7 +456,7 @@ prep_motion() {
 		if ! ensure_set "$subj" "$kind" "$nE" "$raws" "$mat" "$base" "$applied"; then
 			log "  $cond: $subj: building the $kind image set failed (see $(basename "$unitLog"))"; continue
 		fi
-		sb="$allSubjDir/$subj/$aseSubjDir"
+		sb="$(ase_session_base "$subj")"
 		for ((e = 1; e <= nE; e++)); do
 			ln -sfn "ase_e${e}_proc_sw-${name}-${kind}.nii.gz" "$sb/sweeps/$name/ase_e${e}_proc_$tag.nii.gz"
 			[[ -e $sb/sweeps/$name/ase_e${e}_proc_$tag.nii.gz ]] || { log "  $cond: $subj: image link for echo $e is broken"; continue 2; }
@@ -502,7 +502,7 @@ prune_sets() {
 			log "Per-window image sets kept: unit $cond has subjects left to fit"; return 0
 		fi
 	done < "$sweepDir/plan.tsv"
-	for d in "$allSubjDir"/*/"$aseSubjDir/sweeps/$name"; do
+	for d in "$allSubjDir"/sub-*/ses-*/"$aseSubjDir/sweeps/$name"; do
 		[[ -d $d ]] || continue
 		for f in "$d"/ase_e*_proc_sw-"$name"-corr-w*.nii.gz; do
 			[[ -f $f && ! -L $f ]] || continue
@@ -624,7 +624,7 @@ if [[ -n $prepSubject ]]; then
 		subject_done "$prepSubject" "$tag" && continue          # fitted already: needs nothing
 		tf="$sweepDir/units/.sets_${prepSubject}_$cond.todo"; rf="$sweepDir/units/.sets_${prepSubject}_$cond.tsv"
 		echo "$prepSubject" > "$tf"
-		if prep_motion "$cond" "$tag" "$tf" "$rf" && [[ -e $allSubjDir/$prepSubject/$aseSubjDir/sweeps/$name/ase_e1_proc_$tag.nii.gz ]]; then
+		if prep_motion "$cond" "$tag" "$tf" "$rf" && [[ -e $(ase_session_base "$prepSubject")/sweeps/$name/ase_e1_proc_$tag.nii.gz ]]; then
 			nPrep=$((nPrep + 1))
 		else
 			nFail=$((nFail + 1))

@@ -42,7 +42,11 @@ def subject_of(session):
     m = sidecar.read_json(os.path.join(session, "manifest.json")) or {}
     if m.get("kind") == "session" and isinstance(m.get("session"), str) and m["session"]:
         return m["session"]
-    return os.path.basename(os.path.dirname(os.path.abspath(session)))
+    ses = os.path.dirname(os.path.abspath(session))           # .../sub-<s>/ses-<t>/<folder>: sub-<s>_ses-<t>
+    sub = os.path.dirname(ses)
+    if os.path.basename(ses).startswith("ses-") and os.path.basename(sub).startswith("sub-"):
+        return "%s_%s" % (os.path.basename(sub), os.path.basename(ses))
+    return os.path.basename(ses)
 
 
 def fits_dir(session):

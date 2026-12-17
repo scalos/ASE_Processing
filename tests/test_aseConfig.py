@@ -33,9 +33,11 @@ class TestLoader(unittest.TestCase):
         c = C.load(self.study({"paths": {"allSubjDir": "/data/ase"}, "ase": {"preproc": {"motionQC": True}}}))
         self.assertEqual(c["paths"]["allSubjDir"], "/data/ase")
         self.assertTrue(c["ase"]["preproc"]["motionQC"])
-        self.assertEqual(c["ase"]["files"]["aseSubjDir"], "session_ase")         # schema default
+        self.assertEqual(c["ase"]["files"]["aseSubjDir"], "ase")                 # schema default
         self.assertEqual(c["ase"]["fit"]["quality"]["snr_min"], 10)              # nested default
-        self.assertEqual(c["paths"]["covTable"], "/data/ase/cov_table_ase")     # relative to allSubjDir
+        self.assertEqual(c["paths"]["logDir"], "/data/ase/logs")                 # relative to allSubjDir
+        c = C.load(self.study({"paths": {"allSubjDir": "/data/ase"}, "convert": {"seedList": "../dl"}}))
+        self.assertEqual(c["convert"]["seedList"], "/data/ase/../dl")            # any section's base key
         self.assertEqual(c["_resolved"]["study"], os.path.join(self.tmp, "study.json"))
 
     def test_every_schema_key_has_type_and_doc(self):
@@ -163,11 +165,11 @@ class TestBashWrapper(unittest.TestCase):
     def test_load_flags_and_quoting(self):
         r = self.sh('ase_config_load "allSubjDir outPath:groupStatsDir" --allSubjDir /e --outPath /g --other x '
                     '--set motionQC=true\n'
-                    'echo "$allSubjDir|$groupStatsDir|$covTable|$motionQC|$outPref|${stats[*]}|$slurm_prep_cpus|$configStudy"\n'
+                    'echo "$allSubjDir|$groupStatsDir|$logDir|$motionQC|$outPref|${stats[*]}|$slurm_prep_cpus|$configStudy"\n'
                     'echo "${configArgs[*]}"')
         self.assertEqual(r.returncode, 0, r.stderr)
         out = r.stdout.splitlines()
-        self.assertEqual(out[0], "/e|/g|/e/cov_table_ase|true|it's|OEF R2P vCBV|4|" + self.study)
+        self.assertEqual(out[0], "/e|/g|/e/logs|true|it's|OEF R2P vCBV|4|" + self.study)
         self.assertEqual(out[1], "--set allSubjDir=/e --set groupStatsDir=/g --set motionQC=true")
 
     def test_config_error_exits(self):

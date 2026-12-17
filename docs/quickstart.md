@@ -56,7 +56,7 @@ aseGroupStats --fitTag <label> --stats OEF,ncrc.bER_z --regionalCovariates ncrc.
 - A hand-made region file such as `anat_fs_wmgmbs_ase` (`Scripts/makeRegionSeg.m`) is not remade by preprocessing: make it again after a new registration, before the fits that use it.
 - Calibration sweeps: `aseSweep --spec calibration/sweeps/<name>.json --dryRun`, then `aseSubmit sweep --spec ...` ([calibration sweep plan](calibration-sweep-plan.md)).
 - Regional sources (step 5) are defined in the settings (`regional.sources`); see [regional sources](regional-sources.md). After pulling a version that adds a command, run `bash tools/install-shortcuts.sh` again for its shortcut.
-- Old sessions in the flat layout: `aseManageSessions --migrate` (dry run), then `--migrate --apply` ([outputs](outputs.md), Session layout).
+- Sessions are `sub-X_ses-Y` in `hemoProc/derivatives/hemostat`; each one's ASE run is the `ase_run` column of `sessions.tsv` ([sessions](sessions.md)).
 
 ## Quick tests on the laptop
 
