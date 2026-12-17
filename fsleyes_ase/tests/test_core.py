@@ -785,7 +785,7 @@ class TestSidecarAndPlaceholders(unittest.TestCase):
 
     def test_session_from_records(self):
         """Folder names come from the records: the fit runs folder from the session manifest's fitRuns (the
-        setting session.fitsSubdir), the subject from its "session", the session folder by its record."""
+        setting ase.files.fitsSubdir), the subject from its "session", the session folder by its record."""
         from fsleyes_ase import loader
         subj = os.path.join(self.tmp, "subjX")
         s = os.path.join(subj, "my_session")                          # paths.aseSubjDir need not be session_ase

@@ -68,7 +68,7 @@ Usage: $0 [options]
   --config <file>        Study file (default: \$ASE_CONFIG, else config/study.json); config/schema.json
                          holds every key and its default
   --set key=value        Override any setting (repeatable), e.g. --set segSuffix=_ase or
-                         --set preproc.motionQC=true
+                         --set ase.preproc.motionQC=true
   --allSubjDir <path>    Top-level directory containing subject folders
   --singleSubjID <id>    Process one subject only (default: all in dataList)
   --dataList <file>      Subject list in allSubjDir

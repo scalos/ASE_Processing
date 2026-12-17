@@ -707,7 +707,7 @@ for cond in "${unitList[@]}"; do
 	# or the condition sets fitOutputs itself
 	case " ${args[*]-} " in
 		*fitOutputs=*) ;;
-		*) ((saveSorted == 1)) || cfg+=(--fit "fitOutputs=$(python3 "$aseLibDir/aseConfig.py" get fit.fitOutputs \
+		*) ((saveSorted == 1)) || cfg+=(--fit "fitOutputs=$(python3 "$aseLibDir/aseConfig.py" get ase.fit.fitOutputs \
 			${configArgs[@]+"${configArgs[@]}"} | tr ',' '\n' | grep -vx sorted | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().split()))')") ;;
 	esac
 	bash "$scriptDir/aseFit.sh" --allSubjDir "$allSubjDir" --dataList "$sweepRel/units/$cond.todo" \

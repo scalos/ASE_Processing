@@ -10,22 +10,32 @@ Settings come in three layers, the later winning:
 
 | section | holds |
 |---|---|
-| `paths` | where the study's data are: `allSubjDir`, `dataList`, `covTable`, `segLUTs`, templates, `groupStatsDir`, `sweepRoot` |
-| `acquisition` | how the scanner data are laid out: `echo1Col`, `echoSpacing`, `nEchos`, `rawDataDir`, `dcmIndexFile`, `scannerCode`, `commentScript`, `B0` |
-| `session` | file and folder names inside a subject's session (every `*Name`, `rawNii`, `pattern_*`, `fitsSubdir`, `outPref`, `segNames`, …). The file names include their subfolder (`preproc/ase_e%ECHO%_proc.nii.gz`): the session layout is these defaults (outputs.md, Session layout) |
-| `preproc` | preprocessing choices: motion, base frame, anatomy source, registration, brain mask |
+| `paths` | where the study's data are: `allSubjDir`, `dataList`, `covTable`, `segLUTs`, templates, `groupStatsDir`, `sweepRoot`, `bidsRoot`, `logDir` |
+| `anatomy` | the subject's anatomy, shared by every modality: `anatSource` (FreeSurfer recon or the legacy AFNI volumes), `fsSubjDir`, `fsVolumes`, the segmentations (`segNames`), the registration target (`regBaseName`), tissue and brain masks (`xventName`, `qualityMaskNames`, `brainMaskSource`, …) |
+| `ase.acquisition` | how the ASE scanner data are laid out: `echo1Col`, `echoSpacing`, `nEchos`, `rawDataDir`, `dcmIndexFile`, `scannerCode`, `commentScript`, `B0` |
+| `ase.files` | file and folder names inside a subject's ASE session (every ASE `*Name`, `rawNii`, `pattern_*`, `aseGridDir`, `segSuffix`, `fitsSubdir`, `outPref`, …). The file names include their subfolder (`preproc/ase_e%ECHO%_proc.nii.gz`): the session layout is these defaults (outputs.md, Session layout) |
+| `ase.preproc` | ASE preprocessing choices: motion, base frame, registration to the anatomy, brain mask on the ASE grid |
+| `ase.fit` | ASE fit options, read by `runASEFromConfig.m` |
 | `matlab` | `matlabBin`, `matdir`, `matlabCompiled`, `matlabRuntime` |
 | `group` | group statistics, painting and the group plots: `select`, `covariates`, `categorical`, `stats`, `minVox`, `minN`, `settingsCheck`, `paintStats`, `paintFillValue`, `colorBy`, `markerBy`, `subsetLine` |
-| `fit` | fit options, read by `runASEFromConfig.m` |
+| `regional` | regional sources and reference regions (regional-sources.md) |
+| `convert` | DICOM to BIDS (bids-convert.md) |
 | `slurm` | cluster submission (slurm.md) |
 
+**Modality sections** are named `<modality>.<part>` and nest in a study file and in the merged settings:
+`{"ase": {"fit": {"Hct": 0.4}}}`; Python `cfg["ase"]["fit"]`, MATLAB `cfg.ase.fit`; `--set ase.fit.Hct=0.4`,
+`aseConfig.py get ase.fit.Hct`. A key name unique across sections also works alone (`--set Hct=0.4`). The layout
+changed in schemaVersion 3 (2026-12-17, step C of architecture-plan.md): `acquisition`, `session`, `preproc` and
+`fit` became `ase.acquisition`, `ase.files`, `ase.preproc` and `ase.fit`, with their anatomy keys moved to
+`anatomy`. Older study files and `--set` names are refused with a hint, not translated.
+
 - **Fit keys** can also be overridden with `aseFit.sh --fit key=value` (values are JSON), as before.
-- **The `quality` block** merges key by key, e.g. `--fit 'quality={"enabled":true}'` or `--set fit.quality.snr_min=5` keeps every other quality key. Unknown quality keys raise an error.
+- **The `quality` block** merges key by key, e.g. `--fit 'quality={"enabled":true}'` or `--set ase.fit.quality.snr_min=5` keeps every other quality key. Unknown quality keys raise an error.
 - **Every fit run records the merged settings** in `fits/<timestamp>/config_full.json`, and MATLAB's fit inputs in `config_resolved.json`. Submitted cluster runs keep theirs in `<run>/config.json`.
-- **"auto" names** (`segNames`, `regBaseName`, `qualityMaskNames`, `brainMaskSource`) are resolved from `preproc.anatSource` by the loader, once for every script (`fsrecon`: from the names `fsVolumes` gives aparc+aseg, wmparc, the brainstem and brainmask).
+- **"auto" names** (`segNames`, `regBaseName`, `qualityMaskNames`, `brainMaskSource`) are resolved from `anatomy.anatSource` by the loader, once for every script (`fsrecon`: from the names `fsVolumes` gives aparc+aseg, wmparc, the brainstem and brainmask).
 - **Session file names** are marked `"file"` in the schema; the loader lists them (`session_files`, also in the resolved JSON as `_sessionFiles`, with the ASE-grid names as `segNames_grid`, …) and the folders they use (`session_dirs`; bash: `sessionDirs`). MATLAB functions called without a name take it from there (`aseSessionName`).
 
-The tables below describe the keys by topic; the key names are unchanged, and the section each belongs to is in the table above (`aseConfig.py docs` lists them by section).
+The tables below describe the keys by topic; the section each key belongs to is in the table above (`aseConfig.py docs` lists them by section).
 
 "Changed" marks defaults that differ from the pre-November-2026 pipeline; the reasons are in [decisions.md](decisions.md).
 

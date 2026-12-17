@@ -12,13 +12,13 @@ Every session file name is a setting (`session.*` in `config/schema.json`, marke
 | `raw/` | converted series (`ase_<series>.nii.gz`, gzipped since 2026-12-11) and the DICOM header files |
 | `preproc/` | the base, the motion-corrected echoes, motion parameters, transforms, frame use, the motion decision, the brain mask, the ASE → anatomy matrices and their settings stamps |
 | `anat/` | the anatomy grid: FreeSurfer volumes, registration target, tissue mask, `ase_base_al` (the ASE base on the anatomy grid) |
-| `anat_ase/` (`session.aseGridDir`) | segmentations and masks moved to the ASE grid (`*_ase.nii.gz`; also `anat_fs_wmgmbs_ase` from `Scripts/makeRegionSeg.m`) |
-| `motion_qc/` (`session.motionQCDir`) | the motion report, its report-only registrations and the QC images |
+| `anat_ase/` (`ase.files.aseGridDir`) | segmentations and masks moved to the ASE grid (`*_ase.nii.gz`; also `anat_fs_wmgmbs_ase` from `Scripts/makeRegionSeg.m`) |
+| `motion_qc/` (`ase.files.motionQCDir`) | the motion report, its report-only registrations and the QC images |
 | `fits/`, `sweeps/` | fit runs and calibration sweeps, as before |
 
 Each folder has its own `provenance/` for the records of its files. The legacy `anatSource=afni` names (`anat_fs_*_al*`, `transferNames`) stay at the top level.
 
-**Older sessions** (flat): `python3 lib/aseLayout.py migrate <allSubjDir | session> [--apply] [--dropQCVolumes]`. Without `--apply` it lists what it would do. With it, each file the settings name moves from its old name (the name without its folder) to its new one, `.nii` series are gzipped (checked by decompressing), settings stamps follow their files, and the names and MD5s inside the stamps, the header and the motion decision are updated so the pipeline sees nothing changed. Provenance records move with their files; records and fit-run manifests that name a moved file follow it, and any relative path in a record becomes absolute. It never overwrites: a file whose new name exists stays and is reported. Fit runs stay as they are (flat inside). The session manifest records each migration (`layout.migrations`: old → new names, gzipped, dropped, left). `--dropQCVolumes` removes the 4D motion QC images when `preproc.motionQCVolumes` is false. It refuses to write into a local mirror: run it on the cluster. Tested 2026-12-11 on bch046 (aselocal): provenance states unchanged; a rerun of preprocessing redid only the new motion QC summaries; a fit gave identical maps. A full rerun in the new layout (`--regenNifti --regenRegister` and a fit) gave the same session images (20), fit maps (35) and ROI table as the old layout.
+**Older sessions** (flat): `python3 lib/aseLayout.py migrate <allSubjDir | session> [--apply] [--dropQCVolumes]`. Without `--apply` it lists what it would do. With it, each file the settings name moves from its old name (the name without its folder) to its new one, `.nii` series are gzipped (checked by decompressing), settings stamps follow their files, and the names and MD5s inside the stamps, the header and the motion decision are updated so the pipeline sees nothing changed. Provenance records move with their files; records and fit-run manifests that name a moved file follow it, and any relative path in a record becomes absolute. It never overwrites: a file whose new name exists stays and is reported. Fit runs stay as they are (flat inside). The session manifest records each migration (`layout.migrations`: old → new names, gzipped, dropped, left). `--dropQCVolumes` removes the 4D motion QC images when `ase.preproc.motionQCVolumes` is false. It refuses to write into a local mirror: run it on the cluster. Tested 2026-12-11 on bch046 (aselocal): provenance states unchanged; a rerun of preprocessing redid only the new motion QC summaries; a fit gave identical maps. A full rerun in the new layout (`--regenNifti --regenRegister` and a fit) gave the same session images (20), fit maps (35) and ROI table as the old layout.
 
 | file (default name) | from stage | content |
 |---|---|---|
@@ -94,7 +94,7 @@ The run folder is `<timestamp>` or, with `aseFit.sh --tag <label>`, `<timestamp>
 
 Images are written as `.nii.gz` since 2026-12-08 (`compressOutputs`; before, `.nii`, and the manifest paths had no extension). Readers in this repository accept either.
 
-**Layout (since 2026-12-14).** Each output group chosen in `fit.fitOutputs` has its own folder, with its own `provenance/`; file names keep the `ase_fit_results_` prefix. Runs written before then are flat (every file in the run folder) and stay so; readers accept both (they find files through the manifest's paths, or by name in the run folder and its group folders).
+**Layout (since 2026-12-14).** Each output group chosen in `ase.fit.fitOutputs` has its own folder, with its own `provenance/`; file names keep the `ase_fit_results_` prefix. Runs written before then are flat (every file in the run folder) and stay so; readers accept both (they find files through the manifest's paths, or by name in the run folder and its group folders).
 
 ```
 fits/<timestamp>[_<tag>]/

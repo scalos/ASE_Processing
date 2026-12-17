@@ -40,7 +40,7 @@ Common options as in every pipeline script: `--config <study file>`, `--set sect
    (`[[delay, pairs], ...]`) `PostLabelingDelay` per volume. The last block may be short (a warning). A volume
    count that does not fit is a warning, and no aslcontext is written. Required ASL fields that are missing are
    left out and listed as warnings.
-7. **ASE.** A rule with `"commentScript": true` runs `acquisition.commentScript` (the XA30 image-comment
+7. **ASE.** A rule with `"commentScript": true` runs `ase.acquisition.commentScript` (the XA30 image-comment
    script) on the series. Its output (per frame: DICOM, acquisition number, time, comment with dTE and
    z-moment) is saved beside the NIfTI as `<name>.comments.txt`. ASE has no BIDS data type. Its folder `ase/`
    is listed in `.bidsignore`, so the dataset still validates.
@@ -54,8 +54,8 @@ preprocessing de-obliques its copy (and will keep doing so).
 ```
 hemoProc/
   dataset_description.json  README  .bidsignore           written once (edit freely afterwards)
-  participants.tsv (+ .json)                               per subject: covariate-table columns but sessionColumns
-  sub-bch046/sub-bch046_sessions.tsv (+ sessions.json)     per session: sessionColumns, excluded
+  participants.tsv (+ .json)                               per subject: covariate-table columns but sessionColumns, exclude
+  sub-bch046/sub-bch046_sessions.tsv (+ sessions.json)     per session: sessionColumns
   sub-bch046/ses-250816/
     anat/sub-bch046_ses-250816_acq-memprage_rec-rmsnorm_T1w.nii.gz (+ .json)
     ase/sub-bch046_ses-250816_acq-2e_echo-1_part-mag_ase.nii.gz (+ .json, .comments.txt)
@@ -68,7 +68,14 @@ hemoProc/
 
 **Tables.** They come from the covariate table (`paths.covTable`), for the sessions in the dataset only.
 Columns in `convert.sessionColumns` (default `age`) belong to the session; the others belong to the subject.
-`NA` becomes `n/a`. A row commented out with `#` (mdh186) is kept, with `excluded` = true in `sessions.tsv`.
+`NA` becomes `n/a`.
+
+**Excluding a subject:** the `exclude` column of `participants.tsv` holds why a subject is left out of group
+statistics, `n/a` when it is included. Edit it there: writing the tables again keeps every value already in it, and
+fills it only for a subject new to the table (`commented out in the covariate table` for a row commented out with
+`#`, as mdh186). BIDS has no standard field for this; any column in `participants.tsv` is allowed when
+`participants.json` describes it, which the converter does. Group statistics read it once they move to the BIDS
+tables (architecture-plan.md); until then they follow the covariate table's comments.
 
 **The record** (`sourcedata/.../convert.json`, `"stage": "convert"`) holds:
 - when the conversion ran, and the code and `dcm2niix` versions;

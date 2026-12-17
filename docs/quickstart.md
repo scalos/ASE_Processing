@@ -9,7 +9,7 @@ From a fresh checkout to group statistics. Details: [settings](settings.md), [ou
 | MATLAB (tested: R2025b on the laptop, 26.1 on the cluster) with the Image Processing and Statistics and Machine Learning toolboxes | both | the fit, group statistics, motion and quality steps (`niftiread`, `fitlm`, ...) |
 | MATLAB Compiler | cluster | compiled builds for SLURM jobs (`aseSubmit.sh`; `slurm.compiled`) |
 | AFNI (`dcm2niix_afni`, `3dvolreg`, `3dAllineate`, `3dcalc`, ...) and `dcm2niix` | wherever preprocessing runs | DICOM conversion, motion correction, registration. `asePreProcess.sh` checks for the tools a run needs before it starts |
-| FreeSurfer (`mri_convert`) | wherever preprocessing runs | the anatomy from each subject's recon (`preproc.anatSource=fsrecon`) |
+| FreeSurfer (`mri_convert`) | wherever preprocessing runs | the anatomy from each subject's recon (`anatomy.anatSource=fsrecon`) |
 | Python 3.9 or later, standard library only | both | settings (`lib/aseConfig.py`), provenance, session layout, the mirror tools |
 | bash 4 or later (macOS ships 3.2: use Homebrew's) | both | the commands in `bin/` |
 | FSLeyes, with the `fsleyes_ase` plugin | laptop | viewing sessions, fit runs and group runs (`aseView.sh`, [install](fsleyes.md)) |

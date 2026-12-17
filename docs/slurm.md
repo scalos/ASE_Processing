@@ -41,7 +41,7 @@ bash bin/aseSubmit.sh status --follow                              # shown again
 bash bin/aseSubmit.sh preprocess --retry <allSubjDir>/logs/prepASE_failures_<run>.txt   # what did not complete
 ```
 
-Before anything is made or submitted, every subject is checked: its folder must exist in allSubjDir, and for a fit its session folder (`session.aseSubjDir`) too. If one is missing, nothing is submitted and the missing subjects are listed. `--mem` and `--time` are checked for SLURM's formats as well.
+Before anything is made or submitted, every subject is checked: its folder must exist in allSubjDir, and for a fit its session folder (`ase.files.aseSubjDir`) too. If one is missing, nothing is submitted and the missing subjects are listed. `--mem` and `--time` are checked for SLURM's formats as well.
 
 Everything after `--` goes to `asePreProcess.sh` (`--set key=value`, `--regenMotion`, …). The script sets `--singleSubjID`, `--allSubjDir`, `--config` and the run log itself.
 

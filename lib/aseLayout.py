@@ -16,7 +16,7 @@ Without --apply it only prints what it would do. With --apply, per session:
   - the session manifest records the migration (layout.migrations: when, the old -> new names, what was left);
     then the session sidecars and manifests are rewritten (lib/aseSidecars.py session).
   --dropQCVolumes also removes the 4D motion QC images (motion_qc/anchors_raw|mc, repdiff_raw|mc) when
-  preproc.motionQCVolumes is false; their summaries stay.
+  ase.preproc.motionQCVolumes is false; their summaries stay.
 Refuses to write into a local mirror of the cluster (asesync): run it on the cluster.
 
 Python 3.6 or later, standard library only.
@@ -85,7 +85,7 @@ def plan(session, cfg, drop_qc=False):
         if f.endswith("_settings.txt") and f not in targets and f[:-len("_settings.txt")] in stems:
             targets[f] = (os.path.join(stems[f[:-len("_settings.txt")]], f), False)
     # other ASE-grid files (not named by the settings)
-    s = cfg["session"]
+    s = cfg["ase"]["files"]
     if s["aseGridDir"] and s["segSuffix"]:
         for f in top:
             if f not in targets and f.endswith(s["segSuffix"] + ".nii.gz"):
@@ -98,7 +98,7 @@ def plan(session, cfg, drop_qc=False):
         else:
             moves.append((old, new, gz))
     drops = []
-    if drop_qc and not cfg["preproc"]["motionQCVolumes"]:
+    if drop_qc and not cfg["ase"]["preproc"]["motionQCVolumes"]:
         qc = s["motionQCDir"]
         for v in QC_VOLUMES:
             drops += [os.path.relpath(f, session) for f in glob.glob(os.path.join(session, qc, v + ".nii*"))]
@@ -199,7 +199,7 @@ def _relink(x, run, session, moved):
 
 def _relink_fit_runs(session, cfg, moved):
     n = 0
-    for run in sorted(glob.glob(os.path.join(session, cfg["session"]["fitsSubdir"], "*"))):
+    for run in sorted(glob.glob(os.path.join(session, cfg["ase"]["files"]["fitsSubdir"], "*"))):
         if not os.path.isdir(run):
             continue
         for m in glob.glob(os.path.join(run, "*_manifest.json")) + glob.glob(os.path.join(run, "config_resolved.json")):
@@ -219,7 +219,7 @@ def _rewrite_texts(session, cfg, moved):
     pipeline's change checks (which compare these) do not see a change. Returns the files rewritten."""
     names = sorted(((o, m[0]) for o, m in moved.items()), key=lambda x: -len(x[0]))
     md5s = dict((m[1], m[2]) for m in moved.values() if m[1])
-    s = cfg["session"]
+    s = cfg["ase"]["files"]
     files = [os.path.join(session, s["hdrFileName"]), os.path.join(session, s["motionDecisionName"])]
     files += glob.glob(os.path.join(session, "*_settings.txt")) + glob.glob(os.path.join(session, "*", "*_settings.txt"))
     n = 0
@@ -296,7 +296,7 @@ def sessions_under(root, aseSubjDir):
 
 def cmd_migrate(a):
     cfg = aseConfig.load(a.config, a.sets)
-    sessions = sessions_under(a.root, cfg["session"]["aseSubjDir"])
+    sessions = sessions_under(a.root, cfg["ase"]["files"]["aseSubjDir"])
     if not sessions:
         sys.exit("aseLayout migrate: no session folders under %s" % a.root)
     if a.apply and prov.find_mirror(sessions[0]):
@@ -332,7 +332,7 @@ def main(argv):
     m.add_argument("root", help="allSubjDir, or one session folder")
     m.add_argument("--apply", action="store_true", help="do it (default: only list what would be done)")
     m.add_argument("--dropQCVolumes", action="store_true",
-                   help="remove the 4D motion QC images (preproc.motionQCVolumes false); their summaries stay")
+                   help="remove the 4D motion QC images (ase.preproc.motionQCVolumes false); their summaries stay")
     m.add_argument("--verbose", action="store_true", help="with --apply, list every file")
     m.add_argument("--config", default=None)
     m.add_argument("--set", action="append", default=[], dest="sets")

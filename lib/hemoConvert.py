@@ -152,7 +152,7 @@ class Settings(object):
         self.dcm2niixArgs = shlex.split(c["dcm2niixArgs"] or "")
         self.sessionColumns = list(c["sessionColumns"] or [])
         self.datasetName = c["datasetName"]
-        a = cfg["acquisition"]
+        a = cfg["ase"]["acquisition"]
         self.commentScript = os.path.join(REPO, "lib", "scanners", a["commentScript"]) if a["commentScript"] else ""
         self.scannerCode = a["scannerCode"]
         for name, r in self.rules.items():
@@ -599,6 +599,23 @@ def tsv_value(v):
     return "n/a" if v in ("NA", "NaN", "nan", "") else v
 
 
+def read_tsv(path):
+    """(columns, rows as dicts) of a TSV file, or ([], []) when it does not exist."""
+    if not os.path.isfile(path):
+        return [], []
+    with open(path) as f:
+        lines = [l.rstrip("\n") for l in f if l.strip()]
+    if not lines:
+        return [], []
+    cols = lines[0].split("\t")
+    return cols, [collections.OrderedDict(zip(cols, l.split("\t"))) for l in lines[1:]]
+
+
+EXCLUDE_DOC = ("Why the subject is left out of group statistics; n/a: included. Edit it here: the converter keeps "
+               "what is written, and fills it only for a subject new to the table (from a row commented out with '#' "
+               "in the covariate table).")
+
+
 def write_tables(S, log=print):
     if not S.covTable or not os.path.isfile(S.covTable):
         log("no covariate table (%s): participants.tsv and sessions.tsv not written" % S.covTable)
@@ -606,8 +623,11 @@ def write_tables(S, log=print):
     cols, rows = read_cov_table(S.covTable)
     sescols = [c for c in cols[1:] if c in S.sessionColumns]
     partcols = [c for c in cols[1:] if c not in S.sessionColumns]
-    parts, sessions = collections.OrderedDict(), collections.OrderedDict()
-    for sid, vals, excluded in rows:
+    ppath = os.path.join(S.bidsRoot, "participants.tsv")
+    _, before = read_tsv(ppath)
+    kept = dict((r["participant_id"], r["exclude"]) for r in before if "exclude" in r and "participant_id" in r)
+    parts, sessions, excl = collections.OrderedDict(), collections.OrderedDict(), {}
+    for sid, vals, commented in rows:
         ids = S.split_id(sid)
         if not ids:
             log("covariate table: %s does not fit convert.idPattern, left out" % sid)
@@ -619,25 +639,29 @@ def write_tables(S, log=print):
         if sub in parts and parts[sub] != pv:
             log("covariate table: sub-%s has different subject values in two rows; the first is kept" % sub)
         parts.setdefault(sub, pv)
-        sessions.setdefault(sub, []).append(
-            ["ses-" + ses] + [tsv_value(vals.get(c, "NA")) for c in sescols] + ["true" if excluded else "false"])
+        if commented:
+            excl.setdefault(sub, "commented out in the covariate table")
+        sessions.setdefault(sub, []).append(["ses-" + ses] + [tsv_value(vals.get(c, "NA")) for c in sescols])
     src = os.path.abspath(S.covTable)
-    with open(os.path.join(S.bidsRoot, "participants.tsv"), "w") as f:
-        f.write("\t".join(["participant_id"] + partcols) + "\n")
+    with open(ppath, "w") as f:
+        f.write("\t".join(["participant_id"] + partcols + ["exclude"]) + "\n")
         for sub, pv in parts.items():
-            f.write("\t".join(["sub-" + sub] + pv) + "\n")
+            pid = "sub-" + sub
+            ex = kept.get(pid, excl.get(sub, "n/a")) or "n/a"
+            f.write("\t".join([pid] + pv + [ex]) + "\n")
+            if ex != "n/a":
+                log("sub-%s excluded: %s" % (sub, ex))
     desc = collections.OrderedDict((c, {"Description": "Column %s of the covariate table %s." % (c, src)})
                                    for c in partcols)
+    desc["exclude"] = {"Description": EXCLUDE_DOC}
     write_json(os.path.join(S.bidsRoot, "participants.json"), desc)
     sdesc = collections.OrderedDict((c, {"Description": "Column %s of the covariate table %s." % (c, src)})
                                     for c in sescols)
-    sdesc["excluded"] = {"Description": "true: the session's row is commented out in the covariate table "
-                                        "(left out of group statistics)."}
     for sub, rws in sessions.items():
         d = os.path.join(S.bidsRoot, "sub-" + sub)
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, "sub-%s_sessions.tsv" % sub), "w") as f:
-            f.write("\t".join(["session_id"] + sescols + ["excluded"]) + "\n")
+            f.write("\t".join(["session_id"] + sescols) + "\n")
             for r in rws:
                 f.write("\t".join(r) + "\n")
     write_json(os.path.join(S.bidsRoot, "sessions.json"), sdesc)

@@ -70,7 +70,7 @@ A regional source `asl` (docs/regional-sources.md), nothing new in the pipeline:
   `session_afni_nortc`), composed with the inverse of ours; one resampling (no nearest-neighbour chain as in
   `_al_al`).
 - **CBF × OEF per fit run** (`<run>/maps/..._CBFxOEF.nii.gz`, or a separate `derived/` group in
-  `fit.fitOutputs`): the product on the ASE grid, with the quality mask; region summaries of it then come
+  `ase.fit.fitOutputs`): the product on the ASE grid, with the quality mask; region summaries of it then come
   from the fit's own regions, and the voxel median of the product is available beside the product of the
   region values.
 - Partial volume: ASL voxels are 3–4 mm, smoothed by the warps; GM CBF in WM-adjacent ASE voxels is diluted.

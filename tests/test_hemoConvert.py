@@ -185,10 +185,21 @@ class ConvertTest(unittest.TestCase):
         S, _ = self.run_all()
         with open(os.path.join(S.bidsRoot, "participants.tsv")) as f:
             rows = [l.split("\t") for l in f.read().splitlines()]
-        self.assertEqual(rows[0], ["participant_id", "sex", "group"])
+        self.assertEqual(rows[0], ["participant_id", "sex", "group", "exclude"])
         self.assertEqual([r[0] for r in rows[1:]], ["sub-sa01", "sub-sa02"])          # sa09: no data
+        self.assertEqual([r[-1] for r in rows[1:]], ["n/a", "commented out in the covariate table"])
         with open(os.path.join(S.bidsRoot, "sub-sa02", "sub-sa02_sessions.tsv")) as f:
-            self.assertEqual(f.read().splitlines(), ["session_id\tage\texcluded", "ses-250202\t40\ttrue"])
+            self.assertEqual(f.read().splitlines(), ["session_id\tage", "ses-250202\t40"])
+        # a reason written into participants.tsv is kept when the tables are written again
+        p = os.path.join(S.bidsRoot, "participants.tsv")
+        with open(p) as f:
+            t = f.read().replace("sub-sa01\t1\tctrl\tn/a", "sub-sa01\t1\tctrl\tmotion")
+        with open(p, "w") as f:
+            f.write(t)
+        H.write_tables(S, log=lambda *a: None)
+        with open(p) as f:
+            rows = [l.split("\t") for l in f.read().splitlines()]
+        self.assertEqual([r[-1] for r in rows[1:]], ["motion", "commented out in the covariate table"])
 
     def test_bad_rules(self):
         with self.assertRaises(H.ConvertError):

@@ -153,10 +153,10 @@ function P = aseSweepPlan(specFile, opts)
     motDefault = struct();
     if isMotion
         for key = motionKeys()
-            assert(isfield(cfg.preproc, key{1}), 'Config %s has no preproc.%s (needed for motion sweeps).', cfgFile, key{1});
-            motDefault.(key{1}) = cfg.preproc.(key{1});
+            assert(isfield(cfg.ase.preproc, key{1}), 'Config %s has no ase.preproc.%s (needed for motion sweeps).', cfgFile, key{1});
+            motDefault.(key{1}) = cfg.ase.preproc.(key{1});
         end
-        motDefault.motionApplyInterp = cfg.preproc.motionApplyInterp;
+        motDefault.motionApplyInterp = cfg.ase.preproc.motionApplyInterp;
     end
     names = {conds.name};
     [u, ~, j] = unique(names);
@@ -334,7 +334,7 @@ function [C, names, V, ref] = axisConditions(A, base, cfg)
         assert(isValidName(nm), 'Axis %d: invalid name %s.', a, nm);
         names{a} = nm;
         d = getNested(base, keys{a});
-        if isempty(d) && isfield(cfg, 'fit'), d = getNested(cfg.fit, keys{a}); end
+        if isempty(d) && isfield(cfg, 'ase') && isfield(cfg.ase, 'fit'), d = getNested(cfg.ase.fit, keys{a}); end
         if idx(a) > 0
             assert(isnumeric(d) && numel(d) >= idx(a), ['Axis %d (%s): the baseline or config value of %s must be ' ...
                 'an array with at least %d elements.'], a, e.key, t{1}, idx(a));
@@ -352,7 +352,7 @@ function [C, names, V, ref] = axisConditions(A, base, cfg)
             if idx(a) > 0                                   % one element of an array setting
                 arr = getNested(f, keys{a});
                 if isempty(arr), arr = getNested(base, keys{a}); end
-                if isempty(arr), arr = getNested(cfg.fit, keys{a}); end
+                if isempty(arr), arr = getNested(cfg.ase.fit, keys{a}); end
                 arr = reshape(arr, 1, []);  arr(idx(a)) = V(k, a);
                 f = setNested(f, keys{a}, arr);
             else

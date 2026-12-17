@@ -30,11 +30,11 @@ class TestLoader(unittest.TestCase):
         return p
 
     def test_schema_defaults_and_study(self):
-        c = C.load(self.study({"paths": {"allSubjDir": "/data/ase"}, "preproc": {"motionQC": True}}))
+        c = C.load(self.study({"paths": {"allSubjDir": "/data/ase"}, "ase": {"preproc": {"motionQC": True}}}))
         self.assertEqual(c["paths"]["allSubjDir"], "/data/ase")
-        self.assertTrue(c["preproc"]["motionQC"])
-        self.assertEqual(c["session"]["aseSubjDir"], "session_ase")              # schema default
-        self.assertEqual(c["fit"]["quality"]["snr_min"], 10)                     # nested default
+        self.assertTrue(c["ase"]["preproc"]["motionQC"])
+        self.assertEqual(c["ase"]["files"]["aseSubjDir"], "session_ase")         # schema default
+        self.assertEqual(c["ase"]["fit"]["quality"]["snr_min"], 10)              # nested default
         self.assertEqual(c["paths"]["covTable"], "/data/ase/cov_table_ase")     # relative to allSubjDir
         self.assertEqual(c["_resolved"]["study"], os.path.join(self.tmp, "study.json"))
 
@@ -72,11 +72,13 @@ class TestLoader(unittest.TestCase):
 
     def test_errors(self):
         base = {"paths": {"allSubjDir": "/d"}}
-        for bad, msg in ((dict(base, preproc={"motionThreshHig": 1}), "unknown key preproc.motionThreshHig"),
+        for bad, msg in ((dict(base, ase={"preproc": {"motionThreshHig": 1}}), "unknown key ase.preproc.motionThreshHig"),
                          (dict(base, pipeline={}), "unknown section"),
-                         (dict(base, preproc={"motionMode": "foo"}), "must be one of"),
-                         (dict(base, preproc={"registerDof": "12"}), "must be int"),
-                         (dict(base, fit={"quality": {"snr_mn": 3}}), "unknown key fit.quality.snr_mn"),
+                         (dict(base, ase={"nosuch": {}}), "unknown section 'ase.nosuch'"),
+                         (dict(base, fit={}), "unknown section 'fit' (did you mean ase.fit?)"),
+                         (dict(base, ase={"preproc": {"motionMode": "foo"}}), "must be one of"),
+                         (dict(base, ase={"preproc": {"registerDof": "12"}}), "must be int"),
+                         (dict(base, ase={"fit": {"quality": {"snr_mn": 3}}}), "unknown key ase.fit.quality.snr_mn"),
                          ({"paths": {}}, "paths.allSubjDir is required")):
             with self.assertRaises(C.ConfigError) as e:
                 C.load(self.study(bad))
@@ -84,17 +86,20 @@ class TestLoader(unittest.TestCase):
 
     def test_sets(self):
         p = self.study({"paths": {"allSubjDir": "/d"}})
-        c = C.load(p, ["motionQC=true", "preproc.registerDof=9", "fit.quality.snr_min=5", "baseFrame=3",
-                       'fit.quality={"csf_max":0.3}', "covariates=[\"age\",\"sex\"]"])
-        self.assertTrue(c["preproc"]["motionQC"])
-        self.assertEqual(c["preproc"]["registerDof"], 9)
-        self.assertEqual(c["fit"]["quality"]["snr_min"], 5)
-        self.assertEqual(c["fit"]["quality"]["csf_max"], 0.3)
-        self.assertEqual(c["fit"]["quality"]["useSNR"], True)                     # rest of the block kept
-        self.assertEqual(c["preproc"]["baseFrame"], "3")                          # text key stays text
+        c = C.load(p, ["motionQC=true", "ase.preproc.registerDof=9", "ase.fit.quality.snr_min=5", "baseFrame=3",
+                       'ase.fit.quality={"csf_max":0.3}', "covariates=[\"age\",\"sex\"]",
+                       "anatomy.anatSource=afni"])
+        self.assertTrue(c["ase"]["preproc"]["motionQC"])
+        self.assertEqual(c["ase"]["preproc"]["registerDof"], 9)
+        self.assertEqual(c["ase"]["fit"]["quality"]["snr_min"], 5)
+        self.assertEqual(c["ase"]["fit"]["quality"]["csf_max"], 0.3)
+        self.assertEqual(c["ase"]["fit"]["quality"]["useSNR"], True)              # rest of the block kept
+        self.assertEqual(c["ase"]["preproc"]["baseFrame"], "3")                   # text key stays text
         self.assertEqual(c["group"]["covariates"], ["age", "sex"])
-        with self.assertRaises(C.ConfigError):
-            C.load(p, ["nosuch=1"])
+        self.assertEqual(c["anatomy"]["anatSource"], "afni")
+        for bad in ("nosuch=1", "fit.Hct=0.4", "ase.Hct=0.4", "ase.fit.nosuch=1"):
+            with self.assertRaises(C.ConfigError, msg=bad):
+                C.load(p, [bad])
 
     def test_session_files_and_dirs(self):
         c = C.load(self.study({"paths": {"allSubjDir": "/d"}}))
@@ -102,21 +107,22 @@ class TestLoader(unittest.TestCase):
         self.assertEqual(f["segNames_grid"][0], "anat_ase/anat_fs_aparc_aseg_ase.nii.gz")
         self.assertEqual(C.session_dirs(c), ["raw", "preproc", "motion_qc", "anat", "anat_ase"])
         self.assertEqual(c["_sessionFiles"]["rawNii"], ["raw/ase_%SERIES%.nii.gz"])
-        c = C.load(self.study({"paths": {"allSubjDir": "/d"}, "session": {"aseGridDir": ""}}))
+        c = C.load(self.study({"paths": {"allSubjDir": "/d"}, "ase": {"files": {"aseGridDir": ""}}}))
         self.assertEqual(C.grid_name(c, "anat/x.nii.gz"), "anat/x_ase.nii.gz")
         self.assertIn("sessionDirs=('raw' 'preproc'", C.shell(c))
 
     def test_auto_names(self):
         c = C.load(self.study({"paths": {"allSubjDir": "/d"}}))
-        self.assertEqual(c["session"]["segNames"], "anat/anat_fs_aparc_aseg.nii.gz,anat/anat_fs_wmparc.nii.gz,anat/anat_fs_bstem.nii.gz")
-        self.assertEqual(c["session"]["regBaseName"], "anat/anat_fs_brain.nii.gz")
-        self.assertEqual(c["session"]["qualityMaskNames"], "anat/anat_fs_xvent_mask.nii.gz")
-        self.assertEqual(c["preproc"]["brainMaskSource"], "anat/anat_fs_brainmask.nii.gz")
-        c = C.load(self.study({"paths": {"allSubjDir": "/d"}, "preproc": {"anatSource": "afni"}}))
-        self.assertEqual(c["session"]["regBaseName"], "anat_fs_brain_al.nii.gz")
-        self.assertEqual(c["preproc"]["brainMaskSource"], "anat_fs_brain_al_mask.nii.gz")
-        c = C.load(self.study({"paths": {"allSubjDir": "/d"}, "session": {"segNames": ""}}))
-        self.assertEqual(c["session"]["segNames"], "")                            # explicit: no ROI stats
+        a = c["anatomy"]
+        self.assertEqual(a["segNames"], "anat/anat_fs_aparc_aseg.nii.gz,anat/anat_fs_wmparc.nii.gz,anat/anat_fs_bstem.nii.gz")
+        self.assertEqual(a["regBaseName"], "anat/anat_fs_brain.nii.gz")
+        self.assertEqual(a["qualityMaskNames"], "anat/anat_fs_xvent_mask.nii.gz")
+        self.assertEqual(a["brainMaskSource"], "anat/anat_fs_brainmask.nii.gz")
+        c = C.load(self.study({"paths": {"allSubjDir": "/d"}, "anatomy": {"anatSource": "afni"}}))
+        self.assertEqual(c["anatomy"]["regBaseName"], "anat_fs_brain_al.nii.gz")
+        self.assertEqual(c["anatomy"]["brainMaskSource"], "anat_fs_brain_al_mask.nii.gz")
+        c = C.load(self.study({"paths": {"allSubjDir": "/d"}, "anatomy": {"segNames": ""}}))
+        self.assertEqual(c["anatomy"]["segNames"], "")                            # explicit: no ROI stats
 
     def test_merged_file_reloads_unchanged(self):
         c = C.load(self.study({"paths": {"allSubjDir": "/d", "segLUTs": "a.txt,/x/b.txt"}}))
@@ -125,13 +131,13 @@ class TestLoader(unittest.TestCase):
         with open(merged, "w") as f:
             json.dump(c, f)
         c2 = C.load(merged)                            # a merged file is a valid study file
-        for sec in C.SHELL_SECTIONS + ("fit", "slurm"):
-            self.assertEqual(c[sec], c2[sec], sec)
+        for sec in C.SHELL_SECTIONS + ("ase.fit", "slurm"):
+            self.assertEqual(C.section(c, sec), C.section(c2, sec), sec)
 
     def test_cli_get_and_errors(self):
         p = self.study({"paths": {"allSubjDir": "/d"}})
         r = subprocess.run([sys.executable, os.path.join(REPO, "lib", "aseConfig.py"), "get",
-                            "fit.physBd_R2", "--config", p], capture_output=True, text=True)
+                            "ase.fit.physBd_R2", "--config", p], capture_output=True, text=True)
         self.assertEqual(r.stdout.strip(), "0,Inf")
         r = subprocess.run([sys.executable, os.path.join(REPO, "lib", "aseConfig.py"), "get",
                             "paths.x", "--config", p], capture_output=True, text=True)
@@ -145,7 +151,7 @@ class TestBashWrapper(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="aseconfig_sh_")
         self.study = os.path.join(self.tmp, "study.json")
         with open(self.study, "w") as f:
-            json.dump({"paths": {"allSubjDir": "/d"}, "session": {"outPref": "it's"}}, f)
+            json.dump({"paths": {"allSubjDir": "/d"}, "ase": {"files": {"outPref": "it's"}}}, f)
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)

@@ -46,7 +46,7 @@ Usage: $0 [options]
 Config:
   --config <file>             Study file (default: \$ASE_CONFIG, else config/study.json); every key and
                               its default: config/schema.json. "fit" keys are read by MATLAB.
-  --set key=value             Override any setting (repeatable), e.g. --set fit.Hct=0.4
+  --set key=value             Override any setting (repeatable), e.g. --set ase.fit.Hct=0.4
   --fit key=value             Override a "fit" option (repeatable). Value is JSON; bare words are
                               quoted automatically (e.g. --fit physBdClipVal=NaN --fit Hct=0.4
                               --fit physBd_OEF=[0,1]). Nested blocks are merged key by key, e.g.
@@ -67,7 +67,7 @@ Pipeline options (override the config; defaults in brackets):
   --segSuffix <str>           [$segSuffix]
   --segLUTs <a,b,...>         LUT file path(s) [$segLUTs]
   --qualityMaskNames <a,...>  Quality masks on the ASE grid (before the suffix); passed to MATLAB as
-                              qualityMaskFiles when present (used by fit.quality) [$qualityMaskNames]
+                              qualityMaskFiles when present (used by ase.fit.quality) [$qualityMaskNames]
   --frameUseName <file>       Per-frame use (0/1 per frame) in each subject's folder, from
                               preprocessing or a motion sweep; used if present [$frameUseName]
   --brainMaskName <file>      Brain mask in each subject's folder; the saved fit data (aseSorted, for

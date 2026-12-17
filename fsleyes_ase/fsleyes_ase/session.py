@@ -46,7 +46,7 @@ def subject_of(session):
 
 
 def fits_dir(session):
-    """The session's fit runs folder: where its manifest's fitRuns are (the settings' session.fitsSubdir when
+    """The session's fit runs folder: where its manifest's fitRuns are (the settings' ase.files.fitsSubdir when
     it was written), else "fits" (sessions without a manifest, or no fit run yet)."""
     m = sidecar.read_json(os.path.join(session, "manifest.json")) or {}
     runs = m.get("fitRuns") if m.get("kind") == "session" else None

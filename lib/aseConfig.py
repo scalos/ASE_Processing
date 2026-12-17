@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The ASE pipeline's settings: one loader for bash, MATLAB and Python. Standard library only (Python >= 3.6).
+"""The pipeline's settings: one loader for bash, MATLAB and Python. Standard library only (Python >= 3.6).
 
 Layers, later wins:
   1. config/schema.json   every key with its type, default and meaning (defaults live only here)
@@ -9,14 +9,20 @@ Layers, later wins:
 
 Checks: unknown sections or keys, wrong types, values outside a key's choices and missing required keys
 are errors. Relative paths of "path"/"pathlist" keys with a "base" are made absolute from that key.
-"auto" names that depend on preproc.anatSource are resolved here, once, for every script.
+"auto" names that depend on anatomy.anatSource are resolved here, once, for every script.
+
+Sections: shared ones (paths, anatomy, group, ...) and one per modality part, named <modality>.<part>
+(ase.acquisition, ase.files, ase.preproc, ase.fit). A study file nests them ({"ase": {"fit": {...}}}), and so
+do the merged settings (cfg["ase"]["fit"]; MATLAB cfg.ase.fit); --set and get use the dotted name
+(ase.fit.Hct).
 
 Commands:
   aseConfig.py resolve [--out FILE]          merged settings as JSON (what MATLAB reads with jsondecode)
   aseConfig.py get SECTION.KEY[.SUB]         one value, as text (lists comma-joined)
-  aseConfig.py shell [SECTION ...]           bash assignments (default: every section but fit):
+  aseConfig.py shell [SECTION ...]           bash assignments (default: SHELL_SECTIONS and slurm):
                                              key='value'; lists as arrays; objects as section_key_sub;
-                                             slurm keys as slurm_key; configStudy = the study file
+                                             keys of other sections as section_key (dots as _);
+                                             configStudy = the study file
   aseConfig.py docs                          the settings tables (markdown) for docs/settings.md
 Common options: --config FILE, --set K=V (repeatable).
 
@@ -32,7 +38,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA = os.path.join(REPO, "config", "schema.json")
 DEFAULT_STUDY = os.path.join(REPO, "config", "study.json")
 # sections bash reads as plain variables (their key names are unique across them)
-SHELL_SECTIONS = ("paths", "acquisition", "session", "preproc", "matlab", "group")
+SHELL_SECTIONS = ("paths", "anatomy", "ase.acquisition", "ase.files", "ase.preproc", "matlab", "group")
+# sections whose keys marked "file" name files in a session (session_files)
+FILE_SECTIONS = ("ase.files", "anatomy")
 
 
 class ConfigError(Exception):
@@ -51,6 +59,30 @@ def _read_json(path, what):
 
 def schema():
     return _read_json(SCHEMA, "schema")
+
+
+def section(cfg, name, create=False):
+    """The settings of a section by its dotted name (ase.fit -> cfg["ase"]["fit"])."""
+    v = cfg
+    for part in name.split("."):
+        if create:
+            v = v.setdefault(part, OrderedDict())
+        elif not isinstance(v, dict) or part not in v:
+            raise ConfigError("no section %s" % name)
+        else:
+            v = v[part]
+    return v
+
+
+def section_of(S, name):
+    """(section, rest) for a dotted setting name: the longest section name that prefixes it."""
+    best = None
+    for sec in S["sections"]:
+        if (name == sec or name.startswith(sec + ".")) and (best is None or len(sec) > len(best)):
+            best = sec
+    if best is None:
+        return None, name
+    return best, name[len(best) + 1:]
 
 
 def study_path(config=None):
@@ -113,27 +145,41 @@ def _parse_value(text, spec):
 def _defaults(S):
     out = OrderedDict()
     for sec, sd in S["sections"].items():
-        out[sec] = OrderedDict()
+        d = section(out, sec, create=True)
         for key, spec in sd["keys"].items():
             if spec["type"] == "object" and "keys" in spec:
-                out[sec][key] = OrderedDict((k, v.get("default")) for k, v in spec["keys"].items())
+                d[key] = OrderedDict((k, v.get("default")) for k, v in spec["keys"].items())
             elif spec["type"] == "object":                 # a map: named entries, checked by its user
-                out[sec][key] = OrderedDict(spec.get("default") or {})
+                d[key] = OrderedDict(spec.get("default") or {})
             else:
-                out[sec][key] = spec.get("default")
+                d[key] = spec.get("default")
+    return out
+
+
+def _sections_in(S, layer, where, prefix=""):
+    """[(section name, values)] of a study-file-shaped dict, whose <modality>.<part> sections are nested."""
+    out = []
+    for name, vals in layer.items():
+        if name.startswith("_") or name in ("doc", "comment"):
+            continue                                   # notes
+        full = prefix + name
+        if full in S["sections"]:
+            if not isinstance(vals, dict):
+                raise ConfigError("%s: section '%s' must be an object" % (where, full))
+            out.append((full, vals))
+        elif isinstance(vals, dict) and any(s.startswith(full + ".") for s in S["sections"]):
+            out += _sections_in(S, vals, where, full + ".")
+        else:
+            raise ConfigError("%s: unknown section '%s'%s (sections: %s)"
+                              % (where, full, _suggest(full, S["sections"]), ", ".join(S["sections"])))
     return out
 
 
 def _merge(S, cfg, layer, where):
     """Merges a study-file-shaped dict into cfg, checking names and types."""
-    for sec, vals in layer.items():
-        if sec.startswith("_") or sec in ("doc", "comment"):
-            continue                                   # notes
-        if sec not in S["sections"]:
-            raise ConfigError("%s: unknown section '%s' (sections: %s)" % (where, sec, ", ".join(S["sections"])))
-        if not isinstance(vals, dict):
-            raise ConfigError("%s: section '%s' must be an object" % (where, sec))
+    for sec, vals in _sections_in(S, layer, where):
         keys = S["sections"][sec]["keys"]
+        c = section(cfg, sec)
         for key, v in vals.items():
             if key.startswith("_"):
                 continue
@@ -143,7 +189,7 @@ def _merge(S, cfg, layer, where):
             if spec["type"] == "object" and "keys" not in spec:     # a map: entries merge by name
                 if not isinstance(v, dict):
                     raise ConfigError("%s: %s.%s must be an object" % (where, sec, key))
-                cfg[sec][key].update(v)
+                c[key].update(v)
             elif spec["type"] == "object":
                 if not isinstance(v, dict):
                     raise ConfigError("%s: %s.%s must be an object" % (where, sec, key))
@@ -151,10 +197,10 @@ def _merge(S, cfg, layer, where):
                     if sub not in spec["keys"]:
                         raise ConfigError("%s: unknown key %s.%s.%s%s" % (where, sec, key, sub, _suggest(sub, spec["keys"])))
                     _check("%s.%s.%s" % (sec, key, sub), spec["keys"][sub], sv)
-                    cfg[sec][key][sub] = sv
+                    c[key][sub] = sv
             else:
                 _check("%s.%s" % (sec, key), spec, v)
-                cfg[sec][key] = v
+                c[key] = v
 
 
 def _suggest(key, keys):
@@ -184,14 +230,15 @@ def _set_layer(S, sets):
         if "=" not in item:
             raise ConfigError("--set expects key=value (got: %s)" % item)
         name, text = item.split("=", 1)
-        parts = name.strip().split(".")
-        if len(parts) == 1:
-            if parts[0] not in idx:
+        name = name.strip()
+        sec, rest = section_of(S, name)
+        if sec is None or not rest:
+            if "." in name or name not in idx:
                 raise ConfigError("--set %s: unknown or ambiguous key; use section.key" % name)
-            parts = [idx[parts[0]]] + parts
-        sec = parts[0]
-        if sec not in S["sections"] or parts[1] not in S["sections"][sec]["keys"]:
-            raise ConfigError("--set %s: unknown key" % name)
+            sec, rest = idx[name], name
+        parts = [sec] + rest.split(".")
+        if parts[1] not in S["sections"][sec]["keys"]:
+            raise ConfigError("--set %s: unknown key%s" % (name, _suggest(parts[1], S["sections"][sec]["keys"])))
         spec = S["sections"][sec]["keys"][parts[1]]
         if len(parts) == 2:
             v = _parse_value(text, spec)
@@ -213,7 +260,7 @@ def _set_layer(S, sets):
 def _resolve(S, cfg, where):
     for sec, sd in S["sections"].items():
         for key, spec in sd["keys"].items():
-            if spec.get("required") and cfg[sec][key] in (None, ""):
+            if spec.get("required") and section(cfg, sec)[key] in (None, ""):
                 raise ConfigError("%s: %s.%s is required (set it in the study file)" % (where, sec, key))
     root = cfg["paths"]["allSubjDir"]
     cfg["paths"]["allSubjDir"] = root = os.path.abspath(os.path.expanduser(root))
@@ -232,7 +279,7 @@ def _resolve(S, cfg, where):
         cfg["paths"]["paintLUTs"] = cfg["paths"]["segLUTs"]
 
     # names that follow the anatomy source (were resolved in asePreProcess.sh and aseFit.sh)
-    s, p = cfg["session"], cfg["preproc"]
+    s, p = cfg["anatomy"], cfg["anatomy"]
     if p["anatSource"] == "fsrecon":
         # the segmentations are the session names fsVolumes gives aparc+aseg, wmparc and the brainstem
         fsmap = dict(i.split("=", 1) for i in s["fsVolumes"].split(",") if "=" in i)
@@ -243,12 +290,12 @@ def _resolve(S, cfg, where):
                 "qualityMaskNames": s["xventName"]}
         if p["brainMaskSource"] == "auto":
             src = [i.split("=", 1)[1] for i in s["fsVolumes"].split(",") if i.startswith("brainmask.mgz=")]
-            if s["brainMaskName"] and not src:
-                raise ConfigError("%s: preproc.brainMaskSource=auto needs a brainmask.mgz entry in session.fsVolumes" % where)
+            if cfg["ase"]["files"]["brainMaskName"] and not src:
+                raise ConfigError("%s: anatomy.brainMaskSource=auto needs a brainmask.mgz entry in anatomy.fsVolumes" % where)
             if src:
                 p["brainMaskSource"] = src[0]
         if s["tissuePosteriorName"]:
-            raise ConfigError("%s: session.tissuePosteriorName (SynthSeg) needs preproc.anatSource=afni" % where)
+            raise ConfigError("%s: anatomy.tissuePosteriorName (SynthSeg) needs anatomy.anatSource=afni" % where)
     else:
         auto = {"regBaseName": "anat_fs_brain_al.nii.gz",
                 "segNames": "anat_fs_aparc_aseg_al.nii.gz,anat_fs_wmparc_al.nii.gz",
@@ -307,7 +354,7 @@ def _q(s):
 
 def grid_name(cfg, src):
     """Session name of a segmentation or mask moved to the ASE grid: <aseGridDir>/<stem><segSuffix>.nii.gz."""
-    s = cfg["session"]
+    s = cfg["ase"]["files"]
     b = os.path.basename(src)
     for ext in (".gz", ".nii"):
         if b.endswith(ext):
@@ -317,14 +364,14 @@ def grid_name(cfg, src):
 
 
 def session_files(cfg):
-    """{setting: [session-relative names]} of every session file setting (schema "file"), with the
-    ASE-grid copies of segNames / qualityMaskNames / xventName under "<key>_grid". Patterns (%SERIES%, %ECHO%)
-    are kept. Written into resolved settings as _sessionFiles (MATLAB: cfg.x_sessionFiles)."""
-    S = schema()["sections"]["session"]["keys"]
-    s = cfg["session"]
+    """{setting: [session-relative names]} of every session file setting (schema "file", in ase.files and
+    anatomy), with the ASE-grid copies of segNames / qualityMaskNames / xventName under "<key>_grid". Patterns
+    (%SERIES%, %ECHO%) are kept. Written into resolved settings as _sessionFiles (MATLAB: cfg.x_sessionFiles)."""
     out = OrderedDict()
-    for key, spec in S.items():
-        kind, v = spec.get("file"), s.get(key)
+    sch = schema()["sections"]
+    for key, spec, v in [(k, sp, section(cfg, sec).get(k)) for sec in FILE_SECTIONS
+                         for k, sp in sch[sec]["keys"].items()]:
+        kind = spec.get("file")
         if not kind or not v or v == "auto":
             continue
         if kind == "one":
@@ -347,7 +394,7 @@ def session_dirs(cfg):
             d = os.path.dirname(n)
             if d and not os.path.isabs(d) and d not in dirs:
                 dirs.append(d)
-    for d in (cfg["session"]["aseGridDir"], cfg["session"]["motionQCDir"]):
+    for d in (cfg["ase"]["files"]["aseGridDir"], cfg["ase"]["files"]["motionQCDir"]):
         if d and d not in dirs:
             dirs.append(d)
     return dirs
@@ -356,17 +403,18 @@ def session_dirs(cfg):
 def shell(cfg, sections=None):
     lines = []
     for sec in sections or SHELL_SECTIONS + ("slurm",):
-        for key, v in cfg[sec].items():
+        pre = sec.replace(".", "_")
+        for key, v in section(cfg, sec).items():
             if isinstance(v, dict):
                 for sub, sv in v.items():
-                    lines.append("%s_%s_%s=%s" % (sec, key, sub, _q(text(sv))))
+                    lines.append("%s_%s_%s=%s" % (pre, key, sub, _q(text(sv))))
             elif isinstance(v, list):
                 lines.append("%s=(%s)" % (key, " ".join(_q(text(x)) for x in v)))
             elif sec in SHELL_SECTIONS:
                 lines.append("%s=%s" % (key, _q(text(v))))
             else:
-                lines.append("%s_%s=%s" % (sec, key, _q(text(v))))
-    if "session" in (sections or SHELL_SECTIONS):
+                lines.append("%s_%s=%s" % (pre, key, _q(text(v))))
+    if "ase.files" in (sections or SHELL_SECTIONS):
         lines.append("sessionDirs=(%s)" % " ".join(_q(d) for d in session_dirs(cfg)))
     if "_resolved" in cfg:
         lines.append("configStudy=%s" % _q(cfg["_resolved"]["study"]))
@@ -417,9 +465,10 @@ def main(argv):
                 raise ConfigError("get takes one name, e.g. paths.allSubjDir")
             print(text(lookup(cfg, a.args[0])))
         elif a.command == "shell":
+            S = schema()
             for s in a.args:
-                if s not in cfg or s.startswith("_"):
-                    raise ConfigError("no section %s" % s)
+                if s not in S["sections"]:
+                    raise ConfigError("no section %s (sections: %s)" % (s, ", ".join(S["sections"])))
             sys.stdout.write(shell(cfg, a.args or None))
         return 0
     except ConfigError as e:

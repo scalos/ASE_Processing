@@ -50,7 +50,7 @@ function out = compareMaskImErr(calibDir, opts)
     if opts.outDir == "", opts.outDir = fullfile(calibDir, "imErrCompare"); end
 
     cfg = aseLoadConfig();                         % the pipeline's settings (config/schema.json + study file)
-    qCfg = cfg.fit.quality;
+    qCfg = cfg.ase.fit.quality;
     f = fieldnames(opts.quality);
     for j = 1:numel(f), qCfg.(f{j}) = opts.quality.(f{j}); end
 

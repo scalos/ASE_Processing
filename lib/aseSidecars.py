@@ -128,7 +128,7 @@ def settings():
 
 def name(key):
     """A session file setting (session-relative), e.g. name("hdrFileName")."""
-    return settings()["session"][key]
+    return settings()["ase"]["files"][key]
 
 
 # ------------------------------------------------------------------ session files
@@ -251,7 +251,7 @@ def describe_session_file(session, rel):
 def session_niftis(session):
     """NIfTI files of a session folder: top level, each subfolder (raw/, preproc/, anat/, motion_qc/ ...)
     and sweeps/<name>/ (not fit runs)."""
-    fits = settings()["session"]["fitsSubdir"]
+    fits = settings()["ase"]["files"]["fitsSubdir"]
     out = []
     for pat in ("*.nii", "*.nii.gz", "*/*.nii", "*/*.nii.gz", "sweeps/*/*.nii", "sweeps/*/*.nii.gz"):
         out += [f for f in glob.glob(os.path.join(session, pat))
@@ -462,7 +462,7 @@ def describe_fit_key(key):
     return None, None
 
 
-FIT_GROUPS = ("maps", "model", "quality", "zshim", "tables")   # a fit run's folders (fit.fitOutputs)
+FIT_GROUPS = ("maps", "model", "quality", "zshim", "tables")   # a fit run's folders (ase.fit.fitOutputs)
 
 
 def resolve_nifti(path, base):
@@ -639,7 +639,7 @@ def sessions_under(root, aseSubjDir="session_ase"):
 
 
 def fit_runs(session):
-    return sorted(d for d in glob.glob(os.path.join(session, settings()["session"]["fitsSubdir"], "*"))
+    return sorted(d for d in glob.glob(os.path.join(session, settings()["ase"]["files"]["fitsSubdir"], "*"))
                   if os.path.isdir(d))
 
 

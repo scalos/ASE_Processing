@@ -6,8 +6,10 @@ function v = aseSessionName(key)
 % of MATLAB (clear aseSessionName to reread).
     persistent C
     if isempty(C), C = aseLoadConfig(); end
-    if isfield(C.session, key)
-        v = C.session.(key);
+    if isfield(C.ase.files, key)
+        v = C.ase.files.(key);
+    elseif isfield(C.anatomy, key)
+        v = C.anatomy.(key);
     elseif isfield(C, 'x_sessionFiles') && isfield(C.x_sessionFiles, key)
         v = cellstr(C.x_sessionFiles.(key));
     else

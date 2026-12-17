@@ -37,8 +37,8 @@ function runASEFromConfig(B0, hdr_File, sorted_ASE_Files, runOutDir, opts)
     if ~isempty(opts.cfgFile)
         assert(isfile(opts.cfgFile), 'Config file not found: %s', opts.cfgFile);
         cfg = jsondecode(fileread(opts.cfgFile));
-        if isfield(cfg,'fit') && isstruct(cfg.fit)
-            fit = cfg.fit;
+        if isfield(cfg,'ase') && isfield(cfg.ase,'fit') && isstruct(cfg.ase.fit)
+            fit = cfg.ase.fit;
         end
     end
 

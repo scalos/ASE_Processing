@@ -445,11 +445,11 @@ run_submit() {
 	# ---- every subject has its folder (fits: and its session folder), checked before anything is made ----
 	if [[ $kind != sweep ]]; then
 		local sessDir i a s bad=()
-		sessDir=$(cfg "$cfgSrc" session.aseSubjDir)
+		sessDir=$(cfg "$cfgSrc" ase.files.aseSubjDir)
 		for ((i = 0; i < ${#prepArgs[@]}; i++)); do        # the script's own override, after --
 			a=${prepArgs[i]}
 			if [[ $a == --aseSubjDir ]] && ((i + 1 < ${#prepArgs[@]})); then sessDir=${prepArgs[i + 1]}
-			elif [[ $a == --set ]] && ((i + 1 < ${#prepArgs[@]})) && [[ ${prepArgs[i + 1]} =~ ^(session\.)?aseSubjDir=(.*)$ ]]; then
+			elif [[ $a == --set ]] && ((i + 1 < ${#prepArgs[@]})) && [[ ${prepArgs[i + 1]} =~ ^(ase\.files\.)?aseSubjDir=(.*)$ ]]; then
 				sessDir=${BASH_REMATCH[2]}
 			fi
 		done

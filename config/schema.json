@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 2,
-  "doc": "Every setting of the ASE pipeline: section, key, type, default and meaning. Defaults live only here. A study file (config/study.json) gives what differs; command-line flags win over both. Types: string, int, number, bool, list, path (relative = from 'base'), pathlist (comma-separated paths), object.",
+  "schemaVersion": 3,
+  "doc": "Every setting of the pipeline: section, key, type, default and meaning. Defaults live only here. A section named <modality>.<part> (ase.fit) is nested in a study file: {\"ase\": {\"fit\": {...}}}. A study file (config/study.json) gives what differs; command-line flags win over both. Types: string, int, number, bool, list, path (relative = from 'base'), pathlist (comma-separated paths), object.",
   "sections": {
     "paths": {
       "doc": "Where the study's data lives. Belongs in the study file.",
@@ -19,8 +19,28 @@
         "logDir": {"type": "path", "default": "logs", "base": "allSubjDir", "doc": "Run logs (prepASE_failures_*, fitASE_failures_*): preprocessing, fitting and aseSubmit.sh write them here, and --retryMostRecent looks here. Relative: from allSubjDir; empty: allSubjDir itself."}
       }
     },
-    "acquisition": {
-      "doc": "How the scanner data are laid out and named.",
+    "anatomy": {
+      "doc": "The subject's anatomy, shared by every modality: where it comes from (anatSource: a FreeSurfer recon or the legacy AFNI volumes), the volumes and segmentations taken from it and the masks built from it.",
+      "keys": {
+        "anatSource": {"type": "string", "default": "fsrecon", "enum": ["fsrecon", "afni"], "doc": "Where the anatomy comes from: fsrecon (FreeSurfer recon) or afni (legacy BOLD-aligned volumes)."},
+        "fsSubjDir": {"type": "string", "default": "fsrecon", "doc": "FreeSurfer subject folder (anatSource fsrecon): subject-relative, or absolute with %SUBJ% for the subject ID."},
+        "fsVolumes": {"type": "string", "file": "map", "default": "T1.mgz=anat/anat_fs_T1.nii.gz,aseg.mgz=anat/anat_fs_aseg.nii.gz,aparc+aseg.mgz=anat/anat_fs_aparc_aseg.nii.gz,wmparc.mgz=anat/anat_fs_wmparc.nii.gz,brainstemSsLabels.v13.FSvoxelSpace.mgz=anat/anat_fs_bstem.nii.gz,brainmask.mgz=anat/anat_fs_brainmask.nii.gz", "doc": "<file in fsSubjDir/mri>=<name in the session>, comma-separated. Must include T1.mgz and aseg.mgz."},
+        "xventName": {"type": "string", "file": "one", "default": "anat/anat_fs_xvent_mask.nii.gz", "doc": "Tissue mask built from aparc+aseg minus preproc.xventExcludeLabels (fsrecon)."},
+        "regBaseName": {"type": "string", "file": "one", "default": "auto", "doc": "Registration target. auto: anat_fs_brain.nii.gz (fsrecon) or anat_fs_brain_al.nii.gz (afni)."},
+        "segNames": {"type": "string", "file": "list", "default": "auto", "doc": "Segmentations moved to ASE space for the ROI table, comma-separated; empty: no ROI stats. auto: the names for anatSource."},
+        "qualityMaskNames": {"type": "string", "file": "list", "default": "auto", "doc": "Tissue-fraction masks resampled to the ASE grid; empty: none. auto: xventName (fsrecon) or anat_fs_xvent_mask_al.nii.gz (afni)."},
+        "transferSrcDir": {"type": "string", "default": "session_afni_nortc", "doc": "anatSource afni only: folder the anatomy is copied from."},
+        "transferNames": {"type": "string", "file": "list", "default": "anat_fs_brain_al.nii.gz,anat_fs_brain_al_mask.nii.gz,anat_fs_xvent_mask_al.nii.gz,anat_fs_bstem_al.nii.gz", "doc": "anatSource afni only: volumes copied from transferSrcDir."},
+        "tissuePosteriorName": {"type": "string", "default": "", "doc": "anatSource afni only: SynthSeg posteriors in transferSrcDir; empty: off."},
+        "tissueFracName": {"type": "string", "file": "one", "default": "anat_fs_tissueFrac_al.nii.gz", "doc": "anatSource afni only: tissue fraction built from the posteriors."},
+        "xventExcludeLabels": {"type": "string", "default": "1,4,5,6,14,15,24,29,30,31,40,43,44,45,61,62,63,72,98,118,119,120,121,122,123,124,125,127,129,130,131,132,133,134,135,140,142,143,144,145,146,147,148,149,151,152,153,154,165,167,168,193,197,213,215,221,224,257,258,259,260,261,262,263,264,265,266,701,883,901,902,903,904,906,907,908,909,911,914,915,916,917,920,931,970,974,975", "doc": "Every non-tissue label of FreeSurferColorLUT (groups in docs/settings.md)."},
+        "posteriorNonTissueVols": {"type": "string", "default": "0,3,4,11,12,16,21,22", "doc": "anatSource afni only: 0-based non-tissue sub-bricks of the SynthSeg posteriors."},
+        "posteriorNVols": {"type": "int", "default": 33, "doc": "anatSource afni only: expected sub-bricks of the posteriors."},
+        "brainMaskSource": {"type": "string", "default": "auto", "doc": "Source of the brain mask. auto: the brainmask.mgz entry of fsVolumes (fsrecon) or anat_fs_brain_al_mask.nii.gz (afni)."}
+      }
+    },
+    "ase.acquisition": {
+      "doc": "ASE: how the scanner data are laid out and named.",
       "keys": {
         "echo1Col": {"type": "int", "default": 28, "doc": "Data-list column holding the echo-1 series (<n> or ase_<n>)."},
         "echoSpacing": {"type": "int", "default": 2, "doc": "Echo-k series = echo-1 series + (k-1) x echoSpacing."},
@@ -32,8 +52,8 @@
         "B0": {"type": "number", "default": null, "null": true, "doc": "Field strength (T). null: the actual field from each subject's header (B0_T)."}
       }
     },
-    "session": {
-      "doc": "File and folder names inside a subject's session.",
+    "ase.files": {
+      "doc": "ASE: file and folder names inside a subject's ASE session folder (aseSubjDir).",
       "keys": {
         "aseSubjDir": {"type": "string", "default": "session_ase", "doc": "Per-subject working folder."},
         "hdrFileName": {"type": "string", "file": "one", "default": "ase_hdr.json", "doc": "Combined header (TEs, dTEs, z-moments)."},
@@ -60,25 +80,15 @@
         "baseAlName": {"type": "string", "file": "one", "default": "anat/ase_base_al.nii.gz", "doc": "ase_base registered onto the anatomy grid."},
         "tformName": {"type": "string", "file": "one", "default": "preproc/ase_base_al_mat.aff12.1D", "doc": "ASE -> anatomy transform."},
         "tformApplyName": {"type": "string", "file": "one", "default": "preproc/ase_base_al_inv_mat.aff12.1D", "doc": "Anatomy -> ASE transform."},
-        "fsSubjDir": {"type": "string", "default": "fsrecon", "doc": "FreeSurfer subject folder (anatSource fsrecon): subject-relative, or absolute with %SUBJ% for the subject ID."},
-        "fsVolumes": {"type": "string", "file": "map", "default": "T1.mgz=anat/anat_fs_T1.nii.gz,aseg.mgz=anat/anat_fs_aseg.nii.gz,aparc+aseg.mgz=anat/anat_fs_aparc_aseg.nii.gz,wmparc.mgz=anat/anat_fs_wmparc.nii.gz,brainstemSsLabels.v13.FSvoxelSpace.mgz=anat/anat_fs_bstem.nii.gz,brainmask.mgz=anat/anat_fs_brainmask.nii.gz", "doc": "<file in fsSubjDir/mri>=<name in the session>, comma-separated. Must include T1.mgz and aseg.mgz."},
-        "xventName": {"type": "string", "file": "one", "default": "anat/anat_fs_xvent_mask.nii.gz", "doc": "Tissue mask built from aparc+aseg minus preproc.xventExcludeLabels (fsrecon)."},
-        "regBaseName": {"type": "string", "file": "one", "default": "auto", "doc": "Registration target. auto: anat_fs_brain.nii.gz (fsrecon) or anat_fs_brain_al.nii.gz (afni)."},
-        "segNames": {"type": "string", "file": "list", "default": "auto", "doc": "Segmentations moved to ASE space for the ROI table, comma-separated; empty: no ROI stats. auto: the names for anatSource."},
         "aseGridDir": {"type": "string", "default": "anat_ase", "doc": "Folder (session-relative) of the segmentations and masks moved to the ASE grid: <aseGridDir>/<name without folder><segSuffix>.nii.gz. Empty: beside the source."},
         "segSuffix": {"type": "string", "default": "_ase", "doc": "Suffix of a segmentation or mask moved to ASE space."},
-        "qualityMaskNames": {"type": "string", "file": "list", "default": "auto", "doc": "Tissue-fraction masks resampled to the ASE grid; empty: none. auto: xventName (fsrecon) or anat_fs_xvent_mask_al.nii.gz (afni)."},
         "brainMaskName": {"type": "string", "file": "one", "default": "preproc/ase_brain_mask.nii.gz", "doc": "Whole-brain mask on the ASE grid (empty: not made)."},
-        "transferSrcDir": {"type": "string", "default": "session_afni_nortc", "doc": "anatSource afni only: folder the anatomy is copied from."},
-        "transferNames": {"type": "string", "file": "list", "default": "anat_fs_brain_al.nii.gz,anat_fs_brain_al_mask.nii.gz,anat_fs_xvent_mask_al.nii.gz,anat_fs_bstem_al.nii.gz", "doc": "anatSource afni only: volumes copied from transferSrcDir."},
-        "tissuePosteriorName": {"type": "string", "default": "", "doc": "anatSource afni only: SynthSeg posteriors in transferSrcDir; empty: off."},
-        "tissueFracName": {"type": "string", "file": "one", "default": "anat_fs_tissueFrac_al.nii.gz", "doc": "anatSource afni only: tissue fraction built from the posteriors."},
         "fitsSubdir": {"type": "string", "default": "fits", "doc": "Fit runs: <session>/<fitsSubdir>/<timestamp>[_<tag>]/."},
         "outPref": {"type": "string", "default": "ase_fit_results", "doc": "File prefix of a fit run's outputs."}
       }
     },
-    "preproc": {
-      "doc": "Preprocessing choices (asePreProcess.sh).",
+    "ase.preproc": {
+      "doc": "ASE preprocessing choices (asePreProcess.sh): motion, base frame, registration to the anatomy, brain mask on the ASE grid.",
       "keys": {
         "volregOpts": {"type": "string", "default": "-Fourier -twopass -twodup", "doc": "3dvolreg options."},
         "motionMode": {"type": "string", "default": "anchors", "enum": ["anchors", "echo1"], "doc": "anchors: register the short-dTE anchor frames and interpolate; echo1: register every frame."},
@@ -98,66 +108,13 @@
         "motionQC": {"type": "bool", "default": true, "doc": "Write summary images for checking the motion correction in a viewer (in session.motionQCDir): the standard deviation of the echo-1 anchor frames and the RMS of the repetition differences, raw and corrected (3D, a few MB)."},
         "baseSpinEcho": {"type": "string", "default": "middle", "doc": "The spin echo that becomes the base: of repetition 1, 2, ... or middle."},
         "baseFrame": {"type": "string", "default": "", "doc": "Any echo-1 frame (0-based) as the base instead; takes precedence when set."},
-        "anatSource": {"type": "string", "default": "fsrecon", "enum": ["fsrecon", "afni"], "doc": "Where the anatomy comes from: fsrecon (FreeSurfer recon) or afni (legacy BOLD-aligned volumes)."},
-        "xventExcludeLabels": {"type": "string", "default": "1,4,5,6,14,15,24,29,30,31,40,43,44,45,61,62,63,72,98,118,119,120,121,122,123,124,125,127,129,130,131,132,133,134,135,140,142,143,144,145,146,147,148,149,151,152,153,154,165,167,168,193,197,213,215,221,224,257,258,259,260,261,262,263,264,265,266,701,883,901,902,903,904,906,907,908,909,911,914,915,916,917,920,931,970,974,975", "doc": "Every non-tissue label of FreeSurferColorLUT (groups in docs/settings.md)."},
         "registerDof": {"type": "int", "default": 12, "enum": [6, 9, 12], "doc": "ASE -> anatomy registration: 12 (affine), 9 (+ scale) or 6 (rigid)."},
         "allineateOpts": {"type": "string", "default": "-twopass -cost lpa+ -autoweight -fineblur 1 -cmass", "doc": "3dAllineate options (no -warp: use registerDof)."},
-        "posteriorNonTissueVols": {"type": "string", "default": "0,3,4,11,12,16,21,22", "doc": "anatSource afni only: 0-based non-tissue sub-bricks of the SynthSeg posteriors."},
-        "posteriorNVols": {"type": "int", "default": 33, "doc": "anatSource afni only: expected sub-bricks of the posteriors."},
-        "brainMaskSource": {"type": "string", "default": "auto", "doc": "Source of the brain mask. auto: the brainmask.mgz entry of fsVolumes (fsrecon) or anat_fs_brain_al_mask.nii.gz (afni)."},
         "brainMaskThresh": {"type": "number", "default": 0.5, "doc": "Brain fraction of an ASE voxel needed to count as brain."}
       }
     },
-    "matlab": {
-      "doc": "How MATLAB is run.",
-      "keys": {
-        "matlabBin": {"type": "string", "default": "matlab", "doc": "MATLAB executable."},
-        "matdir": {"type": "string", "default": "", "doc": "MATLAB code location (empty: this repository)."},
-        "matlabCompiled": {"type": "string", "default": "", "doc": "Folder of a compiled build (aseCompile.sh): no MATLAB license used."},
-        "matlabRuntime": {"type": "string", "default": "", "doc": "MATLAB (or Runtime) root of the compiled build's version."}
-      }
-    },
-    "group": {
-      "doc": "Group statistics and painting (aseGroupStats.sh, paintStats.sh).",
-      "keys": {
-        "select": {"type": "list", "default": [], "doc": "Covariate-table row filters, all must hold: col=a,b  col!=a  col>x  col>=x  col<x  col<=x. Empty: every uncommented row."},
-        "covariates": {"type": "list", "default": ["age"], "doc": "Covariate-table columns used as covariates."},
-        "categorical": {"type": "list", "default": [], "doc": "Numeric covariate columns treated as categorical (text columns always are)."},
-        "stats": {"type": "list", "default": ["OEF", "R2P", "vCBV"], "doc": "Measures to model: fit ROI-table columns (OEF, OEF_med, ...) and regional-source measures as <source>.<measure> (ncrc.bER_z), named <source>_<measure> in the results."},
-        "regionalCovariates": {"type": "list", "default": [], "doc": "Regional-source measures (<source>.<measure>) added to every model as a covariate with a value per subject and region: value ~ covariates + ncrc_bER_z, using that region's value. Centred per region; a subject without it is left out of that region's models."},
-        "derived": {"type": "object", "default": {}, "doc": "Derived measures, made per subject and region from other measures and modelled like them (--stats <name>): {name: {\"expr\": expression, \"doc\": text}}. An expression uses numbers, + - * / ^, parentheses and names with their origin: fit.<column> (the fit's ROI table: fit.OEF the ROI fit, fit.OEF_med the voxel median), <source>.<measure> or <source>.<measure>_med (a regional source's regional mean or median), cov.<column> (a numeric covariate-table column, one value per subject). A region's value is missing when any input is; its nVox is the smallest of its inputs' (for a source, its voxels with data). aseGroupStats.sh --listMeasures lists the names. docs/derived-measures.md."},
-        "minVox": {"type": "number", "default": 0, "doc": "Use a subject's ROI value only if its nVox >= this."},
-        "minN": {"type": "int", "default": 5, "doc": "Fewest subjects for a model (and >= coefficients + 2)."},
-        "settingsCheck": {"type": "string", "default": "error", "enum": ["error", "warn", "off"], "doc": "When the chosen runs' fit settings differ: error, warn or off."},
-        "paintStats": {"type": "list", "default": [], "doc": "Group-table columns to paint. Empty: every <stat>_adjMean and <stat>_<term>_t."},
-        "paintFillValue": {"type": "string", "default": "NaN", "doc": "Value outside painted regions and for regions without a value."},
-        "colorBy": {"type": "string", "default": "", "doc": "Covariate-table column the group plots color subjects by (one color per level; the viewer can switch). Empty: one color."},
-        "markerBy": {"type": "string", "default": "", "doc": "Covariate-table column the group plots choose marker shapes by (one shape per level). Empty: circles."},
-        "subsetLine": {"type": "string", "default": "", "doc": "A filter in the form of select (age<40, group=ctrl): the group plots add the model refitted on those subjects (dashed). Empty: off."}
-      }
-    },
-    "regional": {
-      "doc": "Regional sources: per-subject volumes from outside the ASE pipeline, cut into regions by labels on their own grid (aseRegionStats.sh), for group statistics (group.stats, group.regionalCovariates). docs/regional-sources.md.",
-      "keys": {
-        "sources": {"type": "object", "default": {}, "doc": "Named sources, each {\"doc\": text, \"measures\": {name: pattern or [patterns]}, \"labels\": [patterns], \"luts\": LUT paths (comma-separated; empty: paths.segLUTs), \"background\": anatomy on the volumes' grid for viewers (a pattern; optional, recorded in the source's manifest)}. A pattern is a path, absolute or from allSubjDir, with {subj} for the subject and * for any text; it must match one file (a list: the first pattern that does). Labels must share the volumes' grid. Optional: \"missing\": a value or list of values that mean no data (e.g. 0 outside a slab; left out of every region value); \"normalized\": {name: {\"measure\": one of the source's measures, \"by\": a reference of regional.references, \"op\": divide (default), subtract or zscore, \"stat\": median (default) or mean}}, each a volume in session_<source>/maps/ and columns of the table like a measure."},
-        "references": {"type": "object", "default": {}, "doc": "Named reference regions for normalized measures: {name: [region name patterns]} (* and ?, matched against the source's LUT names, e.g. [\"ctx-lh-*\", \"ctx-rh-*\"]). A reference value is the stat of the measure's voxels pooled over every matching region."}
-      }
-    },
-    "convert": {
-      "doc": "DICOM to BIDS conversion (hemoConvert.py; docs/bids-convert.md). Every series of a session is listed from its dcm2niix sidecar and matched against the rules; matching series are converted and named by their rule, the rest are listed in the session's record and left out.",
-      "keys": {
-        "dicomDir": {"type": "string", "default": "", "doc": "Folder of one session's DICOM series (one folder per series), with {id} for the session's ID as the source names it (e.g. bch046_250816). Absolute, or from allSubjDir."},
-        "idPattern": {"type": "string", "default": "^(?P<subject>[A-Za-z]+[0-9]+)_(?P<session>[0-9]+)$", "doc": "Regular expression splitting a source ID into the named groups subject and session (BIDS labels: letters and digits only). Covariate-table IDs are split the same way."},
-        "sessions": {"type": "list", "default": [], "doc": "Source IDs to convert. Empty: every folder dicomDir matches (its {id} part) whose name fits idPattern."},
-        "rules": {"type": "object", "default": {}, "doc": "Named rules, tried in order; the first that matches an output of dcm2niix names it. Each: \"match\": {sidecar field: regular expression} (searched; a list value is joined with \\; named groups can be used in entities and sidecar values as {name}); \"datatype\" (anat, perf, fmap, func, ... or a non-BIDS one such as ase, then listed in .bidsignore); \"suffix\"; \"entities\": {acq, ce, rec, dir, echo, part, ...: a value, {group} or {SidecarField}}. Optional: \"ignore\": true (known, not converted); \"sidecar\": {field: value} added to the JSON (a value \"{Field}\" copies a sidecar field or group); \"unconfirmed\": [fields whose values are placeholders: listed in the sidecar as UnconfirmedFields and in warnings]; \"aslcontext\": {\"head\": [types], \"repeat\": [types], \"tail\": [types], \"pldBlocks\": [[delay, pairs], ...]} (volume types for <name>_aslcontext.tsv, repeat filling the volumes between head and tail; pldBlocks: PostLabelingDelay per volume, pairs per delay in order, the last block may be short); \"minVolumes\" (fewer: a warning); \"commentScript\": true (acquisition.commentScript on the series, output beside the NIfTI as <name>.comments.txt). Outputs of one rule with the same entities in a session get run-1, run-2, ... in series order."},
-        "dcm2niix": {"type": "string", "default": "dcm2niix", "doc": "The dcm2niix command."},
-        "dcm2niixArgs": {"type": "string", "default": "-z y -ba y", "doc": "Options passed to dcm2niix when converting (-b, -f and -o are set by the converter)."},
-        "sessionColumns": {"type": "list", "default": ["age"], "doc": "Covariate-table columns that belong to a session (sub-<subject>_sessions.tsv); the other columns go to participants.tsv. A row commented out with '#' is kept, with excluded = true."},
-        "datasetName": {"type": "string", "default": "", "doc": "Name in dataset_description.json (written once; edit it there afterwards). Empty: the bidsRoot folder name."}
-      }
-    },
-    "fit": {
-      "doc": "Fit options (runASEFromConfig.m -> ASE_fitting.m).",
+    "ase.fit": {
+      "doc": "ASE fit options (runASEFromConfig.m -> ASE_fitting.m).",
       "keys": {
         "tauRange": {"type": "list", "default": [], "doc": "Restrict tau to [min max] ms; [] = all."},
         "tCrit_buffer": {"type": "list", "default": [3, 12], "doc": "ms below / above t_crit excluded; a scalar means symmetric."},
@@ -223,6 +180,54 @@
           "useImErrS0": {"type": "bool", "default": false, "doc": "Bit 10: imErr / S0."},
           "imErrS0_max": {"type": "number", "default": 0.061, "doc": "Bit 10 threshold."}
         }}
+      }
+    },
+    "matlab": {
+      "doc": "How MATLAB is run.",
+      "keys": {
+        "matlabBin": {"type": "string", "default": "matlab", "doc": "MATLAB executable."},
+        "matdir": {"type": "string", "default": "", "doc": "MATLAB code location (empty: this repository)."},
+        "matlabCompiled": {"type": "string", "default": "", "doc": "Folder of a compiled build (aseCompile.sh): no MATLAB license used."},
+        "matlabRuntime": {"type": "string", "default": "", "doc": "MATLAB (or Runtime) root of the compiled build's version."}
+      }
+    },
+    "group": {
+      "doc": "Group statistics and painting (aseGroupStats.sh, paintStats.sh).",
+      "keys": {
+        "select": {"type": "list", "default": [], "doc": "Covariate-table row filters, all must hold: col=a,b  col!=a  col>x  col>=x  col<x  col<=x. Empty: every uncommented row."},
+        "covariates": {"type": "list", "default": ["age"], "doc": "Covariate-table columns used as covariates."},
+        "categorical": {"type": "list", "default": [], "doc": "Numeric covariate columns treated as categorical (text columns always are)."},
+        "stats": {"type": "list", "default": ["OEF", "R2P", "vCBV"], "doc": "Measures to model: fit ROI-table columns (OEF, OEF_med, ...) and regional-source measures as <source>.<measure> (ncrc.bER_z), named <source>_<measure> in the results."},
+        "regionalCovariates": {"type": "list", "default": [], "doc": "Regional-source measures (<source>.<measure>) added to every model as a covariate with a value per subject and region: value ~ covariates + ncrc_bER_z, using that region's value. Centred per region; a subject without it is left out of that region's models."},
+        "derived": {"type": "object", "default": {}, "doc": "Derived measures, made per subject and region from other measures and modelled like them (--stats <name>): {name: {\"expr\": expression, \"doc\": text}}. An expression uses numbers, + - * / ^, parentheses and names with their origin: fit.<column> (the fit's ROI table: fit.OEF the ROI fit, fit.OEF_med the voxel median), <source>.<measure> or <source>.<measure>_med (a regional source's regional mean or median), cov.<column> (a numeric covariate-table column, one value per subject). A region's value is missing when any input is; its nVox is the smallest of its inputs' (for a source, its voxels with data). aseGroupStats.sh --listMeasures lists the names. docs/derived-measures.md."},
+        "minVox": {"type": "number", "default": 0, "doc": "Use a subject's ROI value only if its nVox >= this."},
+        "minN": {"type": "int", "default": 5, "doc": "Fewest subjects for a model (and >= coefficients + 2)."},
+        "settingsCheck": {"type": "string", "default": "error", "enum": ["error", "warn", "off"], "doc": "When the chosen runs' fit settings differ: error, warn or off."},
+        "paintStats": {"type": "list", "default": [], "doc": "Group-table columns to paint. Empty: every <stat>_adjMean and <stat>_<term>_t."},
+        "paintFillValue": {"type": "string", "default": "NaN", "doc": "Value outside painted regions and for regions without a value."},
+        "colorBy": {"type": "string", "default": "", "doc": "Covariate-table column the group plots color subjects by (one color per level; the viewer can switch). Empty: one color."},
+        "markerBy": {"type": "string", "default": "", "doc": "Covariate-table column the group plots choose marker shapes by (one shape per level). Empty: circles."},
+        "subsetLine": {"type": "string", "default": "", "doc": "A filter in the form of select (age<40, group=ctrl): the group plots add the model refitted on those subjects (dashed). Empty: off."}
+      }
+    },
+    "regional": {
+      "doc": "Regional sources: per-subject volumes from outside the ASE pipeline, cut into regions by labels on their own grid (aseRegionStats.sh), for group statistics (group.stats, group.regionalCovariates). docs/regional-sources.md.",
+      "keys": {
+        "sources": {"type": "object", "default": {}, "doc": "Named sources, each {\"doc\": text, \"measures\": {name: pattern or [patterns]}, \"labels\": [patterns], \"luts\": LUT paths (comma-separated; empty: paths.segLUTs), \"background\": anatomy on the volumes' grid for viewers (a pattern; optional, recorded in the source's manifest)}. A pattern is a path, absolute or from allSubjDir, with {subj} for the subject and * for any text; it must match one file (a list: the first pattern that does). Labels must share the volumes' grid. Optional: \"missing\": a value or list of values that mean no data (e.g. 0 outside a slab; left out of every region value); \"normalized\": {name: {\"measure\": one of the source's measures, \"by\": a reference of regional.references, \"op\": divide (default), subtract or zscore, \"stat\": median (default) or mean}}, each a volume in session_<source>/maps/ and columns of the table like a measure."},
+        "references": {"type": "object", "default": {}, "doc": "Named reference regions for normalized measures: {name: [region name patterns]} (* and ?, matched against the source's LUT names, e.g. [\"ctx-lh-*\", \"ctx-rh-*\"]). A reference value is the stat of the measure's voxels pooled over every matching region."}
+      }
+    },
+    "convert": {
+      "doc": "DICOM to BIDS conversion (hemoConvert.py; docs/bids-convert.md). Every series of a session is listed from its dcm2niix sidecar and matched against the rules; matching series are converted and named by their rule, the rest are listed in the session's record and left out.",
+      "keys": {
+        "dicomDir": {"type": "string", "default": "", "doc": "Folder of one session's DICOM series (one folder per series), with {id} for the session's ID as the source names it (e.g. bch046_250816). Absolute, or from allSubjDir."},
+        "idPattern": {"type": "string", "default": "^(?P<subject>[A-Za-z]+[0-9]+)_(?P<session>[0-9]+)$", "doc": "Regular expression splitting a source ID into the named groups subject and session (BIDS labels: letters and digits only). Covariate-table IDs are split the same way."},
+        "sessions": {"type": "list", "default": [], "doc": "Source IDs to convert. Empty: every folder dicomDir matches (its {id} part) whose name fits idPattern."},
+        "rules": {"type": "object", "default": {}, "doc": "Named rules, tried in order; the first that matches an output of dcm2niix names it. Each: \"match\": {sidecar field: regular expression} (searched; a list value is joined with \\; named groups can be used in entities and sidecar values as {name}); \"datatype\" (anat, perf, fmap, func, ... or a non-BIDS one such as ase, then listed in .bidsignore); \"suffix\"; \"entities\": {acq, ce, rec, dir, echo, part, ...: a value, {group} or {SidecarField}}. Optional: \"ignore\": true (known, not converted); \"sidecar\": {field: value} added to the JSON (a value \"{Field}\" copies a sidecar field or group); \"unconfirmed\": [fields whose values are placeholders: listed in the sidecar as UnconfirmedFields and in warnings]; \"aslcontext\": {\"head\": [types], \"repeat\": [types], \"tail\": [types], \"pldBlocks\": [[delay, pairs], ...]} (volume types for <name>_aslcontext.tsv, repeat filling the volumes between head and tail; pldBlocks: PostLabelingDelay per volume, pairs per delay in order, the last block may be short); \"minVolumes\" (fewer: a warning); \"commentScript\": true (acquisition.commentScript on the series, output beside the NIfTI as <name>.comments.txt). Outputs of one rule with the same entities in a session get run-1, run-2, ... in series order."},
+        "dcm2niix": {"type": "string", "default": "dcm2niix", "doc": "The dcm2niix command."},
+        "dcm2niixArgs": {"type": "string", "default": "-z y -ba y", "doc": "Options passed to dcm2niix when converting (-b, -f and -o are set by the converter)."},
+        "sessionColumns": {"type": "list", "default": ["age"], "doc": "Covariate-table columns that belong to a session (sub-<subject>_sessions.tsv); the other columns go to participants.tsv. A row commented out with '#' is kept, with excluded = true."},
+        "datasetName": {"type": "string", "default": "", "doc": "Name in dataset_description.json (written once; edit it there afterwards). Empty: the bidsRoot folder name."}
       }
     },
     "slurm": {
