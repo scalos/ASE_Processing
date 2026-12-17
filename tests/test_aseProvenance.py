@@ -208,5 +208,62 @@ class TestMirror(unittest.TestCase):
         self.assertIn("input b.nii.gz is gone", r.stdout)
 
 
+class TestBidsURIs(unittest.TestCase):
+    """Records inside a BIDS dataset name files by BIDS URI; the dataset can move and still check."""
+    def setUp(self):
+        sys.path.insert(0, os.path.join(REPO, "lib"))
+        import aseProvenance
+        self.P = aseProvenance
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="aseprov_bids_"))
+        self.root = os.path.join(self.tmp, "hemoProc")
+        self.recon = os.path.join(self.tmp, "fsrecon", "s1")          # outside the dataset, linked into it
+        der = os.path.join(self.root, "derivatives")
+        os.makedirs(os.path.join(self.recon, "mri"))
+        os.makedirs(os.path.join(self.root, "sub-s1", "ses-1", "anat"))
+        os.makedirs(os.path.join(der, "freesurfer"))
+        os.makedirs(os.path.join(der, "hemostat", "sub-s1", "ses-1", "anat"))
+        for d, desc in ((self.root, {"Name": "raw"}), (os.path.join(der, "freesurfer"), {"Name": "fs"}),
+                        (os.path.join(der, "hemostat"), {"Name": "h", "DatasetLinks": {"raw": "../..",
+                                                                                     "freesurfer": "../freesurfer"}})):
+            with open(os.path.join(d, "dataset_description.json"), "w") as f:
+                json.dump(desc, f)
+        os.symlink(os.path.relpath(self.recon, os.path.join(der, "freesurfer")),
+                   os.path.join(der, "freesurfer", "sub-s1_ses-1"))
+        self.mgz = os.path.join(der, "freesurfer", "sub-s1_ses-1", "mri", "aseg.mgz")
+        self.raw = os.path.join(self.root, "sub-s1", "ses-1", "anat", "sub-s1_ses-1_T1w.nii.gz")
+        self.out = os.path.join(der, "hemostat", "sub-s1", "ses-1", "anat", "sub-s1_ses-1_desc-aseg_dseg.nii.gz")
+        self.outside = os.path.join(self.tmp, "elsewhere.txt")
+        for f, d in ((self.mgz, b"aseg"), (self.raw, b"t1"), (self.out, b"out"), (self.outside, b"x")):
+            with open(f, "wb") as fh:
+                fh.write(d)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_uris_written_and_checked(self):
+        rec = self.P.make_record(self.out, "test", [self.mgz, self.raw, self.outside], stage="anat")
+        self.assertEqual(rec["file"], "bids::sub-s1/ses-1/anat/sub-s1_ses-1_desc-aseg_dseg.nii.gz")
+        self.assertEqual([i["file"] for i in rec["inputs"]],
+                         ["bids:freesurfer:sub-s1_ses-1/mri/aseg.mgz",              # the link, not its target
+                          "bids:raw:sub-s1/ses-1/anat/sub-s1_ses-1_T1w.nii.gz",
+                          self.outside])                                            # outside: absolute
+        self.assertEqual(rec["stage"], "anat")
+        self.assertEqual(self.P.status(self.out)[0], "current")
+        with open(self.mgz, "wb") as fh:
+            fh.write(b"changed")
+        st, why = self.P.status(self.out)
+        self.assertEqual(st, "stale")
+        self.assertIn("input aseg.mgz changed", why[0])
+
+    def test_dataset_moved(self):
+        self.P.make_record(self.out, "test", [self.mgz, self.raw])
+        moved = os.path.join(self.tmp, "moved")
+        os.makedirs(moved)
+        shutil.move(self.root, moved)
+        shutil.move(os.path.join(self.tmp, "fsrecon"), moved)            # the relative link follows
+        out = os.path.join(moved, os.path.relpath(self.out, self.tmp))
+        self.assertEqual(self.P.status(out)[0], "current")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

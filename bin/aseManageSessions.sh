@@ -13,9 +13,9 @@
 #     and the image sets ase_e<k>_proc_sw-<sweep>-corr|raw.nii.gz; and with --sweepFolder the sweep's
 #     own folder in <allSubjDir>/sweeps/
 #   - with --legacy, the anatomy of the old afni route in <aseSubjDir> (BOLD-aligned, from
-#     session_afni_nortc): anat_fs_*_al.nii*, anat_fs_*_al_ase.nii*, anat_fs_*_al_mask.nii*. Unused
-#     with anatSource=fsrecon; refused when the config's anatSource is afni. ase_base_al* (the
-#     registration to the FreeSurfer anatomy) never matches.
+#     session_afni_nortc): anat_fs_*_al.nii*, anat_fs_*_al_ase.nii*, anat_fs_*_al_mask.nii*. That
+#     route was removed (2026-12-17); nothing reads them. ase_base_al* (the registration to the
+#     FreeSurfer anatomy) never matches.
 #   - --migrate moves sessions written in the old flat layout into the session subfolders
 #     (lib/aseLayout.py; docs/outputs.md, Session layout): a dry run unless --apply.
 # --sweep takes the sweep's exact tags from its plan (<allSubjDir>/sweeps/<name>/plan.tsv) and compares
@@ -75,7 +75,7 @@ Selection (fit runs must match every run filter given):
   --keepRuns               With --sweep: only the session files (each subject's sweeps/<name>/ and the
                            older files in the session folder); the sweep's fit runs are kept
   --legacy                 The old afni route's anatomy in the session folder (anat_fs_*_al*, 8 files per
-                           subject); unused with anatSource=fsrecon
+                           subject); that route was removed, nothing reads them
   --migrate                Old flat sessions -> the session subfolders (raw/, preproc/, anat/, anat_ase/,
                            motion_qc/): lists the moves; with --apply does them (never overwrites;
                            records follow; lib/aseLayout.py). Run on the cluster, not in a local mirror
@@ -152,9 +152,6 @@ if ((keepRuns == 1)); then
 	fi
 fi
 if [[ -n $sweep && $sweep == *[/]* ]]; then echo "Error: --sweep takes a name or glob, not a path" >&2; exit 1; fi
-if ((legacy == 1)) && [[ $anatSource == afni ]]; then
-	echo "Error: --legacy: the config's anatSource is afni, so these files are in use" >&2; exit 1
-fi
 
 selecting=0
 [[ -n $tagGlob || -n $olderThan || -n $sweep || -n $keepLatestN || -n $rmLatestN ]] && selecting=1

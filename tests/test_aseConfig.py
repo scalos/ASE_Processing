@@ -88,7 +88,7 @@ class TestLoader(unittest.TestCase):
         p = self.study({"paths": {"allSubjDir": "/d"}})
         c = C.load(p, ["motionQC=true", "ase.preproc.registerDof=9", "ase.fit.quality.snr_min=5", "baseFrame=3",
                        'ase.fit.quality={"csf_max":0.3}', "covariates=[\"age\",\"sex\"]",
-                       "anatomy.anatSource=afni"])
+                       "anatomy.xventName=anat/x.nii.gz"])
         self.assertTrue(c["ase"]["preproc"]["motionQC"])
         self.assertEqual(c["ase"]["preproc"]["registerDof"], 9)
         self.assertEqual(c["ase"]["fit"]["quality"]["snr_min"], 5)
@@ -96,7 +96,7 @@ class TestLoader(unittest.TestCase):
         self.assertEqual(c["ase"]["fit"]["quality"]["useSNR"], True)              # rest of the block kept
         self.assertEqual(c["ase"]["preproc"]["baseFrame"], "3")                   # text key stays text
         self.assertEqual(c["group"]["covariates"], ["age", "sex"])
-        self.assertEqual(c["anatomy"]["anatSource"], "afni")
+        self.assertEqual(c["anatomy"]["xventName"], "anat/x.nii.gz")
         for bad in ("nosuch=1", "fit.Hct=0.4", "ase.Hct=0.4", "ase.fit.nosuch=1"):
             with self.assertRaises(C.ConfigError, msg=bad):
                 C.load(p, [bad])
@@ -118,9 +118,8 @@ class TestLoader(unittest.TestCase):
         self.assertEqual(a["regBaseName"], "anat/anat_fs_brain.nii.gz")
         self.assertEqual(a["qualityMaskNames"], "anat/anat_fs_xvent_mask.nii.gz")
         self.assertEqual(a["brainMaskSource"], "anat/anat_fs_brainmask.nii.gz")
-        c = C.load(self.study({"paths": {"allSubjDir": "/d"}, "anatomy": {"anatSource": "afni"}}))
-        self.assertEqual(c["anatomy"]["regBaseName"], "anat_fs_brain_al.nii.gz")
-        self.assertEqual(c["anatomy"]["brainMaskSource"], "anat_fs_brain_al_mask.nii.gz")
+        with self.assertRaises(C.ConfigError):                                  # the AFNI route is gone
+            C.load(self.study({"paths": {"allSubjDir": "/d"}, "anatomy": {"anatSource": "afni"}}))
         c = C.load(self.study({"paths": {"allSubjDir": "/d"}, "anatomy": {"segNames": ""}}))
         self.assertEqual(c["anatomy"]["segNames"], "")                            # explicit: no ROI stats
 

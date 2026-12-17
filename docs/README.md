@@ -9,6 +9,7 @@
 | [derived-measures.md](derived-measures.md) | measures computed from others per subject and region (OEF × CBF): `group.derived`, `aseGroupStats --listMeasures`, records |
 | [architecture-plan.md](architecture-plan.md) | **hemostat** (2026-12-17, branch `hemostat`): restructuring into a multi-modality pipeline: BIDS, sessions, anatomy stage, stages by name, ASL; branches and safety for main |
 | [bids-convert.md](bids-convert.md) | DICOM to BIDS (branch `hemostat`, step B): `hemoConvert.py`, the rules in `convert.rules`, what a session becomes, records, warnings and placeholders |
+| [anatomy.md](anatomy.md) | The anatomy stage (branch `hemostat`, step A1): `hemoAnat.py`, the FreeSurfer anatomy in the BIDS derivatives, the recon link, the raw T1 trace, BIDS-URI records |
 | [cbf-plan.md](cbf-plan.md) | CBF and CBF × OEF (draft): the `asl` regional source, what group runs still need, voxel maps later |
 | [cbf-sequence-comparison.md](cbf-sequence-comparison.md) | pCASL against PASL CBF (2026-12-15): different units and GM/WM contrast; not to be pooled yet |
 | [outputs.md](outputs.md) | every file written by preprocessing, a fit run, painting and group statistics, including the ROI table columns |

@@ -575,7 +575,7 @@ def convert_session(S, sid, overwrite=False, log=print):
         if os.path.islink(link):
             os.remove(link)
         if not os.path.exists(link):
-            os.symlink(dicomdir, link)
+            os.symlink(os.path.relpath(dicomdir, srcdir), link)       # relative: also resolves in a mirror
         for note in sorted({p["entry"]["note"] for p in planned if p["entry"].get("note")}):
             warnings.append(note)
         # what was not converted (apart from series a rule ignores on purpose), and why

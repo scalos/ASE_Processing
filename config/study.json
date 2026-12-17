@@ -45,6 +45,9 @@
                          "sidecar": {"B0FieldIdentifier": "pcasl"}}
     }
   },
+  "anatomy": {
+    "fsRecon": "../o2co2_ase/fsrecon/{subject}_{session}"
+  },
   "group": {
     "covariates": ["age", "sex"],
     "categorical": ["sex"],

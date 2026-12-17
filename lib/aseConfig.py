@@ -9,7 +9,7 @@ Layers, later wins:
 
 Checks: unknown sections or keys, wrong types, values outside a key's choices and missing required keys
 are errors. Relative paths of "path"/"pathlist" keys with a "base" are made absolute from that key.
-"auto" names that depend on anatomy.anatSource are resolved here, once, for every script.
+"auto" names that follow from anatomy.fsVolumes are resolved here, once, for every script.
 
 Sections: shared ones (paths, anatomy, group, ...) and one per modality part, named <modality>.<part>
 (ase.acquisition, ase.files, ase.preproc, ase.fit). A study file nests them ({"ase": {"fit": {...}}}), and so
@@ -30,6 +30,7 @@ From Python: import aseConfig; cfg = aseConfig.load(config=None, sets=()).
 """
 import json
 import os
+import re
 import sys
 import time
 from collections import OrderedDict
@@ -278,30 +279,21 @@ def _resolve(S, cfg, where):
     if not cfg["paths"]["paintLUTs"]:
         cfg["paths"]["paintLUTs"] = cfg["paths"]["segLUTs"]
 
-    # names that follow the anatomy source (were resolved in asePreProcess.sh and aseFit.sh)
-    s, p = cfg["anatomy"], cfg["anatomy"]
-    if p["anatSource"] == "fsrecon":
-        # the segmentations are the session names fsVolumes gives aparc+aseg, wmparc and the brainstem
-        fsmap = dict(i.split("=", 1) for i in s["fsVolumes"].split(",") if "=" in i)
-        segs = [fsmap[k] for k in fsmap if k in ("aparc+aseg.mgz", "wmparc.mgz") or k.startswith("brainstemSsLabels")]
-        t1dir = os.path.dirname(fsmap.get("T1.mgz", ""))
-        auto = {"regBaseName": os.path.join(t1dir, "anat_fs_brain.nii.gz"),
-                "segNames": ",".join(segs),
-                "qualityMaskNames": s["xventName"]}
-        if p["brainMaskSource"] == "auto":
-            src = [i.split("=", 1)[1] for i in s["fsVolumes"].split(",") if i.startswith("brainmask.mgz=")]
-            if cfg["ase"]["files"]["brainMaskName"] and not src:
-                raise ConfigError("%s: anatomy.brainMaskSource=auto needs a brainmask.mgz entry in anatomy.fsVolumes" % where)
-            if src:
-                p["brainMaskSource"] = src[0]
-        if s["tissuePosteriorName"]:
-            raise ConfigError("%s: anatomy.tissuePosteriorName (SynthSeg) needs anatomy.anatSource=afni" % where)
-    else:
-        auto = {"regBaseName": "anat_fs_brain_al.nii.gz",
-                "segNames": "anat_fs_aparc_aseg_al.nii.gz,anat_fs_wmparc_al.nii.gz",
-                "qualityMaskNames": "anat_fs_xvent_mask_al.nii.gz"}
-        if p["brainMaskSource"] == "auto":
-            p["brainMaskSource"] = "anat_fs_brain_al_mask.nii.gz"
+    # "auto" names, from the FreeSurfer volumes (were resolved in asePreProcess.sh and aseFit.sh)
+    s = p = cfg["anatomy"]
+    # the segmentations are the session names fsVolumes gives aparc+aseg, wmparc and the brainstem
+    fsmap = dict(i.split("=", 1) for i in s["fsVolumes"].split(",") if "=" in i)
+    segs = [fsmap[k] for k in fsmap if k in ("aparc+aseg.mgz", "wmparc.mgz") or k.startswith("brainstemSsLabels")]
+    t1dir = os.path.dirname(fsmap.get("T1.mgz", ""))
+    auto = {"regBaseName": os.path.join(t1dir, "anat_fs_brain.nii.gz"),
+            "segNames": ",".join(segs),
+            "qualityMaskNames": s["xventName"]}
+    if p["brainMaskSource"] == "auto":
+        src = [i.split("=", 1)[1] for i in s["fsVolumes"].split(",") if i.startswith("brainmask.mgz=")]
+        if cfg["ase"]["files"]["brainMaskName"] and not src:
+            raise ConfigError("%s: anatomy.brainMaskSource=auto needs a brainmask.mgz entry in anatomy.fsVolumes" % where)
+        if src:
+            p["brainMaskSource"] = src[0]
     for key, v in auto.items():
         if s[key] == "auto":
             s[key] = v
@@ -405,9 +397,11 @@ def shell(cfg, sections=None):
     for sec in sections or SHELL_SECTIONS + ("slurm",):
         pre = sec.replace(".", "_")
         for key, v in section(cfg, sec).items():
-            if isinstance(v, dict):
+            if isinstance(v, dict) and all(re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", s) for s in v):
                 for sub, sv in v.items():
                     lines.append("%s_%s_%s=%s" % (pre, key, sub, _q(text(sv))))
+            elif isinstance(v, dict):                  # a map whose names are not shell names: one JSON text
+                lines.append("%s_%s=%s" % (pre, key, _q(json.dumps(v))))
             elif isinstance(v, list):
                 lines.append("%s=(%s)" % (key, " ".join(_q(text(x)) for x in v)))
             elif sec in SHELL_SECTIONS:

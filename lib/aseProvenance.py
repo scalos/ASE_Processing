@@ -19,6 +19,10 @@ code version, its settings, and every input with its MD5. Every path a record ho
 inputs, its manifest) is absolute, as on the machine that wrote it: a reader elsewhere (an asesync mirror,
 a copy) maps the machine's part of the path to its own (Mirror.local below). Records written before
 2026-12-14 can hold paths relative to <dir>; they are still read.
+Inside a BIDS dataset (a dataset_description.json above the file) paths are BIDS URIs instead:
+"bids::<path>" for the record's own dataset, "bids:<name>:<path>" for a dataset its DatasetLinks names
+(a relative location is taken from the dataset's root). They read the same on the cluster, in a mirror and
+in a copy; a path outside every linked dataset stays absolute.
 A file is
   current   its record matches: the file and every input are unchanged since it was made, and every
             input that has a record of its own is current too (checked down the chain);
@@ -77,6 +81,86 @@ def absolute(path, base=None):
 
 
 SIDECAR_KEYS = ("description", "manifest", "frames", "display", "encoding")
+BIDS_DESCRIPTION = "dataset_description.json"
+
+
+# ---------------------------------------------------------------- BIDS URIs
+
+def bids_dataset(path):
+    """The root of the BIDS dataset holding path (the nearest folder above it with a dataset_description.json),
+    or None. Links are not resolved: a file reached through a link belongs to the dataset of the link."""
+    d = os.path.dirname(os.path.normpath(os.path.abspath(path)))
+    while True:
+        if os.path.isfile(os.path.join(d, BIDS_DESCRIPTION)):
+            return d
+        up = os.path.dirname(d)
+        if up == d:
+            return None
+        d = up
+
+
+def dataset_links(root):
+    """{name: absolute folder} of the dataset itself ("") and of its DatasetLinks with a local location."""
+    out = {"": root}
+    try:
+        with open(os.path.join(root, BIDS_DESCRIPTION)) as fh:
+            links = json.load(fh).get("DatasetLinks") or {}
+    except (OSError, ValueError):
+        links = {}
+    for name, loc in links.items():
+        if isinstance(loc, str) and "://" not in loc:
+            out[name] = os.path.normpath(os.path.join(root, os.path.expanduser(loc)))
+        elif isinstance(loc, str) and loc.startswith("file://"):
+            out[name] = os.path.normpath(loc[len("file://"):])
+    return out
+
+
+def bids_ref(path, record_of):
+    """path as the record of record_of holds it: a BIDS URI when record_of is in a BIDS dataset and path lies in
+    it or in a dataset it links (the deepest one), else absolute."""
+    p = os.path.normpath(os.path.abspath(path))
+    root = bids_dataset(record_of)
+    if not root:
+        return p
+    best = None
+    for name, loc in dataset_links(root).items():
+        if p == loc or p.startswith(loc + os.sep):
+            if best is None or len(loc) > len(best[1]):
+                best = (name, loc)
+    if best is None:
+        return p
+    return "bids:%s:%s" % (best[0], os.path.relpath(p, best[1]))
+
+
+def conversion_check(path):
+    """For a file of a raw BIDS dataset written by hemoConvert (listed with its MD5 in
+    sourcedata/sub-<s>/ses-<t>/convert.json): None if it is as converted (or not listed), else why not."""
+    root = bids_dataset(path)
+    if not root:
+        return None
+    rel = os.path.relpath(os.path.normpath(os.path.abspath(path)), root)
+    parts = rel.split(os.sep)
+    if len(parts) < 3 or not parts[0].startswith("sub-") or not parts[1].startswith("ses-"):
+        return None
+    rec = os.path.join(root, "sourcedata", parts[0], parts[1], "convert.json")
+    try:
+        with open(rec) as fh:
+            files = {f["file"]: f["md5"] for f in json.load(fh).get("files", [])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if rel not in files:
+        return None
+    return None if md5(path) == files[rel] else "changed since its conversion (sourcedata convert.json)"
+
+
+def resolve_ref(ref, record_of):
+    """The local path of a record's path (BIDS URI or absolute), or None for a dataset name it cannot find."""
+    if not ref.startswith("bids:"):
+        return ref
+    _, name, rel = ref.split(":", 2)
+    root = bids_dataset(record_of)
+    loc = dataset_links(root).get(name) if root else None
+    return os.path.join(loc, rel) if loc else None
 
 
 def load_record(path):
@@ -158,7 +242,7 @@ def annotate(path, fields, create=True):
             return None
         rec = {"file": absolute(path), "provenance": "unknown", "madeBy": "unknown",
                "made": None, "code": "unknown", "settings": {}, "inputs": []}
-    rec["file"] = absolute(path)          # records from before 2026-12-14 held the bare name
+    rec["file"] = bids_ref(path, path)    # records from before 2026-12-14 held the bare name
     for k, v in fields.items():
         if v is None:
             rec.pop(k, None)
@@ -168,30 +252,45 @@ def annotate(path, fields, create=True):
     return rec
 
 
-def write(args):
-    f = os.path.abspath(args.file)
+def make_record(f, madeBy, inputs=(), settings=None, code=None, stage=None, extra=None):
+    """Writes the record of file f (made by madeBy from inputs, a list of paths) and returns it. stage: the
+    pipeline stage ("anat", ...); extra: more fields. Paths are BIDS URIs inside a BIDS dataset (bids_ref)."""
+    f = os.path.abspath(f)
     if not os.path.isfile(f):
-        sys.exit("aseProvenance write: no such file: %s" % args.file)
-    base = os.path.dirname(f)
-    inputs = []
-    for i in args.input or []:
+        raise ValueError("no such file: %s" % f)
+    ins = []
+    for i in inputs:
         if not os.path.isfile(i):
-            sys.exit("aseProvenance write: input not found: %s" % i)
-        inputs.append({"file": absolute(i), "md5": md5(i)})
-    settings = {}
-    for s in args.setting or []:
-        k, _, v = s.partition("=")
-        settings[k] = v
-    rec = {"file": f, "madeBy": args.madeBy,
-           "made": datetime.datetime.now().replace(microsecond=0).isoformat(),
-           "code": args.code or "unknown", "settings": settings, "inputs": inputs,
-           "output": {"md5": md5(f)}}
+            raise ValueError("input not found: %s" % i)
+        ins.append({"file": bids_ref(i, f), "md5": md5(i)})
+    rec = {"file": bids_ref(f, f), "madeBy": madeBy}
+    if stage:
+        rec["stage"] = stage
+    rec.update({"made": datetime.datetime.now().replace(microsecond=0).isoformat(),
+                "code": code or "unknown", "settings": dict(settings or {}), "inputs": ins,
+                "output": {"md5": md5(f)}})
     old = load_record(f) or {}
     for k in SIDECAR_KEYS:                 # a remade file keeps its description unless a new one is given
         if k in old:
             rec[k] = old[k]
-    rec.update(sidecar_fields(args, base))
+    rec.update(extra or {})
     save_record(f, rec)
+    return rec
+
+
+def write(args):
+    f = os.path.abspath(args.file)
+    if not os.path.isfile(f):
+        sys.exit("aseProvenance write: no such file: %s" % args.file)
+    for i in args.input or []:
+        if not os.path.isfile(i):
+            sys.exit("aseProvenance write: input not found: %s" % i)
+    settings = {}
+    for s in args.setting or []:
+        k, _, v = s.partition("=")
+        settings[k] = v
+    make_record(f, args.madeBy, args.input or [], settings, args.code,
+                extra=sidecar_fields(args, os.path.dirname(f)))
 
 
 # ---------------------------------------------------------------- asesync mirror
@@ -288,6 +387,8 @@ def _made_time(rec):
 
 
 def _short(name):
+    if name.startswith("bids:"):
+        return os.path.basename(name.split(":", 2)[2])
     return os.path.basename(name) if os.path.isabs(name) else name
 
 
@@ -329,9 +430,15 @@ def status(path, seen=None, mirror=None):
     base = os.path.dirname(f)
     for inp in rec.get("inputs", []):
         name = _short(inp["file"])
-        p = inp["file"] if os.path.isabs(inp["file"]) else os.path.join(base, inp["file"])
-        if mirror:
-            p = mirror.local(p)
+        if inp["file"].startswith("bids:"):
+            p = resolve_ref(inp["file"], f)
+            if p is None:
+                found["stale"].append("input %s: its dataset is not linked from this one" % inp["file"])
+                continue
+        else:
+            p = inp["file"] if os.path.isabs(inp["file"]) else os.path.join(base, inp["file"])
+            if mirror:
+                p = mirror.local(p)
         u = mirror.unverifiable(p) if mirror else None
         if u:
             why, mt = u
@@ -345,6 +452,10 @@ def status(path, seen=None, mirror=None):
             continue
         elif md5(p) != inp.get("md5"):
             found["stale"].append("input %s changed since %s" % (name, rec.get("made", "?")))
+            continue
+        conv = conversion_check(p)                  # a raw BIDS file: as the conversion wrote it?
+        if conv:
+            found["stale"].append("input %s %s" % (name, conv))
             continue
         if os.path.isfile(record_path(p)) and not is_unknown_record(load_record(p)):   # down the chain
             st, why = status(p, seen, mirror)

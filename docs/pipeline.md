@@ -52,7 +52,7 @@ flowchart TD
     OUT --> MANAGE["aseManageSessions.sh → list / prune fit runs and sweep files"]
 ```
 
-**Anatomy.** Since 2026-11-24 the anatomy comes straight from the FreeSurfer recon (`anatSource = fsrecon`): `T1`, `aseg`, `aparc+aseg`, `wmparc` and the brainstem labels, all on FreeSurfer's own grid. The ASE base is registered once to the unifized T1 brain, and the labels are resampled once into ASE space. The old route (`anatSource = afni`) took BOLD-aligned copies from the o2co2 BOLD pipeline's `session_afni_nortc`; it is kept for reproducing old results. Evidence and figures: [anat-route-report.md](anat-route-report.md).
+**Anatomy.** Since 2026-11-24 the anatomy comes straight from the FreeSurfer recon with `mri_convert`: `T1`, `aseg`, `aparc+aseg`, `wmparc` and the brainstem labels, all on FreeSurfer's own grid. The ASE base is registered once to the unifized T1 brain, and the labels are resampled once into ASE space. The old route took BOLD-aligned copies from the o2co2 BOLD pipeline's `session_afni_nortc`; it was removed on 2026-12-17. `hemoAnat.sh` makes the same anatomy in the BIDS derivatives ([anatomy.md](anatomy.md)). Evidence and figures: [anat-route-report.md](anat-route-report.md).
 
 **Settings** ([settings.md](settings.md)), in every script: `config/schema.json` (every key and its default) < the study file (`config/study.json`, or `--config`) < `--set key=value` and command-line flags. One loader, `lib/aseConfig.py`, merges and checks them for bash, MATLAB and Python.
 - Fit options are the `"fit"` section. Override them with `aseFit.sh --set fit.<key>=<value>` or `--fit key=value`.

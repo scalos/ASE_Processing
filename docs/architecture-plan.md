@@ -124,6 +124,27 @@ derived file (`provenance/`, as now); a raw BIDS file counts as current when its
 MD5 of `participants.tsv` (exclusions). Paths inside `hemoProc`: the user leans to dataset-relative BIDS URIs
 (`bids:raw:...`, `bids:hemostat:...`) instead of absolute paths; absolute only for inputs outside it. No backfill.
 
+Decided 2026-12-17 (start of step A): drop the AFNI anatomy route completely; BIDS URIs in records; keep linking the
+recons (`derivatives/freesurfer/sub-X_ses-Y`, relative); the ASE run used per session goes in a `sessions.tsv`
+column, seeded from the datalist, explicit, with a conflict (or more than one candidate and no choice) stopping
+for manual intervention, never resolved silently. Split in two:
+
+- **A1 (built 2026-12-17, branch `anat-stage`, docs/anatomy.md):**
+  - `bin/hemoAnat.sh run|check` (`lib/hemoAnat.py`) writes per session, in `derivatives/hemostat/sub-X/ses-Y/anat/`:
+    the FreeSurfer volumes as NIfTI (BIDS names, settings `anatomy.derivedVolumes`), the registration target and
+    the tissue mask, sidecars with `Sources`, and records with BIDS URIs.
+  - The raw T1 trace: the recon's `mri/orig/001.mgz` against the session's raw T1s.
+  - `lib/aseProvenance.py` writes and reads BIDS URIs (`bids::`, `bids:<DatasetLinks name>:`), and checks raw
+    inputs against `convert.json`.
+  - The AFNI route is removed from `asePreProcess.sh`, `aseFit.sh`, the settings and `linkO2co2Ase.sh` (no more
+    `ase/<subj>/session_afni_nortc` links). `asePreProcess.sh` still makes its own anatomy until A2.
+  - The converter's `sourcedata/.../dicom` link is relative (new conversions).
+  - Checked on bch046: all eight outputs identical to stage 4's `anat_fs_*`; the trace finds `rec-rmsnorm`
+    (identical voxels); staleness follows a changed raw T1 down to the registration target; `asePreProcess.sh`
+    still runs and keeps its registration.
+- **A2 (next):** ASE preprocessing from the BIDS NIfTIs and A1's anatomy, writing `derivatives/hemostat/.../ase/`;
+  the `sessions.tsv` run choice; group stats read `participants.tsv` `exclude`.
+
 ### D. Submission by stage
 
 `hemoSubmit.sh <stage>` from a short table of stages and prerequisites (`convert`, `anat`,
@@ -209,6 +230,8 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
   `settings-split`). mdh209 redone after the split-fragment fix (728dc1d): ASE 022 = run-1 (aborted, 3 frames),
   026 = run-2; PASL 030 = run-1 (aborted, 6 volumes, no aslcontext), 034 = run-2. bch039 and bch040 pCASL: 86
   volumes (mdh199: 90); `minVolumes` / `pldBlocks` wait for the pCASL protocol printout (question 3).
+- **Step A1 built (2026-12-17)** on `anat-stage` (stacked on `settings-split`); see step A above. Next: the user
+  runs `hemoAnat.sh run` on the cluster; then A2.
 
 ## Open questions
 

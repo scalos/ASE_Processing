@@ -11,7 +11,7 @@ repoDir="$(cd "$scriptDir/.." && pwd)"
 
 # ---- settings: config/schema.json < study file (--config) < --set and the flags below ----
 # Every key, its default and meaning: config/schema.json (docs/settings.md). Flags that set a key directly:
-configFlagKeys="allSubjDir dataList aseSubjDir nEchos aseProcName hdrFileName anatSource segNames segSuffix segLUTs \
+configFlagKeys="allSubjDir dataList aseSubjDir nEchos aseProcName hdrFileName segNames segSuffix segLUTs \
 qualityMaskNames frameUseName brainMaskName fitsSubdir outPref matlabBin matlabCompiled matlabRuntime matdir B0"
 source "$scriptDir/../lib/aseConfigLib.sh"
 ase_config_load "$configFlagKeys" "$@"
@@ -60,9 +60,8 @@ Pipeline options (override the config; defaults in brackets):
   --nEchos <n>                [$nEchos]
   --aseProcName <pattern>     Processed echo file name; must contain $echoTok when nEchos > 1 [$aseProcName]
   --hdrFileName <file>        [$hdrFileName]
-  --anatSource <src>          fsrecon | afni: anatomy made by asePreProcess.sh; sets the "auto" names [$anatSource]
   --segNames <a,b,...>        Segmentation names before the suffix is added; empty = no ROI stats;
-                              auto = the names for anatSource [$segNames]
+                              auto = the FreeSurfer segmentations of fsVolumes [$segNames]
                               Missing ones are left out with a warning; none found = subject skipped
   --segSuffix <str>           [$segSuffix]
   --segLUTs <a,b,...>         LUT file path(s) [$segLUTs]
@@ -153,7 +152,7 @@ echo "Using config: $configStudy${configArgs[*]:+ (${configArgs[*]})}"
 # ---- parse flags ----
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		--config|--set|--allSubjDir|--dataList|--aseSubjDir|--nEchos|--aseProcName|--hdrFileName|--anatSource|--segNames|--segSuffix|--segLUTs|--qualityMaskNames|--frameUseName|--brainMaskName|--fitsSubdir|--outPref|--matlabBin|--matlabCompiled|--matlabRuntime|--matdir|--B0)
+		--config|--set|--allSubjDir|--dataList|--aseSubjDir|--nEchos|--aseProcName|--hdrFileName|--segNames|--segSuffix|--segLUTs|--qualityMaskNames|--frameUseName|--brainMaskName|--fitsSubdir|--outPref|--matlabBin|--matlabCompiled|--matlabRuntime|--matdir|--B0)
 		                  need_arg "$@"; shift 2 ;;     # settings: read by ase_config_load
 		--fit)            need_arg "$@"; add_fit_override "$2"; shift 2 ;;
 		--singleSubjID)   need_arg "$@"; singleSubjID=$2;   shift 2 ;;
@@ -191,7 +190,7 @@ fi
 overridesJson=""
 [[ -n $fitOverrides ]] && overridesJson="{${fitOverrides}}"
 
-echo "Anatomy: anatSource=$anatSource; segmentations: $segNames"
+echo "Anatomy: segmentations: $segNames"
 
 segList=(); lutList=(); qmList=()
 [[ -n $segNames ]] && IFS=',' read -ra segList <<< "$segNames"
