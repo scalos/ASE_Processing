@@ -148,6 +148,31 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
   validator clean.
 - Then one PR `hemostat` → main, and the repo rename.
 
+## Status (paused 2026-12-17, back to production ASE work)
+
+- **Branches:** `hemostat` (plan, c8348e7); `bids-convert` from it (step B, ee3acff + 3011632), pushed, no PR
+  into `hemostat` yet. `main` untouched since PR #44.
+- **Cluster:** a separate clone, `hemostat/` beside the production `ASE_Code/` checkout, on `bids-convert`.
+  Production runs stay in `ASE_Code/` on `main`.
+- **Step B done:** `bin/hemoConvert.sh list` on the cluster: all 23 sessions readable, every series matched or
+  ignored, none unmatched. Fixed since: dcm2niix splits the partial last volume of an aborted run into a
+  renumbered series (mdh209 022 → 22 + 1022), which scrambled the run numbers; runs are now numbered by source
+  folder, and splits are warned about (3011632).
+- **Next when resumed:** `git pull` in the cluster clone; `bin/hemoConvert.sh run --sessions bch046_250816`
+  (first write: creates `yen/hemoProc`); check it; then `bin/hemoConvert.sh run` for all; then PR
+  `bids-convert` → `hemostat` (when asked); then step C.
+- **Found by the listing:**
+  - no raw T1 in `raw_data` for 12 of 23 sessions (bch001, 006, 014, 017, 018, 019, 039, 045; mdh186, 196,
+    197, 200): only ASE / ASL were copied. FreeSurfer used another copy (`mri/orig/001.mgz` in each recon).
+    Decision open (question 7).
+  - aborted runs, kept as runs with warnings: mdh209 ASE 022–025 (4 frames) and PASL 030 (6 of 121 volumes).
+    The complete runs are ASE 026–029 and PASL 034, as in the datalist.
+  - bch040 has two AP pCASL fieldmaps (028, 029: run-1, run-2).
+  - bch045 and bch046 have both the 2-echo and 3-echo ASE; mdh186 has only the 3-echo.
+- **Noted for the anatomy / NCRC steps:** NCRC has no Midbrain, Pons or Medulla values (0 voxels, NaN in the
+  wide tables). Its labels are aparc+aseg / wmparc in TT_N27, with the whole brainstem as Brain-Stem (16) only.
+  The brainstem substructures (173–175) come with NCRC in our own anatomy space, once BOLD is processed from raw.
+
 ## Open questions
 
 1. ~~Root name~~: `hemoProc` (2026-12-17).
@@ -158,3 +183,5 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
 4. bch001 (pCASL 048) and bch045 (PASL 120): their ASL DICOMs are not in `raw_data` yet.
 5. Exclusions (mdh186) in the BIDS tables: a column, or a setting?
 6. FreeSurfer: keep linking the collaborators' recons, or rerun per session in the new pipeline?
+7. Raw T1 missing for 12 sessions: ask for the T1 series to be copied into `raw_data` (traceable to DICOM;
+   recommended), or let the anatomy stage fall back to the FreeSurfer recon's T1.
