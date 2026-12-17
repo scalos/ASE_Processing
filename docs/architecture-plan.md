@@ -117,6 +117,13 @@ masks) write into `session_ase/anat/`. They become the stage `anat`, once per se
 `derivatives/hemostat/.../anat/` in T1 space. Each modality keeps only its own grid copies (`anat_ase/`,
 `anat_asl/`). ASE preprocessing then starts from NIfTI + sidecar (step B) and registration.
 
+Provenance in the new layout (discussed 2026-12-17, to settle at the start of step A): records stay beside each
+derived file (`provenance/`, as now); a raw BIDS file counts as current when its MD5 matches the session's
+`convert.json`, so chains reach the DICOM series; `GeneratedBy` in the derivatives' `dataset_description.json` and
+`Sources` (BIDS URIs) in output sidecars; stage names in records (`"stage": "ase.fit"`); group manifests record the
+MD5 of `participants.tsv` (exclusions). Paths inside `hemoProc`: the user leans to dataset-relative BIDS URIs
+(`bids:raw:...`, `bids:hemostat:...`) instead of absolute paths; absolute only for inputs outside it. No backfill.
+
 ### D. Submission by stage
 
 `hemoSubmit.sh <stage>` from a short table of stages and prerequisites (`convert`, `anat`,
