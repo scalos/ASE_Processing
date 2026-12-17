@@ -15,7 +15,7 @@ Settings come in three layers, the later winning:
 | `session` | file and folder names inside a subject's session (every `*Name`, `rawNii`, `pattern_*`, `fitsSubdir`, `outPref`, `segNames`, …). The file names include their subfolder (`preproc/ase_e%ECHO%_proc.nii.gz`): the session layout is these defaults (outputs.md, Session layout) |
 | `preproc` | preprocessing choices: motion, base frame, anatomy source, registration, brain mask |
 | `matlab` | `matlabBin`, `matdir`, `matlabCompiled`, `matlabRuntime` |
-| `group` | group statistics, painting and the group plots: `select`, `covariates`, `categorical`, `stats`, `minVox`, `minN`, `settingsCheck`, `paintStats`, `paintFillValue`, `colorBy`, `markerBy`, `subsetLine` |
+| `group` | group statistics, painting and the group plots: `select`, `covariates`, `categorical`, `stats`, `minVox`, `minN`, `settingsCheck`, `paintStats`, `paintFillValue`, `colorBy`, `markerBy`, `subsetLine`, `wideTable` |
 | `fit` | fit options, read by `runASEFromConfig.m` |
 | `slurm` | cluster submission (slurm.md) |
 
@@ -184,6 +184,7 @@ Defaults from the `group` and `paths` sections; the flags replace them for one r
 | `--colorBy` | `group.colorBy` (study file: `group`) | covariate-table column the group plots color subjects by, one color per level (`""` = one color). The viewer can switch to another column. |
 | `--markerBy` | `group.markerBy` (study file: `sex`) | column the plots choose marker shapes by, one per level in sorted order (`""` = circles) |
 | `--subsetLine` | `group.subsetLine` (none) | a filter in the `--select` form (`age<40`, `group=ctrl`): the plots add, dashed, the model refitted on those subjects. Off when empty. |
+| (setting only) | `group.wideTable` (none) | extra columns of `group_ROI_wide.csv`: `fitColumns` {name: fit ROI-table column} (`{"nVox": "nVox_kept", "totalVox": "nVox"}`), `regionFlags` {name: [region patterns] or a file, one pattern per line, absolute or from `allSubjDir`}: 1/0 columns right after `roi`, `recode` {column: {value: label}} (`{"sex": {"1": "M", "2": "F"}}`; the wide table only: models, term names and plots keep the table's coding). Checked by `lib/aseWideTable.py` (`show` prints it resolved). Since 2026-12-17. |
 | `--paint` + `--templateDir`, `--templateNames`, `--LUTs`, … | off | paint the result with `paintStats.sh --table`; columns default to every `<stat>_adjMean` and `<stat>_<term>_t` (`--paintStats` to choose) |
 
 The three plot settings change no statistics: their columns are checked against the covariate table before any work, written to `group_ROI_long.csv` (with `inSubset` for the subset line) and recorded in `group_manifest.json` (`plot`), so the viewer and `Scripts/groupAgeFigure.m` need nothing else. Nothing is read from subject names.

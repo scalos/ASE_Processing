@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""aseWideTable.py: the extra columns of group_ROI_wide.csv (settings group.wideTable), checked and resolved for
+ASE_groupROIStats.m. Python 3.6+, standard library only.
+
+  aseWideTable.py resolve --out <file> [config options]    write the resolved JSON (region lists read from files)
+  aseWideTable.py show [config options]                    print it
+
+group.wideTable = {
+  "fitColumns":  {"<name>": "<fit ROI-table column>", ...}          e.g. {"nVox": "nVox_kept", "totalVox": "nVox"}
+  "regionFlags": {"<name>": [region patterns] or "<file>", ...}     1 for regions matching a pattern (* and ?), else 0;
+                                                                    a file: one region pattern per line, # comments;
+                                                                    absolute or from allSubjDir
+  "recode":      {"<covariate column>": {"<value>": "<label>", ...}}  e.g. {"sex": {"1": "M", "2": "F"}}; the wide
+                                                                    table only (models keep the table's coding)
+}
+Resolved JSON: {"fitColumns": [{"name", "column"}], "regionFlags": [{"name", "patterns", "file"}],
+                "recode": [{"column", "pairs": [{"from", "to"}]}]}
+"""
+import argparse
+import json
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import aseConfig  # noqa: E402
+
+NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
+KEYS = ("fitColumns", "regionFlags", "recode")
+
+
+class WideTableError(Exception):
+    pass
+
+
+def read_region_file(path):
+    with open(path) as f:
+        out = []
+        for line in f:
+            line = line.split("#", 1)[0].strip()
+            if line:
+                out.append(line)
+    return out
+
+
+def resolve(spec, allSubjDir):
+    if spec is None:
+        spec = {}
+    if not isinstance(spec, dict):
+        raise WideTableError("group.wideTable must be an object")
+    bad = [k for k in spec if k not in KEYS]
+    if bad:
+        raise WideTableError("group.wideTable: unknown keys %s (known: %s)" % (bad, ", ".join(KEYS)))
+    out = {"fitColumns": [], "regionFlags": [], "recode": []}
+    names = set()
+
+    def new_name(n, where):
+        if not isinstance(n, str) or not NAME.match(n):
+            raise WideTableError("group.wideTable.%s: column name %r: letters, digits and _, starting with a letter"
+                                 % (where, n))
+        if n.lower() in names:
+            raise WideTableError("group.wideTable: column %s named twice" % n)
+        names.add(n.lower())
+
+    fc = spec.get("fitColumns") or {}
+    if not isinstance(fc, dict):
+        raise WideTableError("group.wideTable.fitColumns must be an object {name: fit table column}")
+    for n, col in fc.items():
+        new_name(n, "fitColumns")
+        if not isinstance(col, str) or not col:
+            raise WideTableError("group.wideTable.fitColumns.%s: give the fit ROI-table column (e.g. nVox_kept)" % n)
+        out["fitColumns"].append({"name": n, "column": col})
+
+    rf = spec.get("regionFlags") or {}
+    if not isinstance(rf, dict):
+        raise WideTableError("group.wideTable.regionFlags must be an object {name: [patterns] or file}")
+    for n, v in rf.items():
+        new_name(n, "regionFlags")
+        src = ""
+        if isinstance(v, str):
+            src = v if os.path.isabs(v) else os.path.normpath(os.path.join(allSubjDir, v))
+            if not os.path.isfile(src):
+                raise WideTableError("group.wideTable.regionFlags.%s: region list not found: %s" % (n, src))
+            pats = read_region_file(src)
+        elif isinstance(v, list) and all(isinstance(p, str) and p for p in v):
+            pats = list(v)
+        else:
+            raise WideTableError("group.wideTable.regionFlags.%s: a list of region patterns or a file path" % n)
+        if not pats:
+            raise WideTableError("group.wideTable.regionFlags.%s: no regions listed%s" % (n, " in " + src if src else ""))
+        out["regionFlags"].append({"name": n, "patterns": pats, "file": src})
+
+    rc = spec.get("recode") or {}
+    if not isinstance(rc, dict):
+        raise WideTableError("group.wideTable.recode must be an object {column: {value: label}}")
+    for col, m in rc.items():
+        if not isinstance(m, dict) or not m:
+            raise WideTableError("group.wideTable.recode.%s: give {value: label, ...}" % col)
+        out["recode"].append({"column": col, "pairs": [{"from": str(k), "to": str(x)} for k, x in m.items()]})
+    return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], epilog=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("command", choices=["resolve", "show"])
+    ap.add_argument("--out", default="")
+    ap.add_argument("--config", default=None)
+    ap.add_argument("--set", action="append", default=[], dest="sets")
+    a = ap.parse_args(argv)
+    try:
+        cfg = aseConfig.load(config=a.config, sets=a.sets)
+        r = resolve(cfg["group"].get("wideTable"), cfg["paths"]["allSubjDir"])
+    except (WideTableError, aseConfig.ConfigError) as e:
+        print("Error: %s" % e, file=sys.stderr)
+        return 1
+    text = json.dumps(r, indent=2) + "\n"
+    if a.command == "show" or not a.out:
+        sys.stdout.write(text)
+    if a.out:
+        with open(a.out, "w") as f:
+            f.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

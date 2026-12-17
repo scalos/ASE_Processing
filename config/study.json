@@ -14,7 +14,11 @@
       "group=ctrl,mdt"
     ],
     "colorBy": "group",
-    "markerBy": "sex"
+    "markerBy": "sex",
+    "wideTable": {
+      "fitColumns": {"nVox": "nVox_kept", "totalVox": "nVox"},
+      "recode": {"sex": {"1": "M", "2": "F"}}
+    }
   },
   "regional": {
     "references": {

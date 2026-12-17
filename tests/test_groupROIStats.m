@@ -341,3 +341,32 @@ function testDerivedNameClash(tc)
     tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), ...
         'fitTag', "calib", 'stats', "age", 'derived', dfile, 'verbose', false), ?MException);
 end
+
+function testWideTableExtras(tc)
+    % group.wideTable (aseWideTable.py resolve): fit columns renamed, region flags after roi, sex relabelled in
+    % the wide table only; a fit column no table has is NaN with a note; recorded in the manifest
+    root = makeCohort(tc);
+    out = fullfile(root, 'out');
+    wt = fullfile(root, 'wide.json');
+    writelines(['{"fitColumns": [{"name": "totalVox", "column": "nVox"}, {"name": "nKept", "column": "nVox_kept"}],' ...
+        ' "regionFlags": [{"name": "aPriori", "patterns": ["*-Caudate"], "file": ""},' ...
+        ' {"name": "none", "patterns": ["Pons"], "file": ""}],' ...
+        ' "recode": [{"column": "sex", "pairs": [{"from": "1", "to": "M"}, {"from": "2", "to": "F"}]}]}'], wt);
+    ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), out, 'fitTag','calib', 'covariates',["age","sex"], ...
+        'categorical',"sex", 'wideTable', wt, 'verbose',false);
+    W = readtable(fullfile(out, 'tables', 'group_ROI_wide.csv'), 'TextType', 'string', 'Delimiter', ',');
+    vn = string(W.Properties.VariableNames);
+    tc.verifyEqual(vn(1:4), ["subject","roi","aPriori","none"]);
+    tc.verifyEqual(W.aPriori, double(endsWith(W.roi, "-Caudate")));
+    tc.verifyEqual(W.none, zeros(height(W),1));
+    tc.verifyEqual(W.totalVox(W.roi == "ctx-lh-insula"), 3*ones(sum(W.roi == "ctx-lh-insula"),1));
+    tc.verifyTrue(all(isnan(W.nKept)));
+    tc.verifyTrue(all(ismember(W.sex, ["M","F"])));
+    S = readtable(fullfile(out, 'tables', 'group_ROI_Stats.csv'), 'ReadRowNames', true);
+    tc.verifyTrue(any(startsWith(string(S.Properties.VariableNames), "OEF_sex_2")));     % models keep the coding
+    rep = fileread(fullfile(out, 'group_report.txt'));
+    tc.verifySubstring(rep, 'no fit table has column nVox_kept');
+    tc.verifySubstring(rep, 'no region matches Pons');
+    m = jsondecode(fileread(fullfile(out, 'group_manifest.json')));
+    tc.verifyEqual(string(m.wideTable.fitColumns(1).name), "totalVox");
+end

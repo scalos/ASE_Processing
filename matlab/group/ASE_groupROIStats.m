@@ -44,7 +44,9 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
 %   group_ROI_wide.csv   the same subjects, one row per subject x ROI: the covariate table's columns, each
 %                        fit stat in a column, and every measure (mean) of each regional source used, also
 %                        those not modelled, named <source>_<measure>; read from the tables the run used,
-%                        before minVox (the values as the tables give them)
+%                        before minVox (the values as the tables give them); with opts.wideTable also chosen
+%                        fit ROI-table columns under new names, 1/0 region flags (after roi) and covariate
+%                        values relabelled (group.wideTable; the models keep the table's coding)
 %   group_subjects.csv   every selected subject: included or not (reason), fit run, covariates
 %   group_report.txt     inputs, cohort, exclusions, settings check, centring values, ROI counts
     arguments
@@ -68,6 +70,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         opts.colorBy (1,1) string = ""       % covariate-table column the plots color points by ("" = one color)
         opts.markerBy (1,1) string = ""       % column the plots choose marker shapes by ("" = circles)
         opts.subsetLine (1,1) string = ""     % filter (as select): the plots add the model on these subjects
+        opts.wideTable (1,1) string = ""      % JSON of the wide table's extra columns (aseWideTable.py resolve); "" = none
         opts.overwrite (1,1) logical = false
         opts.verbose (1,1) logical = true
     end
@@ -78,6 +81,8 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     [rcNames, rcSrc, rcMeas] = parseMeasures(toStrings(opts.regionalCovariates), "regionalCovariates");
     D = struct();
     if strlength(opts.derived) > 0, D = jsondecode(fileread(opts.derived)); end
+    WT = struct('fitColumns', [], 'regionFlags', [], 'recode', []);
+    if strlength(opts.wideTable) > 0, WT = jsondecode(fileread(opts.wideTable)); end
     isDer = strlength(statSrc) == 0 & arrayfun(@(s) isfield(D, s), stats);
     derSrc = strings(0,1);
     for s = stats(isDer).'
@@ -438,15 +443,17 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     for k = 1:numel(srcUsed), ST.(srcUsed(k) + "Table") = srcFile(:,k); end
     ST = [ST, S(:, 2:end)];
     writetable(ST, outFiles(3));
-    [W, wideNote] = wideTable(inc, subj.id, tbls, srcT, srcUsed, fitStats, stats(~isDer), statSrc(~isDer), statMeas(~isDer), S(inc, :));
+    [W, wideNote] = wideTable(inc, subj.id, tbls, srcT, srcUsed, fitStats, stats(~isDer), statSrc(~isDer), statMeas(~isDer), S(inc, :), WT);
     for s = stats(isDer).'                                     % derived values as computed (before minVox)
         Ld = L(L.stat == s, :);
         W.(s) = NaN(height(W),1);
         [hit, loc] = ismember(W.subject + "|" + W.roi, Ld.subject + "|" + Ld.roi);
         W.(s)(hit) = Ld.value(loc(hit));
     end
+    [W, wtNotes] = wideTableExtras(W, WT);
     writetable(W, outFiles(5));
     if strlength(wideNote) > 0, report(end+1,1) = wideNote; end
+    report = [report; wtNotes];
 
     R = strings(0,1);
     R(end+1,1) = "ASE group ROI statistics";
@@ -550,12 +557,19 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         'settingsMsg', settingsMsg, 'centers', centers, 'covariates', covVar, 'files', outFiles);
 end
 
-function [W, note] = wideTable(inc, ids, tbls, srcT, srcUsed, fitStats, stats, statSrc, statMeas, Cinc)
+function [W, note] = wideTable(inc, ids, tbls, srcT, srcUsed, fitStats, stats, statSrc, statMeas, Cinc, WT)
 % group_ROI_wide.csv: one row per included subject and ROI (the ROIs of its fit and source tables): the
 % covariate table's columns, the fit stats, then the source stats asked for and every other measure of each
 % source used (a source measure M is a column whose M_med is also there: the mean; its _med only if asked)
     cols = strings(0,1);  from = strings(0,1);  meas = strings(0,1);
     for s = 1:numel(fitStats), cols(end+1,1) = fitStats(s); from(end+1,1) = ""; meas(end+1,1) = fitStats(s); end %#ok<AGROW>
+    for k = 1:numel(WT.fitColumns)                 % group.wideTable.fitColumns: fit ROI-table columns, renamed
+        nm = string(WT.fitColumns(k).name);
+        if ismember(lower(nm), lower(cols))
+            error('group.wideTable.fitColumns: %s is already a column of the wide table', nm);
+        end
+        cols(end+1,1) = nm; from(end+1,1) = ""; meas(end+1,1) = string(WT.fitColumns(k).column); %#ok<AGROW>
+    end
     for s = find(strlength(statSrc) > 0).'
         cols(end+1,1) = stats(s); from(end+1,1) = statSrc(s); meas(end+1,1) = statMeas(s); %#ok<AGROW>
     end
@@ -605,6 +619,56 @@ function [W, note] = wideTable(inc, ids, tbls, srcT, srcUsed, fitStats, stats, s
     W = W(:, ["subject", "roi", covCols, cols(:).']);
 end
 
+function [W, notes] = wideTableExtras(W, WT)
+% group.wideTable: region flags (1/0, after roi), relabelled covariate values; notes for the report
+    notes = strings(0,1);
+    for k = 1:numel(WT.fitColumns)
+        nm = string(WT.fitColumns(k).name);
+        if all(isnan(W.(nm)))
+            notes(end+1,1) = "Note: group.wideTable.fitColumns." + nm + ": no fit table has column " + ...
+                string(WT.fitColumns(k).column) + " (all NaN)"; %#ok<AGROW>
+        end
+    end
+    flags = strings(0,1);
+    for k = 1:numel(WT.regionFlags)
+        nm = string(WT.regionFlags(k).name);
+        if ismember(lower(nm), lower(string(W.Properties.VariableNames)))
+            error('group.wideTable.regionFlags: %s is already a column of the wide table', nm);
+        end
+        pats = string(WT.regionFlags(k).patterns);
+        hit = false(height(W),1);
+        for p = pats(:).'
+            m = ~cellfun(@isempty, regexp(cellstr(W.roi), "^" + regexptranslate('wildcard', p) + "$", 'once'));
+            if ~any(m)
+                notes(end+1,1) = "Note: group.wideTable.regionFlags." + nm + ": no region matches " + p; %#ok<AGROW>
+            end
+            hit = hit | m;
+        end
+        W.(nm) = double(hit);
+        flags(end+1,1) = nm; %#ok<AGROW>
+    end
+    for k = 1:numel(WT.recode)
+        c = string(WT.recode(k).column);
+        if ~ismember(c, string(W.Properties.VariableNames))
+            notes(end+1,1) = "Note: group.wideTable.recode: no column " + c + " in the wide table"; %#ok<AGROW>
+            continue
+        end
+        v = W.(c);
+        if isnumeric(v) || islogical(v), sv = string(v); else, sv = string(v); end
+        out = sv;
+        pr = WT.recode(k).pairs;
+        for j = 1:numel(pr)
+            out(sv == string(pr(j).from)) = string(pr(j).to);
+        end
+        W.(c) = out;
+    end
+    if ~isempty(flags)                            % flags right after roi
+        vn = string(W.Properties.VariableNames);
+        rest = vn(~ismember(vn, ["subject", "roi", flags(:).']));
+        W = W(:, ["subject", "roi", flags(:).', rest]);
+    end
+end
+
 function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg, srcUsed, srcFile, D, derNames)
 % group_manifest.json: what the run is made of, every path absolute (painting adds "painted")
     abs = @(p) string(absPath(char(p)));
@@ -652,6 +716,7 @@ function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile
         der(end+1) = struct('name', char(s), 'expr', char(d.expr), 'doc', char(d.doc), 'inputs', in); %#ok<AGROW>
     end
     man.derived = der;
+    if strlength(opts.wideTable) > 0, man.wideTable = jsondecode(fileread(opts.wideTable)); end
     manFile = fullfile(string(outDir), "group_manifest.json");
     writelines(string(jsonencode(man, 'PrettyPrint', true)), manFile);
 end
