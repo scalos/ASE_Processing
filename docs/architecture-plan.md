@@ -217,7 +217,7 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
   validator clean.
 - Then one PR `hemostat` → main, and the repo rename.
 
-## Status (paused 2026-12-17, back to production ASE work)
+## Status (2026-12-17)
 
 - **Branches:** `hemostat` (plan, c8348e7); `bids-convert` from it (step B, ee3acff + 3011632), pushed, no PR
   into `hemostat` yet. `main` untouched since PR #44.
@@ -251,8 +251,35 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
   volumes (mdh199: 90); `minVolumes` / `pldBlocks` wait for the pCASL protocol printout (question 3).
 - **Step A1 built (2026-12-17)** on `anat-stage` (stacked on `settings-split`); see step A above. The user ran
   `hemoAnat.sh run` on the cluster for every session (no issues).
-- **Step A2 built (2026-12-17)** on `anat-stage`; see step A above. Next: on the cluster, `hemoConvert.sh tables`
-  (seeds `ase_run`), then preprocessing and a fit into `hemoProc/derivatives/hemostat`.
+- **Step A2 built (2026-12-17)** on `anat-stage` (40a4b5a + this status); see step A above. The user is running
+  bch046's preprocessing on the cluster, then the cohort's; then the fits into `hemoProc/derivatives/hemostat`.
+  Cluster order: `git pull`, `hemoConvert.sh tables` (seeds `ase_run`; bch045 and bch046 have two ASE
+  acquisitions and stop without it), `aseSubmit.sh preprocess`, `aseSubmit.sh fit`.
+
+## Left to do (2026-12-17, end of day)
+
+- **Branches:** `bids-convert` → `settings-split` → `anat-stage`, all pushed, none merged into `hemostat`; PRs
+  into `hemostat` only when the user asks.
+- **Now (user):** the cohort's A2 preprocessing and fits on the cluster; problems come back as log messages
+  (run choice, anatomy not current).
+- **To build, in order:**
+  1. D. Submission by stage (`hemoSubmit.sh <stage>`, above).
+  2. Rename to `hemo*` / hemostat (above).
+  3. ASL stage (above). Blocked in part on the pCASL protocol printout (question 3, also pCASL `minVolumes`),
+     the end of PASL's Q2TIPS train, and the ASL DICOMs of bch001 and bch045 (question 4).
+  4. E. Pipeline outputs as regional sources (above).
+  5. Group outputs: column dictionary and column order (above); `paths.groupStatsDir` default `group_stats` →
+     `group`.
+  6. NCRC from raw (later): needs resting BOLD and physio copied into `raw_data` and converted.
+- **Before the final merge:** the verification above (cohort from `hemostat` vs a main run with the same
+  settings, ASL for the 11 sessions with raw ASL, BIDS validator clean), then one PR `hemostat` → main and the
+  repo rename.
+- **Waiting on others:** the T1 copies for 12 sessions (question 7); the pCASL printout.
+- **Small leftovers:** the user's local asesync config `local_skip=ase/fits` (was `session_ase/fits`); a
+  leftover conversion scratch folder `hemoProc/.convert_jf8jnvnh` on the cluster (a killed run; delete it; a
+  conversion could clear its session's stale scratch folder itself, offered, not built); regional sources still
+  write `session_<source>/` beside `ase/` and `anat/` (a rename to `<source>/` offered, not decided).
+- **Off this branch:** `wide-table-columns` (off main) waits for the user's aPriori region list.
 
 ## Open questions
 
