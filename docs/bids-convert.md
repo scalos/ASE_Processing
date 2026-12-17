@@ -20,19 +20,29 @@ Common options as in every pipeline script: `--config <study file>`, `--set sect
    subject `bch046` and session `250816`. Without `--sessions` (or `convert.sessions`), every folder that matches
    is a session.
 2. **Inventory.** Every series folder (a folder named by digits; `deleteme`, `log` and the like are skipped) is
-   run through `dcm2niix` for its sidecars only. A series `dcm2niix` cannot read is recorded as `unreadable`.
+   run through `dcm2niix` for its sidecars only. A series `dcm2niix` cannot read is not converted (reason: unreadable).
 3. **Rules.** Each sidecar is matched against `convert.rules`, in order; the first rule whose every `match`
    field fits (a regular expression, searched; a list such as `ImageType` joined with `\`) decides. Its
-   status is `convert`, `ignored` (a rule with `"ignore": true`: known, left out on purpose) or `unmatched` (no
-   rule: listed in the record and the log, left out).
+   status ends up as one of three:
+   - `converted`: in the dataset. Problems found on the way (fewer volumes than `minVolumes` with
+     `belowMinVolumes` warn, a short pCASL run, missing ASL fields, ...) are printed as
+     `warning (converted, check): ...` and kept in the record's `warnings`: the file is there, check it.
+   - `not converted`, with a reason: no rule matches, unreadable by dcm2niix, the split-off part of an aborted run,
+     fewer volumes than `minVolumes` with `belowMinVolumes` skip, or dcm2niix failing. Printed as
+     `<folder>    NOT CONVERTED: <reason>` and kept in the record's `notConverted`; the DICOMs stay in
+     `sourcedata/`.
+   - `ignored`: a rule with `"ignore": true` (known, left out on purpose); only counted in the log.
+
+   Each session ends with `<n> converted, <n> not converted, <n> ignored by rule`. `list` cannot count volumes
+   (it reads sidecars only); it marks an output whose folder has fewer DICOM files than `minVolumes`.
 4. **Conversion.** The series with an output to convert go through `dcm2niix` (`convert.dcm2niixArgs`). Each
    output is named `sub-<s>_ses-<t>[_<entity>-<v>...]_<suffix>` in `sub-<s>/ses-<t>/<datatype>/`. Its entities
    come from the rule, and can use the match's named groups (`{echo}`) or sidecar fields. Several outputs of one
    rule with the same entities get `run-1`, `run-2`, ... in the order of the source folders. dcm2niix splits
    the partial last volume of an aborted run into an output of its own, renumbered (series 022 of mdh209 gives
    series 22 and 1022). The part with the folder's own series number is converted and keeps the folder's place;
-   the split-off part (a partial volume) is listed in the record as `split fragment` and not converted, so it
-   takes no run number. The split is a warning (`<- split` in `list`). **Every run is kept**: which one the
+   the split-off part (a partial volume) is not converted, so it takes no run number. Outputs that are not
+   converted (above) take no run number either: runs are numbered after them. The kept part's split is a warning. **Every run is kept**: which one the
    pipeline uses is decided later, by the stage that uses it.
 5. **Sidecars.** The `dcm2niix` sidecar, plus the rule's `sidecar` fields (`"{RepetitionTime}"` copies a field),
    plus `SourceSeries` (the series folder). Fields listed in the rule's `unconfirmed` are written, and also
@@ -45,8 +55,8 @@ Common options as in every pipeline script: `--config <study file>`, `--set sect
 7. **ASE.** A rule with `"commentScript": true` runs `ase.acquisition.commentScript` (the XA30 image-comment
    script) on the series. Its output (per frame: DICOM, acquisition number, time, comment with dTE and
    z-moment) is saved beside the NIfTI as `<name>.comments.txt`; a frame count that differs from the image's
-   is a warning (the comments cover the whole series folder, the kept part of a split series has fewer frames). ASE has no BIDS data type. Its folder `ase/`
-   is listed in `.bidsignore`, so the dataset still validates.
+   is a warning (the comments cover the whole series folder, the kept part of a split series has fewer frames).
+   ASE has no BIDS data type. Its folder `ase/` is listed in `.bidsignore`, so the dataset still validates.
 
 Checked on bch046 (2026-12-17): the converted `acq-2e_echo-1_part-mag_ase.nii.gz` has the same voxels, frame
 for frame, as `session_ase/raw/ase_022.nii.gz` from `asePreProcess.sh`. The headers differ only because
