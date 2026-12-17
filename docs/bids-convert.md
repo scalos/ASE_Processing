@@ -28,7 +28,9 @@ Common options as in every pipeline script: `--config <study file>`, `--set sect
 4. **Conversion.** The series with an output to convert go through `dcm2niix` (`convert.dcm2niixArgs`). Each
    output is named `sub-<s>_ses-<t>[_<entity>-<v>...]_<suffix>` in `sub-<s>/ses-<t>/<datatype>/`. Its entities
    come from the rule, and can use the match's named groups (`{echo}`) or sidecar fields. Several outputs of one
-   rule with the same entities get `run-1`, `run-2`, ... in series order. **Every run is kept**: which one the
+   rule with the same entities get `run-1`, `run-2`, ... in the order of the source folders. dcm2niix splits
+   the partial last volume of an aborted run into an output of its own, renumbered (series 022 of mdh209 gives
+   series 22 and 1022). Both stay with their folder, and the split is a warning (`<- split` in `list`). **Every run is kept**: which one the
    pipeline uses is decided later, by the stage that uses it.
 5. **Sidecars.** The `dcm2niix` sidecar, plus the rule's `sidecar` fields (`"{RepetitionTime}"` copies a field),
    plus `SourceSeries` (the series folder). Fields listed in the rule's `unconfirmed` are written, and also

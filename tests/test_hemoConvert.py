@@ -86,6 +86,8 @@ class ConvertTest(unittest.TestCase):
         for n, (e, p) in zip(range(22, 26), [(1, "mag"), (1, "phase"), (2, "mag"), (2, "phase")]):
             series(self.d, "sa01_250101", "%03d" % n, [out("%d_ase" % n, "ase_2e_%s_e%d" % (p, e), n, nvol=98)])
         series(self.d, "sa01_250101", "040", [out("40_ase", "ase_2e_mag_e1", 40, nvol=98)])
+        series(self.d, "sa01_250101", "020", [out("20_ase", "ase_2e_mag_e1", 20, nvol=3),       # aborted run
+                                              out("1020_ase", "ase_2e_mag_e1", 1020, nvol=1)])
         series(self.d, "sa01_250101", "030", [out("30_pcasl", "pcasl", 30, nvol=12)])
         series(self.d, "sa01_250101", "031", [out("31_bold", "bold_rest", 31)])
         os.makedirs(os.path.join(self.d, "raw", "sa01_250101", "dcm", "deleteme"))
@@ -123,8 +125,13 @@ class ConvertTest(unittest.TestCase):
         got = sorted(os.path.relpath(os.path.join(dp, f), ses) for dp, _, fs in os.walk(ses) for f in fs)
         self.assertIn("anat/sub-sa01_ses-250101_rec-norm_T1w.nii.gz", got)
         self.assertNotIn("anat/sub-sa01_ses-250101_T1w.nii.gz", got)          # series 10: no rule matches
-        self.assertIn("ase/sub-sa01_ses-250101_acq-2e_run-1_echo-1_part-mag_ase.nii.gz", got)   # 022
-        self.assertIn("ase/sub-sa01_ses-250101_acq-2e_run-2_echo-1_part-mag_ase.nii.gz", got)   # 040
+        rec = recs["sa01_250101"]
+        bids = {o.get("dcm2niix"): o.get("bids", "").split("/")[-1] for e in rec["series"] for o in e["outputs"]}
+        self.assertEqual(bids["20_ase"], "sub-sa01_ses-250101_acq-2e_run-1_echo-1_part-mag_ase.nii.gz")
+        self.assertEqual(bids["1020_ase"], "sub-sa01_ses-250101_acq-2e_run-2_echo-1_part-mag_ase.nii.gz")
+        self.assertEqual(bids["22_ase"], "sub-sa01_ses-250101_acq-2e_run-3_echo-1_part-mag_ase.nii.gz")
+        self.assertEqual(bids["40_ase"], "sub-sa01_ses-250101_acq-2e_run-4_echo-1_part-mag_ase.nii.gz")
+        self.assertTrue(any("series 020 split into 2 outputs" in w for w in rec["warnings"]))
         self.assertIn("ase/sub-sa01_ses-250101_acq-2e_echo-2_part-phase_ase.nii.gz", got)       # one: no run
         status = {e["folder"]: [o["status"] for o in e["outputs"]] for e in recs["sa01_250101"]["series"]}
         self.assertEqual(status["005"], ["ignored"])

@@ -334,12 +334,21 @@ def plan_session(S, sid, workdir):
     for p in planned:
         groups.setdefault((p["datatype"], p["suffix"], tuple(p["entities"].items())), []).append(p)
     for key, ps in groups.items():
-        ps.sort(key=lambda p: (p["series"] if isinstance(p["series"], int) else 10 ** 9, p["folder"], p["stem"]))
+        # source folder first: dcm2niix renumbers a split-off part of a series (a partial last volume of an
+        # aborted run becomes series 1022 of folder 022), which must not move it behind later series
+        ps.sort(key=lambda p: (int(p["folder"]), p["series"] if isinstance(p["series"], int) else 10 ** 9,
+                               p["stem"]))
         for i, p in enumerate(ps):
             run = i + 1 if len(ps) > 1 else None
             p["name"] = bids_name(sub, ses, p["entities"], p["suffix"], run)
             p["rel"] = os.path.join("sub-" + sub, "ses-" + ses, p["datatype"], p["name"])
             p["entry"]["bids"] = p["rel"] + ".nii.gz"
+    # a folder that dcm2niix splits into several outputs to convert: usually an aborted run (partial volume)
+    per_folder = collections.Counter(p["folder"] for p in planned)
+    for p in planned:
+        if per_folder[p["folder"]] > 1:
+            p["entry"]["note"] = "series %s split into %d outputs by dcm2niix (an aborted run?)" \
+                % (p["folder"], per_folder[p["folder"]])
     return series, planned
 
 
@@ -519,6 +528,8 @@ def convert_session(S, sid, overwrite=False, log=print):
             os.remove(link)
         if not os.path.exists(link):
             os.symlink(dicomdir, link)
+        for note in sorted({p["entry"]["note"] for p in planned if p["entry"].get("note")}):
+            warnings.append(note)
         for w in warnings:
             log("  warning: " + w)
         unmatched = [o["SeriesDescription"] for e in series for o in e["outputs"] if o.get("status") == "unmatched"]
@@ -653,7 +664,7 @@ def cmd_list(S, ids, log=print):
         log("[%s] sub-%s ses-%s" % (sid, sub, ses))
         for e in series:
             for o in e["outputs"]:
-                what = o.get("bids") or o.get("status")
+                what = (o.get("bids") or o.get("status")) + ("   <- split" if o.get("note") else "")
                 log("  %-4s %-48s %-12s %s" % (e["folder"], str(o.get("SeriesDescription", ""))[:48],
                                                o.get("rule") or "-", what))
 
