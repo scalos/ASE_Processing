@@ -205,6 +205,10 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
 - **Resumed 2026-12-17:** main (PR #45) merged forward into `hemostat` and `bids-convert`. `hemoConvert.sh run`
   for bch046 checked by the user, then started for every session; `hemoProc` added to the mirror. Step C built
   on `settings-split` (above), stacked on `bids-convert`.
+- **Step B finished on the cluster (2026-12-17):** all 23 sessions converted into `yen/hemoProc` (clone on
+  `settings-split`). mdh209 redone after the split-fragment fix (728dc1d): ASE 022 = run-1 (aborted, 3 frames),
+  026 = run-2; PASL 030 = run-1 (aborted, 6 volumes, no aslcontext), 034 = run-2. bch039 and bch040 pCASL: 86
+  volumes (mdh199: 90); `minVolumes` / `pldBlocks` wait for the pCASL protocol printout (question 3).
 
 ## Open questions
 
