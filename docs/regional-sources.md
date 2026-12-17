@@ -113,6 +113,16 @@ aseGroupStats --fitTag <label> --stats OEF,ncrc.bER_z --regionalCovariates ncrc.
 
 - **What the maps are:** coupling of resting-state BOLD with a physiological trace: per voxel, the Fisher z of AFNI `3ddelay`'s correlation coefficient with the trace at that voxel's own best-fitting lag (Hilbert-transform delay). The collaborators' `3ddelay` bucket has Delay, Covariance, Correlation coefficient and Variance, with the Fisher z added as sub-brick [4] (`FisherZ`); the files we read (`*_delay_al.nii.gz` in `analysis_group_ncrc`) hold that sub-brick only (their `HISTORY_NOTE`, checked 2026-12-15 on bch046). Measures: **`bER_z`**, coupling with breath-by-breath bER = ΔO2 / ΔCO2 (the physio trace the collaborators call `RERt`, hence its file names; their `RER` is the inverse, ΔCO2 / ΔO2; checked against the traces, bch014); `HR_z`, coupling with heart rate; `deltaO2_z`, `deltaCO2_z`, with each gas alone. Every measure is a Fisher z, hence the `_z` (named 2026-12-15; before: RERt, HR, deltaO2, deltaCO2). They come from the o2co2_ase AFNI analysis, warped to the TT_N27 (Talairach) template at 1 mm (`3dNwarpApply -master TT_N27+tlrc`; grid 161 × 191 × 151), not MNI (corrected 2026-12-15).
 - **Labels:** each subject's own FreeSurfer aparc+aseg and wmparc, warped to TT_N27 by the same analysis (`o2co2_ase/analyzed/<subj>/session_afni_nortc/*_al_al+tlrc`, read there directly rather than through the link folders in `ase/<subj>/`). The region is the same anatomy as the fit's region in ASE space, sampled on another grid.
+- **Brainstem labels (2026-12-17):** aparc+aseg and wmparc hold the brainstem only as a whole (Brain-Stem, 16), so
+  Midbrain, Pons and Medulla_Oblongata had 0 voxels (NaN). `Scripts/makeNcrcBrainstemLabels.py` (one-off) warps each
+  subject's FreeSurfer brainstem labels (`fsrecon/<subj>/mri/brainstemSsLabels.v13.FSvoxelSpace.mgz`) to TT_N27 by
+  the collaborators' own chain (their AFNI history: the affine to `anat_fs_al+orig`, then their 3dQwarp warp and
+  affine), into `<subj>/session_ncrc/labels/brainstemSs_al_al_tlrc.nii.gz`, the third NCRC label file. The
+  collaborators' `anat_fs_aparc_aseg.nii` is the recon's aparc+aseg moved by whole voxels (bch046: 20 slices); the
+  script finds that shift per subject and skips any subject where it does not match exactly. Checked on bch046:
+  rerunning the chain on their aparc+aseg reproduces their TLRC labels (99.9999% of voxels identical); 77% of the
+  warped brainstem voxels lie in TLRC Brain-Stem, against 79% in native space (the midbrain reaches into ventral DC
+  and the pons into cerebellar white matter, as in the fit's own labels).
 - **Why not the shared masks:** the `mask_<code>` files in `analysis_group_ncrc` are the MDH template's labels (our painting template). They overlap a subject's own region only partly (bch046: Dice 0.67–0.87), so they are not used.
 - **Coverage (2026-12-14):** maps exist for 19 subjects. bch001, mdh199, mdh206 and mdh209 have none, and HR comes from the pulse oximeter for 2 subjects.
 - **The unsmoothed maps (`_delay_al`) are used.** Averaging within a region already smooths, and the `_blur5`/`_blur6` versions spread coupling across region borders.
