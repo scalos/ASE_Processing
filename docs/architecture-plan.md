@@ -219,6 +219,12 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
    unknown). docs/bids-convert.md.
 4. bch001 (pCASL 048) and bch045 (PASL 120): their ASL DICOMs are not in `raw_data` yet.
 5. ~~Exclusions~~: an `exclude` column in `participants.tsv` (2026-12-17).
-6. FreeSurfer: keep linking the collaborators' recons, or rerun per session in the new pipeline?
-7. Raw T1 missing for 12 sessions: ask for the T1 series to be copied into `raw_data` (traceable to DICOM;
-   recommended), or let the anatomy stage fall back to the FreeSurfer recon's T1.
+6. ~~FreeSurfer~~: keep linking the collaborators' recons; no rerun (2026-12-17).
+7. Raw T1 missing for 12 sessions: **decided 2026-12-17: the user asks for the T1 series to be copied into
+   `raw_data`**, and the anatomy stage traces back to them. From the scan lists (`raw_data/<id>/log/series-info.dat`;
+   the full sets are at `guasha_002/users/phoebe/o2co2/raw_data/<id>`): T1 (ABCD_T1w_MPR_vNav RMS, series 10/11)
+   scanned but not copied for bch006, 014, 017, 018, 019, 039; mdh186, 196, 197. mdh200's visit had no T1: its recon
+   used `o2co2_yoyo/analyzed/mdh200_250802_t1/nii/anat_011.nii`, a separate T1 visit. bch001 and bch045: no scan
+   list here (no series descriptions / no log). Not copied for any session: resting, breath-hold and pace BOLD,
+   FLAIR, T2 SPACE (and DWI / SWI for some): resting BOLD (+ physio, not DICOM) is needed for NCRC from raw.
+   FreeSurfer (question 6): keep linking the collaborators' recons (2026-12-17).
