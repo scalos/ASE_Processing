@@ -45,8 +45,8 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
 %                        fit stat in a column, and every measure (mean) of each regional source used, also
 %                        those not modelled, named <source>_<measure>; read from the tables the run used,
 %                        before minVox (the values as the tables give them); with opts.wideTable also chosen
-%                        fit ROI-table columns under new names, 1/0 region flags (after roi) and covariate
-%                        values relabelled (group.wideTable; the models keep the table's coding)
+%                        fit or source table columns under new names and 1/0 region flags (at the end, in
+%                        that order) and covariate values relabelled (group.wideTable; models keep the coding)
 %   group_subjects.csv   every selected subject: included or not (reason), fit run, covariates
 %   group_report.txt     inputs, cohort, exclusions, settings check, centring values, ROI counts
     arguments
@@ -81,7 +81,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     [rcNames, rcSrc, rcMeas] = parseMeasures(toStrings(opts.regionalCovariates), "regionalCovariates");
     D = struct();
     if strlength(opts.derived) > 0, D = jsondecode(fileread(opts.derived)); end
-    WT = struct('fitColumns', [], 'regionFlags', [], 'recode', []);
+    WT = struct('columns', [], 'regionFlags', [], 'recode', []);
     if strlength(opts.wideTable) > 0, WT = jsondecode(fileread(opts.wideTable)); end
     isDer = strlength(statSrc) == 0 & arrayfun(@(s) isfield(D, s), stats);
     derSrc = strings(0,1);
@@ -89,7 +89,9 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         in = D.(s).inputs;
         derSrc = [derSrc; string({in(string({in.kind}) == "source").source}).']; %#ok<AGROW>
     end
-    srcUsed = unique([statSrc(strlength(statSrc) > 0); rcSrc; derSrc], 'stable');
+    wtSrc = strings(0,1);                          % sources named by group.wideTable.columns (ncrc.nVox)
+    for k = 1:numel(WT.columns), wtSrc(end+1,1) = string(WT.columns(k).source); end %#ok<AGROW>
+    srcUsed = unique([statSrc(strlength(statSrc) > 0); rcSrc; derSrc; wtSrc(strlength(wtSrc) > 0)], 'stable');
     fitStats = stats(strlength(statSrc) == 0 & ~isDer);
     select = string(opts.select);  select = select(:);   % filters contain commas: never split
     v = opts.verbose;
@@ -563,13 +565,6 @@ function [W, note] = wideTable(inc, ids, tbls, srcT, srcUsed, fitStats, stats, s
 % source used (a source measure M is a column whose M_med is also there: the mean; its _med only if asked)
     cols = strings(0,1);  from = strings(0,1);  meas = strings(0,1);
     for s = 1:numel(fitStats), cols(end+1,1) = fitStats(s); from(end+1,1) = ""; meas(end+1,1) = fitStats(s); end %#ok<AGROW>
-    for k = 1:numel(WT.fitColumns)                 % group.wideTable.fitColumns: fit ROI-table columns, renamed
-        nm = string(WT.fitColumns(k).name);
-        if ismember(lower(nm), lower(cols))
-            error('group.wideTable.fitColumns: %s is already a column of the wide table', nm);
-        end
-        cols(end+1,1) = nm; from(end+1,1) = ""; meas(end+1,1) = string(WT.fitColumns(k).column); %#ok<AGROW>
-    end
     for s = find(strlength(statSrc) > 0).'
         cols(end+1,1) = stats(s); from(end+1,1) = statSrc(s); meas(end+1,1) = statMeas(s); %#ok<AGROW>
     end
@@ -584,6 +579,13 @@ function [W, note] = wideTable(inc, ids, tbls, srcT, srcUsed, fitStats, stats, s
             nm = srcUsed(k) + "_" + m;
             if ~ismember(nm, cols), cols(end+1,1) = nm; from(end+1,1) = srcUsed(k); meas(end+1,1) = m; end %#ok<AGROW>
         end
+    end
+    for k = 1:numel(WT.columns)                    % group.wideTable.columns: fit or source table columns, renamed
+        nm = string(WT.columns(k).name);
+        if ismember(lower(nm), lower(cols))
+            error('group.wideTable.columns: %s is already a column of the wide table', nm);
+        end
+        cols(end+1,1) = nm; from(end+1,1) = string(WT.columns(k).source); meas(end+1,1) = string(WT.columns(k).column); %#ok<AGROW>
     end
     parts = cell(numel(inc),1);
     for j = 1:numel(inc)
@@ -620,16 +622,19 @@ function [W, note] = wideTable(inc, ids, tbls, srcT, srcUsed, fitStats, stats, s
 end
 
 function [W, notes] = wideTableExtras(W, WT)
-% group.wideTable: region flags (1/0, after roi), relabelled covariate values; notes for the report
+% group.wideTable: region flags (1/0), relabelled covariate values, the extra columns moved to the end
+% (columns, then flags, in the settings' order); notes for the report
     notes = strings(0,1);
-    for k = 1:numel(WT.fitColumns)
-        nm = string(WT.fitColumns(k).name);
+    extra = strings(0,1);
+    for k = 1:numel(WT.columns)
+        nm = string(WT.columns(k).name);
+        extra(end+1,1) = nm; %#ok<AGROW>
         if all(isnan(W.(nm)))
-            notes(end+1,1) = "Note: group.wideTable.fitColumns." + nm + ": no fit table has column " + ...
-                string(WT.fitColumns(k).column) + " (all NaN)"; %#ok<AGROW>
+            src = string(WT.columns(k).source);
+            notes(end+1,1) = "Note: group.wideTable.columns." + nm + ": no " + tern(strlength(src) > 0, src + " table", ...
+                "fit table") + " has column " + string(WT.columns(k).column) + " (all NaN)"; %#ok<AGROW>
         end
     end
-    flags = strings(0,1);
     for k = 1:numel(WT.regionFlags)
         nm = string(WT.regionFlags(k).name);
         if ismember(lower(nm), lower(string(W.Properties.VariableNames)))
@@ -645,7 +650,7 @@ function [W, notes] = wideTableExtras(W, WT)
             hit = hit | m;
         end
         W.(nm) = double(hit);
-        flags(end+1,1) = nm; %#ok<AGROW>
+        extra(end+1,1) = nm; %#ok<AGROW>
     end
     for k = 1:numel(WT.recode)
         c = string(WT.recode(k).column);
@@ -662,10 +667,9 @@ function [W, notes] = wideTableExtras(W, WT)
         end
         W.(c) = out;
     end
-    if ~isempty(flags)                            % flags right after roi
+    if ~isempty(extra)                            % at the end
         vn = string(W.Properties.VariableNames);
-        rest = vn(~ismember(vn, ["subject", "roi", flags(:).']));
-        W = W(:, ["subject", "roi", flags(:).', rest]);
+        W = W(:, [vn(~ismember(vn, extra)), extra(:).']);
     end
 end
 

@@ -6,14 +6,16 @@ ASE_groupROIStats.m. Python 3.6+, standard library only.
   aseWideTable.py show [config options]                    print it
 
 group.wideTable = {
-  "fitColumns":  {"<name>": "<fit ROI-table column>", ...}          e.g. {"nVox": "nVox_kept", "totalVox": "nVox"}
+  "columns":     {"<name>": "<column>", ...}     a fit ROI-table column (nVox_kept) or a regional source's table
+                                                 column as <source>.<column> (ncrc.nVox, ncrc.bER_z_nFinite)
   "regionFlags": {"<name>": [region patterns] or "<file>", ...}     1 for regions matching a pattern (* and ?), else 0;
                                                                     a file: one region pattern per line, # comments;
                                                                     absolute or from allSubjDir
   "recode":      {"<covariate column>": {"<value>": "<label>", ...}}  e.g. {"sex": {"1": "M", "2": "F"}}; the wide
                                                                     table only (models keep the table's coding)
 }
-Resolved JSON: {"fitColumns": [{"name", "column"}], "regionFlags": [{"name", "patterns", "file"}],
+The extra columns go at the end of the table: columns, then region flags, in the order given.
+Resolved JSON: {"columns": [{"name", "source", "column"}] (source "" = the fit), "regionFlags": [{"name", "patterns", "file"}],
                 "recode": [{"column", "pairs": [{"from", "to"}]}]}
 """
 import argparse
@@ -26,7 +28,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aseConfig  # noqa: E402
 
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
-KEYS = ("fitColumns", "regionFlags", "recode")
+KEYS = ("columns", "regionFlags", "recode")
+SOURCE_COL = re.compile(r"^(?:([A-Za-z0-9]+)\.)?([A-Za-z0-9_]+)$")
 
 
 class WideTableError(Exception):
@@ -51,7 +54,7 @@ def resolve(spec, allSubjDir):
     bad = [k for k in spec if k not in KEYS]
     if bad:
         raise WideTableError("group.wideTable: unknown keys %s (known: %s)" % (bad, ", ".join(KEYS)))
-    out = {"fitColumns": [], "regionFlags": [], "recode": []}
+    out = {"columns": [], "regionFlags": [], "recode": []}
     names = set()
 
     def new_name(n, where):
@@ -62,14 +65,16 @@ def resolve(spec, allSubjDir):
             raise WideTableError("group.wideTable: column %s named twice" % n)
         names.add(n.lower())
 
-    fc = spec.get("fitColumns") or {}
+    fc = spec.get("columns") or {}
     if not isinstance(fc, dict):
-        raise WideTableError("group.wideTable.fitColumns must be an object {name: fit table column}")
+        raise WideTableError("group.wideTable.columns must be an object {name: column}")
     for n, col in fc.items():
-        new_name(n, "fitColumns")
-        if not isinstance(col, str) or not col:
-            raise WideTableError("group.wideTable.fitColumns.%s: give the fit ROI-table column (e.g. nVox_kept)" % n)
-        out["fitColumns"].append({"name": n, "column": col})
+        new_name(n, "columns")
+        m = SOURCE_COL.match(col) if isinstance(col, str) else None
+        if not m:
+            raise WideTableError("group.wideTable.columns.%s: give a fit ROI-table column (nVox_kept) or "
+                                 "<source>.<column> (ncrc.nVox)" % n)
+        out["columns"].append({"name": n, "source": m.group(1) or "", "column": m.group(2)})
 
     rf = spec.get("regionFlags") or {}
     if not isinstance(rf, dict):

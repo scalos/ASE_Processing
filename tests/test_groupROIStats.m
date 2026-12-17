@@ -343,12 +343,12 @@ function testDerivedNameClash(tc)
 end
 
 function testWideTableExtras(tc)
-    % group.wideTable (aseWideTable.py resolve): fit columns renamed, region flags after roi, sex relabelled in
+    % group.wideTable (aseWideTable.py resolve): fit columns renamed, then region flags, at the end; sex relabelled in
     % the wide table only; a fit column no table has is NaN with a note; recorded in the manifest
     root = makeCohort(tc);
     out = fullfile(root, 'out');
     wt = fullfile(root, 'wide.json');
-    writelines(['{"fitColumns": [{"name": "totalVox", "column": "nVox"}, {"name": "nKept", "column": "nVox_kept"}],' ...
+    writelines(['{"columns": [{"name": "totalVox", "source": "", "column": "nVox"}, {"name": "nKept", "source": "", "column": "nVox_kept"}],' ...
         ' "regionFlags": [{"name": "aPriori", "patterns": ["*-Caudate"], "file": ""},' ...
         ' {"name": "none", "patterns": ["Pons"], "file": ""}],' ...
         ' "recode": [{"column": "sex", "pairs": [{"from": "1", "to": "M"}, {"from": "2", "to": "F"}]}]}'], wt);
@@ -356,7 +356,8 @@ function testWideTableExtras(tc)
         'categorical',"sex", 'wideTable', wt, 'verbose',false);
     W = readtable(fullfile(out, 'tables', 'group_ROI_wide.csv'), 'TextType', 'string', 'Delimiter', ',');
     vn = string(W.Properties.VariableNames);
-    tc.verifyEqual(vn(1:4), ["subject","roi","aPriori","none"]);
+    tc.verifyEqual(vn(1:2), ["subject","roi"]);
+    tc.verifyEqual(vn(end-3:end), ["totalVox","nKept","aPriori","none"]);     % at the end, in the settings' order
     tc.verifyEqual(W.aPriori, double(endsWith(W.roi, "-Caudate")));
     tc.verifyEqual(W.none, zeros(height(W),1));
     tc.verifyEqual(W.totalVox(W.roi == "ctx-lh-insula"), 3*ones(sum(W.roi == "ctx-lh-insula"),1));
@@ -368,5 +369,26 @@ function testWideTableExtras(tc)
     tc.verifySubstring(rep, 'no fit table has column nVox_kept');
     tc.verifySubstring(rep, 'no region matches Pons');
     m = jsondecode(fileread(fullfile(out, 'group_manifest.json')));
-    tc.verifyEqual(string(m.wideTable.fitColumns(1).name), "totalVox");
+    tc.verifyEqual(string(m.wideTable.columns(1).name), "totalVox");
+end
+
+function testWideTableSourceColumn(tc)
+    % group.wideTable.columns with <source>.<column>: the source's table is read for the wide table even when no
+    % stat uses it; its nVox lands at the end; a subject without a table gets NaN
+    [root, ages] = makeCohort(tc);
+    rois = {'Left-Caudate'; 'Right-Caudate'; 'ctx-lh-insula'};
+    for i = 1:7
+        id = sprintf('s%02d', i);
+        writeRun(root, id, '20260201_120000_calib', 0.3 + 0.001*(ages(i) - 50)*[1;1;1], [100 100 100]);
+        if i < 7, writeSource(root, id, rois, 0.08*[1;1;1], [500 400 300]); end
+    end
+    wt = fullfile(root, 'wide.json');
+    writelines('{"columns": [{"name": "ncrcVox", "source": "ncrc", "column": "nVox"}], "regionFlags": [], "recode": []}', wt);
+    out = fullfile(root, 'out');
+    ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), out, 'select', "group=ctrl,mdt", 'covariates', "age", ...
+        'fitTag', "calib", 'stats', "OEF", 'wideTable', wt, 'minN', 3, 'verbose', false);
+    W = readtable(fullfile(out, 'tables', 'group_ROI_wide.csv'), 'TextType', 'string');
+    tc.verifyEqual(string(W.Properties.VariableNames(end)), "ncrcVox");
+    tc.verifyEqual(W.ncrcVox(W.subject == "s01" & W.roi == "Right-Caudate"), 400);
+    tc.verifyTrue(all(isnan(W.ncrcVox(W.subject == "s07"))));
 end

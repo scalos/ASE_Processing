@@ -16,7 +16,7 @@
     "colorBy": "group",
     "markerBy": "sex",
     "wideTable": {
-      "fitColumns": {"nVox": "nVox_kept", "totalVox": "nVox"},
+      "columns": {"nVox": "nVox_kept", "totalVox": "nVox"},
       "recode": {"sex": {"1": "M", "2": "F"}}
     }
   },

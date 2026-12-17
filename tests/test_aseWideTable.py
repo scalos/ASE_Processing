@@ -17,24 +17,25 @@ class WideTableTest(unittest.TestCase):
         shutil.rmtree(self.d, ignore_errors=True)
 
     def test_empty(self):
-        self.assertEqual(W.resolve({}, self.d), {"fitColumns": [], "regionFlags": [], "recode": []})
+        self.assertEqual(W.resolve({}, self.d), {"columns": [], "regionFlags": [], "recode": []})
 
     def test_resolve(self):
         with open(os.path.join(self.d, "apriori.txt"), "w") as f:
             f.write("# regions of interest\nPons\n\nctx-*-precuneus   # both hemispheres\n")
-        r = W.resolve({"fitColumns": {"nVox": "nVox_kept", "totalVox": "nVox"},
+        r = W.resolve({"columns": {"nVox": "nVox_kept", "totalVox": "nVox", "ncrcVox": "ncrc.nVox"},
                        "regionFlags": {"aPriori": "apriori.txt", "deep": ["Left-Thalamus"]},
                        "recode": {"sex": {"1": "M", "2": "F"}}}, self.d)
-        self.assertEqual(r["fitColumns"], [{"name": "nVox", "column": "nVox_kept"},
-                                           {"name": "totalVox", "column": "nVox"}])
+        self.assertEqual(r["columns"], [{"name": "nVox", "source": "", "column": "nVox_kept"},
+                                        {"name": "totalVox", "source": "", "column": "nVox"},
+                                        {"name": "ncrcVox", "source": "ncrc", "column": "nVox"}])
         self.assertEqual(r["regionFlags"][0]["patterns"], ["Pons", "ctx-*-precuneus"])
         self.assertEqual(r["regionFlags"][0]["file"], os.path.join(self.d, "apriori.txt"))
         self.assertEqual(r["regionFlags"][1], {"name": "deep", "patterns": ["Left-Thalamus"], "file": ""})
         self.assertEqual(r["recode"], [{"column": "sex", "pairs": [{"from": "1", "to": "M"}, {"from": "2", "to": "F"}]}])
 
     def test_errors(self):
-        for spec in ({"columns": {}}, {"fitColumns": {"1bad": "nVox"}}, {"fitColumns": {"a": ""}},
-                     {"fitColumns": {"a": "nVox"}, "regionFlags": {"A": ["Pons"]}},
+        for spec in ({"fitColumns": {}}, {"columns": {"1bad": "nVox"}}, {"columns": {"a": ""}},
+                     {"columns": {"a": "nc_rc.nVox"}}, {"columns": {"a": "nVox"}, "regionFlags": {"A": ["Pons"]}},
                      {"regionFlags": {"a": "missing.txt"}}, {"regionFlags": {"a": []}}, {"recode": {"sex": {}}}):
             with self.assertRaises(W.WideTableError, msg=str(spec)):
                 W.resolve(spec, self.d)
