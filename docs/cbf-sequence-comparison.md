@@ -99,15 +99,30 @@ o2co2_yoyo/raw_data/`) are outside our mirror.
   Not traced: how `dM` was averaged (that step's history is cut).
 - **What is not available (checked 2026-12-16):** the whole `o2co2_ase` mirror and `3dinfo -history` of all 13
   maps. The shared folders hold only the final aligned maps (no `dM`, native CBF, M0, slice offsets, oxford_asl
-  output or logs; no ASL NIfTIs in `analyzed/<subj>/nii`); the ASL DICOM series were never copied to `raw_data`,
-  and the raw DICOMs are gone from the paths the series lists record (bch: the collaborators' cluster folder
-  `crbc/yoyo`, which no longer exists; mdh: `/mnt/hogwarts`, not reachable). The 9 PASL histories are identical apart from run numbers; bch045 used run 120,
+  output or logs; no ASL NIfTIs in `analyzed/<subj>/nii`); the ASL DICOM series were not in `raw_data` then, and
+  the raw DICOMs are gone from the paths the series lists record (bch: the collaborators' cluster folder
+  `crbc/yoyo`, which no longer exists; mdh: `/mnt/hogwarts`, not reachable). Superseded 2026-12-17: see **Raw ASL
+  in `raw_data`** below. The 9 PASL histories are identical apart from run numbers; bch045 used run 120,
   mdh209 the second of two runs (34).
 - **pCASL:** only the last step is recorded: `parametric/native_space/perfusion.nii.gz` aligned to the anatomy
   with the topup-corrected b0 (`hifi_PCASL_b0`). The quantification itself (an FSL `oxford_asl` / BASIL-type
   run: post-labeling delays, label duration, whether an M0 calibration was applied, whether transit time was
   fitted) happened elsewhere and is not visible from here. **To ask the collaborators**, with the PASL
   constants above for comparison.
+- **Raw ASL in `raw_data` (2026-12-17):** the ASL series were copied into `o2co2_ase/raw_data/<subj>/dcm/<series>`
+  on 2026-12-17 (05:17–05:19, `dcmunpack -copy-only` run from `analyzed/<subj>`; each subject's
+  `log/dcmunpack.log` records the last run) for 11 of the 13 subjects: pCASL `mbPCASLhr_PA` with both
+  `PCASLhr_SpinEchoFieldMap` series (bch039 030, bch040 031, mdh199 022), PASL `pasl_2d` (bch044 026, bch046 032,
+  bch048 030, mdh186 030, mdh200 021, mdh202 030, mdh205 030, mdh209 030 and 034). The scanner's `MoCoSeries`,
+  `Perfusion_Weighted` and `relCBF` were not copied. Still missing: bch001 (pCASL 048), bch045 (PASL 120).
+  Checked in two subjects (`dcm2niix`, mean brain signal per volume):
+  - **pCASL (bch039, 030):** XA30 enhanced DICOM, one file per volume; 86 volumes, 86×86×60, TR 3.58 s,
+    multiband 6. Volumes 1–82: label–control pairs, label first, in five signal blocks of 6, 6, 6, 10 and 13
+    pairs (the post-labeling-delay blocks); 83–84: almost no signal (no-RF / noise scans, not M0); **85–86: M0**.
+    So pCASL can be calibrated from the raw data. Not in the headers: delays and label duration.
+  - **PASL (bch046, 032):** Siemens `ep2d_asl`; 121 volumes, 64×64×27 (4 mm slices, 5 mm apart), TR 3.8 s,
+    slices about 43 ms apart (the `43*slice` term above); **volume 1: M0**, then 60 pairs. Not in the headers:
+    TI and TI1.
 
 ## What this means for the analysis
 
