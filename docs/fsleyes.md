@@ -13,7 +13,7 @@ $FSLDIR/bin/python -m pip install -e /path/to/ASE_Processing/fsleyes_hemo
 #   (older FSL: $FSLDIR/bin/fslpython -m pip install -e ...)
 ```
 
-`-e` (editable) means a `git pull` updates the plugin; no reinstall is needed unless `pyproject.toml` changes (it did on 2026-12-10, for the Hemo regions panel: run the install line once more). This also installs the `fsleyes-hemo` command in `$FSLDIR/bin`. FSLeyes ≥ 1.0 is needed; it was developed against 1.20 and used with 1.18 on macOS.
+`-e` (editable) means a `git pull` updates the plugin; no reinstall is needed unless `pyproject.toml` changes (it did on 2026-12-10, for the regions panel, and on 2026-12-18, for the rename from fsleyes_ase: run the install line once more). This also installs the `fsleyes-hemo` command in `$FSLDIR/bin`. FSLeyes ≥ 1.0 is needed; it was developed against 1.20 and used with 1.18 on macOS.
 
 ## Open a session
 
