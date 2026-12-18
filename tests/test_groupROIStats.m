@@ -179,8 +179,8 @@ function testPlotColumns(tc)
 end
 
 function writeSource(root, id, rois, vals, nVox)
-% a regional-source table (aseRegionStats.sh layout): session_ncrc/tables/ncrc_ROI_Stats.csv
-    d = fullfile(aseSessionRoot(root, id), 'session_ncrc', 'tables');  mkdir(d);
+% a regional-source table (aseRegionStats.sh layout): ncrc/tables/ncrc_ROI_Stats.csv
+    d = fullfile(aseSessionRoot(root, id), 'ncrc', 'tables');  mkdir(d);
     t = table(nVox(:), vals(:), vals(:), 2*vals(:), 2*vals(:), 'VariableNames', {'nVox','RERt','RERt_med','HR','HR_med'}, 'RowNames', rois);
     writetable(t, fullfile(d, 'ncrc_ROI_Stats.csv'), 'WriteRowNames', true);
 end
@@ -262,7 +262,7 @@ function testDerivedMeasure(tc)
             cbf = 50 - 0.2*(ages(i) - 50) + [0; 5; 10];
             nf = [400; 400; 20];                    % insula: few voxels with data
             if i == 1, cbf(2) = NaN; end            % s01 Right-Caudate: input missing
-            d = fullfile(aseSessionRoot(root, id), 'session_asl', 'tables');  mkdir(d);
+            d = fullfile(aseSessionRoot(root, id), 'asl', 'tables');  mkdir(d);
             t = table([500;500;500], cbf, cbf, nf, 'VariableNames', {'nVox','CBF','CBF_med','CBF_nFinite'}, 'RowNames', rois);
             writetable(t, fullfile(d, 'asl_ROI_Stats.csv'), 'WriteRowNames', true);
         end

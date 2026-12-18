@@ -4,11 +4,11 @@
 
   aseSources.py prepare --source <name> [--subjects a,b] [--overwrite] [--dryRun] --jobs <file> [config options]
       For each subject: find its volumes and labels (the source's patterns in regional.sources), link
-      them into <allSubjDir>/sub-<s>/ses-<t>/session_<name>/inputs/ (AFNI datasets are converted to NIfTI there),
+      them into <allSubjDir>/sub-<s>/ses-<t>/<name>/inputs/ (AFNI datasets are converted to NIfTI there),
       and add a job for the region table to <file> (JSON, for aseMatlab regionStats). A subject whose
       table is current (its record matches its inputs and the source's settings) is skipped unless --overwrite.
       Normalized measures (the source's "normalized", by a reference of regional.references) are made
-      in MATLAB as volumes in session_<name>/maps/, and are columns of the table like the others.
+      in MATLAB as volumes in <name>/maps/, and are columns of the table like the others.
   aseSources.py record --jobs <file> [config options]
       After MATLAB: the provenance record of each table it wrote, and each session's manifest.json.
   aseSources.py list [config options]
@@ -100,6 +100,21 @@ def normalized_def(cfg, name, d, measures):
     return out
 
 
+# folder names a session uses or BIDS reserves for its own data: never a source's name (lower case)
+BIDS_DATATYPES = ("anat", "func", "dwi", "fmap", "perf", "beh", "eeg", "meg", "ieeg", "pet", "micr", "nirs", "motion",
+                  "mrs")
+
+
+def reserved_folders(cfg):
+    """Lower-case names a source may not take: the BIDS datatype folders, the pipeline's modality folders
+    (ase.files.aseSubjDir) and the folders a session has for provenance."""
+    names = set(BIDS_DATATYPES) | {"provenance", "logs"}
+    ase = (cfg.get("ase", {}).get("files", {}) or {}).get("aseSubjDir") or ""
+    if ase:
+        names.add(ase.strip("/").split("/")[0].lower())
+    return names
+
+
 def source_def(cfg, name):
     """The source's definition, checked: {"doc", "measures": {name: [patterns]}, "labels": [patterns], "luts": [paths],
     "background": pattern or "", "missing": [values], "normalized": {name: rule} (normalized_def)}."""
@@ -108,6 +123,10 @@ def source_def(cfg, name):
         raise SourceError("no regional source %r (regional.sources: %s)" % (name, ", ".join(all_) or "none"))
     if not SOURCE_NAME.match(name):
         raise SourceError("source name %r: letters and digits only, starting with a letter" % name)
+    taken = reserved_folders(cfg)
+    if name.lower() in taken:
+        raise SourceError("source name %r: a session already has (or will have) a folder of that name (%s); a "
+                          "source's folder is <session>/<name>/, so choose another name" % (name, ", ".join(sorted(taken))))
     d = all_[name]
     if not isinstance(d, dict):
         raise SourceError("regional.sources.%s must be an object" % name)
@@ -211,7 +230,7 @@ def session_root(root, subj):
 
 
 def session_dir(root, subj, name):
-    return os.path.join(session_root(root, subj), "session_" + name)
+    return os.path.join(session_root(root, subj), name)
 
 
 def table_path(sess, name):

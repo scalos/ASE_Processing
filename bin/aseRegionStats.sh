@@ -4,7 +4,7 @@
 # ASE pipeline, cut into regions by labels on their own grid. The source (regional.sources.<name> in the
 # settings) names, per subject, its volumes (one per measure) and label volumes by path patterns.
 #
-# For each subject: <allSubjDir>/<subj>/session_<source>/
+# For each subject: <allSubjDir>/sub-<s>/ses-<t>/<source>/
 #   inputs/                    links to the volumes and labels (AFNI datasets converted to NIfTI)
 #   tables/<source>_ROI_Stats.csv   one row per region of the LUT: nVox, <measure>, <measure>_med,
 #                              <measure>_nFinite; with its provenance record in tables/provenance/

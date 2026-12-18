@@ -559,7 +559,7 @@ class SubjectRegions(object):
 
 
 def source_dir_of(path):
-    """The regional source folder (session_<source>, its manifest.json of kind "regional source") a file is
+    """The regional source folder (<session>/<source>/, its manifest.json of kind "regional source") a file is
     in, directly or one folder down (inputs/), or None."""
     from . import records
     d = os.path.dirname(os.path.abspath(path))

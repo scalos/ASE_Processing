@@ -223,7 +223,7 @@ A sweep with `"analysis": "sensitivity"` (aseSweepPlan.m) writes `axes.tsv` (eac
 | `sensitivity_main.png`, `sensitivity_lobes.png` | one axis (200 dpi): change against the setting (OEF and vCBV in %, so their changes in percentage points; R2′ and R2 in 1/s), per region and parameter, ROI fit and voxel median: median, IQR (dotted), each subject; the reference value above each panel; reference dashed; × where no subject has a value |
 | `sensitivity_roi_*.png`, `sensitivity_vox_*.png`, `sensitivity_slices.png` | two axes (200 dpi): heatmaps of the median change (units as above) per region and parameter (one color scale per parameter, the reference outlined with its value above the panel, values in the cells), and the lines through the reference along each axis |
 
-## Regional sources (`sub-X/ses-Y/session_<source>/`, `aseRegionStats.sh`)
+## Regional sources (`sub-X/ses-Y/<source>/`, `aseRegionStats.sh`)
 
 `inputs/` (links to the source's volumes and labels), `tables/<source>_ROI_Stats.csv` (per region: `nVox`, and per measure the mean, `_med`, `_nFinite`) with its record, and `manifest.json`. See [regional-sources.md](regional-sources.md).
 

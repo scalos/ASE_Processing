@@ -84,7 +84,7 @@ It runs MATLAB once for all subjects, which takes seconds per subject. A subject
 - **done** when its labels and at least one measure are found. A missing measure is a note, and its columns are missing from that subject's table;
 - **skipped** when its labels or every measure are missing (the reason is printed), or when its table is current: its record matches its inputs and the source's settings (measure names, `missing`, normalized measures), and each normalized volume is there, so redoing it would change nothing. A measure renamed in the settings (RERt to bER_z, 2026-12-15) makes every table out of date, and its old input link is removed on the redo. `--overwrite` redoes it.
 
-Per session, in `<allSubjDir>/sub-X/ses-Y/session_<source>/`:
+Per session, in `<allSubjDir>/sub-X/ses-Y/<source>/` (since 2026-12-18; was `session_<source>/`). A source may not be named like a folder a session has or BIDS reserves (`ase`, `anat`, `perf`, `func`, …): the settings check refuses it.
 
 | file | content |
 |---|---|
@@ -107,7 +107,7 @@ aseGroupStats --fitTag <label> --stats OEF,ncrc.bER_z --regionalCovariates ncrc.
 - **As a regional covariate:** every model gets the term, using that region's value. It is centred per region, so `adjMean` is the region's mean at the mean coupling. A subject without a value for a region is left out of that region's models only. A measure is never its own covariate: `ncrc.bER_z` as a stat is modelled without it.
 - **Formulas:** a measure computed from a source's columns, the fit's and covariates (OEF × CBF) is a derived measure: [derived-measures.md](derived-measures.md).
 - **Outputs:** `group_ROI_wide.csv` has every measure of each source the run uses, modelled or not, beside the fit stats (one row per subject and region); `group_ROI_long.csv` gets a column per regional covariate (the raw values), `group_subjects.csv` a column `<source>Table` per source used, and `group_manifest.json` the settings (`regionalCovariates`) and `sourceTables`, each subject's table by absolute path.
-- **Viewer:** a regional covariate is a model term like age. Choosing it in the regions panel plots the value against the coupling, with the model's line. Two presets ([fsleyes.md](fsleyes.md)): **Regional covariate** opens a painted group run on OEF against the covariate (t map where p < 0.05; the plot and regions panel start on that term); **Regional sources** opens a subject's source volumes and labels from `session_<source>/manifest.json` (`aseView <subject> --preset "Regional sources" --source ncrc`; without `--source` it asks which). The NCRC maps are on the MDH template's grid (TT_N27 Talairach, 1 mm), so a subject's coupling map can be loaded beside the group run's painted maps.
+- **Viewer:** a regional covariate is a model term like age. Choosing it in the regions panel plots the value against the coupling, with the model's line. Two presets ([fsleyes.md](fsleyes.md)): **Regional covariate** opens a painted group run on OEF against the covariate (t map where p < 0.05; the plot and regions panel start on that term); **Regional sources** opens a subject's source volumes and labels from `<source>/manifest.json` (`aseView <subject> --preset "Regional sources" --source ncrc`; without `--source` it asks which). The NCRC maps are on the MDH template's grid (TT_N27 Talairach, 1 mm), so a subject's coupling map can be loaded beside the group run's painted maps.
 
 ## NCRC (`ncrc`, the study file)
 

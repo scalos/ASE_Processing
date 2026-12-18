@@ -79,6 +79,13 @@ class TestSources(unittest.TestCase):
         bad = aseConfig.load(self.study, ['regional.sources.z={"measures": {"a": "p"}}'])
         with self.assertRaises(S.SourceError):
             S.source_def(bad, "z")                                                # labels required
+        for name in ("ase", "Anat", "perf", "provenance"):                     # a session's folder name
+            bad = aseConfig.load(self.study, ['regional.sources.%s={"measures": {"a": "p"}, "labels": "l"}' % name])
+            with self.assertRaisesRegex(S.SourceError, "folder of that name"):
+                S.source_def(bad, name)
+        mine = aseConfig.load(self.study, ['ase.files.aseSubjDir=asedir', 'regional.sources.asedir={"measures": {"a": "p"}, "labels": "l"}'])
+        with self.assertRaisesRegex(S.SourceError, "folder of that name"):
+            S.source_def(mine, "asedir")                                          # the study's ASE folder
 
     def test_find(self):
         f, w = S.find("../../../ext/{subject}_rest_*_RERt.nii.gz", "sub-s2_ses-1", self.root)
@@ -97,7 +104,7 @@ class TestSources(unittest.TestCase):
         s1, s2 = J["jobs"]
         self.assertEqual(s1["measureNames"], ["RERt", "HR"])
         self.assertEqual(s2["measureNames"], ["RERt"])                            # s2 goes ahead without HR
-        sess = os.path.join(self.root, "sub-s1", "ses-1", "session_ncrc")
+        sess = os.path.join(self.root, "sub-s1", "ses-1", "ncrc")
         link = os.path.join(sess, "inputs", "RERt.nii.gz")
         self.assertTrue(os.path.islink(link))
         self.assertFalse(os.path.isabs(os.readlink(link)))                        # relative: works in a copy
@@ -201,7 +208,7 @@ class TestSources(unittest.TestCase):
         S.prepare(cfg, self.args())
         J = self.run_matlab_norm_stand_in()
         s1 = J["jobs"][0]
-        sess = os.path.join(self.root, "sub-s1", "ses-1", "session_ncrc")
+        sess = os.path.join(self.root, "sub-s1", "ses-1", "ncrc")
         vol = os.path.join(sess, "maps", "rRERt.nii.gz")
         self.assertEqual(s1["missing"], [0.0, -1.0])
         self.assertEqual([(r["name"], r["file"], r["regions"]) for r in s1["normalized"]], [("rRERt", vol, ["ctx-*"])])
@@ -252,7 +259,7 @@ class TestSources(unittest.TestCase):
         with open(self.jobs) as f:
             J = json.load(f)
         self.assertEqual([j["subject"] for j in J["jobs"]], ["sub-s1_ses-1"])              # s2 lacks its labels
-        self.assertFalse(os.path.exists(os.path.join(self.root, "sub-s1", "ses-1", "session_ncrc")))   # dry run: nothing made
+        self.assertFalse(os.path.exists(os.path.join(self.root, "sub-s1", "ses-1", "ncrc")))   # dry run: nothing made
 
     def test_record_reports_unwritten_tables(self):
         S.prepare(self.cfg, self.args())
@@ -271,7 +278,7 @@ class TestSources(unittest.TestCase):
             S.prepare(cfg, self.args(subjects="sub-s1_ses-1"))
             self.run_matlab_stand_in()
             S.record(cfg, SimpleNamespace(jobs=self.jobs))
-            sess = os.path.join(self.root, "sub-s1", "ses-1", "session_ncrc")
+            sess = os.path.join(self.root, "sub-s1", "ses-1", "ncrc")
             want = os.path.join(sess, "inputs", "brain_al.nii.gz")
             with open(os.path.join(sess, "manifest.json")) as f:
                 self.assertEqual(json.load(f)["background"], want)

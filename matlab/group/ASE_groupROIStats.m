@@ -22,7 +22,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
 % subjects get NaN results. q = Benjamini-Hochberg FDR across ROIs, per stat and term.
 %
 % Regional sources (docs/regional-sources.md; aseRegionStats.sh): a stat named <source>.<measure>
-% (ncrc.bER_z) is read from each subject's <subj>/session_<source>/tables/<source>_ROI_Stats.csv (its
+% (ncrc.bER_z) is read from each subject's <session>/<source>/tables/<source>_ROI_Stats.csv (its
 % nVox for minVox) and is named <source>_<measure> in the results. opts.regionalCovariates adds such
 % measures to every model as a covariate with a value per subject and region (that region's value),
 % centred per region on the subjects in its model; a row without it is left out of that region's
@@ -196,7 +196,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
             subj.included(i) = false;  subj.reason(i) = "ROI table has none of the stats";  continue
         end
         for k = 1:numel(srcUsed)
-            sf = fullfile(sdir, "session_" + srcUsed(k), "tables", srcUsed(k) + "_ROI_Stats.csv");
+            sf = fullfile(sdir, srcUsed(k), "tables", srcUsed(k) + "_ROI_Stats.csv");
             if isfile(sf)
                 srcT{i}.(srcUsed(k)) = readtable(sf, 'ReadRowNames', true, 'VariableNamingRule', 'preserve');
                 srcFile(i,k) = sf;
@@ -521,7 +521,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     end
     if ~isempty(srcUsed)
         R(end+1,1) = "";
-        R(end+1,1) = "Regional sources (<subj>/session_<source>/tables/<source>_ROI_Stats.csv):";
+        R(end+1,1) = "Regional sources (<session>/<source>/tables/<source>_ROI_Stats.csv):";
         incl = subj.included;
         for k = 1:numel(srcUsed)
             have = incl & strlength(srcFile(:,k)) > 0;
