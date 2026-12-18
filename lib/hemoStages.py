@@ -2,7 +2,7 @@
 """hemoStages.py: the pipeline's stages, as hemoSubmit.sh submits them (docs/slurm.md), and whether a session
 is ready for one (its prerequisite stage current). Python 3.6+, standard library only.
 
-  hemoStages.py list                                   the stages: name, prerequisite, what it does
+  hemoStages.py list                                   the stages: name, the stage it needs, what it does
   hemoStages.py shell STAGE                            the stage's entry as shell assignments (hemoSubmit.sh)
   hemoStages.py units STAGE [--sessions a,b] [--subset FILE]
                                                        the stage's units, one per line: source IDs for convert,
@@ -228,6 +228,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         if a.command == "list":
+            print("%-15s %-15s %s" % ("STAGE", "NEEDS", "WHAT IT DOES"))
             for n, st in STAGES.items():
                 print("%-15s %-15s %s" % (n, st["prereq"] or "-", st["doc"]))
             return 0

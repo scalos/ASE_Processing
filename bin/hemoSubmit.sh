@@ -994,5 +994,5 @@ case $cmd in
 		die "$cmd is now a stage name: ase.preprocess, ase.fit or ase.sweep (hemoSubmit.sh stages)" ;;
 	*)
 		if python3 "$repoDir/lib/hemoStages.py" shell "$cmd" > /dev/null 2>&1; then run_submit "$cmd" "$@"
-		else die "unknown command $cmd (a stage: $(python3 "$repoDir/lib/hemoStages.py" list | awk '{printf "%s%s", (NR > 1 ? ", " : ""), $1}'); or status, move, stages)"; fi ;;
+		else die "unknown command $cmd (a stage: $(python3 "$repoDir/lib/hemoStages.py" list | awk 'NR > 1 {printf "%s%s", (NR > 2 ? ", " : ""), $1}'); or status, move, stages)"; fi ;;
 esac

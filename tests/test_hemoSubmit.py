@@ -525,11 +525,13 @@ class TestSubmit(unittest.TestCase):
 
     def test_stages_and_old_commands(self):
         r = self.submit("stages")
+        self.assertRegex(r.stdout.splitlines()[0], r"^STAGE\s+NEEDS\s+WHAT IT DOES")
         self.assertRegex(r.stdout, r"ase\.fit\s+ase\.preprocess\s+ASE fits")
         r = self.submit("preprocess", rc=1)
         self.assertIn("ase.preprocess, ase.fit or ase.sweep", r.stderr)
         r = self.submit("ase.nope", rc=1)
         self.assertIn("unknown command ase.nope", r.stderr)
+        self.assertIn("(a stage: convert, anat, ase.preprocess, ase.fit, ase.sweep; or status", r.stderr)
 
     def test_mem_time_checked(self):
         r = self.submit("ase.fit", "--sessions", "sub-subjA_ses-1", "--mem", "12GB", rc=1)
