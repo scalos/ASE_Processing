@@ -44,7 +44,9 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
 %   group_ROI_wide.csv   the same subjects, one row per subject x ROI: the covariate table's columns, each
 %                        fit stat in a column, and every measure (mean) of each regional source used, also
 %                        those not modelled, named <source>_<measure>; read from the tables the run used,
-%                        before minVox (the values as the tables give them)
+%                        before minVox (the values as the tables give them); with opts.wideTable also chosen
+%                        fit or source table columns under new names and 1/0 region flags (at the end, in
+%                        that order) and covariate values relabelled (group.wideTable; models keep the coding)
 %   group_subjects.csv   every selected subject: included or not (reason), fit run, covariates
 %   group_report.txt     inputs, cohort, exclusions, settings check, centring values, ROI counts
     arguments
@@ -68,6 +70,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         opts.colorBy (1,1) string = ""       % covariate-table column the plots color points by ("" = one color)
         opts.markerBy (1,1) string = ""       % column the plots choose marker shapes by ("" = circles)
         opts.subsetLine (1,1) string = ""     % filter (as select): the plots add the model on these subjects
+        opts.wideTable (1,1) string = ""      % JSON of the wide table's extra columns (aseWideTable.py resolve); "" = none
         opts.overwrite (1,1) logical = false
         opts.verbose (1,1) logical = true
     end
@@ -78,13 +81,17 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     [rcNames, rcSrc, rcMeas] = parseMeasures(toStrings(opts.regionalCovariates), "regionalCovariates");
     D = struct();
     if strlength(opts.derived) > 0, D = jsondecode(fileread(opts.derived)); end
+    WT = struct('columns', [], 'regionFlags', [], 'recode', [], 'rename', []);
+    if strlength(opts.wideTable) > 0, WT = jsondecode(fileread(opts.wideTable)); end
     isDer = strlength(statSrc) == 0 & arrayfun(@(s) isfield(D, s), stats);
     derSrc = strings(0,1);
     for s = stats(isDer).'
         in = D.(s).inputs;
         derSrc = [derSrc; string({in(string({in.kind}) == "source").source}).']; %#ok<AGROW>
     end
-    srcUsed = unique([statSrc(strlength(statSrc) > 0); rcSrc; derSrc], 'stable');
+    wtSrc = strings(0,1);                          % sources named by group.wideTable.columns (ncrc.nVox)
+    for k = 1:numel(WT.columns), wtSrc(end+1,1) = string(WT.columns(k).source); end %#ok<AGROW>
+    srcUsed = unique([statSrc(strlength(statSrc) > 0); rcSrc; derSrc; wtSrc(strlength(wtSrc) > 0)], 'stable');
     fitStats = stats(strlength(statSrc) == 0 & ~isDer);
     select = string(opts.select);  select = select(:);   % filters contain commas: never split
     v = opts.verbose;
@@ -435,15 +442,17 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
     for k = 1:numel(srcUsed), ST.(srcUsed(k) + "Table") = srcFile(:,k); end
     ST = [ST, S(:, 2:end)];
     writetable(ST, outFiles(3));
-    [W, wideNote] = wideTable(inc, subj.id, tbls, srcT, srcUsed, fitStats, stats(~isDer), statSrc(~isDer), statMeas(~isDer), S(inc, :));
+    [W, wideNote] = wideTable(inc, subj.id, tbls, srcT, srcUsed, fitStats, stats(~isDer), statSrc(~isDer), statMeas(~isDer), S(inc, :), WT);
     for s = stats(isDer).'                                     % derived values as computed (before minVox)
         Ld = L(L.stat == s, :);
         W.(s) = NaN(height(W),1);
         [hit, loc] = ismember(W.subject + "|" + W.roi, Ld.subject + "|" + Ld.roi);
         W.(s)(hit) = Ld.value(loc(hit));
     end
+    [W, wtNotes] = wideTableExtras(W, WT);
     writetable(W, outFiles(5));
     if strlength(wideNote) > 0, report(end+1,1) = wideNote; end
+    report = [report; wtNotes];
 
     R = strings(0,1);
     R(end+1,1) = "ASE group ROI statistics";
@@ -547,7 +556,7 @@ function res = ASE_groupROIStats(allSubjDir, covTableFile, outDir, opts)
         'settingsMsg', settingsMsg, 'centers', centers, 'covariates', covVar, 'files', outFiles);
 end
 
-function [W, note] = wideTable(inc, ids, tbls, srcT, srcUsed, fitStats, stats, statSrc, statMeas, Cinc)
+function [W, note] = wideTable(inc, ids, tbls, srcT, srcUsed, fitStats, stats, statSrc, statMeas, Cinc, WT)
 % group_ROI_wide.csv: one row per included subject and ROI (the ROIs of its fit and source tables): the
 % covariate table's columns, the fit stats, then the source stats asked for and every other measure of each
 % source used (a source measure M is a column whose M_med is also there: the mean; its _med only if asked)
@@ -567,6 +576,13 @@ function [W, note] = wideTable(inc, ids, tbls, srcT, srcUsed, fitStats, stats, s
             nm = srcUsed(k) + "_" + m;
             if ~ismember(nm, cols), cols(end+1,1) = nm; from(end+1,1) = srcUsed(k); meas(end+1,1) = m; end %#ok<AGROW>
         end
+    end
+    for k = 1:numel(WT.columns)                    % group.wideTable.columns: fit or source table columns, renamed
+        nm = string(WT.columns(k).name);
+        if ismember(lower(nm), lower(cols))
+            error('group.wideTable.columns: %s is already a column of the wide table', nm);
+        end
+        cols(end+1,1) = nm; from(end+1,1) = string(WT.columns(k).source); meas(end+1,1) = string(WT.columns(k).column); %#ok<AGROW>
     end
     parts = cell(numel(inc),1);
     for j = 1:numel(inc)
@@ -600,6 +616,106 @@ function [W, note] = wideTable(inc, ids, tbls, srcT, srcUsed, fitStats, stats, s
     Cw = Cinc(:, ["subject", covCols]);  Cw.subject = string(Cw.subject);
     W = join(W, Cw, 'Keys', 'subject');
     W = W(:, ["subject", "roi", covCols, cols(:).']);
+end
+
+function [W, notes] = wideTableExtras(W, WT)
+% group.wideTable: rows of dropped regions left out, region flags (1/0), relabelled covariate values, the extra
+% columns moved to the end (columns, then flags, in the settings' order), the label code after the region
+% column, then columns renamed; notes for the report
+    notes = strings(0,1);
+    extra = strings(0,1);
+    if isfield(WT, 'dropRegions') && ~isempty(WT.dropRegions.patterns)
+        drop = false(height(W),1);
+        for p = string(WT.dropRegions.patterns(:)).'
+            m = wildMatch(W.roi, p);
+            if ~any(m)
+                notes(end+1,1) = "Note: group.wideTable.dropRegions: no region matches " + p; %#ok<AGROW>
+            end
+            drop = drop | m;
+        end
+        W(drop,:) = [];
+    end
+    for k = 1:numel(WT.columns)
+        nm = string(WT.columns(k).name);
+        extra(end+1,1) = nm; %#ok<AGROW>
+        if all(isnan(W.(nm)))
+            src = string(WT.columns(k).source);
+            notes(end+1,1) = "Note: group.wideTable.columns." + nm + ": no " + tern(strlength(src) > 0, src + " table", ...
+                "fit table") + " has column " + string(WT.columns(k).column) + " (all NaN)"; %#ok<AGROW>
+        end
+    end
+    for k = 1:numel(WT.regionFlags)
+        nm = string(WT.regionFlags(k).name);
+        if ismember(lower(nm), lower(string(W.Properties.VariableNames)))
+            error('group.wideTable.regionFlags: %s is already a column of the wide table', nm);
+        end
+        pats = string(WT.regionFlags(k).patterns);
+        hit = false(height(W),1);
+        for p = pats(:).'
+            m = wildMatch(W.roi, p);
+            if ~any(m)
+                notes(end+1,1) = "Note: group.wideTable.regionFlags." + nm + ": no region matches " + p; %#ok<AGROW>
+            end
+            hit = hit | m;
+        end
+        W.(nm) = double(hit);
+        extra(end+1,1) = nm; %#ok<AGROW>
+    end
+    for k = 1:numel(WT.recode)
+        c = string(WT.recode(k).column);
+        if ~ismember(c, string(W.Properties.VariableNames))
+            notes(end+1,1) = "Note: group.wideTable.recode: no column " + c + " in the wide table"; %#ok<AGROW>
+            continue
+        end
+        v = W.(c);
+        if isnumeric(v) || islogical(v), sv = string(v); else, sv = string(v); end
+        out = sv;
+        pr = WT.recode(k).pairs;
+        for j = 1:numel(pr)
+            out(sv == string(pr(j).from)) = string(pr(j).to);
+        end
+        W.(c) = out;
+    end
+    if ~isempty(extra)                            % at the end
+        vn = string(W.Properties.VariableNames);
+        W = W(:, [vn(~ismember(vn, extra)), extra(:).']);
+    end
+    if isfield(WT, 'labelCode') && ~isempty(WT.labelCode)   % after the region column
+        nm = string(WT.labelCode(1).name);
+        vn = string(W.Properties.VariableNames);
+        if ismember(lower(nm), lower(vn))
+            error('group.wideTable.labelCode: %s is already a column of the wide table', nm);
+        end
+        [hit, loc] = ismember(W.roi, string(WT.labelCode(1).regions));
+        codes = double(WT.labelCode(1).codes(:));
+        c = NaN(height(W),1);  c(hit) = codes(loc(hit));
+        if any(~hit)
+            notes(end+1,1) = "Note: group.wideTable.labelCode: no code in " + strjoin(string(WT.labelCode(1).luts), ', ') + ...
+                " for " + strjoin(unique(W.roi(~hit)).', ', '); %#ok<AGROW>
+        end
+        W.(nm) = c;
+        r = find(vn == "roi");
+        W = W(:, [vn(1:r), nm, vn(r+1:end)]);
+    end
+    if isfield(WT, 'rename')                      % last, so every other key uses the usual names
+        for k = 1:numel(WT.rename)
+            a = string(WT.rename(k).from);  b = string(WT.rename(k).to);
+            vn = string(W.Properties.VariableNames);
+            if ~ismember(a, vn)
+                notes(end+1,1) = "Note: group.wideTable.rename: no column " + a + " in the wide table"; %#ok<AGROW>
+                continue
+            end
+            if ismember(lower(b), lower(vn(vn ~= a)))
+                error('group.wideTable.rename: %s -> %s: the wide table already has a column %s', a, b, b);
+            end
+            W = renamevars(W, a, b);
+        end
+    end
+end
+
+function m = wildMatch(names, pattern)
+% names matching a region pattern (* any text, ? one character), whole name
+    m = ~cellfun(@isempty, regexp(cellstr(names), "^" + regexptranslate('wildcard', pattern) + "$", 'once'));
 end
 
 function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg, srcUsed, srcFile, D, derNames)
@@ -649,6 +765,7 @@ function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile
         der(end+1) = struct('name', char(s), 'expr', char(d.expr), 'doc', char(d.doc), 'inputs', in); %#ok<AGROW>
     end
     man.derived = der;
+    if strlength(opts.wideTable) > 0, man.wideTable = jsondecode(fileread(opts.wideTable)); end
     manFile = fullfile(string(outDir), "group_manifest.json");
     writelines(string(jsonencode(man, 'PrettyPrint', true)), manFile);
 end
