@@ -76,6 +76,7 @@ Once the missing T1s are copied and reconverted, `run` picks them up: the trace 
   - the recon: its link, its target and its FreeSurfer build stamp;
   - the trace, the outputs and the warnings.
 - **`run` skips current sessions.** A session whose outputs are all current is skipped; `--overwrite` redoes it. Otherwise the stage says what changed and remakes the session's outputs.
+- **A remade output holding the same image keeps its old file** (since 2026-12-18): same stored voxels, bit for bit (data type and scaling included), on the same grid (shape, voxel sizes, sform and qform). Header extensions (AFNI's time-stamped history), the description and the compressed bytes are ignored. So `--overwrite` (e.g. after a raw T1 is added, to trace it) leaves what was made from the anatomy current; the log says `<file> unchanged (same image): kept`. Records and sidecars are rewritten either way.
 - **`check`** lists every session that is not current, with the reasons, down the chain. For example, a changed raw T1 makes `desc-fs_T1w` stale, and the registration target with it.
 
 ## Relation to `asePreProcess.sh`

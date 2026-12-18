@@ -2,7 +2,8 @@
 """hemoAnat.py: the anatomy stage. Per session, the subject's FreeSurfer anatomy in T1 space, once, for
 every modality (step A1 of docs/architecture-plan.md; docs/anatomy.md).
 
-  hemoAnat.py run   [--sessions a,b] [--overwrite]    make what is missing or stale
+  hemoAnat.py run   [--sessions a,b] [--overwrite]    make what is missing or stale (a remade output that holds
+                                                     the same image keeps its old file: same_image)
   hemoAnat.py check [--sessions a,b]                  the state of every output (current, stale, ...)
 Common options: --config FILE, --set K=V (repeatable). Sessions: BIDS labels (sub-bch046_ses-250816) or source
 IDs (bch046_250816, split by convert.idPattern); default: every session of the BIDS dataset.
@@ -187,6 +188,36 @@ def compare_images(a, b):
     return ("same image, scaled differently" if r > 0.9999 else "different"), round(r, 6)
 
 
+def same_image(a, b):
+    """True when two NIfTI files hold the same image: bit-identical stored voxels (data type and scaling
+    included) on the same grid (shape, voxel sizes and units, sform and qform with their codes). Header
+    extensions (AFNI's time-stamped history), the description and the compressed bytes are ignored."""
+    nib, np = _nib()
+    A, B = nib.load(a), nib.load(b)
+    ha, hb = A.header, B.header
+    if A.shape != B.shape or ha.get_data_dtype() != hb.get_data_dtype():
+        return False
+    for k in ("pixdim", "xyzt_units", "qform_code", "sform_code", "quatern_b", "quatern_c", "quatern_d",
+              "qoffset_x", "qoffset_y", "qoffset_z", "srow_x", "srow_y", "srow_z", "scl_slope", "scl_inter",
+              "dim_info", "intent_code"):
+        x, y = np.asarray(ha[k]), np.asarray(hb[k])
+        if not np.array_equal(x, y, equal_nan=True):
+            return False
+    x, y = A.dataobj.get_unscaled(), B.dataobj.get_unscaled()
+    return np.array_equal(x, y, equal_nan=x.dtype.kind in "fc")
+
+
+def place(tmp, dst, log=print, tag=""):
+    """Moves a new output into place, unless dst already holds the same image (same_image): then dst is kept
+    as it is, so what was made from it stays current. Returns True when dst was replaced."""
+    if os.path.isfile(dst) and same_image(tmp, dst):
+        os.remove(tmp)
+        log("%s %s unchanged (same image): kept" % (tag, os.path.basename(dst)))
+        return False
+    shutil.move(tmp, dst)
+    return True
+
+
 def trace_raw_t1(S, sub, ses, recon):
     """The raw T1 the recon was run on: {"status", "rawT1", "reconInput", "comparisons"}."""
     origs = sorted(glob.glob(os.path.join(recon, "mri", "orig", "[0-9][0-9][0-9].mgz")))
@@ -281,7 +312,7 @@ def run_session(S, sub, ses, overwrite=False, log=print):
             dst = S.out(sub, ses, name)
             tmp = os.path.join(work, os.path.basename(dst))
             mgz_to_nifti(src, tmp)
-            shutil.move(tmp, dst)
+            place(tmp, dst, log, tag)
             inputs = [src] + ([trace["rawT1"]] if mgz == "T1.mgz" and trace["rawT1"] else [])
             extra = {"RawT1Trace": trace["status"]} if mgz == "T1.mgz" else None
             sidecar(dst, [uri(i, dst) for i in inputs],
@@ -298,7 +329,7 @@ def run_session(S, sub, ses, overwrite=False, log=print):
         afni(["3dcalc", "-a", "t1.nii.gz", "-b", "aseg.nii.gz", "-expr", "a*step(b)", "-datum", "float",
               "-prefix", "brain.nii.gz", "-overwrite"], work)
         afni(["3dUnifize", "-prefix", "regtarget.nii.gz", "-overwrite", "brain.nii.gz"], work)
-        shutil.move(os.path.join(work, "regtarget.nii.gz"), dst)
+        place(os.path.join(work, "regtarget.nii.gz"), dst, log, tag)
         sidecar(dst, [uri(t1, dst), uri(aseg, dst)], "Registration target: T1 x step(aseg), 3dUnifize")
         prov.make_record(dst, "hemoAnat (registration target: 3dcalc a*step(b), 3dUnifize)", [t1, aseg], {}, code, STAGE)
         outputs.append(dst)
@@ -308,7 +339,7 @@ def run_session(S, sub, ses, overwrite=False, log=print):
         excl = "+".join("equals(a,%d)" % l for l in S.excludeLabels) or "0"
         afni(["3dcalc", "-a", "aparc.nii.gz", "-expr", "step(a)-step(%s)" % excl, "-datum", "byte",
               "-prefix", "tissue.nii.gz", "-overwrite"], work)
-        shutil.move(os.path.join(work, "tissue.nii.gz"), dst)
+        place(os.path.join(work, "tissue.nii.gz"), dst, log, tag)
         sidecar(dst, [uri(aparc, dst)], "Tissue mask: aparc+aseg > 0 minus anatomy.xventExcludeLabels",
                 {"ExcludedLabels": S.excludeLabels})
         prov.make_record(dst, "hemoAnat (tissue mask: aparc+aseg > 0 minus excluded labels)", [aparc],

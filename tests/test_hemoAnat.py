@@ -96,6 +96,41 @@ class TestAnat(unittest.TestCase):
         self.assertIsNotNone(self.run_stage())
         self.assertEqual(A.cmd_check(self.S, [("s1", "1")], log=self.log.append), 0)
 
+    def test_overwrite_keeps_same_images(self):
+        # --overwrite remakes every output; one holding the same image is kept as it was (AFNI's history
+        # stamp differs between runs), so what was made from it stays current
+        self.run_stage()
+        outs = [self.S.out("s1", "1", n) for n in ("desc-fs_T1w", "desc-regtarget_T1w", "desc-tissue_mask")]
+        before = [prov.md5(o) for o in outs]
+        import time
+        time.sleep(1.1)                                       # a new AFNI history stamp
+        self.log.clear()
+        self.run_stage(overwrite=True)
+        self.assertEqual([prov.md5(o) for o in outs], before)
+        self.assertTrue(any("desc-regtarget_T1w.nii.gz unchanged (same image): kept" in l for l in self.log))
+        self.assertEqual(A.cmd_check(self.S, [("s1", "1")], log=self.log.append), 0)
+
+    def test_same_image(self):
+        d = self.d
+        data = np.arange(24, dtype="float32").reshape(2, 3, 4)
+        def save(name, x=data, aff=np.eye(4), ext=None, descrip=b""):
+            img = nib.Nifti1Image(x, aff)
+            img.header["descrip"] = descrip
+            if ext:
+                img.header.extensions.append(nib.nifti1.Nifti1Extension(4, ext))
+            p = os.path.join(d, name)
+            nib.save(img, p)
+            return p
+        a = save("a.nii.gz")
+        self.assertTrue(A.same_image(a, save("b.nii.gz", ext=b"<HISTORY 2026-12-18>", descrip=b"x")))
+        y = data.copy(); y[0, 0, 0] += 1e-6
+        self.assertFalse(A.same_image(a, save("c.nii.gz", x=y)))                       # one voxel
+        self.assertFalse(A.same_image(a, save("d.nii.gz", x=data.astype("float64"))))  # data type
+        aff = np.eye(4); aff[0, 3] = 0.5
+        self.assertFalse(A.same_image(a, save("e.nii.gz", aff=aff)))                   # grid
+        n = data.copy(); n[1, 1, 1] = np.nan
+        self.assertTrue(A.same_image(save("f.nii.gz", x=n), save("g.nii.gz", x=n)))    # NaN equals NaN
+
     def test_untraced(self):
         for f in os.listdir(os.path.join(self.bids, "sub-s1", "ses-1", "anat")):
             os.remove(os.path.join(self.bids, "sub-s1", "ses-1", "anat", f))
