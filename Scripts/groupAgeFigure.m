@@ -7,7 +7,7 @@ function f = groupAgeFigure(groupDir, opts)
 % covariates, and, dashed, the same model on the run's group.subsetLine subjects (inSubset; off when
 % the run has none). Each panel gives the slopes per decade and the group model's uncorrected p.
 %
-%   groupAgeFigure('<allSubjDir>/group_stats/<run>', stat="OEF", ...
+%   groupAgeFigure('<allSubjDir>/group/<run>', stat="OEF", ...
 %       rois=["ctx-lh-caudalanteriorcingulate" "ctx-rh-caudalanteriorcingulate"], out="docs/figures/group/x.png")
     arguments
         groupDir {mustBeTextScalar}

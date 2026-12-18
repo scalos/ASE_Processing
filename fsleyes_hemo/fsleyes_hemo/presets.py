@@ -22,7 +22,7 @@ for any bit), made in memory (quality.py). "display": {"visible": false} loads a
 off). "clipBy": [from, to] in a display clips the map by its sibling file (the name with from replaced by
 to: a t-map by its p-map), with "clippingRange".
 Built-in presets ship in fsleyes_hemo/presets/; user presets are saved to ~/.config/ase_fsleyes/presets/.
-A group preset ("kind": "group") opens a group statistics run (hemoView.sh <group_stats run>).
+A group preset ("kind": "group") opens a group statistics run (hemoView.sh <group run>).
 """
 import glob
 import json

@@ -26,6 +26,7 @@ and current (provenance records, lib/hemoProvenance.py):
 """
 import argparse
 import collections
+import glob
 import os
 import sys
 
@@ -50,6 +51,9 @@ STAGES = collections.OrderedDict([
     ("anat", dict(script="hemoAnat.sh", args="run", unitOpt="--sessions", failFile=0, matlab="none",
                   resources="anat", prereq="convert", finish="", units="session",
                   doc="the anatomy stage (FreeSurfer anatomy in T1 space), one session per task")),
+    ("asl", dict(script="hemoAsl.sh", args="run", unitOpt="--sessions", failFile=0, matlab="none",
+                 resources="asl", prereq="anat", finish="", units="session", has="perf/*_asl.nii.gz",
+                 doc="ASL to CBF maps (oxford_asl), one session per task; sessions with an ASL run")),
     ("ase.preprocess", dict(script="asePreProcess.sh", args="", unitOpt="--singleSubjID", failFile=1, matlab="set",
                             resources="asePreprocess", prereq="anat", finish="cohort", units="session",
                             doc="ASE preprocessing, one session per task; the final job makes the cohort motion figure")),
@@ -113,6 +117,8 @@ def units(cfg, name, given=(), subset=None):
     have = hemoSessions.session_ids(cfg)
     if not given:
         out = hemoSessions.session_ids(cfg, subset) if subset else have
+        if st.get("has"):                               # only the sessions with that stage's raw data
+            out = [s for s in out if _has(cfg, s, st["has"])]
         if not out:
             raise StageError("no sessions in the BIDS dataset%s" % (" (" + subset + ")" if subset else ""))
         return out
@@ -139,6 +145,12 @@ def units(cfg, name, given=(), subset=None):
 
 
 # ------------------------------------------------------------------ readiness
+def _has(cfg, sid, pattern):
+    """The session's raw (BIDS) folder holds a file matching pattern."""
+    sub, ses = hemoSessions.split_id(sid)
+    return bool(glob.glob(os.path.join(hemoSessions.bids_root(cfg), "sub-" + sub, "ses-" + ses, pattern)))
+
+
 def _first(why):
     return why[0] if why else ""
 
@@ -198,9 +210,13 @@ def ready_fit(cfg, sid, aseSubjDir=None):
 
 def check(cfg, name, ids, aseSubjDir=None):
     """[(unit, why not ready or "")]."""
-    pre = stage(name)["prereq"]
+    st = stage(name)
+    pre = st["prereq"]
     out = []
     for u in ids:
+        if st.get("has") and not _has(cfg, u, st["has"]):
+            out.append((u, "no %s in its BIDS folder: nothing for %s to do" % (st["has"], name)))
+            continue
         if pre == "convert":
             why = ready_anat(cfg, u)
         elif pre == "anat":

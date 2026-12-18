@@ -46,7 +46,7 @@ hemoView <id> --preset "Fit review" --run <label>
 
 # 4. group statistics: every subject of the covariate table that passes group.select
 hemoGroupStats --fitTag <label> --paint            # --tag <name> labels this group run
-hemoView <allSubjDir>/group_stats/<run>            # opens with the "Group statistics" preset
+hemoView <allSubjDir>/group/<run>            # opens with the "Group statistics" preset
 
 # 5. other regional data (NCRC coupling, ...): tables per subject, then in the group model
 hemoRegionStats --source ncrc

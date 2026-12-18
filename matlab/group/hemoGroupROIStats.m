@@ -711,6 +711,30 @@ function [W, notes] = wideTableExtras(W, WT)
             W = renamevars(W, a, b);
         end
     end
+    if isfield(WT, 'order') && ~isempty(WT.order)  % after rename: the names as written
+        [W, n] = orderColumns(W, string(WT.order));
+        notes = [notes; n];
+    end
+end
+
+function [W, notes] = orderColumns(W, ord)
+% columns in the order named; "*" stands for every column not named, in its current order (none: at the end)
+    notes = strings(0,1);
+    vn = string(W.Properties.VariableNames);
+    named = ord(ord ~= "*");
+    gone = named(~ismember(named, vn));
+    if ~isempty(gone)
+        notes(end+1,1) = "Note: group.wideTable.order: no column " + strjoin(gone, ', ') + " in the wide table";
+    end
+    rest = vn(~ismember(vn, named));
+    if ~any(ord == "*"), ord(end+1) = "*"; end
+    out = strings(1,0);
+    for o = reshape(ord, 1, [])
+        if o == "*", out = [out, rest]; %#ok<AGROW>
+        elseif ismember(o, vn), out = [out, o]; %#ok<AGROW>
+        end
+    end
+    W = W(:, cellstr(out));
 end
 
 function m = wildMatch(names, pattern)

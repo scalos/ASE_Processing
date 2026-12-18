@@ -11,6 +11,7 @@ Settings come in three layers, the later winning:
 | section | holds |
 |---|---|
 | `paths` | where the study's data are: `allSubjDir`, `bidsRoot`, `dataList`, `segLUTs`, templates, `groupStatsDir`, `sweepRoot`, `logDir` ([sessions.md](sessions.md)) |
+| `asl` | the ASL stage (`hemoAsl.sh`, [asl.md](asl.md)): FSL (`fslDir`), per acquisition the model's constants (`runs`), smoothing, calibration, motion correction and registration options, the ASE-grid maps |
 | `anatomy` | the subject's anatomy, shared by every modality: the FreeSurfer recon (`hemoAnat.sh`: `fsRecon`, `derivedVolumes`; the session's links to them: `fsVolumes`), the segmentations (`segNames`), the registration target (`regBaseName`), tissue and brain masks (`xventName`, `qualityMaskNames`, `brainMaskSource`, …) |
 | `ase.acquisition` | the ASE acquisition: `nEchos`, `echo1Col` (seeding `ase_run`), `scannerCode`, `commentScript` (read by `hemoConvert`), `B0` |
 | `ase.files` | file and folder names inside a subject's ASE session (every ASE `*Name`, `rawNii`, `pattern_*`, `aseGridDir`, `segSuffix`, `fitsSubdir`, `outPref`, …). The file names include their subfolder (`preproc/ase_e%ECHO%_proc.nii.gz`): the session layout is these defaults (outputs.md, Session layout) |
@@ -186,7 +187,7 @@ Defaults from the `group` and `paths` sections; the flags replace them for one r
 | `--fitTag` | none = latest run | each subject's latest run tagged `<label>`; no fallback to other runs |
 | `--settingsCheck` | `error` | `error` / `warn` / `off` when the chosen runs' `config_resolved.json` "fit" sections differ (output-only keys ignored) |
 | `--tag` | none | a label for this group run, to tell apart several runs on the same fits (other covariates, selection, …): the folder becomes `<timestamp>[_<fitTag>]__<label>` (double underscore), and the label is recorded in `group_manifest.json` (`tag`) and the report. Letters, digits, `.`, `-`, single `_`. |
-| `--outPath` | `<allSubjDir>/group_stats` | results go to `<outPath>/<timestamp>[_<fitTag>][__<tag>]/` |
+| `--outPath` | `<allSubjDir>/group` (`paths.groupStatsDir`) | results go to `<outPath>/<timestamp>[_<fitTag>][__<tag>]/` |
 | `--colorBy` | `group.colorBy` (study file: `group`) | covariate-table column the group plots color subjects by, one color per level (`""` = one color). The viewer can switch to another column. |
 | `--markerBy` | `group.markerBy` (study file: `sex`) | column the plots choose marker shapes by, one per level in sorted order (`""` = circles) |
 | `--subsetLine` | `group.subsetLine` (none) | a filter in the `--select` form (`age<40`, `group=ctrl`): the plots add, dashed, the model refitted on those subjects. Off when empty. |

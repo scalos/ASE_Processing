@@ -18,7 +18,8 @@ class WideTableTest(unittest.TestCase):
 
     def test_empty(self):
         self.assertEqual(W.resolve({}, self.d), {"columns": [], "regionFlags": [], "recode": [], "rename": [],
-                                                 "labelCode": [], "dropRegions": {"patterns": [], "file": ""}})
+                                                 "labelCode": [], "dropRegions": {"patterns": [], "file": ""},
+                                                 "order": []})
 
     def test_label_code_and_drop(self):
         a, b = os.path.join(self.d, "a.txt"), os.path.join(self.d, "b.csv")
@@ -87,6 +88,14 @@ class WideTableTest(unittest.TestCase):
         for spec, luts in (({"dropRegions": [99]}, [lut]), ({"dropRegions": [16]}, []), ({"dropRegions": [True]}, [lut])):
             with self.assertRaises(W.WideTableError, msg=str(spec)):
                 W.resolve(spec, self.d, luts)
+
+    def test_order(self):
+        r = W.resolve({"order": ["subject", "*", "aPriori"]}, self.d)
+        self.assertEqual(r["order"], ["subject", "*", "aPriori"])
+        self.assertEqual(W.resolve({}, self.d)["order"], [])
+        for bad in ("subject", ["a b"], ["x", "X"], [1]):
+            with self.assertRaises(W.WideTableError):
+                W.resolve({"order": bad}, self.d)
 
     def test_errors(self):
         for spec in ({"fitColumns": {}}, {"columns": {"1bad": "nVox"}}, {"columns": {"a": ""}},

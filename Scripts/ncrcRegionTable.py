@@ -82,7 +82,7 @@ def inputs(group, source):
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("group", help="group run folder (group_stats/<run>, with group_manifest.json)")
+    ap.add_argument("group", help="group run folder (group/<run>, with group_manifest.json)")
     ap.add_argument("--out", required=True, help="output CSV")
     ap.add_argument("--source", default="ncrc", help="regional source (regional.sources) [ncrc]")
     a = ap.parse_args(argv)

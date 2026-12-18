@@ -38,7 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hemoConfig  # noqa: E402
 
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
-KEYS = ("columns", "regionFlags", "recode", "rename", "labelCode", "dropRegions")
+KEYS = ("columns", "regionFlags", "recode", "rename", "labelCode", "dropRegions", "order")
 SOURCE_COL = re.compile(r"^(?:([A-Za-z0-9]+)\.)?([A-Za-z0-9_]+)$")
 
 
@@ -145,7 +145,7 @@ def resolve(spec, baseDir, luts=()):
         return lutCache["c"]
 
     out = {"columns": [], "regionFlags": [], "recode": [], "rename": [], "labelCode": [],
-           "dropRegions": {"patterns": [], "file": ""}}
+           "dropRegions": {"patterns": [], "file": ""}, "order": []}
     names = set()
 
     def new_name(n, where):
@@ -208,6 +208,18 @@ def resolve(spec, baseDir, luts=()):
             raise WideTableError("group.wideTable.rename: %s given twice as a new name" % new)
         targets.add(new.lower())
         out["rename"].append({"from": old, "to": new})
+
+    od = spec.get("order") or []
+    if not isinstance(od, list) or not all(isinstance(x, str) for x in od):
+        raise WideTableError("group.wideTable.order: a list of column names, with \"*\" for every column not named")
+    seen = set()
+    for x in od:
+        if x != "*" and not NAME.match(x):
+            raise WideTableError("group.wideTable.order: %r is not a column name (or \"*\")" % x)
+        if x.lower() in seen:
+            raise WideTableError("group.wideTable.order: %s given twice" % x)
+        seen.add(x.lower())
+    out["order"] = list(od)
     return out
 
 

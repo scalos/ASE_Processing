@@ -61,7 +61,7 @@ class PresetDialog(wx.Dialog):
         self.sources = SourceList(self)
         s = wx.BoxSizer(wx.VERTICAL)
         s.Add(wx.StaticText(self, label="Folder: a session (session_ase, or the subject folder), or a group "
-                                        "statistics run (group_stats/<run>):"), 0, wx.ALL, 4)
+                                        "statistics run (group/<run>):"), 0, wx.ALL, 4)
         s.Add(self.dir, 0, wx.EXPAND | wx.ALL, 4)
         s.Add(self.kindLabel, 0, wx.LEFT | wx.RIGHT, 6)
         s.Add(wx.StaticText(self, label="Preset:"), 0, wx.ALL, 4)

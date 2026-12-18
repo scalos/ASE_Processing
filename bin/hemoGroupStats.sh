@@ -227,6 +227,10 @@ end
 EOF
 "$matlabBin" -batch "run('$(mq "$mfile")')" || { echo "Group statistics failed." >&2; exit 1; }
 
+# a column dictionary beside each table (tables/<table>.json, lib/hemoColumns.py)
+python3 "$repoDir/lib/hemoColumns.py" describe --run "$outDir" ${configArgs[@]+"${configArgs[@]}"} \
+	|| echo "note: the column dictionaries were not written (the tables were)" >&2
+
 if ((paint)); then
 	if [[ -z $paintStatsList ]]; then
 		# <stat>_adjMean, and t and p of every model term (<stat>_<term>_t, _p), read from the result's

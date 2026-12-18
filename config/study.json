@@ -50,6 +50,14 @@
   "anatomy": {
     "fsRecon": "../../../o2co2_ase/fsrecon/{subject}_{session}"
   },
+  "asl": {
+    "fslDir": "/usr/pubsw/packages/fsl/6.0.7.24",
+    "runs": {
+      "pasl": {"bolus": 0.6,
+               "_doc": "TI1 600 ms from the protocol printout (Mindfulness_64ch, 2026-02-01); the end of the Q2TIPS train (the second BolusCutOffDelayTime) is not in it, and oxford_asl does not need it. Labeling efficiency: oxford_asl's PASL default, 0.98 (the collaborators' AFNI script used 0.95)."},
+      "pcasl": {"_doc": "LabelingDuration (1.5 s) and the delays come from the sidecars, which mark them unconfirmed (from the collaborators' oxford_asl script, not a protocol printout); labeling efficiency oxford_asl's pCASL default, 0.85 (as the collaborators')."}
+    }
+  },
   "group": {
     "covariates": ["age", "sex"],
     "categorical": ["sex"],
@@ -93,7 +101,27 @@
         "background": "../../../templates/MDH_brain_al.nii"
       },
       "asl": {
-        "doc": "ASL cerebral blood flow, one measure per sequence (no subject has both; the two are not comparable, docs/cbf-sequence-comparison.md): CBF_pcasl, an oxford_asl perfusion map (units to be confirmed); CBF_pasl, the collaborators' AFNI quantification (ml/100 g/min, clipped to 0-150). 0 is no data: outside the field of view, or a value of 0 or below (PASL: the collaborators' script sets negatives to 0.00001, which the final resampling to the anatomy turns into 0; pCASL has no negative values, so its in-brain zeros may be clipped noise too). rCBF_*: CBF relative to the subject's median cortical GM CBF (unit-free). In the collaborators' anatomy space (anat_fs_brain_al+orig, 1 mm), from o2co2_ase/analyzed/<subj>/session_{pcasl,pasl}; labels: the subject's FreeSurfer labels in the same space (session_afni_nortc). docs/cbf-plan.md.",
+        "doc": "ASL cerebral blood flow from the pipeline's ASL stage (hemoAsl.sh, docs/asl.md): oxford_asl with voxelwise M0 calibration, ml/100 g/min, both sequences processed the same way. One measure per sequence all the same (no subject has both; docs/cbf-sequence-comparison.md): CBF_pasl, CBF_pcasl; ATT_pcasl, the arterial transit time (s; several delays: pCASL only). rCBF_*: CBF relative to the session's median cortical GM CBF (unit-free). The maps on the anatomy's T1 grid (space-T1w), cut by the session's own FreeSurfer labels from the anatomy stage on the same grid, nothing resampled; brainstem substructures from the brainstem module. 0 is no data (outside oxford_asl's mask or the ASL field of view); negative values are kept (no clipping).",
+        "measures": {
+          "CBF_pasl": "sub-{subject}/ses-{session}/perf/sub-{subject}_ses-{session}_acq-pasl*_space-T1w_cbf.nii.gz",
+          "CBF_pcasl": "sub-{subject}/ses-{session}/perf/sub-{subject}_ses-{session}_acq-pcasl*_space-T1w_cbf.nii.gz",
+          "ATT_pcasl": "sub-{subject}/ses-{session}/perf/sub-{subject}_ses-{session}_acq-pcasl*_space-T1w_att.nii.gz"
+        },
+        "missing": 0,
+        "normalized": {
+          "rCBF_pcasl": {"measure": "CBF_pcasl", "by": "corticalGM", "op": "divide", "stat": "median"},
+          "rCBF_pasl": {"measure": "CBF_pasl", "by": "corticalGM", "op": "divide", "stat": "median"}
+        },
+        "labels": [
+          "sub-{subject}/ses-{session}/anat/sub-{subject}_ses-{session}_desc-aparcaseg_dseg.nii.gz",
+          "sub-{subject}/ses-{session}/anat/sub-{subject}_ses-{session}_desc-wmparc_dseg.nii.gz",
+          "sub-{subject}/ses-{session}/anat/sub-{subject}_ses-{session}_desc-brainstem_dseg.nii.gz"
+        ],
+        "luts": "",
+        "background": "sub-{subject}/ses-{session}/anat/sub-{subject}_ses-{session}_desc-fsbrain_T1w.nii.gz"
+      },
+      "asl_collab": {
+        "doc": "The collaborators' ASL maps, kept for comparison with asl (renamed from asl on 2026-12-18). One measure per sequence (no subject has both; the two are not comparable, docs/cbf-sequence-comparison.md): CBF_pcasl, an oxford_asl perfusion map (uncalibrated: their script registers native_space/perfusion, not perfusion_calib; docs/asl.md); CBF_pasl, the collaborators' AFNI quantification (ml/100 g/min, clipped to 0-150). 0 is no data: outside the field of view, or a value of 0 or below (PASL: the collaborators' script sets negatives to 0.00001, which the final resampling to the anatomy turns into 0; pCASL has no negative values, so its in-brain zeros may be clipped noise too). rCBF_*: CBF relative to the subject's median cortical GM CBF (unit-free). In the collaborators' anatomy space (anat_fs_brain_al+orig, 1 mm), from o2co2_ase/analyzed/<subj>/session_{pcasl,pasl}; labels: the subject's FreeSurfer labels in the same space (session_afni_nortc). docs/cbf-plan.md.",
         "measures": {
           "CBF_pcasl": "../../../o2co2_ase/analyzed/{subject}_{session}/session_pcasl/pcasl_*_CBF_al.nii.gz",
           "CBF_pasl": "../../../o2co2_ase/analyzed/{subject}_{session}/session_pasl/pasl_*_CBF_al.nii.gz"

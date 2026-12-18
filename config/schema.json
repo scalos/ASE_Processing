@@ -12,7 +12,7 @@
         "templateNames": {"type": "string", "default": "", "doc": "Template segmentation file name(s) in templateDir, comma-separated."},
         "templateBackground": {"type": "string", "default": "", "doc": "Anatomy the painted maps belong on, in templateDir or a path; recorded for viewers, not used for painting."},
         "paintLUTs": {"type": "pathlist", "default": "", "base": "allSubjDir", "doc": "Painting LUT(s): regions are placed in this order and a region overlapping an earlier one is dropped whole. Empty: segLUTs."},
-        "groupStatsDir": {"type": "path", "default": "group_stats", "base": "allSubjDir", "doc": "Group statistics runs go to <groupStatsDir>/<timestamp>[_<fitTag>]/."},
+        "groupStatsDir": {"type": "path", "default": "group", "base": "allSubjDir", "doc": "Group statistics runs go to <groupStatsDir>/<timestamp>[_<fitTag>][__<tag>]/ (group_stats until 2026-12-18; runs there stay where they are and open as before)."},
         "sweepRoot": {"type": "string", "default": "sweeps", "doc": "Calibration sweeps: <allSubjDir>/<sweepRoot>/<sweep>/, and each session's <sweepRoot>/<sweep>/."},
         "bidsRoot": {"type": "path", "default": "", "base": "allSubjDir", "doc": "The raw BIDS dataset (allSubjDir is its derivatives/<pipeline>, so usually ../..) the conversion writes (hemoConvert.py; docs/bids-convert.md): sub-<subject>/ses-<session>/, sourcedata/ (links to the DICOM series and each session's conversion record), derivatives/. Relative: from allSubjDir. Empty: no conversion."},
         "logDir": {"type": "path", "default": "logs", "base": "allSubjDir", "doc": "Run logs (prepASE_failures_*, fitASE_failures_*): preprocessing, fitting and hemoSubmit.sh write them here, and --retryMostRecent looks here. Relative: from allSubjDir; empty: allSubjDir itself."}
@@ -32,6 +32,21 @@
         "tissueMaskName": {"type": "string", "default": "desc-tissue_mask", "doc": "hemoAnat: the tissue mask (aparc+aseg > 0 minus xventExcludeLabels): sub-<s>_ses-<t>_<name>.nii.gz."},
         "xventExcludeLabels": {"type": "string", "default": "1,4,5,6,14,15,24,29,30,31,40,43,44,45,61,62,63,72,98,118,119,120,121,122,123,124,125,127,129,130,131,132,133,134,135,140,142,143,144,145,146,147,148,149,151,152,153,154,165,167,168,193,197,213,215,221,224,257,258,259,260,261,262,263,264,265,266,701,883,901,902,903,904,906,907,908,909,911,914,915,916,917,920,931,970,974,975", "doc": "Every non-tissue label of FreeSurferColorLUT (groups in docs/settings.md)."},
         "brainMaskSource": {"type": "string", "default": "auto", "doc": "Source of the brain mask. auto: the brainmask.mgz entry of fsVolumes."}
+      }
+    },
+    "asl": {
+      "doc": "The ASL stage (hemoAsl.sh, docs/asl.md): every ASL run of the BIDS dataset to CBF and arrival-time maps. Timing, volume types and field maps come from the BIDS files; these settings are the tools, the model's constants and the registration.",
+      "keys": {
+        "fslDir": {"type": "string", "default": "", "doc": "FSL installation (oxford_asl, topup, applytopup, fslmerge). Empty: $FSLDIR, else the tools on PATH. Recorded with the outputs."},
+        "runs": {"type": "object", "default": {}, "doc": "Per acquisition label (the run's acq- entity, e.g. pasl, pcasl): {\"bolus\": s (PASL: used when the sidecar has no BolusCutOffDelayTime; PCASL: overrides LabelingDuration), \"alpha\": labeling efficiency, \"t1b\": blood T1 (s), \"t1\": tissue T1 (s), \"options\": [more oxford_asl options]}. Unset values: oxford_asl's defaults (alpha 0.98 PASL, 0.85 pCASL; t1b 1.65; t1 1.3)."},
+        "spatial": {"type": "bool", "default": true, "doc": "oxford_asl --spatial (adaptive spatial smoothing of the perfusion)."},
+        "cmethod": {"type": "string", "default": "voxel", "doc": "oxford_asl --cmethod: voxel (voxelwise M0, as the white paper) or single (a CSF reference; needs a structural image, which is not given here)."},
+        "volregOpts": {"type": "string", "default": "-Fourier -twopass", "doc": "3dvolreg options for the motion correction (every volume to the middle one)."},
+        "regCost": {"type": "string", "default": "lpa+", "doc": "3dAllineate cost for the M0 to the anatomy's registration target (anatomy.regTargetName)."},
+        "regWarp": {"type": "string", "default": "affine_general", "doc": "3dAllineate -warp: affine_general (12 parameters, as the ASE registration and the collaborators' ASL registration) or shift_rotate (rigid)."},
+        "regOpts": {"type": "string", "default": "-twopass -cmass -autoweight -fineblur 1", "doc": "More 3dAllineate options for that registration."},
+        "topupConfig": {"type": "string", "default": "b02b0.cnf", "doc": "topup --config for field map pairs (b02b0_1.cnf is used instead when a dimension is odd)."},
+        "aseGrid": {"type": "bool", "default": true, "doc": "Also write the maps on the ASE base's grid when the session's ASE registration exists (ase.files.tformApplyName)."}
       }
     },
     "ase.acquisition": {
@@ -199,7 +214,7 @@
         "paintFillValue": {"type": "string", "default": "NaN", "doc": "Value outside painted regions and for regions without a value."},
         "colorBy": {"type": "string", "default": "", "doc": "Covariate-table column the group plots color subjects by (one color per level; the viewer can switch). Empty: one color."},
         "markerBy": {"type": "string", "default": "", "doc": "Covariate-table column the group plots choose marker shapes by (one shape per level). Empty: circles."},
-        "wideTable": {"type": "object", "default": {}, "doc": "Extra columns of group_ROI_wide.csv, at the end of the table (columns, then region flags, in the order given; lib/hemoWideTable.py, docs/outputs.md): {\"columns\": {name: a fit ROI-table column (nVox_kept) or a regional source's column as <source>.<column> (ncrc.nVox)}, \"regionFlags\": {name: [region patterns, * and ?, or codes, 16: the LUT's name for it] or a file with one region per line as <code> <name>, # comments, every line checked against the LUT(s) of paths.segLUTs (absolute or from the study file's folder)}: 1 for matching regions, else 0, \"labelCode\": a column name (\"code\"): each region's code in the LUT(s) of paths.segLUTs, right after the region column, \"dropRegions\": [region patterns or codes] or a file as in regionFlags: rows of these regions left out (the wide table only), \"recode\": {covariate column: {value: label}} (e.g. {\"sex\": {\"1\": \"M\", \"2\": \"F\"}}; the wide table only, models keep the table's coding), \"rename\": {column: new name} (e.g. {\"roi\": \"region\"}; applied last, so the other keys use the usual names)}. Empty: none."},
+        "wideTable": {"type": "object", "default": {}, "doc": "Extra columns of group_ROI_wide.csv, at the end of the table (columns, then region flags, in the order given; lib/hemoWideTable.py, docs/outputs.md): {\"columns\": {name: a fit ROI-table column (nVox_kept) or a regional source's column as <source>.<column> (ncrc.nVox)}, \"regionFlags\": {name: [region patterns, * and ?, or codes, 16: the LUT's name for it] or a file with one region per line as <code> <name>, # comments, every line checked against the LUT(s) of paths.segLUTs (absolute or from the study file's folder)}: 1 for matching regions, else 0, \"labelCode\": a column name (\"code\"): each region's code in the LUT(s) of paths.segLUTs, right after the region column, \"dropRegions\": [region patterns or codes] or a file as in regionFlags: rows of these regions left out (the wide table only), \"recode\": {covariate column: {value: label}} (e.g. {\"sex\": {\"1\": \"M\", \"2\": \"F\"}}; the wide table only, models keep the table's coding), \"rename\": {column: new name} (e.g. {\"roi\": \"region\"}; applied after the others, so they use the usual names), \"order\": [column names, \"*\" for every column not named, in its place] (names as renamed; applied last; without \"*\" the others go at the end; a name matching no column is noted in the report)}. Empty: none."},
         "subsetLine": {"type": "string", "default": "", "doc": "A filter in the form of select (age<40, group=ctrl): the group plots add the model refitted on those subjects (dashed). Empty: off."}
       }
     },
@@ -226,7 +241,7 @@
       }
     },
     "slurm": {
-      "doc": "Cluster submission (hemoSubmit.sh): account, partitions, MATLAB builds, and per stage the resources of its tasks (convert, anat, asePreprocess, aseFit, aseSweep).",
+      "doc": "Cluster submission (hemoSubmit.sh): account, partitions, MATLAB builds, and per stage the resources of its tasks (convert, anat, asl, asePreprocess, aseFit, aseSweep).",
       "keys": {
         "account": {"type": "string", "default": "", "doc": "SLURM account (required to submit)."},
         "partition": {"type": "string", "default": "basic", "doc": "Partition(s), comma-separated."},
@@ -244,6 +259,9 @@
         "anat": {"type": "object", "doc": "anat tasks (one session each).", "keys": {
           "cpus": {"type": "int", "default": 1, "doc": "Cores."}, "mem": {"type": "string", "default": "4G", "doc": "Memory."},
           "time": {"type": "string", "default": "0-00:30:00", "doc": "Time limit."}}},
+        "asl": {"type": "object", "doc": "asl tasks (one session each).", "keys": {
+          "cpus": {"type": "int", "default": 2, "doc": "Cores."}, "mem": {"type": "string", "default": "8G", "doc": "Memory."},
+          "time": {"type": "string", "default": "0-03:00:00", "doc": "Time limit."}}},
         "asePreprocess": {"type": "object", "doc": "ase.preprocess tasks.", "keys": {
           "cpus": {"type": "int", "default": 4, "doc": "Cores."},
           "mem": {"type": "string", "default": "8G", "doc": "Memory."},

@@ -215,10 +215,25 @@ The stage `asl` per session: FSL `oxford_asl` for both sequences (pCASL multi-de
 topup from the spin-echo pair; PASL single TI with its M0 volume), registered to the session's T1 (our
 FreeSurfer anatomy), maps on the ASE grid for voxel products. Details: docs/cbf-plan.md (to be updated).
 
+- **Built (2026-12-18, `anat-stage`; [asl.md](asl.md)):** `hemoAsl.sh run | check | plan`, stage `asl` (needs
+  `anat`; sessions with a `perf/*_asl.nii.gz` only). Everything from the BIDS files (aslcontext, per-volume
+  delays, sidecar timing, SliceTiming, B0FieldSource field maps); topup and AFNI motion correction and
+  registration around `oxford_asl` (model and voxelwise calibration only); CBF / arrival time in the run's space,
+  on the T1 grid and on the ASE grid (composed matrices). FSL from `asl.fslDir` (cluster: 6.0.7.24, not on PATH).
+  Checked on the laptop: bch046 PASL (cortex 44.7, WM 28.3 ml/100 g/min; composition order checked) and mdh199
+  pCASL. The collaborators' pCASL script (read 2026-12-18) differs in four ways, listed in asl.md (volume
+  blocks, `--sliceband`, uncalibrated `perfusion`, the calibration TR).
+
 ### E. Pipeline outputs as regional sources
 
 Stage outputs (ASL CBF) become regional sources like external ones, so group runs use `asl.CBF` as they now
 use the collaborators' maps. The collaborators' maps stay, renamed (e.g. `asl_collab`), for comparison.
+
+- **Done (2026-12-18), settings only:** the source `asl` reads the stage's `space-T1w` maps (`CBF_pasl`,
+  `CBF_pcasl`, `ATT_pcasl`, and `rCBF_*` as before), cut by the session's own aparc+aseg, wmparc and brainstem
+  labels from the anatomy stage (same grid, nothing resampled); the collaborators' maps are `asl_collab`. Group
+  runs keep the names `asl.CBF_pasl`, `asl.rCBF_pasl`. The stage writes its resampled maps with the target
+  grid's header, so `regionTable`'s grid check accepts them against the anatomy stage's labels.
 
 ### Group outputs (requested 2026-12-17)
 
@@ -299,9 +314,12 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
   1. ASL stage (above). Blocked in part on the pCASL protocol printout (question 3, also pCASL `minVolumes`),
      the end of PASL's Q2TIPS train, and the ASL DICOMs of bch001 and bch045 (question 4).
   2. E. Pipeline outputs as regional sources (above).
-  3. Group outputs: column dictionary and column order (above); `paths.groupStatsDir` default `group_stats` →
-     `group`.
+  3. ~~Group outputs~~ built 2026-12-18: `tables/<table>.json` column dictionaries (`lib/hemoColumns.py`),
+     `group.wideTable.order`, `paths.groupStatsDir` default `group`.
   4. NCRC from raw (later): needs resting BOLD and physio copied into `raw_data` and converted.
+- **Viewer install (laptop):** `fsleyes_hemo` installed 2026-12-18 (`fsleyes-ase` uninstalled); all 74 viewer
+  tests pass. On main, reinstall `fsleyes_ase` to use its viewer. The untracked `fsleyes_ase/` folder on these
+  branches holds only caches and the old install's egg-info. CLAUDE.md: see step Rename.
 - **Before the final merge:** the verification above (cohort from `hemostat` vs a main run with the same
   settings, ASL for the 11 sessions with raw ASL, BIDS validator clean), then one PR `hemostat` → main and the
   repo rename.

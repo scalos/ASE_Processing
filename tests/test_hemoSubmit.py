@@ -523,6 +523,17 @@ class TestSubmit(unittest.TestCase):
         self.assertEqual(len(calls), 1)                                          # no final step
         self.assertIn("1 done, 0 failed", self.read(os.path.join(run, "summary.txt")))
 
+    def test_asl_stage_only_sessions_with_asl(self):
+        perf = os.path.join(self.tmp, "hemo", "sub-subjA", "ses-1", "perf")
+        os.makedirs(perf)
+        self.write(os.path.join(perf, "sub-subjA_ses-1_acq-pasl_asl.nii.gz"), "x")
+        r = self.submit("asl", "--dryRun", "--noCheck")
+        run = self.run_dir(r)
+        self.assertEqual(self.read(os.path.join(run, "subjects.txt")).split(), ["sub-subjA_ses-1"])
+        self.assertIn("--mem=8G", self.read(os.path.join(run, "prep_array.sbatch")))     # slurm.asl defaults
+        r = self.submit("asl", "--sessions", "sub-warnC_ses-1", "--dryRun", check=True, rc=1)
+        self.assertIn("sub-warnC_ses-1: no perf/*_asl.nii.gz in its BIDS folder: nothing for asl to do", r.stderr)
+
     def test_stages_and_old_commands(self):
         r = self.submit("stages")
         self.assertRegex(r.stdout.splitlines()[0], r"^STAGE\s+NEEDS\s+WHAT IT DOES")
@@ -531,7 +542,7 @@ class TestSubmit(unittest.TestCase):
         self.assertIn("ase.preprocess, ase.fit or ase.sweep", r.stderr)
         r = self.submit("ase.nope", rc=1)
         self.assertIn("unknown command ase.nope", r.stderr)
-        self.assertIn("(a stage: convert, anat, ase.preprocess, ase.fit, ase.sweep; or status", r.stderr)
+        self.assertIn("(a stage: convert, anat, asl, ase.preprocess, ase.fit, ase.sweep; or status", r.stderr)
 
     def test_mem_time_checked(self):
         r = self.submit("ase.fit", "--sessions", "sub-subjA_ses-1", "--mem", "12GB", rc=1)

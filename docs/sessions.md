@@ -17,7 +17,7 @@ use. The source ID (`bch046_250816`) appears only in conversion (`convert.idPatt
 | anatomy stage ([anatomy.md](anatomy.md)) | `<allSubjDir>/sub-X/ses-Y/anat/` |
 | ASE session (`ase.files.aseSubjDir`, default `ase`) | `<allSubjDir>/sub-X/ses-Y/ase/` (`raw/ preproc/ anat/ anat_ase/ motion_qc/ fits/ sweeps/`, [outputs.md](outputs.md)) |
 | regional sources | `<allSubjDir>/sub-X/ses-Y/<source>/` ([regional-sources.md](regional-sources.md)) |
-| run logs, sweeps, group runs | `<allSubjDir>/logs/`, `sweeps/`, `group_stats/` |
+| run logs, sweeps, group runs | `<allSubjDir>/logs/`, `sweeps/`, `group/` |
 
 `paths.bidsRoot` is relative to `allSubjDir` (study: `../..`). Which sessions are processed: every session of the
 BIDS dataset (`sub-*/ses-*`), or those listed in `paths.dataList` when it is set (a file of session IDs, `#` lines

@@ -603,7 +603,7 @@ class ASERegionsPanel(ctrlpanel.ControlPanel):
 
     def __onCompare(self, ev):
         start = regions.compare_group() or ""
-        with wx.DirDialog(self, "Group statistics run (group_stats/<run>)", defaultPath=start) as dlg:
+        with wx.DirDialog(self, "Group statistics run (group/<run>)", defaultPath=start) as dlg:
             if dlg.ShowModal() != wx.ID_OK:
                 return
             path = dlg.GetPath()

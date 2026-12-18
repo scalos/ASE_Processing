@@ -14,7 +14,7 @@
 # to paint. Each painting writes one report (<outName with %STAT% -> paint_report>.txt), and also the
 # painted regions (<..regions>.nii.gz, their codes; <..regions>.lut, FSLeyes labels) and a manifest
 # (<..manifest>.json: table, templates, background, the file of each column) that the FSLeyes plugin
-# reads (hemoView.sh <group_stats run>).
+# reads (hemoView.sh <group run>).
 
 need_arg() {
 	if [[ $# -lt 2 ]]; then

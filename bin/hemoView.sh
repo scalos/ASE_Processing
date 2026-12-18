@@ -7,7 +7,7 @@
 #   A fit run folder opens that run with "Fit review" (unless --preset); a file opens with it loaded.
 #   Presets that load fit files (Fit review, Quality, Z-shim) use the run you name: a fit run folder, or
 #   --run; otherwise FSLeyes asks which (nothing is preselected).
-#   A group statistics run (group_stats/<run>, painted) opens with "Group statistics": the painted maps
+#   A group statistics run (group/<run>, painted) opens with "Group statistics": the painted maps
 #   on the MDH brain, t-maps shown where p < 0.05, and the Hemo regions panel.
 #   Needs fsleyes_hemo installed in FSLeyes' Python (see docs/fsleyes.md).
 #

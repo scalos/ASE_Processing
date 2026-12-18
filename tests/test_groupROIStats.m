@@ -398,6 +398,32 @@ function testWideTableCodesAndDrop(tc)
     tc.verifyTrue(ismember('Left-Caudate', S.Properties.RowNames));          % the wide table only
 end
 
+function testWideTableOrder(tc)
+    % group.wideTable.order: named columns in that order, "*" for the rest in their place; names as renamed;
+    % a name matching no column is a note; without "*" the rest go at the end
+    root = makeCohort(tc);
+    wt = fullfile(root, 'wide.json');
+    writelines(['{"columns": [], "regionFlags": [], "recode": [], "rename": [{"from": "roi", "to": "region"}],' ...
+        ' "labelCode": [], "dropRegions": {"patterns": [], "file": ""}, "order": ["region", "subject", "nope", "*", "age"]}'], wt);
+    out = fullfile(root, 'out');
+    hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), out, 'fitTag','calib', 'covariates',"age", ...
+        'wideTable', wt, 'verbose',false);
+    vn = string(readtable(fullfile(out, 'tables', 'group_ROI_wide.csv')).Properties.VariableNames);
+    tc.verifyEqual(vn(1:2), ["region","subject"]);
+    tc.verifyEqual(vn(end), "age");
+    tc.verifyEqual(sum(vn == "OEF"), 1);
+    tc.verifySubstring(fileread(fullfile(out, 'group_report.txt')), 'group.wideTable.order: no column nope');
+    writelines(['{"columns": [], "regionFlags": [], "recode": [], "rename": [], "labelCode": [],' ...
+        ' "dropRegions": {"patterns": [], "file": ""}, "order": ["OEF"]}'], wt);
+    out2 = fullfile(root, 'out2');
+    hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), out2, 'fitTag','calib', 'covariates',"age", ...
+        'wideTable', wt, 'verbose',false);
+    vn2 = string(readtable(fullfile(out2, 'tables', 'group_ROI_wide.csv')).Properties.VariableNames);
+    tc.verifyEqual(vn2(1), "OEF");
+    tc.verifyEqual(vn2(2:3), ["subject","roi"]);                              % the rest after, in place
+    tc.verifyEqual(numel(vn2), numel(vn));
+end
+
 function testWideTableSourceColumn(tc)
     % group.wideTable.columns with <source>.<column>: the source's table is read for the wide table even when no
     % stat uses it; its nVox lands at the end; a subject without a table gets NaN
