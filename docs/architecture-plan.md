@@ -262,7 +262,8 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
 - The whole cohort on the cluster from `hemostat` into `hemoProc`: ASE maps and group tables equal to a
   main run with the same settings (or differences explained), ASL for the 11 subjects with raw ASL, BIDS
   validator clean.
-- Then one PR `hemostat` → main, and the repo rename.
+- Then the stack folded into one branch (`hemostat` fast-forwarded to `anat-stage`, which holds every step),
+  one PR `hemostat` → main, and the repo rename.
 
 ## Status (2026-12-17)
 
@@ -316,7 +317,10 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
   2. E. Pipeline outputs as regional sources (above).
   3. ~~Group outputs~~ built 2026-12-18: `tables/<table>.json` column dictionaries (`lib/hemoColumns.py`),
      `group.wideTable.order`, `paths.groupStatsDir` default `group`.
-  4. NCRC from raw (later): needs resting BOLD and physio copied into `raw_data` and converted.
+  4. NCRC from raw: **left for a future build** (decided 2026-12-18): needs resting BOLD and physio copied into
+     `raw_data` and converted. Until then NCRC stays the external regional source `ncrc`.
+- **Next (2026-12-18):** verification of the whole branch (below), then the final merge. The ASL stage is
+  running on the cluster.
 - **Viewer install (laptop):** `fsleyes_hemo` installed 2026-12-18 (`fsleyes-ase` uninstalled); all 74 viewer
   tests pass. On main, reinstall `fsleyes_ase` to use its viewer. The untracked `fsleyes_ase/` folder on these
   branches holds only caches and the old install's egg-info. CLAUDE.md: see step Rename.
