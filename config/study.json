@@ -16,7 +16,10 @@
     "colorBy": "group",
     "markerBy": "sex",
     "wideTable": {
+      "labelCode": "code",
       "columns": {"nVox": "nVox_kept", "totalVox": "nVox"},
+      "regionFlags": {"aPriori": "regions/aPriori.txt"},
+      "dropRegions": ["Brain-Stem"],
       "recode": {"sex": {"1": "M", "2": "F"}},
       "rename": {"roi": "region"}
     }

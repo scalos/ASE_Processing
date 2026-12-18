@@ -10,7 +10,11 @@ group.wideTable = {
                                                  column as <source>.<column> (ncrc.nVox, ncrc.bER_z_nFinite)
   "regionFlags": {"<name>": [region patterns] or "<file>", ...}     1 for regions matching a pattern (* and ?), else 0;
                                                                     a file: one region pattern per line, # comments;
-                                                                    absolute or from allSubjDir
+                                                                    absolute or from the study file's folder
+  "labelCode":   "<name>"                        a column with each region's label code, from the LUT(s) of
+                                                 paths.segLUTs (the fit's), right after the region column
+  "dropRegions": [region patterns] or "<file>"   rows of these regions left out of the wide table (a file as in
+                                                 regionFlags)
   "recode":      {"<covariate column>": {"<value>": "<label>", ...}}  e.g. {"sex": {"1": "M", "2": "F"}}; the wide
                                                                     table only (models keep the table's coding)
   "rename":      {"<column>": "<new name>", ...}                    e.g. {"roi": "region"}; applied last, so the
@@ -18,7 +22,8 @@ group.wideTable = {
 }
 The extra columns go at the end of the table: columns, then region flags, in the order given.
 Resolved JSON: {"columns": [{"name", "source", "column"}] (source "" = the fit), "regionFlags": [{"name", "patterns", "file"}],
-                "recode": [{"column", "pairs": [{"from", "to"}]}], "rename": [{"from", "to"}]}
+                "recode": [{"column", "pairs": [{"from", "to"}]}], "rename": [{"from", "to"}],
+                "labelCode": [] or [{"name", "luts", "regions", "codes"}], "dropRegions": {"patterns", "file"}}
 """
 import argparse
 import json
@@ -30,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aseConfig  # noqa: E402
 
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
-KEYS = ("columns", "regionFlags", "recode", "rename")
+KEYS = ("columns", "regionFlags", "recode", "rename", "labelCode", "dropRegions")
 SOURCE_COL = re.compile(r"^(?:([A-Za-z0-9]+)\.)?([A-Za-z0-9_]+)$")
 
 
@@ -48,7 +53,52 @@ def read_region_file(path):
     return out
 
 
-def resolve(spec, allSubjDir):
+def read_lut(path):
+    """(code, name) pairs of a LUT: code and name per line, whitespace or comma between; lines whose first field
+    is not an integer (a header, comments) are skipped, as are FreeSurfer-style color columns after the name."""
+    out = []
+    with open(path) as f:
+        for line in f:
+            parts = re.split(r"[\s,]+", line.strip())
+            if len(parts) >= 2 and re.match(r"^-?\d+$", parts[0]):
+                out.append((int(parts[0]), parts[1]))
+    return out
+
+
+def lut_codes(luts):
+    """{region name: code} over the LUT files, in order; a name given two different codes is an error."""
+    codes = {}
+    for path in luts:
+        if not os.path.isfile(path):
+            raise WideTableError("group.wideTable.labelCode: LUT not found: %s" % path)
+        for code, name in read_lut(path):
+            if name in codes and codes[name] != code:
+                raise WideTableError("group.wideTable.labelCode: region %s has codes %d and %d in the LUTs (%s)"
+                                     % (name, codes[name], code, ", ".join(luts)))
+            codes.setdefault(name, code)
+    return codes
+
+
+def region_list(v, baseDir, where):
+    """Region patterns from a list or a file (absolute or from baseDir): (patterns, file or "")."""
+    src = ""
+    if isinstance(v, str):
+        src = v if os.path.isabs(v) else os.path.normpath(os.path.join(baseDir, v))
+        if not os.path.isfile(src):
+            raise WideTableError("group.wideTable.%s: region list not found: %s" % (where, src))
+        pats = read_region_file(src)
+    elif isinstance(v, list) and all(isinstance(p, str) and p for p in v):
+        pats = list(v)
+    else:
+        raise WideTableError("group.wideTable.%s: a list of region patterns or a file path" % where)
+    if not pats:
+        raise WideTableError("group.wideTable.%s: no regions listed%s" % (where, " in " + src if src else ""))
+    return pats, src
+
+
+def resolve(spec, baseDir, luts=()):
+    """spec: group.wideTable; baseDir: the folder relative region-list files are read from (the study file's);
+    luts: the fit's LUT files (paths.segLUTs), for labelCode."""
     if spec is None:
         spec = {}
     if not isinstance(spec, dict):
@@ -56,7 +106,8 @@ def resolve(spec, allSubjDir):
     bad = [k for k in spec if k not in KEYS]
     if bad:
         raise WideTableError("group.wideTable: unknown keys %s (known: %s)" % (bad, ", ".join(KEYS)))
-    out = {"columns": [], "regionFlags": [], "recode": [], "rename": []}
+    out = {"columns": [], "regionFlags": [], "recode": [], "rename": [], "labelCode": [],
+           "dropRegions": {"patterns": [], "file": ""}}
     names = set()
 
     def new_name(n, where):
@@ -83,19 +134,24 @@ def resolve(spec, allSubjDir):
         raise WideTableError("group.wideTable.regionFlags must be an object {name: [patterns] or file}")
     for n, v in rf.items():
         new_name(n, "regionFlags")
-        src = ""
-        if isinstance(v, str):
-            src = v if os.path.isabs(v) else os.path.normpath(os.path.join(allSubjDir, v))
-            if not os.path.isfile(src):
-                raise WideTableError("group.wideTable.regionFlags.%s: region list not found: %s" % (n, src))
-            pats = read_region_file(src)
-        elif isinstance(v, list) and all(isinstance(p, str) and p for p in v):
-            pats = list(v)
-        else:
-            raise WideTableError("group.wideTable.regionFlags.%s: a list of region patterns or a file path" % n)
-        if not pats:
-            raise WideTableError("group.wideTable.regionFlags.%s: no regions listed%s" % (n, " in " + src if src else ""))
+        pats, src = region_list(v, baseDir, "regionFlags." + n)
         out["regionFlags"].append({"name": n, "patterns": pats, "file": src})
+
+    lc = spec.get("labelCode") or ""
+    if lc:
+        if not isinstance(lc, str):
+            raise WideTableError("group.wideTable.labelCode: the column's name (e.g. \"code\")")
+        new_name(lc, "labelCode")
+        luts = [p for p in luts if p]
+        if not luts:
+            raise WideTableError("group.wideTable.labelCode: no LUT (paths.segLUTs is empty)")
+        codes = lut_codes(luts)
+        out["labelCode"].append({"name": lc, "luts": list(luts), "regions": list(codes), "codes": list(codes.values())})
+
+    dr = spec.get("dropRegions")
+    if dr:
+        pats, src = region_list(dr, baseDir, "dropRegions")
+        out["dropRegions"] = {"patterns": pats, "file": src}
 
     rc = spec.get("recode") or {}
     if not isinstance(rc, dict):
@@ -130,7 +186,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         cfg = aseConfig.load(config=a.config, sets=a.sets)
-        r = resolve(cfg["group"].get("wideTable"), cfg["paths"]["allSubjDir"])
+        luts = [p.strip() for p in (cfg["paths"].get("segLUTs") or "").split(",") if p.strip()]
+        r = resolve(cfg["group"].get("wideTable"), os.path.dirname(os.path.abspath(cfg["_resolved"]["study"])), luts)
     except (WideTableError, aseConfig.ConfigError) as e:
         print("Error: %s" % e, file=sys.stderr)
         return 1

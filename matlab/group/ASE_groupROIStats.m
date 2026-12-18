@@ -622,10 +622,22 @@ function [W, note] = wideTable(inc, ids, tbls, srcT, srcUsed, fitStats, stats, s
 end
 
 function [W, notes] = wideTableExtras(W, WT)
-% group.wideTable: region flags (1/0), relabelled covariate values, the extra columns moved to the end
-% (columns, then flags, in the settings' order), then columns renamed; notes for the report
+% group.wideTable: rows of dropped regions left out, region flags (1/0), relabelled covariate values, the extra
+% columns moved to the end (columns, then flags, in the settings' order), the label code after the region
+% column, then columns renamed; notes for the report
     notes = strings(0,1);
     extra = strings(0,1);
+    if isfield(WT, 'dropRegions') && ~isempty(WT.dropRegions.patterns)
+        drop = false(height(W),1);
+        for p = string(WT.dropRegions.patterns(:)).'
+            m = wildMatch(W.roi, p);
+            if ~any(m)
+                notes(end+1,1) = "Note: group.wideTable.dropRegions: no region matches " + p; %#ok<AGROW>
+            end
+            drop = drop | m;
+        end
+        W(drop,:) = [];
+    end
     for k = 1:numel(WT.columns)
         nm = string(WT.columns(k).name);
         extra(end+1,1) = nm; %#ok<AGROW>
@@ -643,7 +655,7 @@ function [W, notes] = wideTableExtras(W, WT)
         pats = string(WT.regionFlags(k).patterns);
         hit = false(height(W),1);
         for p = pats(:).'
-            m = ~cellfun(@isempty, regexp(cellstr(W.roi), "^" + regexptranslate('wildcard', p) + "$", 'once'));
+            m = wildMatch(W.roi, p);
             if ~any(m)
                 notes(end+1,1) = "Note: group.wideTable.regionFlags." + nm + ": no region matches " + p; %#ok<AGROW>
             end
@@ -671,6 +683,23 @@ function [W, notes] = wideTableExtras(W, WT)
         vn = string(W.Properties.VariableNames);
         W = W(:, [vn(~ismember(vn, extra)), extra(:).']);
     end
+    if isfield(WT, 'labelCode') && ~isempty(WT.labelCode)   % after the region column
+        nm = string(WT.labelCode(1).name);
+        vn = string(W.Properties.VariableNames);
+        if ismember(lower(nm), lower(vn))
+            error('group.wideTable.labelCode: %s is already a column of the wide table', nm);
+        end
+        [hit, loc] = ismember(W.roi, string(WT.labelCode(1).regions));
+        codes = double(WT.labelCode(1).codes(:));
+        c = NaN(height(W),1);  c(hit) = codes(loc(hit));
+        if any(~hit)
+            notes(end+1,1) = "Note: group.wideTable.labelCode: no code in " + strjoin(string(WT.labelCode(1).luts), ', ') + ...
+                " for " + strjoin(unique(W.roi(~hit)).', ', '); %#ok<AGROW>
+        end
+        W.(nm) = c;
+        r = find(vn == "roi");
+        W = W(:, [vn(1:r), nm, vn(r+1:end)]);
+    end
     if isfield(WT, 'rename')                      % last, so every other key uses the usual names
         for k = 1:numel(WT.rename)
             a = string(WT.rename(k).from);  b = string(WT.rename(k).to);
@@ -685,6 +714,11 @@ function [W, notes] = wideTableExtras(W, WT)
             W = renamevars(W, a, b);
         end
     end
+end
+
+function m = wildMatch(names, pattern)
+% names matching a region pattern (* any text, ? one character), whole name
+    m = ~cellfun(@isempty, regexp(cellstr(names), "^" + regexptranslate('wildcard', pattern) + "$", 'once'));
 end
 
 function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile, opts, subj, settingsMsg, srcUsed, srcFile, D, derNames)

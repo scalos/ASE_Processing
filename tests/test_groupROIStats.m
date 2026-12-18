@@ -374,6 +374,30 @@ function testWideTableExtras(tc)
     tc.verifyEqual(string(m.wideTable.columns(1).name), "totalVox");
 end
 
+function testWideTableCodesAndDrop(tc)
+    % group.wideTable.labelCode: each region's LUT code right after the region column (NaN, with a note, for a
+    % region not in the LUT); dropRegions: rows of matching regions left out (a pattern matching nothing: a note)
+    root = makeCohort(tc);
+    out = fullfile(root, 'out');
+    wt = fullfile(root, 'wide.json');
+    writelines(['{"columns": [], "regionFlags": [], "recode": [], "rename": [{"from": "roi", "to": "region"}],' ...
+        ' "labelCode": [{"name": "code", "luts": ["lut.txt"], "regions": ["Left-Caudate", "Right-Caudate"], "codes": [11, 50]}],' ...
+        ' "dropRegions": {"patterns": ["Left-*", "Pons"], "file": ""}}'], wt);
+    ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), out, 'fitTag','calib', 'covariates',"age", ...
+        'wideTable', wt, 'verbose',false);
+    W = readtable(fullfile(out, 'tables', 'group_ROI_wide.csv'), 'TextType', 'string', 'Delimiter', ',');
+    vn = string(W.Properties.VariableNames);
+    tc.verifyEqual(vn(1:3), ["subject","region","code"]);
+    tc.verifyFalse(any(W.region == "Left-Caudate"));
+    tc.verifyEqual(unique(W.code(W.region == "Right-Caudate")), 50);
+    tc.verifyTrue(all(isnan(W.code(W.region == "ctx-lh-insula"))));
+    rep = fileread(fullfile(out, 'group_report.txt'));
+    tc.verifySubstring(rep, 'no code in lut.txt for ctx-lh-insula');
+    tc.verifySubstring(rep, 'dropRegions: no region matches Pons');
+    S = readtable(fullfile(out, 'tables', 'group_ROI_Stats.csv'), 'ReadRowNames', true);
+    tc.verifyTrue(ismember('Left-Caudate', S.Properties.RowNames));          % the wide table only
+end
+
 function testWideTableSourceColumn(tc)
     % group.wideTable.columns with <source>.<column>: the source's table is read for the wide table even when no
     % stat uses it; its nVox lands at the end; a subject without a table gets NaN

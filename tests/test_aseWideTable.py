@@ -17,7 +17,31 @@ class WideTableTest(unittest.TestCase):
         shutil.rmtree(self.d, ignore_errors=True)
 
     def test_empty(self):
-        self.assertEqual(W.resolve({}, self.d), {"columns": [], "regionFlags": [], "recode": [], "rename": []})
+        self.assertEqual(W.resolve({}, self.d), {"columns": [], "regionFlags": [], "recode": [], "rename": [],
+                                                 "labelCode": [], "dropRegions": {"patterns": [], "file": ""}})
+
+    def test_label_code_and_drop(self):
+        a, b = os.path.join(self.d, "a.txt"), os.path.join(self.d, "b.csv")
+        with open(a, "w") as f:
+            f.write("# a LUT\n10\tLeft-Thalamus-Proper\n16  Brain-Stem  119 159 176 0\n")
+        with open(b, "w") as f:
+            f.write("code,name\n174,Pons\n16,Brain-Stem\n")
+        with open(os.path.join(self.d, "drop.txt"), "w") as f:
+            f.write("Brain-Stem   # sub-parcellated\n")
+        r = W.resolve({"labelCode": "code", "dropRegions": "drop.txt"}, self.d, [a, b])
+        self.assertEqual(r["labelCode"], [{"name": "code", "luts": [a, b],
+                                           "regions": ["Left-Thalamus-Proper", "Brain-Stem", "Pons"],
+                                           "codes": [10, 16, 174]}])
+        self.assertEqual(r["dropRegions"], {"patterns": ["Brain-Stem"], "file": os.path.join(self.d, "drop.txt")})
+        self.assertEqual(W.resolve({"dropRegions": ["Brain-Stem"]}, self.d)["dropRegions"]["patterns"], ["Brain-Stem"])
+        with open(b, "a") as f:
+            f.write("17,Pons\n")
+        for spec, luts in (({"labelCode": "code"}, [a, b]), ({"labelCode": "code"}, []),
+                           ({"labelCode": "code"}, [os.path.join(self.d, "none.txt")]),
+                           ({"labelCode": "code", "columns": {"Code": "nVox"}}, [a]), ({"labelCode": 3}, [a]),
+                           ({"dropRegions": "none.txt"}, []), ({"dropRegions": [""]}, [])):
+            with self.assertRaises(W.WideTableError, msg=str(spec)):
+                W.resolve(spec, self.d, luts)
 
     def test_resolve(self):
         with open(os.path.join(self.d, "apriori.txt"), "w") as f:

@@ -1,0 +1,57 @@
+# A priori regions (group.wideTable.regionFlags.aPriori in config/study.json): one region name per line, as in
+# the fit's LUT (GM_WM_long.txt); * and ? match any text / one character; # starts a comment.
+# Label codes are in the wide table's code column (group.wideTable.labelCode).
+
+# Subcortical / striatum
+Left-Thalamus-Proper
+Left-Caudate
+Left-Putamen
+Left-Pallidum
+Left-Hippocampus                    # long-term memory
+Left-Accumbens-area                 # core autonomic region
+Left-VentralDC                      # one of the core regions of the dopamine pathway
+Right-Thalamus-Proper
+Right-Caudate
+Right-Putamen
+Right-Pallidum
+Right-Hippocampus
+Right-Accumbens-area
+Right-VentralDC
+
+# Brainstem
+Midbrain                            # red nucleus and substantia nigra
+Pons                                # cardiorespiratory integration and arousal networks (incl. LC)
+Medulla_Oblongata                   # cardiovascular centers (caution: out of FOV)
+
+# Cortex, left
+ctx-lh-entorhinal                   # connection with the limbic network
+ctx-lh-inferiorparietal             # lateral parietal cortex, DMN
+ctx-lh-paracentral                  # sensorimotor network
+ctx-lh-parsopercularis              # prefrontal cortex (cognition)
+ctx-lh-parsorbitalis                # prefrontal cortex (cognition)
+ctx-lh-parstriangularis             # prefrontal cortex (cognition)
+ctx-lh-postcentral                  # somatosensory
+ctx-lh-posteriorcingulate           # posteromedial parietal cortex, DMN
+ctx-lh-precentral                   # motor
+ctx-lh-precuneus                    # posteromedial parietal cortex, DMN
+ctx-lh-rostralanteriorcingulate     # anteromedial frontal cortex, DMN
+ctx-lh-superiorfrontal              # prefrontal cortex (cognition)
+ctx-lh-supramarginal                # lateral parietal cortex, DMN
+ctx-lh-insula                       # hub connecting brainstem and cortex for homeostatic regulation
+
+# Cortex, right
+ctx-rh-entorhinal
+ctx-rh-inferiorparietal
+ctx-rh-paracentral
+ctx-rh-parsopercularis
+ctx-rh-parsorbitalis
+ctx-rh-parstriangularis
+ctx-rh-pericalcarine
+ctx-rh-postcentral
+ctx-rh-posteriorcingulate
+ctx-rh-precentral
+ctx-rh-precuneus
+ctx-rh-rostralanteriorcingulate
+ctx-rh-superiorfrontal
+ctx-rh-supramarginal
+ctx-rh-insula
