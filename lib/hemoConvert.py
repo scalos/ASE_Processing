@@ -488,6 +488,20 @@ def remove_recorded(S, record):
             os.remove(f)
 
 
+def scratch_prefix(sid):
+    """The scratch folders of a session's conversion: <bidsRoot>/.convert_<source ID>_<random>."""
+    return ".convert_%s_" % sid
+
+
+def clear_scratch(S, sid, log=print):
+    """Removes scratch folders an earlier conversion of this session left (a killed run). Two conversions of
+    one session at once would clash on its files anyway, so a folder of this session is never in use."""
+    for d in sorted(glob.glob(os.path.join(S.bidsRoot, scratch_prefix(sid) + "*"))):
+        if os.path.isdir(d) and not os.path.islink(d):
+            shutil.rmtree(d, ignore_errors=True)
+            log("[%s] removed a scratch folder an earlier conversion left: %s" % (sid, os.path.basename(d)))
+
+
 def convert_session(S, sid, overwrite=False, log=print):
     sub, ses = S.split_id(sid)
     srcdir = os.path.join(S.bidsRoot, "sourcedata", "sub-" + sub, "ses-" + ses)
@@ -498,7 +512,8 @@ def convert_session(S, sid, overwrite=False, log=print):
             return None
         remove_recorded(S, read_json(rec_path))
     os.makedirs(S.bidsRoot, exist_ok=True)
-    work = tempfile.mkdtemp(prefix=".convert_", dir=S.bidsRoot)
+    clear_scratch(S, sid, log)
+    work = tempfile.mkdtemp(prefix=scratch_prefix(sid), dir=S.bidsRoot)
     warnings, unconfirmed, files = [], collections.OrderedDict(), []
     try:
         series, planned = plan_session(S, sid, work)

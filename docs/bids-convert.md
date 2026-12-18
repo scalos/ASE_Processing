@@ -108,6 +108,9 @@ value there is reported as a CONFLICT and `tables` exits with an error after wri
 
 A session with a record is skipped. `--overwrite` first removes the files its record lists, then converts again.
 
+A conversion works in a scratch folder `<bidsRoot>/.convert_<source ID>_<random>`, removed when it ends. A run that
+was killed leaves it behind; the next conversion of that session removes it (and says so) before it starts.
+
 ## The study's rules (`config/study.json`, 2026-12-17)
 
 | rule | series | becomes |

@@ -190,6 +190,19 @@ class ConvertTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(S.bidsRoot, "sub-sa01", "ses-250101", "anat",
                                                      "sub-sa01_ses-250101_rec-norm_T1w.nii.gz")))
 
+    def test_stale_scratch_cleared(self):
+        S, _ = self.run_all()
+        self.assertEqual([d for d in os.listdir(S.bidsRoot) if d.startswith(".convert_")], [])   # its own: removed
+        stale = os.path.join(S.bidsRoot, ".convert_sa01_250101_killed")
+        other = os.path.join(S.bidsRoot, ".convert_sb02_250102_running")
+        for d in (stale, other):
+            os.makedirs(os.path.join(d, "convert"))
+        lines = []
+        H.convert_session(S, "sa01_250101", overwrite=True, log=lines.append)
+        self.assertFalse(os.path.exists(stale))
+        self.assertTrue(os.path.isdir(other))                                  # another session's: left alone
+        self.assertTrue(any("removed a scratch folder" in l and "_killed" in l for l in lines))
+
     def test_tables(self):
         S, _ = self.run_all()
         with open(os.path.join(S.bidsRoot, "participants.tsv")) as f:
