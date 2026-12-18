@@ -9,8 +9,10 @@ group.wideTable = {
   "columns":     {"<name>": "<column>", ...}     a fit ROI-table column (nVox_kept) or a regional source's table
                                                  column as <source>.<column> (ncrc.nVox, ncrc.bER_z_nFinite)
   "regionFlags": {"<name>": [region patterns] or "<file>", ...}     1 for regions matching a pattern (* and ?), else 0;
-                                                                    a file: one region pattern per line, # comments;
-                                                                    absolute or from the study file's folder
+                                                                    a file: one region per line as <code> <name>
+                                                                    (# comments), each checked against the LUT(s)
+                                                                    of paths.segLUTs; absolute or from the study
+                                                                    file's folder; patterns only in a list
   "labelCode":   "<name>"                        a column with each region's label code, from the LUT(s) of
                                                  paths.segLUTs (the fit's), right after the region column
   "dropRegions": [region patterns] or "<file>"   rows of these regions left out of the wide table (a file as in
@@ -44,12 +46,17 @@ class WideTableError(Exception):
 
 
 def read_region_file(path):
+    """[(code, name, line number)]: one region per line as <code> <name> (whitespace between), # comments."""
+    out = []
     with open(path) as f:
-        out = []
-        for line in f:
-            line = line.split("#", 1)[0].strip()
-            if line:
-                out.append(line)
+        for i, line in enumerate(f, 1):
+            parts = line.split("#", 1)[0].split()
+            if not parts:
+                continue
+            if len(parts) != 2 or not re.match(r"^-?\d+$", parts[0]):
+                raise WideTableError("%s, line %d: give <code> <name> (e.g. 174 Pons), not %r"
+                                     % (path, i, line.split("#", 1)[0].strip()))
+            out.append((int(parts[0]), parts[1], i))
     return out
 
 
@@ -70,23 +77,34 @@ def lut_codes(luts):
     codes = {}
     for path in luts:
         if not os.path.isfile(path):
-            raise WideTableError("group.wideTable.labelCode: LUT not found: %s" % path)
+            raise WideTableError("group.wideTable: LUT not found: %s" % path)
         for code, name in read_lut(path):
             if name in codes and codes[name] != code:
-                raise WideTableError("group.wideTable.labelCode: region %s has codes %d and %d in the LUTs (%s)"
+                raise WideTableError("group.wideTable: region %s has codes %d and %d in the LUTs (%s)"
                                      % (name, codes[name], code, ", ".join(luts)))
             codes.setdefault(name, code)
     return codes
 
 
-def region_list(v, baseDir, where):
-    """Region patterns from a list or a file (absolute or from baseDir): (patterns, file or "")."""
+def region_list(v, baseDir, where, codes):
+    """Region patterns from a list, or names from a file (absolute or from baseDir) whose every <code> <name>
+    must be in the LUTs as given; codes: a function returning {name: code} of the LUTs. (patterns, file or "")."""
     src = ""
     if isinstance(v, str):
         src = v if os.path.isabs(v) else os.path.normpath(os.path.join(baseDir, v))
         if not os.path.isfile(src):
             raise WideTableError("group.wideTable.%s: region list not found: %s" % (where, src))
-        pats = read_region_file(src)
+        rows = read_region_file(src)
+        lut = codes()
+        bad = []
+        for code, name, i in rows:
+            if name not in lut:
+                bad.append("line %d: %s is not in the LUT" % (i, name))
+            elif lut[name] != code:
+                bad.append("line %d: %s is %d in the LUT, not %d" % (i, name, lut[name], code))
+        if bad:
+            raise WideTableError("group.wideTable.%s: %s does not match the LUT:\n  %s" % (where, src, "\n  ".join(bad)))
+        pats = [name for _, name, _ in rows]
     elif isinstance(v, list) and all(isinstance(p, str) and p for p in v):
         pats = list(v)
     else:
@@ -106,6 +124,16 @@ def resolve(spec, baseDir, luts=()):
     bad = [k for k in spec if k not in KEYS]
     if bad:
         raise WideTableError("group.wideTable: unknown keys %s (known: %s)" % (bad, ", ".join(KEYS)))
+    luts = [p for p in luts if p]
+    lutCache = {}
+
+    def codes():                                   # the LUTs' {name: code}, read once, when first needed
+        if "c" not in lutCache:
+            if not luts:
+                raise WideTableError("group.wideTable: a region list or labelCode needs the LUT, and paths.segLUTs is empty")
+            lutCache["c"] = lut_codes(luts)
+        return lutCache["c"]
+
     out = {"columns": [], "regionFlags": [], "recode": [], "rename": [], "labelCode": [],
            "dropRegions": {"patterns": [], "file": ""}}
     names = set()
@@ -134,7 +162,7 @@ def resolve(spec, baseDir, luts=()):
         raise WideTableError("group.wideTable.regionFlags must be an object {name: [patterns] or file}")
     for n, v in rf.items():
         new_name(n, "regionFlags")
-        pats, src = region_list(v, baseDir, "regionFlags." + n)
+        pats, src = region_list(v, baseDir, "regionFlags." + n, codes)
         out["regionFlags"].append({"name": n, "patterns": pats, "file": src})
 
     lc = spec.get("labelCode") or ""
@@ -142,15 +170,12 @@ def resolve(spec, baseDir, luts=()):
         if not isinstance(lc, str):
             raise WideTableError("group.wideTable.labelCode: the column's name (e.g. \"code\")")
         new_name(lc, "labelCode")
-        luts = [p for p in luts if p]
-        if not luts:
-            raise WideTableError("group.wideTable.labelCode: no LUT (paths.segLUTs is empty)")
-        codes = lut_codes(luts)
-        out["labelCode"].append({"name": lc, "luts": list(luts), "regions": list(codes), "codes": list(codes.values())})
+        c = codes()
+        out["labelCode"].append({"name": lc, "luts": list(luts), "regions": list(c), "codes": list(c.values())})
 
     dr = spec.get("dropRegions")
     if dr:
-        pats, src = region_list(dr, baseDir, "dropRegions")
+        pats, src = region_list(dr, baseDir, "dropRegions", codes)
         out["dropRegions"] = {"patterns": pats, "file": src}
 
     rc = spec.get("recode") or {}

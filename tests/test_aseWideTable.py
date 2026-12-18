@@ -27,7 +27,7 @@ class WideTableTest(unittest.TestCase):
         with open(b, "w") as f:
             f.write("code,name\n174,Pons\n16,Brain-Stem\n")
         with open(os.path.join(self.d, "drop.txt"), "w") as f:
-            f.write("Brain-Stem   # sub-parcellated\n")
+            f.write("16 Brain-Stem   # sub-parcellated\n")
         r = W.resolve({"labelCode": "code", "dropRegions": "drop.txt"}, self.d, [a, b])
         self.assertEqual(r["labelCode"], [{"name": "code", "luts": [a, b],
                                            "regions": ["Left-Thalamus-Proper", "Brain-Stem", "Pons"],
@@ -43,20 +43,41 @@ class WideTableTest(unittest.TestCase):
             with self.assertRaises(W.WideTableError, msg=str(spec)):
                 W.resolve(spec, self.d, luts)
 
+    def lut(self):
+        p = os.path.join(self.d, "lut.txt")
+        with open(p, "w") as f:
+            f.write("16 Brain-Stem\n174 Pons\n1025 ctx-lh-precuneus\n2025 ctx-rh-precuneus\n")
+        return p
+
     def test_resolve(self):
         with open(os.path.join(self.d, "apriori.txt"), "w") as f:
-            f.write("# regions of interest\nPons\n\nctx-*-precuneus   # both hemispheres\n")
+            f.write("# regions of interest\n174   Pons\n\n1025\tctx-lh-precuneus   # left\n")
         r = W.resolve({"columns": {"nVox": "nVox_kept", "totalVox": "nVox", "ncrcVox": "ncrc.nVox"},
                        "regionFlags": {"aPriori": "apriori.txt", "deep": ["Left-Thalamus"]},
-                       "recode": {"sex": {"1": "M", "2": "F"}}, "rename": {"roi": "region"}}, self.d)
+                       "recode": {"sex": {"1": "M", "2": "F"}}, "rename": {"roi": "region"}}, self.d, [self.lut()])
         self.assertEqual(r["columns"], [{"name": "nVox", "source": "", "column": "nVox_kept"},
                                         {"name": "totalVox", "source": "", "column": "nVox"},
                                         {"name": "ncrcVox", "source": "ncrc", "column": "nVox"}])
-        self.assertEqual(r["regionFlags"][0]["patterns"], ["Pons", "ctx-*-precuneus"])
+        self.assertEqual(r["regionFlags"][0]["patterns"], ["Pons", "ctx-lh-precuneus"])
         self.assertEqual(r["regionFlags"][0]["file"], os.path.join(self.d, "apriori.txt"))
         self.assertEqual(r["regionFlags"][1], {"name": "deep", "patterns": ["Left-Thalamus"], "file": ""})
         self.assertEqual(r["rename"], [{"from": "roi", "to": "region"}])
         self.assertEqual(r["recode"], [{"column": "sex", "pairs": [{"from": "1", "to": "M"}, {"from": "2", "to": "F"}]}])
+
+    def test_region_file_checked(self):
+        lut = self.lut()
+        for text, msg in (("Pons\n", "give <code> <name>"), ("174 Pons extra\n", "give <code> <name>"),
+                          ("Pons 174\n", "give <code> <name>"), ("175 Pons\n", "Pons is 174 in the LUT, not 175"),
+                          ("174 Pons\n9 Nowhere\n", "line 2: Nowhere is not in the LUT"), ("# only comments\n", "no regions")):
+            with open(os.path.join(self.d, "r.txt"), "w") as f:
+                f.write(text)
+            with self.assertRaisesRegex(W.WideTableError, msg):
+                W.resolve({"regionFlags": {"a": "r.txt"}}, self.d, [lut])
+        with open(os.path.join(self.d, "r.txt"), "w") as f:
+            f.write("174 Pons\n")
+        with self.assertRaisesRegex(W.WideTableError, "segLUTs is empty"):
+            W.resolve({"regionFlags": {"a": "r.txt"}}, self.d, [])
+        self.assertEqual(W.resolve({"regionFlags": {"a": ["ctx-*"]}}, self.d)["regionFlags"][0]["patterns"], ["ctx-*"])
 
     def test_errors(self):
         for spec in ({"fitColumns": {}}, {"columns": {"1bad": "nVox"}}, {"columns": {"a": ""}},

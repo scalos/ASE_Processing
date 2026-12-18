@@ -1,57 +1,58 @@
-# A priori regions (group.wideTable.regionFlags.aPriori in config/study.json): one region name per line, as in
-# the fit's LUT (GM_WM_long.txt); * and ? match any text / one character; # starts a comment.
-# Label codes are in the wide table's code column (group.wideTable.labelCode).
+# A priori regions (group.wideTable.regionFlags.aPriori in config/study.json): one region per line as
+# <code> <name>, both as in the fit's LUT (paths.segLUTs, GM_WM_long.txt): checked when group stats start,
+# and any mismatch stops the run. # starts a comment. The codes are also in the wide table's code column.
 
 # Subcortical / striatum
-Left-Thalamus-Proper
-Left-Caudate
-Left-Putamen
-Left-Pallidum
-Left-Hippocampus                    # long-term memory
-Left-Accumbens-area                 # core autonomic region
-Left-VentralDC                      # one of the core regions of the dopamine pathway
-Right-Thalamus-Proper
-Right-Caudate
-Right-Putamen
-Right-Pallidum
-Right-Hippocampus
-Right-Accumbens-area
-Right-VentralDC
+10    Left-Thalamus-Proper
+11    Left-Caudate
+12    Left-Putamen
+13    Left-Pallidum
+17    Left-Hippocampus                    # long-term memory
+26    Left-Accumbens-area                 # core autonomic region
+28    Left-VentralDC                      # one of the core regions of the dopamine pathway
+49    Right-Thalamus-Proper
+50    Right-Caudate
+51    Right-Putamen
+52    Right-Pallidum
+53    Right-Hippocampus
+58    Right-Accumbens-area
+60    Right-VentralDC
 
 # Brainstem
-Midbrain                            # red nucleus and substantia nigra
-Pons                                # cardiorespiratory integration and arousal networks (incl. LC)
-Medulla_Oblongata                   # cardiovascular centers (caution: out of FOV)
+173   Midbrain                            # red nucleus and substantia nigra
+174   Pons                                # cardiorespiratory integration and arousal networks (incl. LC)
+175   Medulla_Oblongata                   # cardiovascular centers (caution: out of FOV)
 
 # Cortex, left
-ctx-lh-entorhinal                   # connection with the limbic network
-ctx-lh-inferiorparietal             # lateral parietal cortex, DMN
-ctx-lh-paracentral                  # sensorimotor network
-ctx-lh-parsopercularis              # prefrontal cortex (cognition)
-ctx-lh-parsorbitalis                # prefrontal cortex (cognition)
-ctx-lh-parstriangularis             # prefrontal cortex (cognition)
-ctx-lh-postcentral                  # somatosensory
-ctx-lh-posteriorcingulate           # posteromedial parietal cortex, DMN
-ctx-lh-precentral                   # motor
-ctx-lh-precuneus                    # posteromedial parietal cortex, DMN
-ctx-lh-rostralanteriorcingulate     # anteromedial frontal cortex, DMN
-ctx-lh-superiorfrontal              # prefrontal cortex (cognition)
-ctx-lh-supramarginal                # lateral parietal cortex, DMN
-ctx-lh-insula                       # hub connecting brainstem and cortex for homeostatic regulation
+1006  ctx-lh-entorhinal                   # connection with the limbic network
+1008  ctx-lh-inferiorparietal             # lateral parietal cortex, DMN
+1017  ctx-lh-paracentral                  # sensorimotor network
+1018  ctx-lh-parsopercularis              # prefrontal cortex (cognition)
+1019  ctx-lh-parsorbitalis                # prefrontal cortex (cognition)
+1020  ctx-lh-parstriangularis             # prefrontal cortex (cognition)
+1021  ctx-lh-pericalcarine
+1022  ctx-lh-postcentral                  # somatosensory
+1023  ctx-lh-posteriorcingulate           # posteromedial parietal cortex, DMN
+1024  ctx-lh-precentral                   # motor
+1025  ctx-lh-precuneus                    # posteromedial parietal cortex, DMN
+1026  ctx-lh-rostralanteriorcingulate     # anteromedial frontal cortex, DMN
+1028  ctx-lh-superiorfrontal              # prefrontal cortex (cognition)
+1031  ctx-lh-supramarginal                # lateral parietal cortex, DMN
+1035  ctx-lh-insula                       # hub connecting brainstem and cortex for homeostatic regulation
 
 # Cortex, right
-ctx-rh-entorhinal
-ctx-rh-inferiorparietal
-ctx-rh-paracentral
-ctx-rh-parsopercularis
-ctx-rh-parsorbitalis
-ctx-rh-parstriangularis
-ctx-rh-pericalcarine
-ctx-rh-postcentral
-ctx-rh-posteriorcingulate
-ctx-rh-precentral
-ctx-rh-precuneus
-ctx-rh-rostralanteriorcingulate
-ctx-rh-superiorfrontal
-ctx-rh-supramarginal
-ctx-rh-insula
+2006  ctx-rh-entorhinal
+2008  ctx-rh-inferiorparietal
+2017  ctx-rh-paracentral
+2018  ctx-rh-parsopercularis
+2019  ctx-rh-parsorbitalis
+2020  ctx-rh-parstriangularis
+2021  ctx-rh-pericalcarine
+2022  ctx-rh-postcentral
+2023  ctx-rh-posteriorcingulate
+2024  ctx-rh-precentral
+2025  ctx-rh-precuneus
+2026  ctx-rh-rostralanteriorcingulate
+2028  ctx-rh-superiorfrontal
+2031  ctx-rh-supramarginal
+2035  ctx-rh-insula
