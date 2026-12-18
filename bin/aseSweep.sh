@@ -11,11 +11,11 @@
 #     with the estimated end of the unit and of the sweep; aseFit output goes to logs/<cond>.log.
 #   - --status prints the progress table from another terminal, without starting anything.
 #   - --sweepDir runs units of a sweep planned before (no planning: the plan is not rewritten), e.g.
-#     one unit per SLURM task (aseSubmit.sh sweep), with --only <condition>. Units can then run at the
+#     one unit per SLURM task (hemoSubmit.sh ase.sweep), with --only <condition>. Units can then run at the
 #     same time: each subject's motion image set is built by one of them (a lock in the session's
 #     sweep folder; the others wait for it), and each unit starts its builds at a different subject.
 #   - --prepSets <subject> (with --sweepDir; motion sweeps): only the motion decisions, image sets and
-#     links of one subject, for every unit it still needs; no fitting. aseSubmit.sh runs it as one task per
+#     links of one subject, for every unit it still needs; no fitting. hemoSubmit.sh runs it as one task per
 #     subject before the units, so the sets (minutes each) are built in parallel and the units only fit.
 #   - MATLAB steps (planning, motion decisions, collecting) run aseMatlab.m entries, with MATLAB or,
 #     with --matlabCompiled, a compiled build (bin/aseCompile.sh; also passed to aseFit.sh).
@@ -66,7 +66,7 @@ Usage:
 Options:
   --spec <file>          Sweep spec (see matlab/sweeps/aseSweepPlan.m; examples in calibration/sweeps/)
   --sweepDir <dir>       Instead of --spec: run units of the sweep already planned in <dir> (its
-                         plan is not rewritten; --only selects units). Used by aseSubmit.sh sweep
+                         plan is not rewritten; --only selects units). Used by hemoSubmit.sh ase.sweep
   --prepSets <subject>   With --sweepDir, motion sweeps: only this subject's motion decisions, image
                          sets and links, for every unit (or --only units) it still needs; no fitting
   --allSubjDir <path>    Subjects folder (default: the spec's allSubjDir, then the config's)

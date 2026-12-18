@@ -170,6 +170,21 @@ for manual intervention, never resolved silently. Split in two:
 `ase.preprocess`, `ase.fit`, `ase.sweep`, `asl`, later `ncrc`), replacing the fixed `preprocess / fit /
 sweep` of `aseSubmit.sh`.
 
+- **Built (2026-12-18, `anat-stage`)**, decided with the user: `bin/aseSubmit.sh` became `bin/hemoSubmit.sh`
+  (no alias); stages in `lib/hemoStages.py` (`stages` lists them); sessions by `--sessions` (`sub-X_ses-Y` or
+  source IDs); `convert` and `anat` are SLURM arrays too (no MATLAB, build or license; status from the exit
+  code; `convert` writes the dataset tables once, in its final job, `hemoConvert.sh run --noTables` per task).
+- **Prerequisites are checked, not chained:** a session whose earlier stage is missing or out of date stops the
+  submission (reasons per session); `--skipNotReady` submits the ready ones, `--noCheck` skips the check.
+  `anat` needs the conversion record; `ase.preprocess` needs `hemoAnat` outputs current; `ase.fit` needs the
+  header, processed echoes, segmentations and quality masks current.
+- Resources per stage: `slurm.convert`, `anat`, `asePreprocess`, `aseFit`, `aseSweep`, `aseSweepSets`,
+  `aseSweepFinish` (were `prep`, `fit`, `sweep`, ...). Run folders `<timestamp>_<stage>`; the ASE stages keep
+  their run log names (`prepASE_failures`, `fitASE_failures`), the new ones `convert_failures`, `anat_failures`.
+- Also on 2026-12-18: `hemoAnat --overwrite` keeps an output holding the same image (adc4dc5); a conversion
+  clears scratch folders an earlier, killed conversion of its session left (aad05d7); regional sources in
+  `<session>/<source>/` (55744be).
+
 ### Rename
 
 Scripts, libraries, viewer package, docs to `hemo*` / hemostat, done as one mechanical step once A–D
@@ -256,30 +271,28 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
   Cluster order: `git pull`, `hemoConvert.sh tables` (seeds `ase_run`; bch045 and bch046 have two ASE
   acquisitions and stop without it), `aseSubmit.sh preprocess`, `aseSubmit.sh fit`.
 
-## Left to do (2026-12-17, end of day)
+## Left to do (2026-12-18)
 
 - **Branches:** `bids-convert` → `settings-split` → `anat-stage`, all pushed, none merged into `hemostat`; PRs
   into `hemostat` only when the user asks.
-- **Now (user):** the cohort's A2 preprocessing and fits on the cluster; problems come back as log messages
-  (run choice, anatomy not current).
+- **Now (user):** the cohort's A2 preprocessing ran (2026-12-17, all 23); the 9 sessions whose T1 arrived on
+  2026-12-18 were reconverted and their anatomy redone (all traced), so their preprocessing is being rerun;
+  then fits. Step D is untested on the cluster.
 - **To build, in order:**
-  1. D. Submission by stage (`hemoSubmit.sh <stage>`, above).
-  2. Rename to `hemo*` / hemostat (above).
-  3. ASL stage (above). Blocked in part on the pCASL protocol printout (question 3, also pCASL `minVolumes`),
+  1. Rename to `hemo*` / hemostat (above).
+  2. ASL stage (above). Blocked in part on the pCASL protocol printout (question 3, also pCASL `minVolumes`),
      the end of PASL's Q2TIPS train, and the ASL DICOMs of bch001 and bch045 (question 4).
-  4. E. Pipeline outputs as regional sources (above).
-  5. Group outputs: column dictionary and column order (above); `paths.groupStatsDir` default `group_stats` →
+  3. E. Pipeline outputs as regional sources (above).
+  4. Group outputs: column dictionary and column order (above); `paths.groupStatsDir` default `group_stats` →
      `group`.
-  6. NCRC from raw (later): needs resting BOLD and physio copied into `raw_data` and converted.
+  5. NCRC from raw (later): needs resting BOLD and physio copied into `raw_data` and converted.
 - **Before the final merge:** the verification above (cohort from `hemostat` vs a main run with the same
   settings, ASL for the 11 sessions with raw ASL, BIDS validator clean), then one PR `hemostat` → main and the
   repo rename.
-- **Waiting on others:** the T1 copies for 12 sessions (question 7); the pCASL printout.
-- **Small leftovers:** the user's local asesync config `local_skip=ase/fits` (was `session_ase/fits`); a
-  leftover conversion scratch folder `hemoProc/.convert_jf8jnvnh` on the cluster (a killed run; delete it; a
-  conversion could clear its session's stale scratch folder itself, offered, not built); regional sources still
-  write `session_<source>/` beside `ase/` and `anat/` (a rename to `<source>/` offered, not decided).
-- **Off this branch:** `wide-table-columns` (off main) waits for the user's aPriori region list.
+- **Waiting on others:** T1s for bch001, bch045 and mdh200 (its separate T1 visit, `mdh200_250802_t1`), and
+  bch001's and bch045's ASL (question 7: the other 9 arrived 2026-12-18); the pCASL printout.
+- **After the build (user):** go over the exclusion rule of `participants.tsv` and the conversion's choice of
+  `ase_run` / `acq-` labels again; both were explained 2026-12-18 and found convoluted.
 
 ## Open questions
 

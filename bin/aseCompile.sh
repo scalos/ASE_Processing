@@ -8,7 +8,7 @@
 #   Run it with:  <outDir>/run_aseMatlab.sh <MATLAB root or Runtime> <entry> <args.json>
 #   (the root must be the same MATLAB version as the mcc that built it).
 # Compiling takes one of the site's MATLAB Compiler licenses (2 at Martinos) for a few minutes; on
-# MLSC run it as a job (aseSubmit.sh does), not on the login node.
+# MLSC run it as a job (hemoSubmit.sh does), not on the login node.
 
 set -u
 scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -14,7 +14,7 @@
 | [cbf-plan.md](cbf-plan.md) | CBF and CBF × OEF (draft): the `asl` regional source, what group runs still need, voxel maps later |
 | [cbf-sequence-comparison.md](cbf-sequence-comparison.md) | pCASL against PASL CBF (2026-12-15): different units and GM/WM contrast; not to be pooled yet |
 | [outputs.md](outputs.md) | every file written by preprocessing, a fit run, painting and group statistics, including the ROI table columns |
-| [slurm.md](slurm.md) | running preprocessing, fitting and calibration sweeps on the MLSC SLURM cluster (`aseSubmit.sh`): one job per subject (sweeps: per condition), run folders, settings, timing |
+| [slurm.md](slurm.md) | running preprocessing, fitting and calibration sweeps on the MLSC SLURM cluster (`hemoSubmit.sh <stage>`): one job per session (sweeps: per condition), run folders, settings, timing |
 | [fsleyes.md](fsleyes.md) | viewing sessions and fit runs in FSLeyes (`fsleyes_ase` plugin, `aseView.sh`): install, the ASE plot, panels, presets, placeholders; decisions made while building it |
 | [asesync.md](asesync.md) | the local mirror of the cluster data (`asesync`, `asepull`, `asestatus`, `asefree`): setup, commands, settings; design in [asesync-cluster-mirror-plan.md](asesync-cluster-mirror-plan.md) |
 | [decisions.md](decisions.md) | method decisions (what changed, when, and why) and open questions |

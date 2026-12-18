@@ -2,8 +2,11 @@
 """hemoConvert.py: DICOM series to a BIDS dataset (docs/bids-convert.md). Python 3.6+, standard library only.
 
   hemoConvert.py list     [--sessions a,b]                 each series, the rule it matches and its BIDS name
-  hemoConvert.py run      [--sessions a,b] [--overwrite]   convert, then write the dataset files and tables
-  hemoConvert.py tables                                    participants.tsv and sessions.tsv from the covariate table
+  hemoConvert.py run      [--sessions a,b] [--overwrite] [--noTables]
+                                                           convert, then write the dataset files and tables
+                                                           (--noTables: the sessions only)
+  hemoConvert.py tables                                    the dataset files, and participants.tsv and
+                                                           sessions.tsv from the covariate table
   hemoConvert.py validate                                  the BIDS validator on the dataset, if it is installed
 Common options: --config FILE, --set section.key=value (repeatable), as every pipeline script.
 
@@ -77,12 +80,24 @@ def code_version():
         return "unknown"
 
 
+UMASK = os.umask(0)
+os.umask(UMASK)
+
+
 def write_json(path, obj):
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(obj, f, indent=2)
-        f.write("\n")
-    os.replace(tmp, path)
+    """Written whole or not at all, through a temporary file of its own (tasks running at once may write the
+    same dataset file)."""
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(path) or ".")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(obj, f, indent=2)
+            f.write("\n")
+        os.chmod(tmp, 0o666 & ~UMASK)                  # as open() would have made it (mkstemp: 0600)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
 
 
 def read_json(path):
@@ -808,6 +823,9 @@ def main(argv=None):
     ap.add_argument("command", choices=["list", "run", "tables", "validate"])
     ap.add_argument("--sessions", default="", help="source IDs, comma-separated [convert.sessions, else all]")
     ap.add_argument("--overwrite", action="store_true", help="redo converted sessions")
+    ap.add_argument("--noTables", action="store_true",
+                    help="run: the sessions only, not the dataset files and tables (hemoSubmit.sh's tasks; its "
+                         "final job writes them with tables)")
     ap.add_argument("--config", default=None)
     ap.add_argument("--set", action="append", default=[], dest="sets")
     a = ap.parse_args(argv)
@@ -817,6 +835,7 @@ def main(argv=None):
             if not S.bidsRoot:
                 raise ConvertError("paths.bidsRoot is not set")
             os.makedirs(S.bidsRoot, exist_ok=True)
+            write_dataset_files(S)
             write_tables(S)
             return 0
         if a.command == "validate":
@@ -835,7 +854,8 @@ def main(argv=None):
         if a.command == "list":
             cmd_list(S, ids)
             return 0
-        write_dataset_files(S)
+        if not a.noTables:
+            write_dataset_files(S)
         nfail = 0
         for sid in ids:
             if not S.split_id(sid):
@@ -847,7 +867,8 @@ def main(argv=None):
             except ConvertError as e:
                 print("[%s] failed: %s" % (sid, e))
                 nfail += 1
-        write_tables(S)
+        if not a.noTables:
+            write_tables(S)
         print("Done: %d session(s), %d failed" % (len(ids), nfail))
         return 1 if nfail else 0
     except (ConvertError, aseConfig.ConfigError) as e:

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Command shortcuts for the ASE pipeline: aseFit, asePreProcess, aseSubmit, ... (every bin/*.sh, without
+# Command shortcuts for the ASE pipeline: aseFit, asePreProcess, hemoSubmit, ... (every bin/*.sh, without
 # .sh), runnable from any folder. Each is a two-line wrapper that runs this checkout's bin/<name>.sh, so a
 # git pull or a branch change reaches them; run this again only when bin/ gains a command.
 # (Wrappers, not links: the scripts find the repository from their own path.)
@@ -45,10 +45,21 @@ for script in "$repoDir"/bin/*.sh; do
 	printf '#!/bin/bash\n%s\nexec bash "%s" "$@"\n' "$MARK" "$script" > "$dest" && chmod +x "$dest" && n=$((n + 1))
 done
 
+# shortcuts this script wrote for this checkout whose script is gone (e.g. aseSubmit, now hemoSubmit)
+gone=()
+if ((!remove)) && [[ -d $binDir ]]; then
+	for dest in "$binDir"/*; do
+		[[ -f $dest ]] && grep -qF "$MARK" "$dest" 2>/dev/null || continue
+		target=$(sed -n 's/^exec bash "\(.*\)" "\$@"$/\1/p' "$dest")
+		[[ $target == "$repoDir/bin/"* && ! -e $target ]] && rm -f "$dest" && gone+=("$(basename "$dest")")
+	done
+fi
+
 if ((remove)); then
 	echo "Removed $n shortcut(s) from $binDir"
 else
 	echo "Wrote $n shortcut(s) to $binDir, running $repoDir/bin:"
+	((${#gone[@]})) && echo "Removed ${#gone[@]} whose script is gone: ${gone[*]}"
 	(cd "$repoDir/bin" && ls *.sh | sed 's/\.sh$//' | tr '\n' ' '); echo
 	on_path "$binDir" || echo "Add $binDir to PATH, e.g. in ~/.zshrc or ~/.bashrc:  export PATH=\"$binDir:\$PATH\"
 (tcsh, ~/.cshrc:  setenv PATH $binDir:\$PATH)"

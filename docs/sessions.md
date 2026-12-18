@@ -6,7 +6,7 @@ sessions of the BIDS dataset ([bids-convert.md](bids-convert.md)) and writes int
 ## Session IDs and folders
 
 A session is named `sub-<subject>_ses-<session>` (BIDS labels: letters and digits), e.g. `sub-bch046_ses-250816`.
-This is what `--singleSubjID`, `aseSubmit.sh --subjects`, sweep unit lists, `group.select` tables and the viewer
+This is what `--singleSubjID`, `hemoSubmit.sh --sessions`, sweep unit lists, `group.select` tables and the viewer
 use. The source ID (`bch046_250816`) appears only in conversion (`convert.idPattern`) and the seed list.
 
 | what | where |

@@ -165,7 +165,7 @@ class TestBashWrapper(unittest.TestCase):
     def test_load_flags_and_quoting(self):
         r = self.sh('ase_config_load "allSubjDir outPath:groupStatsDir" --allSubjDir /e --outPath /g --other x '
                     '--set motionQC=true\n'
-                    'echo "$allSubjDir|$groupStatsDir|$logDir|$motionQC|$outPref|${stats[*]}|$slurm_prep_cpus|$configStudy"\n'
+                    'echo "$allSubjDir|$groupStatsDir|$logDir|$motionQC|$outPref|${stats[*]}|$slurm_asePreprocess_cpus|$configStudy"\n'
                     'echo "${configArgs[*]}"')
         self.assertEqual(r.returncode, 0, r.stderr)
         out = r.stdout.splitlines()

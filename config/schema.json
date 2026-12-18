@@ -15,7 +15,7 @@
         "groupStatsDir": {"type": "path", "default": "group_stats", "base": "allSubjDir", "doc": "Group statistics runs go to <groupStatsDir>/<timestamp>[_<fitTag>]/."},
         "sweepRoot": {"type": "string", "default": "sweeps", "doc": "Calibration sweeps: <allSubjDir>/<sweepRoot>/<sweep>/, and each session's <sweepRoot>/<sweep>/."},
         "bidsRoot": {"type": "path", "default": "", "base": "allSubjDir", "doc": "The raw BIDS dataset (allSubjDir is its derivatives/<pipeline>, so usually ../..) the conversion writes (hemoConvert.py; docs/bids-convert.md): sub-<subject>/ses-<session>/, sourcedata/ (links to the DICOM series and each session's conversion record), derivatives/. Relative: from allSubjDir. Empty: no conversion."},
-        "logDir": {"type": "path", "default": "logs", "base": "allSubjDir", "doc": "Run logs (prepASE_failures_*, fitASE_failures_*): preprocessing, fitting and aseSubmit.sh write them here, and --retryMostRecent looks here. Relative: from allSubjDir; empty: allSubjDir itself."}
+        "logDir": {"type": "path", "default": "logs", "base": "allSubjDir", "doc": "Run logs (prepASE_failures_*, fitASE_failures_*): preprocessing, fitting and hemoSubmit.sh write them here, and --retryMostRecent looks here. Relative: from allSubjDir; empty: allSubjDir itself."}
       }
     },
     "anatomy": {
@@ -226,7 +226,7 @@
       }
     },
     "slurm": {
-      "doc": "Cluster submission (aseSubmit.sh).",
+      "doc": "Cluster submission (hemoSubmit.sh): account, partitions, MATLAB builds, and per stage the resources of its tasks (convert, anat, asePreprocess, aseFit, aseSweep).",
       "keys": {
         "account": {"type": "string", "default": "", "doc": "SLURM account (required to submit)."},
         "partition": {"type": "string", "default": "basic", "doc": "Partition(s), comma-separated."},
@@ -235,30 +235,36 @@
         "compiled": {"type": "string", "default": "auto", "enum": ["auto", "no"], "doc": "auto: use a compiled MATLAB build; no: licensed MATLAB."},
         "matlabRoot": {"type": "string", "default": "", "doc": "MATLAB root on the cluster (for compiling and the runtime)."},
         "binRoot": {"type": "string", "default": "slurm/bin", "doc": "Compiled builds, relative to allSubjDir."},
-        "maxConcurrent": {"type": "int", "default": 0, "doc": "Most tasks at once with compiled builds (0: no limit)."},
+        "maxConcurrent": {"type": "int", "default": 0, "doc": "Most tasks at once with compiled builds or in stages without MATLAB (0: no limit)."},
         "maxMatlabJobs": {"type": "int", "default": 5, "doc": "Most tasks at once with licensed MATLAB."},
         "matlabLicense": {"type": "string", "default": "matlab:1", "doc": "License request of a licensed-MATLAB job."},
-        "prep": {"type": "object", "doc": "Preprocessing tasks.", "keys": {
+        "convert": {"type": "object", "doc": "convert tasks (one DICOM session each).", "keys": {
+          "cpus": {"type": "int", "default": 1, "doc": "Cores."}, "mem": {"type": "string", "default": "4G", "doc": "Memory."},
+          "time": {"type": "string", "default": "0-00:30:00", "doc": "Time limit."}}},
+        "anat": {"type": "object", "doc": "anat tasks (one session each).", "keys": {
+          "cpus": {"type": "int", "default": 1, "doc": "Cores."}, "mem": {"type": "string", "default": "4G", "doc": "Memory."},
+          "time": {"type": "string", "default": "0-00:30:00", "doc": "Time limit."}}},
+        "asePreprocess": {"type": "object", "doc": "ase.preprocess tasks.", "keys": {
           "cpus": {"type": "int", "default": 4, "doc": "Cores."},
           "mem": {"type": "string", "default": "8G", "doc": "Memory."},
           "time": {"type": "string", "default": "0-01:00:00", "doc": "Time limit."}
         }},
-        "fit": {"type": "object", "doc": "Fit tasks.", "keys": {
+        "aseFit": {"type": "object", "doc": "ase.fit tasks.", "keys": {
           "cpus": {"type": "int", "default": 1, "doc": "Cores."},
           "mem": {"type": "string", "default": "8G", "doc": "Memory."},
           "time": {"type": "string", "default": "0-01:00:00", "doc": "Time limit."}
         }},
-        "sweep": {"type": "object", "doc": "Sweep tasks.", "keys": {
+        "aseSweep": {"type": "object", "doc": "ase.sweep tasks (one condition each).", "keys": {
           "cpus": {"type": "int", "default": 1, "doc": "Cores."},
           "mem": {"type": "string", "default": "8G", "doc": "Memory."},
           "time": {"type": "string", "default": "0-03:00:00", "doc": "Time limit."}
         }},
-        "sweepFinish": {"type": "object", "doc": "A sweep's final (collect) job.", "keys": {
+        "aseSweepFinish": {"type": "object", "doc": "An ase.sweep run's final (collect) job.", "keys": {
           "cpus": {"type": "int", "default": 2, "doc": "Cores."},
           "mem": {"type": "string", "default": "16G", "doc": "Memory."},
           "time": {"type": "string", "default": "0-02:00:00", "doc": "Time limit."}
         }},
-        "sweepSets": {"type": "object", "doc": "A motion sweep's image-set jobs.", "keys": {
+        "aseSweepSets": {"type": "object", "doc": "A motion sweep's image-set jobs.", "keys": {
           "cpus": {"type": "int", "default": 2, "doc": "Cores."},
           "mem": {"type": "string", "default": "8G", "doc": "Memory."},
           "time": {"type": "string", "default": "0-01:00:00", "doc": "Time limit."}

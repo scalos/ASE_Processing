@@ -1,32 +1,40 @@
 #!/bin/bash
-# aseSubmit.sh: run the pipeline on the MLSC SLURM cluster, one job per subject (docs/slurm.md).
+# hemoSubmit.sh: run a pipeline stage on the MLSC SLURM cluster, one job per session (docs/slurm.md).
 #
-#   aseSubmit.sh preprocess [options] [-- asePreProcess.sh options]   submit a preprocessing run
-#   aseSubmit.sh fit [options] [-- aseFit.sh options]                 submit a fitting run (e.g. -- --tag init)
-#   aseSubmit.sh sweep --spec <file> [options] [-- aseSweep.sh options]  submit a calibration sweep
-#   aseSubmit.sh status [<run folder or name>] [--follow [--interval <s>] [--keepIdle <pct>%]]   progress
+#   hemoSubmit.sh <stage> [options] [-- stage options]   submit a run of a stage (hemoSubmit.sh stages lists them):
+#       convert           DICOM to BIDS (hemoConvert.sh), one DICOM session per task; the final job writes the
+#                         dataset files and participants.tsv / sessions.tsv (hemoConvert.sh tables)
+#       anat              the anatomy stage (hemoAnat.sh), one session per task; needs convert
+#       ase.preprocess    ASE preprocessing (asePreProcess.sh); needs anat; the final job: cohort motion figure
+#       ase.fit           ASE fits (aseFit.sh, e.g. -- --tag init); needs ase.preprocess
+#       ase.sweep         a calibration sweep (aseSweep.sh) --spec <file>, one condition per task
+#   hemoSubmit.sh stages                    the stages, their prerequisites and what they do
+#   hemoSubmit.sh status [<run folder or name>] [--follow [--interval <s>] [--keepIdle <pct>%]]   progress
 #                         of a run (default: latest): its tasks (running: where; pending: why) and the
 #                         partitions' load; --follow shows it again every <s> seconds (30) until the run
 #                         has ended. --keepIdle: an adaptive cap on the run's tasks running at once, set
 #                         at every update so that about <pct>% of its partitions' CPUs stay idle (between
 #                         --minTasks, 4, and --maxTasks, all; --yield: not raised while other users' jobs
 #                         wait there for Resources or Priority); recorded in the run's cap.txt
-#   aseSubmit.sh move [<run>] --partition <p[,p2]> [--only <names>] [--dryRun]   move a run's pending tasks
-#                         (all, or these units / subjects) to other partitions (scontrol update); running
+#   hemoSubmit.sh move [<run>] --partition <p[,p2]> [--only <names>] [--dryRun]   move a run's pending tasks
+#                         (all, or these units / sessions) to other partitions (scontrol update); running
 #                         and finished tasks are left alone; each move is added to the run's moves.txt
 #
-# Run it on the MLSC login node (mlsc.nmr.mgh.harvard.edu), from the repository checkout. A run:
-#   1. makes a run folder <allSubjDir>/<runRoot>/<timestamp>_prep (or _fit) with the subject list, the options,
+# Run it on the MLSC login node (mlsc.nmr.mgh.harvard.edu), from the repository checkout. Before anything is
+# made, the sessions are checked against the stage's prerequisite (lib/hemoStages.py): each must have the
+# earlier stage's outputs, current (convert: none; anat: converted; ase.preprocess: the anatomy stage current;
+# ase.fit: preprocessed, its ASE-grid segmentations and quality masks current). If some are not ready the
+# command lists them and submits nothing (--skipNotReady: submit the ready ones). A run:
+#   1. makes a run folder <allSubjDir>/<runRoot>/<timestamp>_<stage> with the session list, the options,
 #      a snapshot of the code at the checkout's HEAD (git archive; every job runs this snapshot, so
 #      pulling or editing during the run changes nothing) and the job scripts;
-#   2. submits a job array, one task per subject: asePreProcess.sh (aseFit.sh) --singleSubjID <subject>, its
-#      output in logs/<subject>.log and its result (completed / failed, with the reasons) in
-#      status/<subject>.txt;
-#   3. submits a final job that starts when every task has ended (whatever their outcome): the cohort
-#      motion figure (preprocessing), the run log <paths.logDir>/prepASE_failures_<timestamp>.txt (default <allSubjDir>/logs)
-#      (fitting: fitASE_failures_<timestamp>.txt; merged from the status files, so --retry and the
-#      scripts' --retryFromFile work as before) and summary.txt
-#      (per subject: outcome, time, memory, from sacct). SLURM mails the final job's end (mailType).
+#   2. submits a job array, one task per session: the stage's script for that session, its output in
+#      logs/<session>.log and its result (completed / failed, with the reasons) in status/<session>.txt;
+#   3. submits a final job that starts when every task has ended (whatever their outcome): the stage's own
+#      step (convert: the dataset tables; ase.preprocess: the cohort motion figure), the run log
+#      <paths.logDir>/<stage>_failures_<timestamp>.txt (default <allSubjDir>/logs; merged from the status
+#      files, so --retry and the scripts' --retryFromFile work with it) and summary.txt (per session: outcome,
+#      time, memory, from sacct). SLURM mails the final job's end (mailType).
 # A sweep (docs/calibration-sweep-plan.md) is planned here first (aseSweep.sh --dryRun, with the compiled
 # build: seconds, no license), then runs one task per unit (condition) of the plan: aseSweep.sh --sweepDir
 # <sweep> --only <condition>, all the unit's subjects in one compiled fit process. Motion sweeps first run an
@@ -34,17 +42,20 @@
 # sets, links, a few minutes), so the sets are built in parallel; the units start after it and only fit. Its final job writes the
 # sweep's manifest, collects the metrics (aseSweep.sh --status --collect) and writes summary.txt (per unit:
 # outcome, subjects fitted / left, time, memory). Submitting again fits only what is left. When the code
-# version has no compiled build yet, the compile job runs first and this command waits for it (sbatch
-# --wait, a few minutes; --noWait: submit only the compile job, and run the command again after).
+# version has no compiled build yet, the compile job runs first (stages that use MATLAB: ase.preprocess,
+# ase.fit, ase.sweep); a sweep waits for it here (sbatch --wait, a few minutes; --noWait: submit only the
+# compile job, and run the command again after).
 #
 # Options (defaults from the config's "slurm" section, then these):
 #   --config <file>       study file (default: $ASE_CONFIG, else config/study.json); merged with
 #                         config/schema.json into the run's config.json, which every job reads
-#   --allSubjDir <path>   subjects folder (default: the config's paths.allSubjDir)
-#   --subjects <a,b,...>  these subjects (default: every subject of the data list; not for sweeps)
-#                         (each must have its folder in allSubjDir, and fits its session folder: checked
-#                         before anything is made or submitted)
-#   --retry <file>        the subjects not listed as completed (+subject) in this run log (not for sweeps)
+#   --allSubjDir <path>   the pipeline's derivatives folder (default: the config's paths.allSubjDir)
+#   --sessions <a,b,...>  these sessions: sub-<s>_ses-<t> or source IDs (bch046_250816) (default: every session:
+#                         convert: every DICOM session; the others: the BIDS dataset's, or paths.dataList's;
+#                         not for sweeps). Checked before anything is made or submitted
+#   --retry <file>        the sessions not listed as completed (+session) in this run log (not for sweeps)
+#   --skipNotReady        submit the sessions that are ready and leave out the others (listed)
+#   --noCheck             no prerequisite check (the stage's scripts still check their own inputs)
 #   --spec <file>         sweep: the sweep spec (calibration/sweeps/<name>.json)
 #   --only <c1,c2,...>    sweep: only these conditions
 #   --noCollect           sweep: the final job does not collect the metrics
@@ -54,16 +65,17 @@
 #                         CPU-only jobs generally on basic; on the GPU partitions (rtx6000, rtx8000, dgx-a100)
 #                         only with good reason and a look at the load, since their cores are what GPU jobs
 #                         need (about 3-16 per GPU)
-#   --cpus <n> --mem <m> --time <d-hh:mm:ss>   per subject (slurm.prep, slurm.fit) or unit (slurm.sweep)
+#   --cpus <n> --mem <m> --time <d-hh:mm:ss>   per session or unit (slurm.<stage's resources>: convert, anat,
+#                         asePreprocess, aseFit, aseSweep)
 #   --compiled auto|no    auto (slurm.compiled): the MATLAB steps run as a compiled build (no license,
 #                         no limit on tasks at once); built by a compile job first if this version of
 #                         the MATLAB code has no build in <allSubjDir>/<binRoot>. no: MATLAB itself.
-#   --maxConcurrent <n>   tasks running at once (compiled: slurm.maxConcurrent, 0 = no limit; MATLAB:
-#                         slurm.maxMatlabJobs, as MLSC allows 5 licensed MATLAB jobs per user)
+#   --maxConcurrent <n>   tasks running at once (compiled or no MATLAB: slurm.maxConcurrent, 0 = no limit;
+#                         MATLAB: slurm.maxMatlabJobs, as MLSC allows 5 licensed MATLAB jobs per user)
 #   --mail <type>         END, FAIL, ALL or NONE, for the final job (slurm.mailType)
 #   --dryRun              make the run folder and print the sbatch commands; submit nothing
-# Everything after -- goes to asePreProcess.sh (e.g. -- --set motionQC=true --regenMotion) or aseFit.sh
-# (e.g. -- --tag init --fit normErr=false).
+# Everything after -- goes to the stage's script, e.g. convert -- --overwrite; anat -- --overwrite;
+# ase.preprocess -- --set motionQC=true --regenMotion; ase.fit -- --tag init --fit normErr=false.
 # Test hooks: SBATCH, SACCT, SQUEUE, SINFO, SCONTROL (commands used instead of the SLURM ones).
 
 set -u
@@ -131,7 +143,7 @@ show_status() {
 				$2 == "PENDING" { k = $6 " (" $3 ")"; p[k] = p[k] (p[k] == "" ? "" : ", ") name[$1]; np++
 				                  if ($6 == "Priority" || $6 == "Resources") movable = 1 }
 				END { for (k in p) printf "  pending, waiting for %s: %s\n", k, p[k]
-				      if (movable) printf "  (to move pending tasks: aseSubmit.sh move <run> --partition <p[,p2]> [--only <names>])\n" }' <<< "$q"
+				      if (movable) printf "  (to move pending tasks: hemoSubmit.sh move <run> --partition <p[,p2]> [--only <names>])\n" }' <<< "$q"
 		fi
 	fi
 	echo "Final job: $(job_state "$fin")"
@@ -176,7 +188,7 @@ resolve_run() {
 	root=$(python3 "$repoDir/lib/aseConfig.py" get paths.allSubjDir)/$(python3 "$repoDir/lib/aseConfig.py" get slurm.runRoot) \
 		|| die "cannot read the settings"
 	if [[ -z $run ]]; then
-		run=$(ls -1d "$root"/*_prep "$root"/*_fit "$root"/*_sweep 2>/dev/null | sort | tail -n 1)
+		run=$(ls -1d "$root"/[0-9]*_[0-9]*_* 2>/dev/null | sort | tail -n 1)    # <timestamp>_<stage>
 		[[ -n $run ]] || die "no run folder in $root"
 	elif [[ ! -d $run ]]; then
 		[[ -d $root/$run ]] && run=$root/$run || die "no run folder $run"
@@ -297,7 +309,7 @@ run_status() {
 	run=$(resolve_run "$run") || exit 1
 	if ((follow == 0)); then show_status "$run"; return 0; fi
 	# global, not local: the EXIT trap runs after this function has returned (set -u)
-	statusTmp=$(mktemp "${TMPDIR:-/tmp}/aseSubmit_status.XXXXXX") || die "cannot make a temporary file"
+	statusTmp=$(mktemp "${TMPDIR:-/tmp}/hemoSubmit_status.XXXXXX") || die "cannot make a temporary file"
 	trap 'rm -f "${statusTmp:-}"' EXIT
 	local out=$statusTmp
 	while true; do
@@ -311,22 +323,25 @@ run_status() {
 	done
 }
 
-# ===================================================================== preprocess
-# run_submit <prep|fit> [options] [-- script options]
+# ===================================================================== submit a stage
+# run_submit <stage> [options] [-- script options]
 run_submit() {
 	local kind=$1; shift
-	local script=asePreProcess.sh logName=prepASE_failures
-	[[ $kind == fit ]] && script=aseFit.sh && logName=fitASE_failures
-	[[ $kind == sweep ]] && script=aseSweep.sh
+	local stage_script stage_args stage_unitOpt stage_failFile stage_matlab stage_resources stage_prereq stage_finish stage_units
+	eval "$(python3 "$repoDir/lib/hemoStages.py" shell "$kind")" || die "no stage $kind (hemoSubmit.sh stages lists them)"
+	local script=$stage_script isSweep=0
+	[[ $stage_units == sweep ]] && isSweep=1
 	local config="" allSubjDir="" subjects="" retry="" cpus="" mem="" time="" maxc="" mail="" dry=0 compiled=""
-	local spec="" only="" collect=1 noWait=0 partitionArg=""
+	local spec="" only="" collect=1 noWait=0 partitionArg="" skipNotReady=0 noCheck=0
 	local prepArgs=()
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
 			--config)        config=$2; shift 2 ;;
 			--allSubjDir)    allSubjDir=$2; shift 2 ;;
-			--subjects)      subjects=$2; shift 2 ;;
+			--sessions)      subjects=$2; shift 2 ;;
 			--retry)         retry=$2; shift 2 ;;
+			--skipNotReady)  skipNotReady=1; shift ;;
+			--noCheck)       noCheck=1; shift ;;
 			--cpus)          cpus=$2; shift 2 ;;
 			--mem)           mem=$2; shift 2 ;;
 			--time)          time=$2; shift 2 ;;
@@ -341,22 +356,22 @@ run_submit() {
 			--dryRun)        dry=1; shift ;;
 			--)              shift; prepArgs=("$@"); break ;;
 			-h|--help)       usage; exit 0 ;;
-			*)               die "unknown option $1 (asePreProcess.sh options go after --)" ;;
+			*)               die "unknown option $1 ($script options go after --)" ;;
 		esac
 	done
 	for a in "${prepArgs[@]+"${prepArgs[@]}"}"; do
 		case $a in
-			--singleSubjID|--failFile|--allSubjDir|--config|--cohortOnly|--retryMostRecent|--retryFromFile|matlabCompiled=*|matlabRuntime=*|--matlabCompiled|--matlabRuntime|--logPrefix|--omitFailLog)
-				die "$a is set by aseSubmit.sh (use --subjects, --retry, --allSubjDir, --config)" ;;
+			--singleSubjID|--failFile|--allSubjDir|--config|--cohortOnly|--retryMostRecent|--retryFromFile|matlabCompiled=*|matlabRuntime=*|--matlabCompiled|--matlabRuntime|--logPrefix|--omitFailLog|--sessions|--noTables)
+				die "$a is set by hemoSubmit.sh (use --sessions, --retry, --allSubjDir, --config)" ;;
 			--spec|--sweepDir|--only|--status|--collect|--dryRun)
-				[[ $kind == sweep ]] && die "$a is set by aseSubmit.sh (use --spec, --only, --noCollect, --dryRun before --)" ;;
+				((isSweep == 1)) && die "$a is set by hemoSubmit.sh (use --spec, --only, --noCollect, --dryRun before --)" ;;
 		esac
 	done
-	if [[ $kind == sweep ]]; then
+	if ((isSweep == 1)); then
 		[[ -n $spec ]] || die "sweep needs --spec <file>"
 		[[ -e $spec ]] || die "spec not found: $spec"
 		spec=$(cd "$(dirname "$spec")" && pwd)/$(basename "$spec")
-		[[ -z $subjects && -z $retry ]] || die "--subjects and --retry are not for sweeps: the spec lists the subjects, and a sweep submitted again fits only what is left"
+		[[ -z $subjects && -z $retry ]] || die "--sessions and --retry are not for sweeps: the spec lists the subjects, and a sweep submitted again fits only what is left"
 	else
 		[[ -z $spec && -z $only && $collect == 1 && $noWait == 0 ]] || die "--spec, --only, --noCollect and --noWait are for sweeps"
 	fi
@@ -396,9 +411,10 @@ run_submit() {
 	runRoot=$(cfg "$cfgSrc" slurm.runRoot)
 	license=$(cfg "$cfgSrc" slurm.matlabLicense)
 	dataList=$(cfg "$cfgSrc" paths.dataList)
-	[[ -n $cpus ]] || cpus=$(cfg "$cfgSrc" slurm.$kind.cpus)
-	[[ -n $mem ]]  || mem=$(cfg "$cfgSrc" slurm.$kind.mem)
-	[[ -n $time ]] || time=$(cfg "$cfgSrc" slurm.$kind.time)
+	[[ -n $cpus ]] || cpus=$(cfg "$cfgSrc" slurm.$stage_resources.cpus)
+	[[ -n $mem ]]  || mem=$(cfg "$cfgSrc" slurm.$stage_resources.mem)
+	[[ -n $time ]] || time=$(cfg "$cfgSrc" slurm.$stage_resources.time)
+	[[ $stage_matlab == none ]] && compiled=auto      # no MATLAB: no license, no build
 	[[ -n $compiled ]] || compiled=$(cfg "$cfgSrc" slurm.compiled)
 	case $compiled in auto|no) ;; *) die "--compiled must be auto or no (got $compiled)" ;; esac
 	if [[ -z $maxc ]]; then
@@ -411,9 +427,9 @@ run_submit() {
 	[[ -n $mail ]] || mail=$(cfg "$cfgSrc" slurm.mailType)
 	local fcpus fmem ftime
 	fcpus=$(cfg "$cfgSrc" slurm.finish.cpus); fmem=$(cfg "$cfgSrc" slurm.finish.mem); ftime=$(cfg "$cfgSrc" slurm.finish.time)
-	if [[ $kind == sweep ]]; then                   # its final job collects the metrics (6 conditions x 23 subjects: 8 min)
-		fcpus=$(cfg "$cfgSrc" slurm.sweepFinish.cpus); fmem=$(cfg "$cfgSrc" slurm.sweepFinish.mem)
-		ftime=$(cfg "$cfgSrc" slurm.sweepFinish.time)
+	if ((isSweep == 1)); then                       # its final job collects the metrics (6 conditions x 23 subjects: 8 min)
+		fcpus=$(cfg "$cfgSrc" slurm.aseSweepFinish.cpus); fmem=$(cfg "$cfgSrc" slurm.aseSweepFinish.mem)
+		ftime=$(cfg "$cfgSrc" slurm.aseSweepFinish.time)
 	fi
 	[[ $cpus =~ ^[1-9][0-9]*$ ]] || die "--cpus must be a positive integer"
 	[[ $mem =~ ^[1-9][0-9]*[KMGT]?$ ]] || die "--mem must be a size such as 8G or 500M (got '$mem')"
@@ -422,32 +438,36 @@ run_submit() {
 	[[ $compiled == no && $maxc == 0 ]] && die "--compiled no needs a --maxConcurrent limit (MLSC: at most 5 MATLAB jobs)"
 	case $mail in END|FAIL|ALL|NONE) ;; *) die "--mail must be END, FAIL, ALL or NONE (got $mail)" ;; esac
 
-	# ---- subjects ----
-	local list=()
-	if [[ $kind == sweep ]]; then
-		:                                           # the units come from the plan, below
-	elif [[ -n $subjects ]]; then
-		IFS=',' read -ra list <<< "$subjects"
-	else
-		local ids sub=""                            # every session of the BIDS dataset, or paths.dataList's
-		[[ -n $dataList ]] && { sub=$dataList; [[ $sub == /* ]] || sub="$allSubjDir/$sub"; }
-		ids=$(python3 "$repoDir/lib/hemoSessions.py" ids ${sub:+--subset "$sub"} ${config:+--config "$config"} \
-			--set "paths.allSubjDir=$allSubjDir") || die "cannot list the sessions"
+	# ---- the sessions (units), checked; then their prerequisite ----
+	local list=() stageCfg=(${config:+--config "$config"} --set "paths.allSubjDir=$allSubjDir")
+	if ((isSweep == 0)); then
+		local ids sub=""                            # default: every session (paths.dataList's, if set)
+		[[ -n $dataList && $stage_units == session ]] && { sub=$dataList; [[ $sub == /* ]] || sub="$allSubjDir/$sub"; }
+		if [[ -n $subjects ]]; then
+			local s hint=""
+			for s in ${subjects//,/ }; do
+				if [[ -f $s || -f $allSubjDir/$s ]]; then
+					hint=$'\n'"\"$s\" is a file: to submit the sessions a run log did not complete, use --retry <run log>"
+				fi
+			done
+			ids=$(python3 "$repoDir/lib/hemoStages.py" units "$kind" --sessions "$subjects" "${stageCfg[@]}") \
+				|| { [[ -n $hint ]] && echo "${hint#$'\n'}" >&2; exit 1; }      # hemoStages.py said which
+		else
+			ids=$(python3 "$repoDir/lib/hemoStages.py" units "$kind" ${sub:+--subset "$sub"} "${stageCfg[@]}") \
+				|| die "cannot list the sessions"
+		fi
 		while IFS= read -r s; do [[ -n $s ]] && list+=("$s"); done <<< "$ids"
 	fi
 	if [[ -n $retry ]]; then
 		[[ -e $retry ]] || die "run log not found: $retry"
 		local keep=() s
 		for s in "${list[@]}"; do grep -qxF "+$s" "$retry" || keep+=("$s"); done
-		echo "Retry: $((${#list[@]} - ${#keep[@]})) of ${#list[@]} subjects completed in $retry; submitting the other ${#keep[@]}"
+		echo "Retry: $((${#list[@]} - ${#keep[@]})) of ${#list[@]} sessions completed in $retry; submitting the other ${#keep[@]}"
 		list=("${keep[@]+"${keep[@]}"}")
 	fi
-	[[ $kind == sweep ]] || ((${#list[@]} > 0)) || die "no subjects to process"
-	local n=${#list[@]}
-
-	# ---- every subject has its folder (fits: and its session folder), checked before anything is made ----
-	if [[ $kind != sweep ]]; then
-		local sessDir i a s bad=()
+	((isSweep == 1)) || ((${#list[@]} > 0)) || die "no sessions to process"
+	if ((isSweep == 0)) && [[ -n $stage_prereq ]] && ((noCheck == 0)); then
+		local sessDir i a chk ready=() notReady=() u why
 		sessDir=$(cfg "$cfgSrc" ase.files.aseSubjDir)
 		for ((i = 0; i < ${#prepArgs[@]}; i++)); do        # the script's own override, after --
 			a=${prepArgs[i]}
@@ -456,36 +476,34 @@ run_submit() {
 				sessDir=${BASH_REMATCH[2]}
 			fi
 		done
-		local have sd
-		have=$(python3 "$repoDir/lib/hemoSessions.py" ids ${config:+--config "$config"} \
-			--set "paths.allSubjDir=$allSubjDir") || die "cannot list the sessions"
-		for s in "${list[@]}"; do
-			if [[ ! $s =~ ^sub-([A-Za-z0-9]+)_ses-([A-Za-z0-9]+)$ ]]; then bad+=("$s: not a session ID (sub-<subject>_ses-<session>)")
-			elif ! grep -qxF -- "$s" <<< "$have"; then bad+=("$s: not a session of the BIDS dataset")
-			else
-				sd="$allSubjDir/sub-${BASH_REMATCH[1]}/ses-${BASH_REMATCH[2]}/$sessDir"
-				[[ $kind == fit && ! -d $sd ]] && bad+=("$s: no session folder $sd")
+		echo "Checking the prerequisite ($stage_prereq) of ${#list[@]} session(s)..."
+		local unitsTmp; unitsTmp=$(mktemp) || die "mktemp failed"
+		printf '%s\n' "${list[@]}" > "$unitsTmp"
+		chk=$(python3 "$repoDir/lib/hemoStages.py" check "$kind" --units "$unitsTmp" --aseSubjDir "$sessDir" "${stageCfg[@]}")
+		local rc=$?; rm -f "$unitsTmp"
+		((rc <= 1)) || die "the prerequisite check failed: $chk"
+		while IFS=$'\t' read -r u why; do
+			[[ -n $u ]] || continue
+			if [[ $why == ready ]]; then ready+=("$u"); else notReady+=("  $u: $why"); fi
+		done <<< "$chk"
+		if ((${#notReady[@]} > 0)); then
+			if ((skipNotReady == 0)); then
+				die "${#notReady[@]} of ${#list[@]} session(s) not ready for $kind; nothing submitted (--skipNotReady: submit the ${#ready[@]} ready ones):"$'\n'"$(printf '%s\n' "${notReady[@]}")"
 			fi
-		done
-		if ((${#bad[@]} > 0)); then
-			local msg hint=""
-			msg=$(printf '  %s\n' "${bad[@]}")
-			for s in "${list[@]}"; do
-				if [[ -f $s || -f $allSubjDir/$s ]]; then
-					hint=$'\n'"\"$s\" is a file: to submit the subjects a run log did not complete, use --retry <run log>"
-					break
-				fi
-			done
-			die "${#bad[@]} of $n subject(s) not found; nothing submitted:"$'\n'"$msg$hint"
+			echo "Left out, not ready for $kind (${#notReady[@]}):"
+			printf '%s\n' "${notReady[@]}"
+			((${#ready[@]} > 0)) || die "no session is ready for $kind"
+			list=("${ready[@]}")
 		fi
 	fi
+	local n=${#list[@]}
 
 	# ---- the run folder ----
 	local stamp run
 	stamp=$(date +%Y%m%d_%H%M%S)
 	run=$allSubjDir/$runRoot/${stamp}_$kind
 	mkdir -p "$run/code" "$run/logs" "$run/status" || die "cannot create $run"
-	[[ $kind == sweep ]] || printf '%s\n' "${list[@]}" > "$run/subjects.txt"
+	((isSweep == 1)) || printf '%s\n' "${list[@]}" > "$run/subjects.txt"
 	local parts=(bin lib matlab config)
 	[[ -n $(git -C "$repoDir" ls-tree HEAD calibration) ]] && parts+=(calibration)   # sweeps: %REPO%/calibration/luts
 	git -C "$repoDir" archive HEAD "${parts[@]}" | tar -x -C "$run/code" || die "git archive failed"
@@ -503,15 +521,16 @@ run_submit() {
 
 	# ---- MATLAB: a compiled build of this code version (made first if missing), or MATLAB itself ----
 	local bin="" needBuild=0 licLine="#SBATCH --license=$license" arrayLine="#SBATCH --array=1-$n"
-	if [[ $compiled == auto ]]; then
+	[[ $stage_matlab == none ]] && licLine="# (no MATLAB in this stage)"
+	if [[ $compiled == auto && $stage_matlab != none ]]; then
 		bin=$allSubjDir/$binRoot/${mtree}_$(basename "$(cd "$matlabRoot" 2>/dev/null && pwd -P || echo "$matlabRoot")")
 		[[ -x $bin/run_aseMatlab.sh ]] || needBuild=1
-		if [[ $kind == prep ]]; then prepArgs+=(--set "matlabCompiled=$bin" --set "matlabRuntime=$matlabRoot")
+		if [[ $stage_matlab == set ]]; then prepArgs+=(--set "matlabCompiled=$bin" --set "matlabRuntime=$matlabRoot")
 		else prepArgs+=(--matlabCompiled "$bin" --matlabRuntime "$matlabRoot"); fi
 		licLine="# (compiled MATLAB: no license)"
 		cat > "$run/compile.sbatch" <<-EOF
 		#!/bin/bash
-		#SBATCH --job-name=ase_compile
+		#SBATCH --job-name=hemo_compile
 		#SBATCH --account=$account
 		#SBATCH --partition=$partition
 		#SBATCH --nodes=1
@@ -527,7 +546,7 @@ run_submit() {
 
 	# ---- a sweep: plan it now (the compiled build, or MATLAB on this node), one task per unit ----
 	local sweepDir="" cmpDone="" nSets=0
-	if [[ $kind == sweep ]]; then
+	if ((isSweep == 1)); then
 		if ((needBuild == 1)); then
 			echo "Run folder: $run"
 			echo "MATLAB: compiled; no build of this version yet ($bin). Planning the sweep needs it."
@@ -539,7 +558,7 @@ run_submit() {
 				cmpDone=$("$SBATCH" --parsable "$run/compile.sbatch") || die "sbatch (compile job) failed"
 				cmpDone=${cmpDone%%;*}
 				printf 'compile=%s\nsubmitted=%s\n' "$cmpDone" "$(date)" > "$run/jobs.txt"
-				echo "Submitted compile job $cmpDone (a few minutes). Once it has completed (bash bin/aseSubmit.sh status $(basename "$run")),"
+				echo "Submitted compile job $cmpDone (a few minutes). Once it has completed (bash bin/hemoSubmit.sh status $(basename "$run")),"
 				echo "submit the sweep again with the same command."
 				return 0
 			fi
@@ -589,30 +608,56 @@ run_submit() {
 	for a in "${prepArgs[@]+"${prepArgs[@]}"}"; do sargs+=" $(printf '%q' "$a")"; done
 	local mailLine=""
 	[[ $mail != NONE ]] && mailLine="#SBATCH --mail-type=$mail"
-	local cohortLine="# (fitting: no cohort figure)"
-	if [[ $kind == sweep ]]; then
-		cohortLine="# (sweep: the units write the manifest; no metrics: --noCollect)"
-		((collect == 1)) && cohortLine="bash \"$run/code/bin/aseSweep.sh\" --config \"$run/config.json\" --status \"$sweepDir\" --collect$sargs > \"$run/logs/collect.log\" 2>&1 || echo \"collecting the metrics failed: logs/collect.log\""
-	fi
-	[[ $kind == prep ]] && cohortLine="bash \"$run/code/bin/asePreProcess.sh\" --config \"$run/config.json\" --allSubjDir \"$allSubjDir\" --cohortOnly$sargs > \"$run/logs/cohort.log\" 2>&1 || echo \"cohort figure failed: logs/cohort.log\""
+	local setArgs="" i                               # the --set options alone (for the convert tables step)
+	for ((i = 0; i < ${#prepArgs[@]}; i++)); do
+		[[ ${prepArgs[i]} == --set ]] && ((i + 1 < ${#prepArgs[@]})) && setArgs+=" --set $(printf '%q' "${prepArgs[i + 1]}")"
+	done
+	local cohortLine="# (no final step for this stage)"
+	case $stage_finish in
+		collect)
+			cohortLine="# (sweep: the units write the manifest; no metrics: --noCollect)"
+			((collect == 1)) && cohortLine="bash \"$run/code/bin/aseSweep.sh\" --config \"$run/config.json\" --status \"$sweepDir\" --collect$sargs > \"$run/logs/collect.log\" 2>&1 || echo \"collecting the metrics failed: logs/collect.log\"" ;;
+		cohort)
+			cohortLine="bash \"$run/code/bin/asePreProcess.sh\" --config \"$run/config.json\" --allSubjDir \"$allSubjDir\" --cohortOnly$sargs > \"$run/logs/cohort.log\" 2>&1 || echo \"cohort figure failed: logs/cohort.log\"" ;;
+		tables)
+			cohortLine="bash \"$run/code/bin/hemoConvert.sh\" tables --config \"$run/config.json\" --set \"paths.allSubjDir=$allSubjDir\"$setArgs > \"$run/logs/tables.log\" 2>&1 || echo \"the dataset tables failed: logs/tables.log\"" ;;
+	esac
 
 	local taskLines
-	if [[ $kind == sweep ]]; then
+	if ((isSweep == 1)); then
 		taskLines="# one unit (condition) of the sweep per task (line SLURM_ARRAY_TASK_ID of units.txt), with the run's code snapshot
 unit=\$(sed -n \"\${SLURM_ARRAY_TASK_ID}p\" \"$run/units.txt\")
 echo \"task \$SLURM_ARRAY_TASK_ID: unit \$unit on \$(hostname), \$SLURM_CPUS_PER_TASK core(s), \$(date)\"
 bash \"$run/code/bin/aseSweep.sh\" --config \"$run/config.json\" --sweepDir \"$sweepDir\" \\
 	    --only \"\$unit\"$sargs > \"$run/logs/\$unit.log\" 2>&1"
-	else
-		taskLines="# one subject per task (line SLURM_ARRAY_TASK_ID of subjects.txt), with the run's code snapshot
+	elif ((stage_failFile == 1)); then
+		taskLines="# one session per task (line SLURM_ARRAY_TASK_ID of subjects.txt), with the run's code snapshot
 subj=\$(sed -n \"\${SLURM_ARRAY_TASK_ID}p\" \"$run/subjects.txt\")
 echo \"task \$SLURM_ARRAY_TASK_ID: \$subj on \$(hostname), \$SLURM_CPUS_PER_TASK core(s), \$(date)\"
 bash \"$run/code/bin/$script\" --config \"$run/config.json\" --allSubjDir \"$allSubjDir\" \\
-	    --singleSubjID \"\$subj\" --failFile \"$run/status/\$subj.txt\"$sargs > \"$run/logs/\$subj.log\" 2>&1"
+	    $stage_unitOpt \"\$subj\" --failFile \"$run/status/\$subj.txt\"$sargs > \"$run/logs/\$subj.log\" 2>&1"
+	else
+		# a script without a status file of its own: the status from its exit code, the reason from its log
+		taskLines="# one session per task (line SLURM_ARRAY_TASK_ID of subjects.txt), with the run's code snapshot
+subj=\$(sed -n \"\${SLURM_ARRAY_TASK_ID}p\" \"$run/subjects.txt\")
+echo \"task \$SLURM_ARRAY_TASK_ID: \$subj on \$(hostname), \$SLURM_CPUS_PER_TASK core(s), \$(date)\"
+bash \"$run/code/bin/$script\" $stage_args --config \"$run/config.json\" --set \"paths.allSubjDir=$allSubjDir\" \\
+	    $stage_unitOpt \"\$subj\"$sargs > \"$run/logs/\$subj.log\" 2>&1
+rc=\$?
+{
+	echo \"Run started: \$(date)\"; echo \"Completed subjects:\"
+	if ((rc == 0)); then echo \"+\$subj\"
+	else
+		why=\$(grep -E '(failed|FAILED|Error)' \"$run/logs/\$subj.log\" | grep -v '^Done:' | tail -n 1 | cut -c1-300)
+		printf 'Failed %s:\\n  - %s\\n' \"\$subj\" \"\${why:-$script exited with \$rc; see $run/logs/\$subj.log}\"
+	fi
+	grep -E '(warning|WARNING)' \"$run/logs/\$subj.log\" > /dev/null && printf 'Warnings for %s:\\n  - see %s\\n' \"\$subj\" \"$run/logs/\$subj.log\"
+} > \"$run/status/\$subj.txt\"
+( exit \$rc )"
 	fi
 	cat > "$run/prep_array.sbatch" <<-EOF
 	#!/bin/bash
-	#SBATCH --job-name=ase_$kind
+	#SBATCH --job-name=hemo_$kind
 	#SBATCH --account=$account
 	#SBATCH --partition=$partition
 	#SBATCH --nodes=1
@@ -631,7 +676,7 @@ bash \"$run/code/bin/$script\" --config \"$run/config.json\" --allSubjDir \"$all
 
 	cat > "$run/finish.sbatch" <<-EOF
 	#!/bin/bash
-	#SBATCH --job-name=ase_${kind}_finish
+	#SBATCH --job-name=hemo_${kind}_finish
 	#SBATCH --account=$account
 	#SBATCH --partition=$partition
 	#SBATCH --nodes=1
@@ -642,19 +687,20 @@ bash \"$run/code/bin/$script\" --config \"$run/config.json\" --allSubjDir \"$all
 	$licLine
 	#SBATCH --output=$run/logs/finish.out
 	$mailLine
-	# after every task: the cohort figure (preprocessing) or the metrics (sweep); run log, summary
+	# after every task: the stage's own step (convert: the dataset tables; ase.preprocess: the cohort figure;
+	# a sweep: the metrics); run log, summary
 	$cohortLine
-	bash "$run/code/bin/aseSubmit.sh" finish "$run"
+	bash "$run/code/bin/hemoSubmit.sh" finish "$run"
 	EOF
 
 	local scpus smem stime
 	if ((nSets > 0)); then                            # a motion sweep's image-sets stage, before the units
-		scpus=$(cfg "$cfgSrc" slurm.sweepSets.cpus); smem=$(cfg "$cfgSrc" slurm.sweepSets.mem)
-		stime=$(cfg "$cfgSrc" slurm.sweepSets.time)
+		scpus=$(cfg "$cfgSrc" slurm.aseSweepSets.cpus); smem=$(cfg "$cfgSrc" slurm.aseSweepSets.mem)
+		stime=$(cfg "$cfgSrc" slurm.aseSweepSets.time)
 		local setsArray="#SBATCH --array=1-$nSets"; ((maxc > 0)) && setsArray+="%$maxc"
 		cat > "$run/sets.sbatch" <<-EOF
 		#!/bin/bash
-		#SBATCH --job-name=ase_sets
+		#SBATCH --job-name=hemo_sweep_sets
 		#SBATCH --account=$account
 		#SBATCH --partition=$partition
 		#SBATCH --nodes=1
@@ -684,7 +730,7 @@ bash \"$run/code/bin/$script\" --config \"$run/config.json\" --allSubjDir \"$all
 		printf '%s\n' "$dirty" | sed 's/^/  /'
 	fi
 	local limit="at most $maxc at once"; ((maxc == 0)) && limit="no limit on tasks at once"
-	local what="Subjects: $n; per subject"; [[ $kind == sweep ]] && what="Units: $n ($sweepDir); per unit"
+	local what="Sessions: $n; per session"; ((isSweep == 1)) && what="Units: $n ($sweepDir); per unit"
 	echo "$what $cpus core(s), $mem, $time; $limit; account $account, partition $partition; mail $mail"
 	((nSets > 0)) && echo "Image sets first: $nSets subject(s), one task each ($scpus core(s), $smem, $stime); the units start after them"
 	if [[ $compiled == auto ]]; then
@@ -724,7 +770,7 @@ bash \"$run/code/bin/$script\" --config \"$run/config.json\" --allSubjDir \"$all
 	fin=${fin%%;*}
 	printf 'finish=%s\n' "$fin" >> "$run/jobs.txt"
 	echo "Submitted: ${cmp:+compile job $cmp, }${sets:+image sets $sets ($nSets tasks), }array job $arr ($n tasks), final job $fin"
-	echo "Progress: bash bin/aseSubmit.sh status $(basename "$run")"
+	echo "Progress: bash bin/hemoSubmit.sh status $(basename "$run")"
 }
 
 # ===================================================================== finish (the final job)
@@ -805,7 +851,8 @@ run_finish() {
 	[[ -e $run/units.txt ]] && { finish_sweep "$run"; return; }
 	allSubjDir=$(dirname "$(dirname "$run")")
 	stamp=$(basename "$run"); local kind=${stamp##*_}; stamp=${stamp%_*}
-	local logName=prepASE_failures; [[ $kind == fit ]] && logName=fitASE_failures
+	local logName                                     # the ASE scripts' own names (--retryMostRecent looks for them)
+	case $kind in ase.preprocess) logName=prepASE_failures ;; ase.fit) logName=fitASE_failures ;; *) logName=${kind}_failures ;; esac
 	arr=$(sed -n 's/^array=//p' "$run/jobs.txt" 2>/dev/null)
 	local logDir; logDir=$(sed -n 's/^logDir=//p' "$run/jobs.txt" 2>/dev/null)
 	[[ -n $logDir ]] || logDir=$allSubjDir           # runs submitted before 2026-12-14 kept no logDir
@@ -858,12 +905,18 @@ run_finish() {
 			echo "Compile job $cmp: ${cst:-unknown}$([[ ${cst:-} != COMPLETED ]] && echo " (the tasks did not run: see logs/compile.out)")"
 		fi
 		echo "$nok done, $nfail failed or ended early, of $(wc -l < "$run/subjects.txt" | tr -d ' '). Run log: $out"
-		if [[ $kind != prep ]]; then
-			:
-		elif grep -q "Cohort motion report:" "$run/logs/cohort.log" 2>/dev/null; then
-			echo "Cohort figure: $(sed -n 's/^Cohort motion report: //p' "$run/logs/cohort.log")"
-		else
-			echo "Cohort figure: not made (see logs/cohort.log)"
+		if [[ $kind == ase.preprocess ]]; then
+			if grep -q "Cohort motion report:" "$run/logs/cohort.log" 2>/dev/null; then
+				echo "Cohort figure: $(sed -n 's/^Cohort motion report: //p' "$run/logs/cohort.log")"
+			else
+				echo "Cohort figure: not made (see logs/cohort.log)"
+			fi
+		elif [[ $kind == convert ]]; then
+			if [[ -e $run/logs/tables.log ]] && ! grep -q "^Error" "$run/logs/tables.log"; then
+				echo "Dataset tables: written (participants.tsv, sessions.tsv; logs/tables.log)"
+			else
+				echo "Dataset tables: not written (see logs/tables.log); run hemoConvert.sh tables"
+			fi
 		fi
 	} >> "$sum"
 	cat "$sum"
@@ -932,12 +985,14 @@ run_move() {
 cmd=${1:-}
 [[ -n $cmd ]] && shift
 case $cmd in
-	preprocess) run_submit prep "$@" ;;
-	fit)        run_submit fit "$@" ;;
-	sweep)      run_submit sweep "$@" ;;
+	stages)     python3 "$repoDir/lib/hemoStages.py" list ;;
 	status)     run_status "$@" ;;
 	move)       run_move "$@" ;;
 	finish)     run_finish "$1" ;;
 	-h|--help|"") usage ;;
-	*) die "unknown command $cmd (preprocess, fit, sweep, status, move)" ;;
+	preprocess|fit|sweep|prep)
+		die "$cmd is now a stage name: ase.preprocess, ase.fit or ase.sweep (hemoSubmit.sh stages)" ;;
+	*)
+		if python3 "$repoDir/lib/hemoStages.py" shell "$cmd" > /dev/null 2>&1; then run_submit "$cmd" "$@"
+		else die "unknown command $cmd (a stage: $(python3 "$repoDir/lib/hemoStages.py" list | awk '{printf "%s%s", (NR > 1 ? ", " : ""), $1}'); or status, move, stages)"; fi ;;
 esac

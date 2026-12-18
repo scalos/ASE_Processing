@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Tests for bin/aseSubmit.sh (docs/slurm.md), without a cluster.
+"""Tests for bin/hemoSubmit.sh (docs/slurm.md), without a cluster.
 
-A throwaway git repository holds the real aseSubmit.sh and a stub asePreProcess.sh (a subject named
+A throwaway git repository holds the real hemoSubmit.sh and lib/ and stub stage scripts (asePreProcess.sh and the others; a session named
 bad* fails; every call is recorded). A fake sbatch runs the job scripts at once (array tasks in
 order; FAKE_SKIP_TASKS lists tasks to treat as killed by SLURM) and keeps what a fake sacct reports.
-Runs with the macOS bash (3.2), as aseSubmit.sh avoids bash-4 features.
-Run: python3 tests/test_aseSubmit.py
+Runs with the macOS bash (3.2), as hemoSubmit.sh avoids bash-4 features.
+Run: python3 tests/test_hemoSubmit.py
 """
 import os
 import re
@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SUBMIT = os.path.join(REPO, "bin", "aseSubmit.sh")
+SUBMIT = os.path.join(REPO, "bin", "hemoSubmit.sh")
 
 
 BASH = shutil.which("bash") or "/bin/bash"     # bash 3.2 (macOS) or later; MLSC has 4.4
@@ -124,6 +124,24 @@ if [[ $only == bad* ]]; then printf 'state=partial\nfitted=1\nfailed=1\n' > "$sd
 printf 'state=done\nfitted=2\nfailed=0\n' > "$sdir/units/$only.status"
 """
 
+STUB_STAGE = r"""#!/bin/bash
+# stub hemoConvert.sh / hemoAnat.sh: records "<script> <args>"; a session named bad* fails as the real ones do
+cmd=$1; shift; sess=""; root=""
+args=("$@")
+while [[ $# -gt 0 ]]; do
+	case $1 in
+		--sessions) sess=$2; shift 2 ;;
+		--set) [[ $2 == paths.allSubjDir=* ]] && root=${2#paths.allSubjDir=}; shift 2 ;;
+		*) shift ;;
+	esac
+done
+echo "$(basename "$0") $cmd ${args[*]}" >> "$root/calls.txt"
+[[ $cmd == tables ]] && { echo "participants.tsv written"; exit 0; }
+if [[ $sess == bad* ]]; then echo "[$sess] failed: stub failure for $sess"; echo "Done: 1 session(s), 1 failed"; exit 1; fi
+[[ $sess == warn* ]] && echo "[$sess] warning: a stub warning"
+echo "Done: 1 session(s), 0 failed"
+"""
+
 FAKE_SACCT = r"""#!/bin/bash
 # fake sacct: -j <id> [-X] -o fields (JobID, State, Elapsed, MaxRSS) from the fake sbatch's records
 db=$FAKE_DB; job=""; fields=""; x=0
@@ -192,15 +210,19 @@ class TestSubmit(unittest.TestCase):
         os.makedirs(self.data)
         for d in ("bin", "lib", "matlab", "config"):
             os.makedirs(os.path.join(self.repo, d))
-        shutil.copy(SUBMIT, os.path.join(self.repo, "bin", "aseSubmit.sh"))
+        shutil.copy(SUBMIT, os.path.join(self.repo, "bin", "hemoSubmit.sh"))
         here = os.path.dirname(os.path.dirname(os.path.abspath(SUBMIT)))     # the real repository
-        for f in ("aseConfig.py", "hemoSessions.py"):
+        for f in ("aseConfig.py", "hemoSessions.py", "hemoStages.py", "aseProvenance.py", "hemoConvert.py", "hemoAnat.py"):
             shutil.copy(os.path.join(here, "lib", f), os.path.join(self.repo, "lib"))
         shutil.copy(os.path.join(here, "config", "schema.json"), os.path.join(self.repo, "config"))
         self.write("repo/bin/asePreProcess.sh", STUB)
         self.write("repo/bin/aseCompile.sh", STUB_COMPILE)
         self.write("repo/bin/aseFit.sh", STUB)                    # the same stub stands in for aseFit.sh
         self.write("repo/bin/aseSweep.sh", STUB_SWEEP)
+        self.write("repo/bin/hemoConvert.sh", STUB_STAGE)
+        self.write("repo/bin/hemoAnat.sh", STUB_STAGE)
+        for sid in ("sa01_250101", "bad09_250101", "warn03_250101"):                  # DICOM sessions
+            os.makedirs(os.path.join(self.tmp, "raw", sid, "dcm"))
         os.makedirs(os.path.join(self.repo, "calibration", "sweeps"))
         self.write("repo/calibration/sweeps/sw.json", '{"name": "sw", "units": "condA,condB,bad1"}\n')
         self.write("repo/calibration/sweeps/swm.json",
@@ -211,14 +233,15 @@ class TestSubmit(unittest.TestCase):
         self.write("repo/matlab/b.m", "% stub\n")
         self.write("repo/config/study.json",
                    '{"paths": {"allSubjDir": "%s", "dataList": "datalist_ase", "bidsRoot": "../.."},\n'
+                   ' "convert": {"dicomDir": "%s/raw/{id}/dcm"},\n'
                    ' "slurm": {"account": "yen", "partition": "basic", "runRoot": "slurm", "mailType": "END",\n'
                    '           "compiled": "auto", "matlabRoot": "%s", "binRoot": "slurm/bin", "maxConcurrent": 0,\n'
                    '           "maxMatlabJobs": 5, "matlabLicense": "matlab:1",\n'
-                   '           "prep": {"cpus": 2, "mem": "8G", "time": "0-01:00:00"},\n'
-                   '           "fit": {"cpus": 3, "mem": "12G", "time": "0-02:00:00"},\n'
-                   '           "sweep": {"cpus": 1, "mem": "12G", "time": "0-03:00:00"},\n'
+                   '           "asePreprocess": {"cpus": 2, "mem": "8G", "time": "0-01:00:00"},\n'
+                   '           "aseFit": {"cpus": 3, "mem": "12G", "time": "0-02:00:00"},\n'
+                   '           "aseSweep": {"cpus": 1, "mem": "12G", "time": "0-03:00:00"},\n'
                    '           "finish": {"cpus": 1, "mem": "4G", "time": "0-00:30:00"},\n'
-                   '           "compile": {"cpus": 2, "mem": "8G", "time": "0-00:30:00"}}}\n' % (self.data, self.mroot))
+                   '           "compile": {"cpus": 2, "mem": "8G", "time": "0-00:30:00"}}}\n' % (self.data, self.tmp, self.mroot))
         self.write("hemo/derivatives/hemostat/datalist_ase", "#session\nsub-subjA_ses-1\nsub-bad1_ses-1\nsub-warnC_ses-1\n")
         for subj in ("subjA", "bad1", "warnC", "other"):                  # raw BIDS sessions
             os.makedirs(os.path.join(self.tmp, "hemo", "sub-" + subj, "ses-1"))
@@ -250,9 +273,14 @@ class TestSubmit(unittest.TestCase):
         with open(path) as f:
             return f.read()
 
-    def submit(self, *args, rc=0, **env):
+    def submit(self, *args, rc=0, check=False, **env):
+        """hemoSubmit.sh with args; a stage is submitted with --noCheck unless check (the fixtures' sessions have
+        no anatomy or preprocessing outputs)."""
         e = dict(self.env, **env)
-        r = subprocess.run([BASH, os.path.join(self.repo, "bin", "aseSubmit.sh"), *args],
+        args = list(args)
+        if args and "." in args[0] and not check and "--noCheck" not in args:
+            args.insert(1, "--noCheck")
+        r = subprocess.run([BASH, os.path.join(self.repo, "bin", "hemoSubmit.sh"), *args],
                            capture_output=True, text=True, env=e, cwd=self.repo)
         if rc is not None:
             self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
@@ -262,7 +290,7 @@ class TestSubmit(unittest.TestCase):
         return re.search(r"Run folder: (\S+)", r.stdout).group(1)
 
     def test_run(self):
-        r = self.submit("preprocess", "--", "--set", "motionQC=true")
+        r = self.submit("ase.preprocess", "--", "--set", "motionQC=true")
         run = self.run_dir(r)
         self.assertTrue(run.startswith(os.path.join(self.data, "slurm") + os.sep))
         self.assertEqual(self.read(os.path.join(run, "subjects.txt")).split(), ["sub-subjA_ses-1", "sub-bad1_ses-1", "sub-warnC_ses-1"])
@@ -286,7 +314,7 @@ class TestSubmit(unittest.TestCase):
         self.assertIn(f"--set matlabCompiled={bins[0]} --set matlabRuntime={self.mroot}", calls)
         self.assertIn(f"--dependency=afterany:", self.read(self.env["FAKE_DB"] + ".calls"))
         # the merged run log and the summary
-        log = os.path.join(self.data, "logs", "prepASE_failures_" + os.path.basename(run)[:-5] + ".txt")
+        log = os.path.join(self.data, "logs", "prepASE_failures_" + os.path.basename(run)[:-len("_ase.preprocess")] + ".txt")
         txt = self.read(log)
         self.assertIn("+sub-subjA_ses-1", txt)
         self.assertIn("+sub-warnC_ses-1", txt)
@@ -305,18 +333,18 @@ class TestSubmit(unittest.TestCase):
         self.assertRegex(r.stdout, r"FAILED\s+1")
 
     def test_fit_run(self):
-        r = self.submit("fit", "--", "--tag", "init", "--fit", "normErr=false")
+        r = self.submit("ase.fit", "--", "--tag", "init", "--fit", "normErr=false")
         run = self.run_dir(r)
-        self.assertTrue(run.endswith("_fit"))
+        self.assertTrue(run.endswith("_ase.fit"))
         arr = self.read(os.path.join(run, "prep_array.sbatch"))
-        self.assertIn("--job-name=ase_fit", arr)
-        self.assertIn("--cpus-per-task=3", arr)                          # slurm.fit
+        self.assertIn("--job-name=hemo_ase.fit", arr)
+        self.assertIn("--cpus-per-task=3", arr)                          # slurm.aseFit
         self.assertIn("--mem=12G", arr)
         self.assertIn("bin/aseFit.sh", arr)
         calls = self.read(os.path.join(self.data, "calls.txt"))
         self.assertIn("--tag init --fit normErr=false --matlabCompiled", calls)
         self.assertNotIn("--cohortOnly", calls)                          # no cohort figure for fits
-        log = os.path.join(self.data, "logs", "fitASE_failures_" + os.path.basename(run)[:-4] + ".txt")
+        log = os.path.join(self.data, "logs", "fitASE_failures_" + os.path.basename(run)[:-len("_ase.fit")] + ".txt")
         txt = self.read(log)
         self.assertIn("+sub-subjA_ses-1", txt)
         self.assertIn("Failed sub-bad1_ses-1:", txt)
@@ -325,24 +353,24 @@ class TestSubmit(unittest.TestCase):
         self.assertNotIn("Cohort figure", summ)
         r = self.submit("status")                                        # the latest run: this one
         self.assertIn(os.path.basename(run), r.stdout)
-        r = self.submit("fit", "--", "--logPrefix", "x", rc=1)
-        self.assertIn("is set by aseSubmit.sh", r.stderr)
+        r = self.submit("ase.fit", "--", "--logPrefix", "x", rc=1)
+        self.assertIn("is set by hemoSubmit.sh", r.stderr)
 
     def test_sweep_run(self):
         spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
         sweep = os.path.join(self.data, "sweeps", "sw")
         # no build yet: a dry run says it would compile first, and submits nothing
-        r = self.submit("sweep", "--spec", spec, "--dryRun")
+        r = self.submit("ase.sweep", "--spec", spec, "--dryRun")
         self.assertIn("compiles first", r.stdout)
         self.assertFalse(os.path.exists(self.env["FAKE_DB"] + ".calls"))
         # one command: compile (waited for), plan, one task per unit, then the final job collects
-        r = self.submit("sweep", "--spec", spec, "--", "--aseSubjDir", "session_ase", rc=0)
+        r = self.submit("ase.sweep", "--spec", spec, "--", "--aseSubjDir", "session_ase", rc=0)
         self.assertIn("waiting for it", r.stdout)
         self.assertIn("Built: ", r.stdout)
         self.assertIn("--wait", self.read(self.env["FAKE_DB"] + ".calls").splitlines()[0])
         run = self.run_dir(r)
         self.assertRegex(self.read(os.path.join(run, "jobs.txt")), r"compile=\d+\narray=\d+")
-        self.assertTrue(run.endswith("_sweep"))
+        self.assertTrue(run.endswith("_ase.sweep"))
         self.assertIn("Units: 3", r.stdout)
         self.assertEqual(self.read(os.path.join(run, "units.txt")).split(), ["condA", "condB", "bad1"])
         self.assertIn(f"sweepDir={sweep}", self.read(os.path.join(run, "sweep.txt")))
@@ -350,10 +378,10 @@ class TestSubmit(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(run, "spec.json")))
         self.assertFalse(os.path.exists(os.path.join(run, "sets.sbatch")))          # no motion: no image-sets stage
         arr = self.read(os.path.join(run, "prep_array.sbatch"))
-        for line in ("--job-name=ase_sweep", "--array=1-3\n", "--mem=12G", "--time=0-03:00:00"):
-            self.assertIn(line, arr)                                     # slurm.sweep defaults
+        for line in ("--job-name=hemo_ase.sweep", "--array=1-3\n", "--mem=12G", "--time=0-03:00:00"):
+            self.assertIn(line, arr)                                     # slurm.aseSweep defaults
         fin = self.read(os.path.join(run, "finish.sbatch"))
-        self.assertIn("--mem=16G", fin)                                  # slurm.sweepFinish: it collects
+        self.assertIn("--mem=16G", fin)                                  # slurm.aseSweepFinish: it collects
         self.assertIn("--time=0-02:00:00", fin)
         calls = self.read(os.path.join(self.data, "calls.txt")).splitlines()
         plan = [c for c in calls if "--dryRun" in c]
@@ -381,7 +409,7 @@ class TestSubmit(unittest.TestCase):
 
     def test_sweep_only_nocollect_killed(self):
         spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
-        r = self.submit("sweep", "--spec", spec, "--only", "condB,condA", "--noCollect", FAKE_SKIP_TASKS="2")
+        r = self.submit("ase.sweep", "--spec", spec, "--only", "condB,condA", "--noCollect", FAKE_SKIP_TASKS="2")
         run = self.run_dir(r)
         self.assertEqual(self.read(os.path.join(run, "units.txt")).split(), ["condB", "condA"])
         calls = self.read(os.path.join(self.data, "calls.txt"))
@@ -392,58 +420,147 @@ class TestSubmit(unittest.TestCase):
         self.assertRegex(summ, r"condB\s+done")
         self.assertRegex(summ, r"condA\s+ended\s+.*TIMEOUT")
 
-    def test_subjects_checked_before_submitting(self):
+    def test_sessions_checked_before_submitting(self):
         def nothing_made():
             slurm = os.path.join(self.data, "slurm")
             self.assertEqual([d for d in (os.listdir(slurm) if os.path.isdir(slurm) else []) if d != "bin"], [])
-        r = self.submit("fit", "--subjects", "sub-subjA_ses-1,nosuch", rc=1)
-        self.assertIn("1 of 2 subject(s) not found; nothing submitted", r.stderr)
+        r = self.submit("ase.fit", "--sessions", "sub-subjA_ses-1,nosuch", rc=1)
+        self.assertIn("1 of 2 session(s) not found; nothing submitted", r.stderr)
         self.assertIn("nosuch: not a session ID", r.stderr)
-        r = self.submit("fit", "--subjects", "sub-nosuch_ses-1", rc=1)
+        r = self.submit("ase.fit", "--sessions", "sub-nosuch_ses-1", rc=1)
         self.assertIn("sub-nosuch_ses-1: not a session of the BIDS dataset", r.stderr)
         nothing_made()
-        os.makedirs(os.path.join(self.tmp, "hemo", "sub-prepOnly", "ses-1"))      # converted, not preprocessed
-        os.makedirs(os.path.join(self.data, "sub-prepOnly", "ses-1"))
-        r = self.submit("fit", "--subjects", "sub-prepOnly_ses-1", rc=1)
-        self.assertIn("sub-prepOnly_ses-1: no session folder", r.stderr)
-        r = self.submit("fit", "--subjects", "sub-prepOnly_ses-1", "--dryRun", "--", "--aseSubjDir", ".")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.write("hemo/derivatives/hemostat/prepASE_failures_x.txt", "Run started: now\n")    # a run log given as a subject
-        r = self.submit("fit", "--subjects", "prepASE_failures_x.txt", rc=1)
+        self.write("hemo/derivatives/hemostat/run_log_x.txt", "Run started: now\n")    # a run log given as a session
+        r = self.submit("ase.fit", "--sessions", "run_log_x.txt", rc=1)
         self.assertIn("use --retry <run log>", r.stderr)
-        r = self.submit("preprocess", "--subjects", "sub-prepOnly_ses-1", "--dryRun")  # preprocessing makes the session
-        self.assertEqual(r.returncode, 0, r.stderr)
+        nothing_made()
+
+    def test_prerequisites_checked(self):
+        # ase.fit needs ase.preprocess: a session without its ASE folder, header or processed echoes is not ready
+        os.makedirs(os.path.join(self.tmp, "hemo", "sub-prepOnly", "ses-1"))      # converted, not preprocessed
+        r = self.submit("ase.fit", "--sessions", "sub-prepOnly_ses-1,sub-subjA_ses-1", rc=1, check=True)
+        self.assertIn("2 of 2 session(s) not ready for ase.fit; nothing submitted", r.stderr)
+        self.assertIn("sub-prepOnly_ses-1: no ASE session folder", r.stderr)
+        self.assertIn("sub-subjA_ses-1: no header ase_hdr.json: submit ase.preprocess first", r.stderr)
+        sA = os.path.join(self.data, "sub-subjA", "ses-1", "ase")
+        for f in ("ase_hdr.json", "preproc/ase_e1_proc.nii.gz", "preproc/ase_e2_proc.nii.gz"):
+            os.makedirs(os.path.dirname(os.path.join(sA, f)), exist_ok=True)
+            self.write(os.path.join(sA, f), "x")
+        r = self.submit("ase.fit", "--sessions", "sub-subjA_ses-1", "--dryRun", check=True, rc=1)
+        self.assertIn("no ASE-grid segmentation", r.stderr)
+        seg = os.path.join(sA, "anat_ase", "anat_fs_aparc_aseg_ase.nii.gz")      # one segmentation, no record
+        os.makedirs(os.path.dirname(seg))
+        self.write(seg, "seg")
+        r = self.submit("ase.fit", "--sessions", "sub-subjA_ses-1", "--dryRun", check=True, rc=1)
+        self.assertIn("anat_ase/anat_fs_aparc_aseg_ase.nii.gz is unknown: no provenance record", r.stderr)
+        sys.path.insert(0, os.path.join(REPO, "lib"))
+        import aseProvenance
+        aseProvenance.make_record(seg, "test")                                    # now current
+        r = self.submit("ase.fit", "--sessions", "sub-prepOnly_ses-1,sub-subjA_ses-1", "--skipNotReady", "--dryRun",
+                        check=True)
+        self.assertIn("Left out, not ready for ase.fit (1):", r.stdout)
+        self.assertIn("sub-prepOnly_ses-1: no ASE session folder", r.stdout)
+        self.assertEqual(self.read(os.path.join(self.run_dir(r), "subjects.txt")).split(), ["sub-subjA_ses-1"])
+        self.write(seg, "changed")                                                # stale
+        r = self.submit("ase.fit", "--sessions", "sub-subjA_ses-1", "--dryRun", check=True, rc=1)
+        self.assertIn("anat_fs_aparc_aseg_ase.nii.gz is stale: the file changed after it was made", r.stderr)
+        # ase.preprocess needs anat: the anatomy stage has not run
+        r = self.submit("ase.preprocess", "--sessions", "sub-subjA_ses-1", "--dryRun", check=True, rc=1)
+        self.assertIn("the anatomy stage has not run for it: submit anat first", r.stderr)
+        r = self.submit("ase.preprocess", "--sessions", "sub-subjA_ses-1", "--dryRun", "--noCheck", check=True)
+        self.assertIn("Dry run: nothing submitted", r.stdout)
+
+    def test_convert_stage(self):
+        r = self.submit("convert")                                              # every DICOM session
+        run = self.run_dir(r)
+        self.assertTrue(run.endswith("_convert"))
+        self.assertEqual(self.read(os.path.join(run, "subjects.txt")).split(), ["bad09_250101", "sa01_250101", "warn03_250101"])
+        self.assertNotIn("compile", r.stdout.lower().replace("compiled", ""))   # no MATLAB: no build
+        self.assertFalse(os.path.exists(os.path.join(run, "compile.sbatch")))
+        arr = self.read(os.path.join(run, "prep_array.sbatch"))
+        self.assertIn("# (no MATLAB in this stage)", arr)
+        self.assertIn("--job-name=hemo_convert", arr)
+        self.assertIn("--mem=4G", arr)                                           # slurm.convert defaults
+        calls = self.read(os.path.join(self.data, "calls.txt")).splitlines()
+        tasks = [c for c in calls if c.startswith("hemoConvert.sh run")]
+        self.assertEqual(len(tasks), 3)
+        self.assertIn("--noTables", tasks[0])
+        self.assertIn("--sessions sa01_250101", "\n".join(tasks))
+        self.assertIn(f"--config {run}/config.json", tasks[0])
+        self.assertTrue(calls[-1].startswith("hemoConvert.sh tables"))           # once, in the final job
+        log = os.path.join(self.data, "logs", "convert_failures_" + os.path.basename(run)[:-len("_convert")] + ".txt")
+        txt = self.read(log)
+        self.assertIn("+sa01_250101", txt)
+        self.assertIn("Failed bad09_250101:\n  - [bad09_250101] failed: stub failure for bad09_250101", txt)
+        self.assertIn("Warnings for warn03_250101:", txt)
+        summ = self.read(os.path.join(run, "summary.txt"))
+        self.assertIn("2 done, 1 failed or ended early, of 3", summ)
+        self.assertIn("Dataset tables: written", summ)
+        r = self.submit("convert", "--sessions", "sa01_250101,nosuch01_250101,x", rc=1)
+        self.assertIn("2 of 3 session(s) not found; nothing submitted", r.stderr)
+        self.assertIn("nosuch01_250101: no DICOM folder", r.stderr)
+        self.assertIn("x: neither sub-<s>_ses-<t> nor a source ID", r.stderr)
+        self.assertEqual(r.stderr.count("Error"), 1)
+        r = self.submit("convert", "--retry", log, "--", "--overwrite")
+        self.assertEqual(self.read(os.path.join(self.run_dir(r), "subjects.txt")).split(), ["bad09_250101"])
+        self.assertIn("--overwrite", self.read(os.path.join(self.data, "calls.txt")).splitlines()[-2])
+        r = self.submit("convert", "--", "--noTables", rc=1)
+        self.assertIn("is set by hemoSubmit.sh", r.stderr)
+
+    def test_anat_stage_needs_conversion(self):
+        src = os.path.join(self.tmp, "hemo", "sourcedata", "sub-subjA", "ses-1")
+        os.makedirs(src)
+        self.write(os.path.join(src, "convert.json"), "{}")
+        r = self.submit("anat", "--sessions", "sub-subjA_ses-1,sub-warnC_ses-1", rc=1, check=True)
+        self.assertIn("1 of 2 session(s) not ready for anat", r.stderr)
+        self.assertIn("sub-warnC_ses-1: not converted (no sourcedata/sub-warnC/ses-1/convert.json): submit convert first", r.stderr)
+        r = self.submit("anat", "--sessions", "sub-subjA_ses-1,sub-warnC_ses-1", "--skipNotReady", check=True)
+        run = self.run_dir(r)
+        self.assertEqual(self.read(os.path.join(run, "subjects.txt")).split(), ["sub-subjA_ses-1"])
+        calls = self.read(os.path.join(self.data, "calls.txt")).splitlines()
+        self.assertTrue(calls[0].startswith("hemoAnat.sh run "))
+        self.assertIn("--sessions sub-subjA_ses-1", calls[0])
+        self.assertEqual(len(calls), 1)                                          # no final step
+        self.assertIn("1 done, 0 failed", self.read(os.path.join(run, "summary.txt")))
+
+    def test_stages_and_old_commands(self):
+        r = self.submit("stages")
+        self.assertRegex(r.stdout, r"ase\.fit\s+ase\.preprocess\s+ASE fits")
+        r = self.submit("preprocess", rc=1)
+        self.assertIn("ase.preprocess, ase.fit or ase.sweep", r.stderr)
+        r = self.submit("ase.nope", rc=1)
+        self.assertIn("unknown command ase.nope", r.stderr)
 
     def test_mem_time_checked(self):
-        r = self.submit("fit", "--subjects", "sub-subjA_ses-1", "--mem", "12GB", rc=1)
+        r = self.submit("ase.fit", "--sessions", "sub-subjA_ses-1", "--mem", "12GB", rc=1)
         self.assertIn("--mem must be a size", r.stderr)
-        r = self.submit("fit", "--subjects", "sub-subjA_ses-1", "--time", "2h", rc=1)
+        r = self.submit("ase.fit", "--sessions", "sub-subjA_ses-1", "--time", "2h", rc=1)
         self.assertIn("--time must be", r.stderr)
 
     def test_sweep_options_refused(self):
         spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
-        r = self.submit("sweep", rc=1)
+        r = self.submit("ase.sweep", rc=1)
         self.assertIn("sweep needs --spec", r.stderr)
-        r = self.submit("sweep", "--spec", spec, "--subjects", "sub-subjA_ses-1", rc=1)
+        r = self.submit("ase.sweep", "--spec", spec, "--sessions", "sub-subjA_ses-1", rc=1)
         self.assertIn("not for sweeps", r.stderr)
-        r = self.submit("sweep", "--spec", spec, "--", "--sweepDir", "x", rc=1)
-        self.assertIn("is set by aseSubmit.sh", r.stderr)
-        r = self.submit("fit", "--spec", spec, rc=1)
+        r = self.submit("ase.sweep", "--spec", spec, "--", "--sweepDir", "x", rc=1)
+        self.assertIn("is set by hemoSubmit.sh", r.stderr)
+        r = self.submit("ase.fit", "--spec", spec, rc=1)
         self.assertIn("are for sweeps", r.stderr)
-        r = self.submit("fit", "--noWait", rc=1)
+        r = self.submit("ase.fit", "--noWait", rc=1)
         self.assertIn("are for sweeps", r.stderr)
-        r = self.submit("fit", "--partition", "basic pubcpu", "--dryRun", rc=1)
+        r = self.submit("ase.fit", "--partition", "basic pubcpu", "--dryRun", rc=1)
         self.assertIn("comma-separated", r.stderr)
 
     def test_sweep_motion_sets_stage(self):
         spec = os.path.join(self.repo, "calibration", "sweeps", "swm.json")
-        r = self.submit("sweep", "--spec", spec)
+        r = self.submit("ase.sweep", "--spec", spec)
         run = self.run_dir(r)
         self.assertEqual(self.read(os.path.join(run, "set_subjects.txt")).split(), ["sA", "sB", "sC"])
         self.assertIn("Image sets first: 3 subject(s)", r.stdout)
         sets = self.read(os.path.join(run, "sets.sbatch"))
         self.assertIn("--array=1-3\n", sets)
-        self.assertIn("--job-name=ase_sets", sets)
+        self.assertIn("--job-name=hemo_sweep_sets", sets)
         calls = self.read(os.path.join(self.data, "calls.txt"))
         for sub in ("sA", "sB", "sC"):
             self.assertIn(f"--prepSets {sub}", calls)
@@ -455,14 +572,14 @@ class TestSubmit(unittest.TestCase):
         self.assertIn(f"Image sets (array job {setsId}, 3 subjects): COMPLETED 3", summ)
         r = self.submit("status", os.path.basename(run))
         self.assertIn(f"Image sets, array job {setsId} (3 subjects): COMPLETED 3", r.stdout)
-        r = self.submit("sweep", "--spec", spec, "--dryRun")
+        r = self.submit("ase.sweep", "--spec", spec, "--dryRun")
         self.assertIn("sets.sbatch", r.stdout)
         self.assertIn("--dependency=afterany:<sets array>", r.stdout)
 
     def test_sweep_no_wait(self):
         spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
         sweep = os.path.join(self.data, "sweeps", "sw")
-        r = self.submit("sweep", "--spec", spec, "--noWait")
+        r = self.submit("ase.sweep", "--spec", spec, "--noWait")
         self.assertIn("Submitted compile job", r.stdout)
         first = self.run_dir(r)
         self.assertNotIn("array=", self.read(os.path.join(first, "jobs.txt")))
@@ -470,20 +587,20 @@ class TestSubmit(unittest.TestCase):
         self.assertFalse(os.path.exists(sweep))                            # not planned
         r = self.submit("status", os.path.basename(first))
         self.assertIn("only the build", r.stdout)
-        r = self.submit("sweep", "--spec", spec)                            # the build exists now
+        r = self.submit("ase.sweep", "--spec", spec)                            # the build exists now
         self.assertIn("Units: 3", r.stdout)
         self.assertNotIn("Compiling first", r.stdout)
 
     def test_sweep_compile_fails(self):
         spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
-        r = self.submit("sweep", "--spec", spec, rc=1, FAKE_COMPILE_FAIL="1")
+        r = self.submit("ase.sweep", "--spec", spec, rc=1, FAKE_COMPILE_FAIL="1")
         self.assertIn("made no build", r.stderr)
         self.assertIn("stub mcc failed", r.stderr)                          # the end of the compile log
         self.assertEqual(len(self.read(self.env["FAKE_DB"] + ".calls").splitlines()), 1)   # nothing else
         self.assertFalse(os.path.exists(os.path.join(self.data, "sweeps", "sw")))
 
     def test_partitions_and_pending_reasons(self):
-        r = self.submit("fit", "--subjects", "sub-subjA_ses-1,sub-warnC_ses-1", "--partition", "basic,pubcpu,rtx8000")
+        r = self.submit("ase.fit", "--sessions", "sub-subjA_ses-1,sub-warnC_ses-1", "--partition", "basic,pubcpu,rtx8000")
         run = self.run_dir(r)
         for f in ("prep_array.sbatch", "finish.sbatch", "compile.sbatch"):
             self.assertIn("#SBATCH --partition=basic,pubcpu,rtx8000\n", self.read(os.path.join(run, f)))
@@ -494,14 +611,14 @@ class TestSubmit(unittest.TestCase):
         r = self.submit("status", os.path.basename(run))
         self.assertRegex(r.stdout, r"running: sub-subjA_ses-1\s+on pubcpu \(leo\), 5:01")
         self.assertIn("pending, waiting for Priority (basic,pubcpu,rtx8000): sub-warnC_ses-1", r.stdout)
-        self.assertIn("aseSubmit.sh move", r.stdout)
+        self.assertIn("hemoSubmit.sh move", r.stdout)
         self.assertRegex(r.stdout, r"basic\*\s+up\s+716/720\s+4\s+30\s+2")      # this run's, 2 pending (all users)
         self.assertRegex(r.stdout, r"pubcpu\*\s+up\s+10/48\s+38\s+1\s+1")
         self.assertRegex(r.stdout, r"rtx8000\*\s+up\s+60/160\s+100\s+5\s+1")
         self.assertRegex(self.read(os.path.join(run, "summary.txt")), r"sub-subjA_ses-1\s+done\s+\S+\s+\S+\s+basic\s")
 
     def test_adaptive_cap(self):
-        run = self.run_dir(self.submit("fit", "--subjects", "sub-subjA_ses-1,sub-warnC_ses-1,sub-bad1_ses-1", "--partition", "basic,pubcpu"))
+        run = self.run_dir(self.submit("ase.fit", "--sessions", "sub-subjA_ses-1,sub-warnC_ses-1,sub-bad1_ses-1", "--partition", "basic,pubcpu"))
         arr = re.search(r"array=(\d+)", self.read(os.path.join(run, "jobs.txt"))).group(1)
         fin = re.search(r"finish=(\d+)", self.read(os.path.join(run, "jobs.txt"))).group(1)
         db = self.env["FAKE_DB"];  done = self.read(db)
@@ -509,7 +626,7 @@ class TestSubmit(unittest.TestCase):
         self.write("sq.txt", "1|RUNNING|basic|n1|1:00|None\n2|PENDING|basic|(null)|0:00|Priority\n3|PENDING|basic|(null)|0:00|Priority\n")
         sc = db + ".scontrol"
         def follow(*extra, **env):
-            p = subprocess.Popen([BASH, os.path.join(self.repo, "bin", "aseSubmit.sh"), "status", run, "--follow",
+            p = subprocess.Popen([BASH, os.path.join(self.repo, "bin", "hemoSubmit.sh"), "status", run, "--follow",
                                   "--interval", "1", "--keepIdle", "25%", "--minTasks", "1", *extra], stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE, text=True, env=dict(self.env, **env))
             import time; time.sleep(2.2)
@@ -569,7 +686,7 @@ class TestSubmit(unittest.TestCase):
 
     def test_move(self):
         spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
-        run = self.run_dir(self.submit("sweep", "--spec", spec))
+        run = self.run_dir(self.submit("ase.sweep", "--spec", spec))
         arr = re.search(r"array=(\d+)", self.read(os.path.join(run, "jobs.txt"))).group(1)
         # condA running, condB and bad1 waiting
         self.write("sq.txt", "1|RUNNING|basic|node3|1:00|None\n2|PENDING|basic|(null)|0:00|Priority\n"
@@ -596,7 +713,7 @@ class TestSubmit(unittest.TestCase):
         self.assertIn("No task moved.", r.stdout)
 
     def test_status_follow(self):
-        run = self.run_dir(self.submit("fit", "--subjects", "sub-subjA_ses-1"))
+        run = self.run_dir(self.submit("ase.fit", "--sessions", "sub-subjA_ses-1"))
         # every job has ended: shown once, then it stops
         r = self.submit("status", os.path.basename(run), "--follow", "--interval", "1")
         self.assertEqual(r.stdout.count("----- "), 1)
@@ -607,7 +724,7 @@ class TestSubmit(unittest.TestCase):
         db = self.env["FAKE_DB"]
         done = self.read(db)
         self.write(db, done.replace(f"{fin}|COMPLETED|", f"{fin}|PENDING|"))
-        p = subprocess.Popen([BASH, os.path.join(self.repo, "bin", "aseSubmit.sh"), "status", run,
+        p = subprocess.Popen([BASH, os.path.join(self.repo, "bin", "hemoSubmit.sh"), "status", run,
                               "--follow", "--interval", "1"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              text=True, env=self.env)
         import time
@@ -625,7 +742,7 @@ class TestSubmit(unittest.TestCase):
 
     def test_status_sweep_progress_before_summary(self):
         spec = os.path.join(self.repo, "calibration", "sweeps", "sw.json")
-        run = self.run_dir(self.submit("sweep", "--spec", spec))
+        run = self.run_dir(self.submit("ase.sweep", "--spec", spec))
         os.remove(os.path.join(run, "summary.txt"))                        # as while the units run
         self.write("hemo/derivatives/hemostat/sweeps/sw/sweep.log", "[t] Unit 1/1 condA: 2 of 23 fitted\n")
         r = self.submit("status", os.path.basename(run))
@@ -635,22 +752,22 @@ class TestSubmit(unittest.TestCase):
         self.assertNotIn("--collect", last)
 
     def test_build_reused_and_matlab_fallback(self):
-        r = self.submit("preprocess", "--subjects", "sub-subjA_ses-1")
+        r = self.submit("ase.preprocess", "--sessions", "sub-subjA_ses-1")
         self.assertIn("a compile job builds", r.stdout)
-        r = self.submit("preprocess", "--subjects", "sub-subjA_ses-1")
+        r = self.submit("ase.preprocess", "--sessions", "sub-subjA_ses-1")
         self.assertIn("MATLAB: compiled build", r.stdout)               # same MATLAB code: no new build
         self.assertEqual(len(self.read(os.path.join(self.data, "slurm", "bin", "builds.txt")).split()), 1)
         self.assertNotIn("compile=", self.read(os.path.join(self.run_dir(r), "jobs.txt")))
-        r = self.submit("preprocess", "--subjects", "sub-subjA_ses-1", "--compiled", "no")
+        r = self.submit("ase.preprocess", "--sessions", "sub-subjA_ses-1", "--compiled", "no")
         arr = self.read(os.path.join(self.run_dir(r), "prep_array.sbatch"))
         self.assertIn("--license=matlab:1", arr)
         self.assertIn("--array=1-1%5", arr)
         self.assertNotIn("matlabCompiled", self.read(os.path.join(self.data, "calls.txt")).splitlines()[-2])
-        r = self.submit("preprocess", "--compiled", "no", "--maxConcurrent", "0", rc=1)
+        r = self.submit("ase.preprocess", "--compiled", "no", "--maxConcurrent", "0", rc=1)
         self.assertIn("needs a --maxConcurrent limit", r.stderr)
 
     def test_compile_failure_cancels_tasks(self):
-        r = self.submit("preprocess", FAKE_COMPILE_FAIL="1")
+        r = self.submit("ase.preprocess", FAKE_COMPILE_FAIL="1")
         run = self.run_dir(r)
         summ = self.read(os.path.join(run, "summary.txt"))
         self.assertRegex(summ, r"Compile job \d+: FAILED \(the tasks did not run")
@@ -658,27 +775,27 @@ class TestSubmit(unittest.TestCase):
         self.assertIn("0 done, 3 failed or ended early", summ)
 
     def test_killed_task_and_retry(self):
-        r = self.submit("preprocess", FAKE_SKIP_TASKS="1")
+        r = self.submit("ase.preprocess", FAKE_SKIP_TASKS="1")
         run = self.run_dir(r)
         summ = self.read(os.path.join(run, "summary.txt"))
         self.assertRegex(summ, r"sub-subjA_ses-1\s+ended\s+01:00:00\s+7\.9G\s+basic\s+no result: the task ended early \(TIMEOUT\)")
-        log = os.path.join(self.data, "logs", "prepASE_failures_" + os.path.basename(run)[:-5] + ".txt")
+        log = os.path.join(self.data, "logs", "prepASE_failures_" + os.path.basename(run)[:-len("_ase.preprocess")] + ".txt")
         self.assertIn("Failed sub-subjA_ses-1:\n  - the SLURM task ended without a result (state TIMEOUT)", self.read(log))
-        r = self.submit("preprocess", "--retry", log)
-        self.assertIn("Retry: 1 of 3 subjects completed", r.stdout)
+        r = self.submit("ase.preprocess", "--retry", log)
+        self.assertIn("Retry: 1 of 3 sessions completed", r.stdout)
         self.assertEqual(self.read(os.path.join(self.run_dir(r), "subjects.txt")).split(), ["sub-subjA_ses-1", "sub-bad1_ses-1"])
 
     def test_snapshot_is_committed_code(self):
         p = os.path.join(self.repo, "bin", "asePreProcess.sh")
         self.write("repo/bin/asePreProcess.sh", self.read(p).replace("VERSION 1", "VERSION 2"))
-        r = self.submit("preprocess", "--subjects", "sub-subjA_ses-1", "--dryRun")
+        r = self.submit("ase.preprocess", "--sessions", "sub-subjA_ses-1", "--dryRun")
         self.assertIn("WARNING: the checkout has uncommitted changes", r.stdout)
         run = self.run_dir(r)
         self.assertIn("STUB VERSION 1", self.read(os.path.join(run, "code/bin/asePreProcess.sh")))
         self.assertIn("NOT in this snapshot", self.read(os.path.join(run, "COMMIT")))
 
     def test_dry_run_submits_nothing(self):
-        r = self.submit("preprocess", "--subjects", "sub-subjA_ses-1,sub-warnC_ses-1", "--cpus", "4", "--mail", "NONE", "--dryRun")
+        r = self.submit("ase.preprocess", "--sessions", "sub-subjA_ses-1,sub-warnC_ses-1", "--cpus", "4", "--mail", "NONE", "--dryRun")
         run = self.run_dir(r)
         self.assertIn("Dry run: nothing submitted", r.stdout)
         self.assertFalse(os.path.exists(self.env["FAKE_DB"] + ".calls"))
@@ -689,16 +806,16 @@ class TestSubmit(unittest.TestCase):
         self.assertIn("not submitted", r.stderr)
 
     def test_no_sbatch_stops_before_the_run_folder(self):
-        r = self.submit("preprocess", rc=1, SBATCH="sbatch_that_does_not_exist")
+        r = self.submit("ase.preprocess", rc=1, SBATCH="sbatch_that_does_not_exist")
         self.assertIn("submit from the MLSC login node", r.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.data, "slurm")))
-        r = self.submit("preprocess", "--dryRun", SBATCH="sbatch_that_does_not_exist")   # a dry run still works
+        r = self.submit("ase.preprocess", "--dryRun", SBATCH="sbatch_that_does_not_exist")   # a dry run still works
         self.assertIn("Dry run: nothing submitted", r.stdout)
 
     def test_options_set_by_submit_refused(self):
-        r = self.submit("preprocess", "--", "--singleSubjID", "x", rc=1)
-        self.assertIn("is set by aseSubmit.sh", r.stderr)
-        r = self.submit("preprocess", "--mail", "SOMETIMES", rc=1)
+        r = self.submit("ase.preprocess", "--", "--singleSubjID", "x", rc=1)
+        self.assertIn("is set by hemoSubmit.sh", r.stderr)
+        r = self.submit("ase.preprocess", "--mail", "SOMETIMES", rc=1)
         self.assertIn("--mail must be", r.stderr)
 
 

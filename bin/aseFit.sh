@@ -17,7 +17,7 @@ source "$scriptDir/../lib/aseConfigLib.sh"
 ase_config_load "$configFlagKeys" "$@"
 [[ -n $matdir ]] || matdir=$repoDir
 singleSubjID=""
-failFileArg=""           # run log path (aseSubmit.sh: one per subject); default <paths.logDir>/<logPrefix>_<timestamp>.txt
+failFileArg=""           # run log path (hemoSubmit.sh: one per session); default <paths.logDir>/<logPrefix>_<timestamp>.txt
 fitTag=""                # optional run label: run folder becomes <timestamp>_<tag>
 fitOverrides=""          # accumulated "key":value items from --fit
 
@@ -34,7 +34,7 @@ codeVersion=$(git -C "$repoDir" rev-parse --short HEAD 2>/dev/null)
 if [[ -n $codeVersion ]]; then
 	[[ -n $(git -C "$repoDir" status --porcelain --untracked-files=no 2>/dev/null) ]] && codeVersion+="+uncommitted"
 else
-	codeVersion=$(sed -n 's/^commit //p' "$repoDir/COMMIT" 2>/dev/null | head -n 1)   # aseSubmit.sh snapshot
+	codeVersion=$(sed -n 's/^commit //p' "$repoDir/COMMIT" 2>/dev/null | head -n 1)   # hemoSubmit.sh snapshot
 	[[ -n $codeVersion ]] || codeVersion=unknown
 fi
 runTimestamp=$(date +%Y%m%d_%H%M%S)
@@ -80,7 +80,7 @@ Pipeline options (override the config; defaults in brackets):
   --matlabCompiled <dir>      Run the fits with a compiled build (bin/aseCompile.sh; no MATLAB license)
   --matlabRuntime <dir>       MATLAB (or Runtime) root of that build's version
   --failFile <file>           Write the run log here instead of <paths.logDir>/<logPrefix>_<timestamp>.txt;
-                              kept even without failures (aseSubmit.sh: one per subject)
+                              kept even without failures (hemoSubmit.sh: one per session)
   --matdir <path>             MATLAB code location [$matdir]
   --B0 <value>                Override field strength in T (default: B0_T in each subject's header,
                               i.e. ImagingFrequency / 42.5775; written by asePreProcess.sh)

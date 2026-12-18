@@ -45,7 +45,7 @@ The tables below describe the keys by topic; the section each key belongs to is 
 |---|---|---|
 | `allSubjDir` | required (study file: `/autofs/…/yen/hemoProc/derivatives/hemostat`) | the derivatives dataset: one folder per session, `sub-X/ses-Y/` ([sessions.md](sessions.md)). Since 2026-12-17 (step A2); before, `/autofs/…/yen/ase` with `<subject>/session_ase/` |
 | `bidsRoot` | (study: `../..`, relative to `allSubjDir`) | the BIDS dataset whose sessions are processed ([bids-convert.md](bids-convert.md)) |
-| `logDir` | `logs` (in `allSubjDir`) | run logs (`prepASE_failures_<timestamp>.txt`, `fitASE_failures_<timestamp>.txt`): preprocessing, fitting and `aseSubmit.sh` write them here and `--retryMostRecent` looks here; empty: `allSubjDir` itself. Since 2026-12-14; older logs stay where they were. Sweeps keep theirs in the sweep's `logs/`. |
+| `logDir` | `logs` (in `allSubjDir`) | run logs (`prepASE_failures_<timestamp>.txt`, `fitASE_failures_<timestamp>.txt`): preprocessing, fitting and `hemoSubmit.sh` write them here and `--retryMostRecent` looks here; empty: `allSubjDir` itself. Since 2026-12-14; older logs stay where they were. Sweeps keep theirs in the sweep's `logs/`. |
 | `dataList` | empty | empty: every session of the BIDS dataset. Otherwise a file (in `allSubjDir`) of session IDs to process, one per line, `#` lines skipped |
 | `echo1Col`, `nEchos` | 28, 2 | `echo1Col`: the column of `convert.seedList` (the legacy datalist) holding the echo-1 series, used only to seed `ase_run` ([sessions.md](sessions.md)). The echoes are the chosen run's `echo-1`…`echo-<nEchos>` files |
 | `aseSubjDir` | `ase` (changed 2026-12-17; was `session_ase`) | the session's ASE folder, in `<allSubjDir>/sub-X/ses-Y/` |

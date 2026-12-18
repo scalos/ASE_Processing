@@ -87,11 +87,11 @@ Logging / retry:
   --omitFailLog | --retryMostRecent | --retryFromFile <file> | --help
   --failFile <file>      write the run log (completed subjects, failures) here instead of
                          <paths.logDir>/prepASE_failures_<timestamp>.txt (default <allSubjDir>/logs;
-                         aseSubmit.sh: one per subject)
-  --cohortOnly           process no subject: only the cohort motion figure (aseSubmit.sh's final job)
+                         hemoSubmit.sh: one per session)
+  --cohortOnly           process no subject: only the cohort motion figure (hemoSubmit.sh's final job)
 
 On a SLURM node, AFNI uses the job's cores (OMP_NUM_THREADS = SLURM_CPUS_PER_TASK unless set), and
-MATLAB runs single-threaded when the job has one core. Cluster runs: bin/aseSubmit.sh.
+MATLAB runs single-threaded when the job has one core. Cluster runs: bin/hemoSubmit.sh ase.preprocess.
 EOF
 }
 
@@ -233,7 +233,7 @@ codeVersion=$(git -C "$scriptDir/.." rev-parse --short HEAD 2>/dev/null)
 if [[ -n $codeVersion ]]; then
 	[[ -n $(git -C "$scriptDir/.." status --porcelain --untracked-files=no 2>/dev/null) ]] && codeVersion+="+uncommitted"
 else
-	codeVersion=$(sed -n 's/^commit //p' "$scriptDir/../COMMIT" 2>/dev/null | head -n 1)   # aseSubmit.sh snapshot
+	codeVersion=$(sed -n 's/^commit //p' "$scriptDir/../COMMIT" 2>/dev/null | head -n 1)   # hemoSubmit.sh snapshot
 	[[ -n $codeVersion ]] || codeVersion=unknown
 fi
 

@@ -256,7 +256,7 @@ Several units can run at the same time if cores and MATLAB licences allow, becau
 
 ## Runbook (2026-12-02)
 
-What to run, in order, and what each stage decides for the next. The sweeps themselves are settled before running (section 7). Everything runs on the cluster, one sweep at a time. Since 2026-12-03 a sweep can run on SLURM with one job per condition: `bash bin/aseSubmit.sh sweep --spec <spec>` instead of `aseSweep.sh --spec <spec> --collect` ([slurm.md](slurm.md#sweeps)).
+What to run, in order, and what each stage decides for the next. The sweeps themselves are settled before running (section 7). Everything runs on the cluster, one sweep at a time. Since 2026-12-03 a sweep can run on SLURM with one job per condition: `bash bin/hemoSubmit.sh ase.sweep --spec <spec>` (until 2026-12-18 `aseSubmit.sh sweep`) instead of `aseSweep.sh --spec <spec> --collect` ([slurm.md](slurm.md#sweeps)).
 
 **0. Preprocessing with the new base.** `baseSpinEcho = middle` is the config default, so the next run rebuilds every subject's `ase_base` from the middle spin echo and redoes registration, brain mask, motion, segmentations and quality masks (stages 5–9).
 
@@ -283,7 +283,7 @@ Then set the chosen motion settings in the study file (`config/study.json`) and 
 **2. Stage 2: z-shim and fit model** (`s2-zshim.json`: `dBCorr` off / on, echo 1 alone as a reference). Decides `dBCorr` (and its weighting) for the fit defaults. `Scripts/anLin2003DesignFit.m` is the An & Lin 2003 comparison.
 
 **3. Stage 3: quality thresholds** (`s3-quality.json`: diagnostic fits `noDB` and `dB` per subject, 17 ms motion window). Steps:
-   1. `bash bin/aseSubmit.sh sweep --spec calibration/sweeps/s3-quality.json` (login node; the final job collects the sweep metrics as usual).
+   1. `bash bin/hemoSubmit.sh ase.sweep --spec calibration/sweeps/s3-quality.json` (login node; the final job collects the sweep metrics as usual).
    2. `calibrateQuality('<allSubjDir>', 'sweep', 's3-quality', 'splitFile', '<repo>/calibration/s3-split.tsv')` proposes the thresholds (output in `sweeps/s3-quality/calibration/<timestamp>`; read summary.txt first). MATLAB, a few minutes per subject and run: a one-core SLURM job, or on the Mac from the mirror after pulling the runs' maps.
    3. Stage 2 again at the calibrated z-shim threshold: `aseSweepCollect('s2-zshim', 'allSubjDir', '<allSubjDir>', 'zshimQuality', struct('zshimEcho_maxDiff', <calibrated>), 'outDir', '<allSubjDir>/sweeps/s2-zshim/metrics_zshim<value>')` (no refit; a one-core job as on 2026-12-04).
 

@@ -6,8 +6,8 @@ session's DICOM series into a [BIDS](https://bids-specification.readthedocs.io) 
 
 ```
 bin/hemoConvert.sh list  [--sessions bch046_250816]   # what each series would become; converts nothing
-bin/hemoConvert.sh run   [--sessions a,b] [--overwrite]
-bin/hemoConvert.sh tables                              # participants.tsv and sessions.tsv only
+bin/hemoConvert.sh run   [--sessions a,b] [--overwrite] [--noTables]   # --noTables: the sessions only
+bin/hemoConvert.sh tables                              # the dataset files, participants.tsv and sessions.tsv
 bin/hemoConvert.sh validate                            # the BIDS validator, if installed
 ```
 

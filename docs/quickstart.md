@@ -7,7 +7,7 @@ From a fresh checkout to group statistics. Details: [settings](settings.md), [ou
 | what | where | used for |
 |---|---|---|
 | MATLAB (tested: R2025b on the laptop, 26.1 on the cluster) with the Image Processing and Statistics and Machine Learning toolboxes | both | the fit, group statistics, motion and quality steps (`niftiread`, `fitlm`, ...) |
-| MATLAB Compiler | cluster | compiled builds for SLURM jobs (`aseSubmit.sh`; `slurm.compiled`) |
+| MATLAB Compiler | cluster | compiled builds for SLURM jobs (`hemoSubmit.sh`; `slurm.compiled`) |
 | AFNI (`dcm2niix_afni`, `3dvolreg`, `3dAllineate`, `3dcalc`, ...) and `dcm2niix` | wherever preprocessing runs | DICOM conversion, motion correction, registration. `asePreProcess.sh` checks for the tools a run needs before it starts |
 | FreeSurfer (`mri_convert`) | wherever preprocessing runs | the anatomy from each subject's recon (`anatomy.fsSubjDir`, `anatomy.fsRecon`) |
 | Python 3.9 or later, standard library only | both | settings (`lib/aseConfig.py`), provenance, session layout, the mirror tools |
@@ -15,13 +15,13 @@ From a fresh checkout to group statistics. Details: [settings](settings.md), [ou
 | FSLeyes, with the `fsleyes_ase` plugin | laptop | viewing sessions, fit runs and group runs (`aseView.sh`, [install](fsleyes.md)) |
 | rsync 3, ssh access to the cluster | laptop | the mirror (`asesync`, [setup](asesync.md)) |
 
-Preprocessing and fitting run on the cluster (SLURM, through `aseSubmit.sh`); the laptop is for the viewer, the mirror and quick tests (`aselocal`).
+Preprocessing and fitting run on the cluster (SLURM, through `hemoSubmit.sh`); the laptop is for the viewer, the mirror and quick tests (`aselocal`).
 
 ## Setup, once per machine
 
 ```bash
 git clone https://github.com/scalos/ASE_Processing.git && cd ASE_Processing
-bash tools/install-shortcuts.sh        # aseFit, aseSubmit, aseView, ... without bash bin/....sh
+bash tools/install-shortcuts.sh        # aseFit, hemoSubmit, aseView, ... without bash bin/....sh
 bash tools/asesync/install.sh          # laptop only: the mirror commands (docs/asesync.md)
 ```
 
@@ -32,12 +32,14 @@ The shortcuts go to `~/.local/bin` or `~/bin`, whichever is already on `PATH` (`
 ## A typical round
 
 ```bash
-# 1. preprocess: DICOMs to the session (convert, header, motion, anatomy, registration, masks), one job per subject
-aseSubmit preprocess --subjects <id>              # or no --subjects: every subject of the data list
-aseSubmit status --follow                         # progress; SLURM mails when the run ends
+# 1. stages, one job per session (hemoSubmit stages lists them); each checks the one before it is current
+hemoSubmit convert --sessions <id>                    # DICOMs to the BIDS dataset; no --sessions: every DICOM session
+hemoSubmit anat --sessions <id>                       # FreeSurfer recon to the session's anatomy
+hemoSubmit ase.preprocess --sessions <id>             # header, motion, registration, masks
+hemoSubmit status --follow                            # progress; SLURM mails when the run ends
 
-# 2. fit: one tagged fit run per subject
-aseSubmit fit --subjects <id> -- --tag <label>    # options after -- go to aseFit.sh (e.g. --fit dBCorr=true)
+# 2. fit: one tagged fit run per session
+hemoSubmit ase.fit --sessions <id> -- --tag <label>   # options after -- go to aseFit.sh (e.g. --fit dBCorr=true)
 
 # 3. look at it (laptop: pull the run into the mirror first; docs/asesync.md)
 aseView <id> --preset "Fit review" --run <label>
@@ -51,10 +53,10 @@ aseRegionStats --source ncrc
 aseGroupStats --fitTag <label> --stats OEF,ncrc.bER_z --regionalCovariates ncrc.bER_z --paint
 ```
 
-- What failed: each run writes a run log in `<allSubjDir>/logs/` (`paths.logDir`); `aseSubmit preprocess --retry <run log>` (or `fit`) resubmits the subjects it does not list as completed.
-- `aseSubmit ... --dryRun` shows the jobs without submitting them.
+- What failed: each run writes a run log in `<allSubjDir>/logs/` (`paths.logDir`); `hemoSubmit ase.preprocess --retry <run log>` (or another stage) resubmits the sessions it does not list as completed.
+- `hemoSubmit ... --dryRun` shows the jobs without submitting them.
 - A hand-made region file such as `anat_fs_wmgmbs_ase` (`Scripts/makeRegionSeg.m`) is not remade by preprocessing: make it again after a new registration, before the fits that use it.
-- Calibration sweeps: `aseSweep --spec calibration/sweeps/<name>.json --dryRun`, then `aseSubmit sweep --spec ...` ([calibration sweep plan](calibration-sweep-plan.md)).
+- Calibration sweeps: `aseSweep --spec calibration/sweeps/<name>.json --dryRun`, then `hemoSubmit ase.sweep --spec ...` ([calibration sweep plan](calibration-sweep-plan.md)).
 - Regional sources (step 5) are defined in the settings (`regional.sources`); see [regional sources](regional-sources.md). After pulling a version that adds a command, run `bash tools/install-shortcuts.sh` again for its shortcut.
 - Sessions are `sub-X_ses-Y` in `hemoProc/derivatives/hemostat`; each one's ASE run is the `ase_run` column of `sessions.tsv` ([sessions](sessions.md)).
 
