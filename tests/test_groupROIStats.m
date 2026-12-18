@@ -404,7 +404,7 @@ function testWideTableSourceColumn(tc)
     [root, ages] = makeCohort(tc);
     rois = {'Left-Caudate'; 'Right-Caudate'; 'ctx-lh-insula'};
     for i = 1:7
-        id = sprintf('s%02d', i);
+        id = sprintf('sub-s%02d_ses-1', i);
         writeRun(root, id, '20260201_120000_calib', 0.3 + 0.001*(ages(i) - 50)*[1;1;1], [100 100 100]);
         if i < 7, writeSource(root, id, rois, 0.08*[1;1;1], [500 400 300]); end
     end
@@ -415,6 +415,6 @@ function testWideTableSourceColumn(tc)
         'fitTag', "calib", 'stats', "OEF", 'wideTable', wt, 'minN', 3, 'verbose', false);
     W = readtable(fullfile(out, 'tables', 'group_ROI_wide.csv'), 'TextType', 'string');
     tc.verifyEqual(string(W.Properties.VariableNames(end)), "ncrcVox");
-    tc.verifyEqual(W.ncrcVox(W.subject == "s01" & W.roi == "Right-Caudate"), 400);
-    tc.verifyTrue(all(isnan(W.ncrcVox(W.subject == "s07"))));
+    tc.verifyEqual(W.ncrcVox(W.subject == "sub-s01_ses-1" & W.roi == "Right-Caudate"), 400);
+    tc.verifyTrue(all(isnan(W.ncrcVox(W.subject == "sub-s07_ses-1"))));
 end
