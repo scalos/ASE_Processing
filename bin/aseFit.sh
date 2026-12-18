@@ -2,7 +2,7 @@
 
 # Batch ASE fitting. Uses the outputs of the prep script (ase_e?_proc.nii.gz, ase_hdr.json,
 # <seg>_ase.nii.gz). No transforms are performed here.
-# Settings: config/schema.json < study file (--config) < --set and flags (lib/aseConfig.py). Each run
+# Settings: config/schema.json < study file (--config) < --set and flags (lib/hemoConfig.py). Each run
 # folder gets the merged settings (config_full.json); MATLAB reads its "fit" section (runASEFromConfig.m).
 # Written for basic bash (no mapfile, no associative arrays, no external dependencies).
 
@@ -13,7 +13,7 @@ repoDir="$(cd "$scriptDir/.." && pwd)"
 # Every key, its default and meaning: config/schema.json (docs/settings.md). Flags that set a key directly:
 configFlagKeys="allSubjDir dataList aseSubjDir nEchos aseProcName hdrFileName segNames segSuffix segLUTs \
 qualityMaskNames frameUseName brainMaskName fitsSubdir outPref matlabBin matlabCompiled matlabRuntime matdir B0"
-source "$scriptDir/../lib/aseConfigLib.sh"
+source "$scriptDir/../lib/hemoConfigLib.sh"
 ase_config_load "$configFlagKeys" "$@"
 [[ -n $matdir ]] || matdir=$repoDir
 singleSubjID=""
@@ -44,7 +44,7 @@ cat <<EOF
 Usage: $0 [options]
 
 Config:
-  --config <file>             Study file (default: \$ASE_CONFIG, else config/study.json); every key and
+  --config <file>             Study file (default: \$HEMO_CONFIG, else config/study.json); every key and
                               its default: config/schema.json. "fit" keys are read by MATLAB.
   --set key=value             Override any setting (repeatable), e.g. --set ase.fit.Hct=0.4
   --fit key=value             Override a "fit" option (repeatable). Value is JSON; bare words are
@@ -74,10 +74,10 @@ Pipeline options (override the config; defaults in brackets):
   --fitsSubdir <name>         [$fitsSubdir]
   --tag <label>               Label for this run: the run folder becomes <fitsSubdir>/<timestamp>_<label>.
                               Letters, digits, ".", "_" and "-" only. Select it later with
-                              aseGroupStats.sh / paintStats.sh --fitTag <label>.
+                              hemoGroupStats.sh / hemoPaintStats.sh --fitTag <label>.
   --outPref <str>             [$outPref]
   --matlabBin <path>          [$matlabBin]
-  --matlabCompiled <dir>      Run the fits with a compiled build (bin/aseCompile.sh; no MATLAB license)
+  --matlabCompiled <dir>      Run the fits with a compiled build (bin/hemoCompile.sh; no MATLAB license)
   --matlabRuntime <dir>       MATLAB (or Runtime) root of that build's version
   --failFile <file>           Write the run log here instead of <paths.logDir>/<logPrefix>_<timestamp>.txt;
                               kept even without failures (hemoSubmit.sh: one per session)
@@ -88,7 +88,7 @@ Pipeline options (override the config; defaults in brackets):
 Provenance:
   --allowStale                Fit even when a segmentation or quality mask (*_ase) is not current:
                               changed upstream since it was made, or without a provenance record.
-                              Default: the subject is skipped, with the reason (lib/aseProvenance.py)
+                              Default: the subject is skipped, with the reason (lib/hemoProvenance.py)
 
 Logging / retry:
   --omitFailLog               Do not keep a log file
@@ -232,7 +232,7 @@ done
 if [[ -n $matdir && $matdir != /* && -d $matdir ]]; then matdir="$(cd "$matdir" && pwd)"; fi
 # locate matlab: shell aliases (e.g. zsh) are not visible to bash, so fall back to a standard install
 if [[ -n $matlabCompiled ]]; then
-	[[ -x $matlabCompiled/run_aseMatlab.sh ]] || { echo "Error: matlabCompiled has no run_aseMatlab.sh: $matlabCompiled" >&2; exit 1; }
+	[[ -x $matlabCompiled/run_hemoMatlab.sh ]] || { echo "Error: matlabCompiled has no run_hemoMatlab.sh: $matlabCompiled" >&2; exit 1; }
 	[[ -d $matlabRuntime ]] || { echo "Error: matlabRuntime (the build's MATLAB or Runtime root) not found: '$matlabRuntime'" >&2; exit 1; }
 	echo "MATLAB: compiled build $matlabCompiled (runtime $matlabRuntime)"
 elif ! command -v "$matlabBin" > /dev/null 2>&1; then
@@ -296,7 +296,7 @@ echo "Run started: $(date)" > "$failFile"
 echo "Completed subjects:" >> "$failFile"
 
 tmpDir=$(mktemp -d)
-jobsFile="$tmpDir/fit_jobs.json"      # one job per subject, run by aseMatlab('fit', ...) (matlab/entry/aseMatlab.m)
+jobsFile="$tmpDir/fit_jobs.json"      # one job per subject, run by hemoMatlab('fit', ...) (matlab/entry/hemoMatlab.m)
 jobsJson=""
 
 failLog=""; nfail=0; exitCode=0
@@ -400,7 +400,7 @@ for x in "${subjlist[@]}"; do
 	provFiles=("${segPthList[@]+"${segPthList[@]}"}" "${qmPthList[@]+"${qmPthList[@]}"}")
 	if ((nSeg == 0)); then provFiles=("${qmPthList[@]+"${qmPthList[@]}"}"); fi
 	if ((${#provFiles[@]} > 0)); then
-		provOut=$(python3 "$scriptDir/../lib/aseProvenance.py" check --quiet "${provFiles[@]}" 2>&1 | sed "s#$subjBase/##g")
+		provOut=$(python3 "$scriptDir/../lib/hemoProvenance.py" check --quiet "${provFiles[@]}" 2>&1 | sed "s#$subjBase/##g")
 		if [[ -n $provOut ]]; then
 			if ((allowStale == 1)); then
 				warnMsg+="$(sed 's/^/  - warning (--allowStale): used although /' <<< "$provOut")${nl}"
@@ -456,7 +456,7 @@ for x in "${subjlist[@]}"; do
 done
 cd "$allSubjDir" || exit 1
 
-# ---- run matlab once; failures are isolated by try/catch per subject (aseMatlab fit) ----
+# ---- run matlab once; failures are isolated by try/catch per subject (hemoMatlab fit) ----
 nqueued=${#queuedSubjs[@]}
 matStatus=0
 if ((nqueued > 0)); then
@@ -465,10 +465,10 @@ if ((nqueued > 0)); then
 		echo "Running the compiled fits for $nqueued subject(s)..."
 		# its cache in this run's temporary folder (removed with it; in a SLURM job TMPDIR is /scratch/<job>)
 		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="$tmpDir/mcr_cache" \
-			"$matlabCompiled/run_aseMatlab.sh" "$matlabRuntime" fit "$jobsFile"
+			"$matlabCompiled/run_hemoMatlab.sh" "$matlabRuntime" fit "$jobsFile"
 	else
 		echo "Opening MATLAB for $nqueued subject(s)..."
-		"$matlabBin" -batch "addpath(genpath('$(mq "$matdir/matlab")')); aseMatlab('fit', '$(mq "$jobsFile")')"
+		"$matlabBin" -batch "addpath(genpath('$(mq "$matdir/matlab")')); hemoMatlab('fit', '$(mq "$jobsFile")')"
 	fi
 	matStatus=$?
 else
@@ -481,7 +481,7 @@ for i in "${!queuedSubjs[@]}"; do
 	x=${queuedSubjs[$i]}
 	if ! grep -qxF "+$x" "$failFile"; then
 		((nMatFail++)); matFailList+="  - $x${nl}"
-	elif ! python3 "$scriptDir/../lib/aseProvenance.py" fitrun "${queuedDirs[$i]}" --code "$codeVersion" > /dev/null; then
+	elif ! python3 "$scriptDir/../lib/hemoProvenance.py" fitrun "${queuedDirs[$i]}" --code "$codeVersion" > /dev/null; then
 		echo "Warning: could not write the sidecars of ${queuedDirs[$i]} (the viewer shows less)" >&2
 	fi
 done

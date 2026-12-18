@@ -61,7 +61,7 @@ function P = aseSweepPlan(specFile, opts)
 % writeOpts, writeRawMaps, saveSorted) may change: they leave the runs' values as they are.
 %
 % opts: allSubjDir (default: spec.allSubjDir, then paths.allSubjDir of the config), config (a merged
-% settings file or a study file; default: the default study file, see aseLoadConfig), sweepRoot
+% settings file or a study file; default: the default study file, see hemoLoadConfig), sweepRoot
 % (default: paths.sweepRoot of the config), only (condition names to keep),
 % infoFile (write sweepDir, allSubjDir, name and sweepRel as key=value lines, for aseSweep.sh),
 % write (false: plan without writing), repo (the repository that %REPO% and the default config refer
@@ -84,7 +84,7 @@ function P = aseSweepPlan(specFile, opts)
     % ---------- name and allSubjDir ----------
     assert(isfield(spec, 'name') && isValidName(spec.name), ...
         'Spec %s: "name" must be letters, digits, ".", "_" or "-".', specFile);
-    [cfg, cfgFile] = aseLoadConfig(opts.config);   % merged settings (empty: the default study file)
+    [cfg, cfgFile] = hemoLoadConfig(opts.config);   % merged settings (empty: the default study file)
     root = opts.allSubjDir;
     if isempty(root) && isfield(spec, 'allSubjDir'), root = spec.allSubjDir; end
     if isempty(root), root = cfg.paths.allSubjDir; end

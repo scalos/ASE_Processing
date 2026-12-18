@@ -124,9 +124,9 @@ asefree --dry-run 'bch*/session_ase/fits/*_sw-*'
 | `rsync_extra` | | extra rsync options, e.g. `--bwlimit=20m`; a `--bwlimit` here is the cap for wireless networks |
 | `wired_uncapped` | `yes` | on a wired connection to the host, pull without `rsync_extra`'s `--bwlimit` |
 | `remote_rsync`, `remote_find` | `rsync`, `find` | cluster programs (`find` must be GNU find) |
-| `local_work_root` | `~/ase_local` | aselocal working copy; outside the mirror and any git repo (`ASE_LOCAL` overrides) |
-| `local_subjects` | `bch046_250816` | aselocal test sessions (space-separated; source IDs or `sub-X_ses-Y`) |
-| `local_skip` | `ase/fits` (set it in an existing config: was `session_ase/fits`) | subfolders of a session's derivatives folder aselocal does not copy |
+| `local_work_root` | `~/hemo_local` | hemolocal working copy; outside the mirror and any git repo (`HEMO_LOCAL` overrides) |
+| `local_subjects` | `bch046_250816` | hemolocal test sessions (space-separated; source IDs or `sub-X_ses-Y`) |
+| `local_skip` | `ase/fits` (set it in an existing config: was `session_ase/fits`) | subfolders of a session's derivatives folder hemolocal does not copy |
 
 ### Throttled networks: `asesync speedtest`
 
@@ -167,25 +167,25 @@ If the remote root or an included folder is missing (e.g. the file system is not
 
 The mirror is inside `ASE_Code`, so Dropbox syncs it. Pulled files upload to Dropbox, and other computers linked to this Dropbox, including collaborators' if they share `ASE_Code`, receive the mirror too, unless they set `mirror/` to online-only. Run `asesync` from one Mac only: the bookkeeping in `.asesync/` belongs to the Mac that runs it. On other computers, placeholders are plain empty files.
 
-## Local working copy: aselocal
+## Local working copy: hemolocal
 
 For building and quick tests on the laptop, one test subject (bch046) is kept downloaded and a disposable copy of it is rebuilt for every run. Real runs and formal analysis always go through the cluster.
 
 ```bash
-aselocal setup                                   # once: download the test subject into the mirror (bch046: 3.5 GB, ~15 min)
-aselocal run aseFit.sh --singleSubjID bch046_250816 --tag local-x [...]
-aselocal run asePreProcess.sh --singleSubjID bch046_250816 [...]
-aselocal run --keep aseFit.sh ...                # don't rebuild: fit on the outputs of the previous run
-aselocal run aseSweep.sh --spec calibration/sweeps/example-local.json
-aselocal path                                    # the copy's subjects folder, for MATLAB tests (--allSubjDir)
-aselocal status | refresh | reset | clean
+hemolocal setup                                   # once: download the test subject into the mirror (bch046: 3.5 GB, ~15 min)
+hemolocal run aseFit.sh --singleSubjID bch046_250816 --tag local-x [...]
+hemolocal run asePreProcess.sh --singleSubjID bch046_250816 [...]
+hemolocal run --keep aseFit.sh ...                # don't rebuild: fit on the outputs of the previous run
+hemolocal run aseSweep.sh --spec calibration/sweeps/example-local.json
+hemolocal path                                    # the copy's subjects folder, for MATLAB tests (--allSubjDir)
+hemolocal status | refresh | reset | clean
 ```
 
 - **Downloads live in the mirror.** `setup` pulls each test session (since 2026-12-17, the BIDS layout, [sessions.md](sessions.md)): its raw BIDS folder (`hemoProc/sub-X/ses-Y`), its derivatives folder (`hemoProc/derivatives/hemostat/sub-X/ses-Y`, without the `local_skip` subfolders) and recon link (`derivatives/freesurfer/sub-X_ses-Y`, followed into `o2co2_ase/fsrecon`), the subject's `sessions.tsv`, the session's conversion record, the dataset's tables and descriptions, and the settings' files under the mirror (`paths.segLUTs`, `convert.seedList`, `convert.covTable`). The mirror stays the one local store of cluster data.
 - **Checked against the cluster before every run.** `run` lists the subject on the cluster and re-downloads what changed (and any placeholder). If the cluster can't be reached it says so and uses the mirror as it is; it refuses if a needed file was never downloaded. `--offline` skips the check.
-- **The working copy** (`local_work_root`, default `~/ase_local`; `ASE_LOCAL` overrides) has the cluster's layout and is rebuilt from the mirror for each run with APFS clones: as fast as links and no extra disk space, but a write changes only the clone, never the mirror. So each run starts clean and the previous run's outputs are discarded; nothing there is kept. Only the test sessions are in it, so a run without `--singleSubjID` stays local.
+- **The working copy** (`local_work_root`, default `~/hemo_local`; `HEMO_LOCAL` overrides) has the cluster's layout and is rebuilt from the mirror for each run with APFS clones: as fast as links and no extra disk space, but a write changes only the clone, never the mirror. So each run starts clean and the previous run's outputs are discarded; nothing there is kept. Only the test sessions are in it, so a run without `--singleSubjID` stays local.
 - **Pipeline settings:** scripts get `--config <root>/ase_config.local.json`: the merged settings (`config/schema.json` and the study file) with the cluster root replaced by the working copy's root (`allSubjDir`, `segLUTs`, templates). Pass your own `--config` to override.
-- **Safety:** the working copy must be outside the mirror and outside any git repo, and `aselocal` only deletes a folder it made (marked by its `.aselocal` file). It is outside Dropbox by default, so sync can't interfere with runs.
+- **Safety:** the working copy must be outside the mirror and outside any git repo, and `hemolocal` only deletes a folder it made (marked by its `.hemolocal` file). It is outside Dropbox by default, so sync can't interfere with runs.
 - **Settings** (asesync config, see Settings): `local_work_root`, `local_subjects` (source IDs such as `bch046_250816`, or `sub-X_ses-Y`), `local_skip` (`ase/fits`). The derivatives folder is the pipeline's `paths.allSubjDir` and the BIDS dataset its `paths.bidsRoot` (both under `remote_root`).
 - **Example sweeps** `calibration/sweeps/example*-local.json` are the local smoke tests of the sweep machinery.
 
@@ -198,14 +198,14 @@ Agreed 2026-12-09, to be done after the `cleanup` branch is merged. The mirrorin
 **What moves and what stays.** About three quarters of `asesync.py` is already generic and moves: placeholders and their attributes, the `.asesync/` bookkeeping, listing and reconciling, `pull`, `free`, `status`, `--prune`/`--exact`, links, globs, the lock, the git-ignore check, the config machinery and `speedtest`. The ASE-specific parts don't move:
 
 - **Shortcuts are dropped** (done 2026-12-14: `latest [tag]`, `--maps`, `--sweep`, `preproc`, `--all`, with `subjects_dir` and bare subject names, `ase_subdir`, `fits_subdir`, `preproc_set`; `install.sh` removes those settings from an existing config). The usual way of working is to browse the placeholders and pull files by path, which needs none of them. If "newest folder matching a pattern" is ever missed, a generic `--newest` on pulls covers it.
-- **`aselocal` stays in ASE_Code.** Its generic step (clone a subset of a mirror into a disposable working copy) could become a core command; rewriting `ase_config.json`, picking a session's files and running pipeline scripts stay here as a thin layer on the package's API.
+- **`hemolocal` stays in ASE_Code.** Its generic step (clone a subset of a mirror into a disposable working copy) could become a core command; rewriting `ase_config.json`, picking a session's files and running pipeline scripts stay here as a thin layer on the package's API.
 
 **Design changes in the new repo:**
 
 - **One config per mirror** instead of one per user. Each mirror holds its own settings (host, remote root, includes), and commands find them by walking up from the path given, as git finds its repo. Several mirrors (this cluster, 47T, 94T) then work side by side with no profile flags. Per-user settings (rsync path, defaults) stay in `~/.config`. A transfer cap belongs to a network and host, so `speedtest --write` writes it into the mirror's config.
 - **Generic defaults.** A public repo carries no lab specifics: no host names, cluster paths or user names in defaults, docs or tests. Each mirror's config supplies them; the ASE settings live in ASE_Code (or its setup notes).
 - **Packaging:** standard library only, as now; installable with `pip`/`pipx` with the commands as entry points, replacing `install.sh`. Commands get a neutral name.
-- **Throttle-aware pulls.** A cap alone only delays the MGB Wi-Fi throttle: at 1 MiB/s it still tripped after about 1.4 GB / 38 min of near-continuous transfer, and it released after about 3 minutes idle, as after a burst (2026-12-09). So every pull (and `aselocal setup`) watches itself and waits the throttle out:
+- **Throttle-aware pulls.** A cap alone only delays the MGB Wi-Fi throttle: at 1 MiB/s it still tripped after about 1.4 GB / 38 min of near-continuous transfer, and it released after about 3 minutes idle, as after a burst (2026-12-09). So every pull (and `hemolocal setup`) watches itself and waits the throttle out:
   1. *Cap per network.* (Done in part, 2026-12-16: wired connections pull uncapped, wireless and unknown ones use the one cap.) Caps are stored per network, keyed by the router's address and the interface (the Wi-Fi name needs location permission on recent macOS). On an unknown network, `speedtest` runs before the first large pull (or asks); a known network reuses its cap. `speedtest` can always be rerun by hand.
   2. *Monitor.* Read rsync's progress; a speed under about 30% of the cap for about 30 s counts as a drop. The window matters: runs of small files legitimately go at 40–60% of the cap.
   3. *Confirm.* Stop rsync and send a 2 MB probe. Slow: throttled, so probe every ~45 s until one is fast, then resume. Fast: not the throttle (e.g. an rsync left stalled by a Wi-Fi drop, also seen 2026-12-09), so resume at once.
@@ -216,8 +216,8 @@ Agreed 2026-12-09, to be done after the `cleanup` branch is merged. The mirrorin
 
 **Requirements to state in the new repo:** the remote needs ssh key login, rsync 3.x and GNU `find` (listings use `find -printf`); the local side is macOS (extended attributes, Finder tags, APFS clones). For scanner consoles: keep `include` narrow and a `--bwlimit` cap so listings and pulls don't load the console during acquisitions, and agree on use with whoever runs the scanners. The tool never writes to the remote.
 
-**Follow-up in ASE_Code once it exists:** depend on the package, reduce `tools/asesync/` to the `aselocal` layer, move this mirror's settings into its own config, and update `CLAUDE.md` and this page.
+**Follow-up in ASE_Code once it exists:** depend on the package, reduce `tools/asesync/` to the `hemolocal` layer, move this mirror's settings into its own config, and update `CLAUDE.md` and this page.
 
 ## For Claude
 
-Search tools skip git-ignored files by default, so the mirror doesn't flood searches. Any mirror path can still be opened directly. Before reading a file under `mirror/`, check whether it is a placeholder (0 bytes, `xattr -p user.asesync` succeeds), and if so run `asepull <path>`. Local builds and tests run in the aselocal working copy (`aselocal run ...`), never in `mirror/` or the repo; delete test outputs you made, and keep nothing there.
+Search tools skip git-ignored files by default, so the mirror doesn't flood searches. Any mirror path can still be opened directly. Before reading a file under `mirror/`, check whether it is a placeholder (0 bytes, `xattr -p user.asesync` succeeds), and if so run `asepull <path>`. Local builds and tests run in the hemolocal working copy (`hemolocal run ...`), never in `mirror/` or the repo; delete test outputs you made, and keep nothing there.

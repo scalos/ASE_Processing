@@ -75,9 +75,9 @@ echo "$id"
 """
 
 STUB_COMPILE = r"""#!/bin/bash
-# stub aseCompile.sh: makes <outDir>/run_aseMatlab.sh unless FAKE_COMPILE_FAIL is set
+# stub hemoCompile.sh: makes <outDir>/run_hemoMatlab.sh unless FAKE_COMPILE_FAIL is set
 [[ -n ${FAKE_COMPILE_FAIL:-} ]] && { echo "stub mcc failed"; exit 1; }
-mkdir -p "$1" && printf '#!/bin/bash\necho compiled\n' > "$1/run_aseMatlab.sh" && chmod +x "$1/run_aseMatlab.sh"
+mkdir -p "$1" && printf '#!/bin/bash\necho compiled\n' > "$1/run_hemoMatlab.sh" && chmod +x "$1/run_hemoMatlab.sh"
 echo "$1" >> "$(dirname "$1")/builds.txt"
 """
 
@@ -212,11 +212,11 @@ class TestSubmit(unittest.TestCase):
             os.makedirs(os.path.join(self.repo, d))
         shutil.copy(SUBMIT, os.path.join(self.repo, "bin", "hemoSubmit.sh"))
         here = os.path.dirname(os.path.dirname(os.path.abspath(SUBMIT)))     # the real repository
-        for f in ("aseConfig.py", "hemoSessions.py", "hemoStages.py", "aseProvenance.py", "hemoConvert.py", "hemoAnat.py"):
+        for f in ("hemoConfig.py", "hemoSessions.py", "hemoStages.py", "hemoProvenance.py", "hemoConvert.py", "hemoAnat.py"):
             shutil.copy(os.path.join(here, "lib", f), os.path.join(self.repo, "lib"))
         shutil.copy(os.path.join(here, "config", "schema.json"), os.path.join(self.repo, "config"))
         self.write("repo/bin/asePreProcess.sh", STUB)
-        self.write("repo/bin/aseCompile.sh", STUB_COMPILE)
+        self.write("repo/bin/hemoCompile.sh", STUB_COMPILE)
         self.write("repo/bin/aseFit.sh", STUB)                    # the same stub stands in for aseFit.sh
         self.write("repo/bin/aseSweep.sh", STUB_SWEEP)
         self.write("repo/bin/hemoConvert.sh", STUB_STAGE)
@@ -454,8 +454,8 @@ class TestSubmit(unittest.TestCase):
         r = self.submit("ase.fit", "--sessions", "sub-subjA_ses-1", "--dryRun", check=True, rc=1)
         self.assertIn("anat_ase/anat_fs_aparc_aseg_ase.nii.gz is unknown: no provenance record", r.stderr)
         sys.path.insert(0, os.path.join(REPO, "lib"))
-        import aseProvenance
-        aseProvenance.make_record(seg, "test")                                    # now current
+        import hemoProvenance
+        hemoProvenance.make_record(seg, "test")                                    # now current
         r = self.submit("ase.fit", "--sessions", "sub-prepOnly_ses-1,sub-subjA_ses-1", "--skipNotReady", "--dryRun",
                         check=True)
         self.assertIn("Left out, not ready for ase.fit (1):", r.stdout)

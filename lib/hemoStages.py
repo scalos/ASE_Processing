@@ -15,7 +15,7 @@ is ready for one (its prerequisite stage current). Python 3.6+, standard library
 Common options: --config FILE, --set K=V.
 
 A stage's prerequisite is the stage before it; a session is ready when that stage's outputs for it are there
-and current (provenance records, lib/aseProvenance.py):
+and current (provenance records, lib/hemoProvenance.py):
   convert         none (its DICOM folder must exist)
   anat            convert: the session is in the BIDS dataset with its conversion record
   ase.preprocess  anat: every output of the anatomy stage current (hemoAnat.py check)
@@ -31,8 +31,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import aseConfig  # noqa: E402
-import aseProvenance as prov  # noqa: E402
+import hemoConfig  # noqa: E402
+import hemoProvenance as prov  # noqa: E402
 import hemoSessions  # noqa: E402
 
 
@@ -239,7 +239,7 @@ def main(argv=None):
             for k in ("script", "args", "unitOpt", "failFile", "matlab", "resources", "prereq", "finish", "units"):
                 print("stage_%s=%s" % (k, q(st[k])))
             return 0
-        cfg = aseConfig.load(config=a.config, sets=a.sets)
+        cfg = hemoConfig.load(config=a.config, sets=a.sets)
         if a.command == "units":
             for u in units(cfg, a.stage, [s for s in a.sessions.split(",") if s], a.subset or None):
                 print(u)
@@ -250,7 +250,7 @@ def main(argv=None):
         for u, why in res:
             print("%s\t%s" % (u, why or "ready"))
         return 1 if any(why for _, why in res) else 0
-    except (StageError, hemoSessions.SessionError, aseConfig.ConfigError) as e:
+    except (StageError, hemoSessions.SessionError, hemoConfig.ConfigError) as e:
         print("Error: %s" % e, file=sys.stderr)
         return 2
 

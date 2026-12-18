@@ -1,7 +1,7 @@
 """aseSidecars.py: sidecars and directory manifests for the files of an ASE session (the viewer reads them).
 
 Every NIfTI file of a session has a sidecar, <dir>/provenance/<name>.json: its provenance record
-(aseProvenance.py) with four more fields the FSLeyes viewer shows:
+(hemoProvenance.py) with four more fields the FSLeyes viewer shows:
 
   description  one line, shown above everything else
   manifest     the directory manifest the file belongs to (path relative to the file's folder)
@@ -14,7 +14,7 @@ Every directory has a manifest: session_ase/manifest.json, motion_qc/manifest.js
 existing <outPref>_manifest.json. The pipeline writes all of these; the viewer only reads them, so the
 rules that map file names to descriptions live here and nowhere else.
 
-Commands (through aseProvenance.py):
+Commands (through hemoProvenance.py):
   session <session_ase>      sidecars for every NIfTI of the session (records it already has are kept and
                              only gain the description fields; files without one get a record marked
                              "provenance": "unknown"), then the session and motion_qc manifests
@@ -42,7 +42,7 @@ import re
 import struct
 import sys
 
-import aseProvenance as prov
+import hemoProvenance as prov
 
 NIFTI_RE = re.compile(r"\.nii(\.gz)?$")
 
@@ -113,7 +113,7 @@ _CFG = None
 
 
 def use_settings(cfg):
-    """Use these merged settings (lib/aseConfig.py load) for the session file names."""
+    """Use these merged settings (lib/hemoConfig.py load) for the session file names."""
     global _CFG
     _CFG = cfg
 
@@ -121,8 +121,8 @@ def use_settings(cfg):
 def settings():
     global _CFG
     if _CFG is None:
-        import aseConfig
-        _CFG = aseConfig.load()
+        import hemoConfig
+        _CFG = hemoConfig.load()
     return _CFG
 
 
@@ -364,9 +364,9 @@ def session_manifest(session, files):
 def layout_record(session):
     """The session's layout for the manifest: its folders and the names the settings give each file (patterns
     kept), plus what an earlier migration recorded (old -> new names) from the manifest already there."""
-    import aseConfig
+    import hemoConfig
     cfg = settings()
-    rec = {"folders": aseConfig.session_dirs(cfg), "names": aseConfig.session_files(cfg)}
+    rec = {"folders": hemoConfig.session_dirs(cfg), "names": hemoConfig.session_files(cfg)}
     old = _read_json(os.path.join(session, "manifest.json")) or {}
     mig = (old.get("layout") or {}).get("migrations")
     if mig:
@@ -852,7 +852,7 @@ def human(n):
 def do_storage(args):
     sessions = sessions_under(args.root, args.aseSubjDir)
     if not sessions:
-        sys.exit("aseProvenance storage: no session folders under %s" % args.root)
+        sys.exit("hemoProvenance storage: no session folders under %s" % args.root)
     tot = dict((c, 0) for c in STORAGE_CLASSES)
     rows = []
     for s in sessions:
@@ -881,8 +881,8 @@ def do_storage(args):
 # ------------------------------------------------------------------ command line
 def _settings_args(a):
     if getattr(a, "config", None) or getattr(a, "sets", None):
-        import aseConfig
-        use_settings(aseConfig.load(a.config, a.sets or ()))
+        import hemoConfig
+        use_settings(hemoConfig.load(a.config, a.sets or ()))
 
 
 def cmd_session(a):
@@ -899,7 +899,7 @@ def cmd_fitrun(a):
 def cmd_backfill(a):
     sessions = sessions_under(a.root, a.aseSubjDir)
     if not sessions:
-        sys.exit("aseProvenance backfill: no session folders under %s" % a.root)
+        sys.exit("hemoProvenance backfill: no session folders under %s" % a.root)
     for s in sessions:
         for r in fit_runs(s):
             do_fitrun(r, keep_real=True, unknown=True, quiet=a.quiet)
@@ -910,7 +910,7 @@ def cmd_backfill(a):
 def add_commands(sub):
     s = sub.add_parser("session", help="sidecars for every NIfTI of a session folder, and its manifests")
     s.add_argument("session")
-    s.add_argument("--config", help="study file (lib/aseConfig.py); default $ASE_CONFIG or config/study.json")
+    s.add_argument("--config", help="study file (lib/hemoConfig.py); default $HEMO_CONFIG or config/study.json")
     s.add_argument("--set", action="append", dest="sets", default=[], help="key=value setting (repeatable)")
     s.set_defaults(func=cmd_session)
     f = sub.add_parser("fitrun", help="sidecars for the NIfTI files of a fit run (from its manifest)")

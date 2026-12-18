@@ -1,6 +1,6 @@
 function f = groupAgeFigure(groupDir, opts)
 % groupAgeFigure  One ROI value against age per panel, from a group statistics run
-% (aseGroupStats.sh: tables/group_ROI_long.csv and group_ROI_Stats.csv, group_manifest.json).
+% (hemoGroupStats.sh: tables/group_ROI_long.csv and group_ROI_Stats.csv, group_manifest.json).
 % Color and marker shape follow the run's plot settings (group.colorBy, group.markerBy), one per
 % level in sorted order; opts.colorBy / opts.markerBy replace them ("" = one color / circles).
 % Lines: the group model (value ~ 1 + the run's covariates), drawn at the mean of the other
@@ -22,7 +22,7 @@ function f = groupAgeFigure(groupDir, opts)
         opts.out string = ""
     end
     manFile = fullfile(groupDir, 'group_manifest.json');
-    assert(isfile(manFile), 'No group_manifest.json in %s (runs before 2026-12-14: run aseGroupStats.sh again).', groupDir);
+    assert(isfile(manFile), 'No group_manifest.json in %s (runs before 2026-12-14: run hemoGroupStats.sh again).', groupDir);
     man = jsondecode(fileread(manFile));
     L = readtable(fullfile(groupDir, 'tables', 'group_ROI_long.csv'), 'TextType', 'string', 'Delimiter', ',');
     S = readtable(fullfile(groupDir, 'tables', 'group_ROI_Stats.csv'), 'TextType', 'string', 'Delimiter', ',');
@@ -97,7 +97,7 @@ function [lv, idx] = levelsOf(L, colName)
 % one level without a column
     if colName == "", lv = "";  idx = ones(height(L), 1);  return; end
     assert(ismember(colName, string(L.Properties.VariableNames)), ...
-        'Column "%s" is not in group_ROI_long.csv (rerun aseGroupStats.sh with it as colorBy / markerBy).', colName);
+        'Column "%s" is not in group_ROI_long.csv (rerun hemoGroupStats.sh with it as colorBy / markerBy).', colName);
     x = L.(colName);
     if isnumeric(x), u = unique(x(~isnan(x)));  lv = string(u);  [~, idx] = ismember(x, u);
     else, x = string(x);  lv = unique(x(~ismissing(x)));  [~, idx] = ismember(x, lv); end

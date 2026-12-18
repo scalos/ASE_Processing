@@ -16,7 +16,7 @@ Per session (BIDS dataset paths.bidsRoot, derivatives paths.allSubjDir):
                                                resampling (FreeSurfer's conformed 256^3 grid)
     ..._<regTargetName>.nii.gz                 registration target: T1 x step(aseg), 3dUnifize
     ..._<tissueMaskName>.nii.gz                tissue mask: aparc+aseg > 0 minus anatomy.xventExcludeLabels
-    provenance/<name>.json                     each output's record (BIDS URIs; lib/aseProvenance.py)
+    provenance/<name>.json                     each output's record (BIDS URIs; lib/hemoProvenance.py)
     provenance/stage-anat.json                 the stage's record: recon, raw T1 trace, outputs, warnings
 Raw T1 trace: the recon's input (mri/orig/001.mgz, ...) is compared voxel by voxel with the session's raw T1s;
 the one it matches becomes an input of the converted T1, so the chain reaches the DICOMs (convert.json).
@@ -35,8 +35,8 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import aseConfig  # noqa: E402
-import aseProvenance as prov  # noqa: E402
+import hemoConfig  # noqa: E402
+import hemoProvenance as prov  # noqa: E402
 from hemoConvert import code_version, now, read_json, write_json, label  # noqa: E402
 
 BIDS_VERSION = "1.10.0"
@@ -391,7 +391,7 @@ def main(argv=None):
     ap.add_argument("--set", action="append", default=[], dest="sets")
     a = ap.parse_args(argv)
     try:
-        S = Settings(aseConfig.load(config=a.config, sets=a.sets))
+        S = Settings(hemoConfig.load(config=a.config, sets=a.sets))
         ids = sessions(S, [s for s in a.sessions.split(",") if s])
         if not ids:
             raise AnatError("no sessions in %s" % S.bidsRoot)
@@ -408,7 +408,7 @@ def main(argv=None):
         print("Done: %d session(s), %d failed%s" % (len(ids), len(failed),
                                                      (": " + ", ".join(failed)) if failed else ""))
         return 1 if failed else 0
-    except (AnatError, aseConfig.ConfigError) as e:
+    except (AnatError, hemoConfig.ConfigError) as e:
         print("Error: %s" % e, file=sys.stderr)
         return 2
 

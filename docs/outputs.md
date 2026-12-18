@@ -4,7 +4,7 @@
 
 ### Session layout (since 2026-12-11)
 
-Every session file name is a setting (`session.*` in `config/schema.json`, marked `"file"`), and the default names include their folder, so the layout below is the settings' and can be changed there. `lib/aseConfig.py` lists the folders (`session_dirs`) and names (`session_files`); preprocessing creates the folders. The session manifest records the layout it was written with (`layout`: folders and names). Its `fitRuns` lists the session's fit runs; it is written at preprocessing and brought up to date after every fit (`aseFit.sh`, through `aseProvenance.py fitrun`; since 2026-12-15).
+Every session file name is a setting (`session.*` in `config/schema.json`, marked `"file"`), and the default names include their folder, so the layout below is the settings' and can be changed there. `lib/hemoConfig.py` lists the folders (`session_dirs`) and names (`session_files`); preprocessing creates the folders. The session manifest records the layout it was written with (`layout`: folders and names). Its `fitRuns` lists the session's fit runs; it is written at preprocessing and brought up to date after every fit (`aseFit.sh`, through `hemoProvenance.py fitrun`; since 2026-12-15).
 
 | folder | content |
 |---|---|
@@ -47,7 +47,7 @@ Each folder has its own `provenance/` for the records of its files. Files of the
 
 ## Provenance (`provenance/` beside the files)
 
-Every `*_ase` file has a record, `provenance/<name>.json` in its own folder (`anat_ase/provenance/` in the current layout). Every path in a record is absolute, as on the machine that wrote it: the file itself, each input and the manifest it belongs to (records written before 2026-12-14 can hold paths relative to their folder; they are still read). Anything reading records elsewhere maps the machine's part of the path to its own: `aseProvenance.py check` and the viewer find a cluster path under the asesync mirror holding the file. The session and `motion_qc` manifests list their files by absolute path too. It holds the step that made the file, when, the code version, the settings, and each input with its MD5. Stages 8 and 9 write them for the segmentations and quality masks; `Scripts/makeRegionSeg.m` writes one for `anat_fs_wmgmbs_ase`. `lib/aseProvenance.py check` reports a file as:
+Every `*_ase` file has a record, `provenance/<name>.json` in its own folder (`anat_ase/provenance/` in the current layout). Every path in a record is absolute, as on the machine that wrote it: the file itself, each input and the manifest it belongs to (records written before 2026-12-14 can hold paths relative to their folder; they are still read). Anything reading records elsewhere maps the machine's part of the path to its own: `hemoProvenance.py check` and the viewer find a cluster path under the asesync mirror holding the file. The session and `motion_qc` manifests list their files by absolute path too. It holds the step that made the file, when, the code version, the settings, and each input with its MD5. Stages 8 and 9 write them for the segmentations and quality masks; `Scripts/makeRegionSeg.m` writes one for `anat_fs_wmgmbs_ase`. `lib/hemoProvenance.py check` reports a file as:
 
 - **current:** the file and its inputs are unchanged since it was made, and so is every input with a record of its own, down the chain;
 - **stale:** an input changed or is gone (e.g. a new registration matrix), or the file itself changed afterwards;
@@ -64,7 +64,7 @@ Where it is checked:
 
 - **`asePreProcess.sh`** redoes any `*_ase` file of stages 8–9 that is not current. Its run log gives the reason ("note: redoing …").
 - **`aseFit.sh`** skips a subject when a segmentation or quality mask it would use is not current, and names the file and the input that changed. `--allowStale` fits anyway, with a warning.
-- **On request:** `python3 lib/aseProvenance.py report <allSubjDir>` lists every `*_ase` file of every session that is not current (`--all`: every file).
+- **On request:** `python3 lib/hemoProvenance.py report <allSubjDir>` lists every `*_ase` file of every session that is not current (`--all`: every file).
 
 `anat_fs_wmgmbs_ase` is not remade by preprocessing: after a new registration it is stale until `makeRegionSeg` is run again.
 
@@ -73,11 +73,11 @@ Where it is checked:
 Every NIfTI of a session now has a record, the same `provenance/<name>.json`, which doubles as its **sidecar**: besides the provenance fields it may hold `description` (one line), `manifest` (the directory manifest it belongs to), `frames` (one row per volume, with the field the 1D plot uses as its x-axis), `display` (FSLeyes overlay type, color map, range, lookup table) and, for `_aseSorted`, `encoding`. The rules that turn file names into descriptions are in `lib/aseSidecars.py`.
 
 - Files without a real record get one marked `"provenance": "unknown"`: `check` reports them as unknown, and they never make a file made from them stale.
-- `asePreProcess.sh` writes the session's sidecars after stage 9 (`aseProvenance.py session`), plus `ase/manifest.json` (acquisition, stages, settings, motion summary, fit runs, layout, files) and `motion_qc/manifest.json`.
-- `aseFit.sh` writes each fit run's sidecars after the fit (`aseProvenance.py fitrun --code <commit>`): real records, with the MD5 of every input. The run's own `_manifest.json` is its directory manifest.
-- Sessions processed earlier: `python3 lib/aseProvenance.py backfill <allSubjDir>` (descriptions only, provenance unknown; real records are kept).
-- `python3 lib/aseProvenance.py storage <allSubjDir> [--csv f]`: disk use per file class (raw, processed, segmentations, anatomy, QC, fit maps, aseSorted, other fit files, sweep image sets) per session and in total.
-- `python3 lib/aseProvenance.py compress <root> [--dryRun]`: gzips the `.nii` files of fit runs made before 2026-12-08. Each file is checked against the original before the `.nii` is removed. The run's manifest paths and every provenance record naming a moved file are updated; an MD5 is updated only where it matched the old file, so a stale record stays stale. Raw series are not touched (see [fsleyes.md](fsleyes.md#decisions-2026-12-08)).
+- `asePreProcess.sh` writes the session's sidecars after stage 9 (`hemoProvenance.py session`), plus `ase/manifest.json` (acquisition, stages, settings, motion summary, fit runs, layout, files) and `motion_qc/manifest.json`.
+- `aseFit.sh` writes each fit run's sidecars after the fit (`hemoProvenance.py fitrun --code <commit>`): real records, with the MD5 of every input. The run's own `_manifest.json` is its directory manifest.
+- Sessions processed earlier: `python3 lib/hemoProvenance.py backfill <allSubjDir>` (descriptions only, provenance unknown; real records are kept).
+- `python3 lib/hemoProvenance.py storage <allSubjDir> [--csv f]`: disk use per file class (raw, processed, segmentations, anatomy, QC, fit maps, aseSorted, other fit files, sweep image sets) per session and in total.
+- `python3 lib/hemoProvenance.py compress <root> [--dryRun]`: gzips the `.nii` files of fit runs made before 2026-12-08. Each file is checked against the original before the `.nii` is removed. The run's manifest paths and every provenance record naming a moved file are updated; an MD5 is updated only where it matched the old file, so a stale record stays stale. Raw series are not touched (see [fsleyes.md](fsleyes.md#decisions-2026-12-08)).
 
 ## Cohort (`allSubjDir`, after a multi-subject preprocessing run)
 
@@ -162,13 +162,13 @@ One row per region of the LUT. **The values come from fitting each region's aver
 | `nVox_kept`, `fracExcluded`, `fracExcl_b<k>_<name>` | with `quality.enabled`: kept voxels, total excluded fraction, and the fraction each criterion flags (overlapping) |
 | `OEF_med`, `R2P_med`, `vCBV_med`, `R2_med` | medians of the raw voxel maps over the region's voxels: kept voxels with `quality.enabled`, else every member voxel (`roiVoxelMedians`, default true since 2026-12-03) |
 
-## Painted maps (`paintStats.sh`)
+## Painted maps (`hemoPaintStats.sh`)
 
 - **`<outName>.nii.gz`** (default `template_painted_<stat>.nii.gz`, in the fit run's `painted/` folder, or the run folder for runs before 2026-12-14; table mode: in `--outDir`): every voxel of a region holds that region's value; NaN outside painted regions and for regions without a value.
 - **`<outName with %STAT% → paint_report>.txt`:** regions placed and dropped (overlap, not in the template, omitted), table rows not in the LUT, placed regions with no table row, and per column the regions whose value is NaN.
 - **`<outName with %STAT% → regions>.nii.gz`** (since 2026-12-10): the regions actually painted, as their LUT codes (int32, 0 elsewhere): dropped regions are absent, so it says exactly where each value was painted. **`<..regions>.lut`**: their names as an FSLeyes lookup table (`code r g b name`).
 - **`<outName with %STAT% → manifest>.json`** (since 2026-12-10): table, templates, LUTs, background (`--background`, default `MDH_brain_al.nii` in the template folder; recorded for viewers, not used for painting), fill value, the regions file and LUT, the regions dropped, and the file of each painted column. The FSLeyes Group statistics preset and regions panel read it.
-- Columns painted by default: per-subject tables `OEF,R2P,vCBV`; `--table` (group) every column ending in `_adjMean`, `_t` or `_p` (`aseGroupStats.sh --paint`: the same for its stats). Template names default to `MDH_aparc_aseg_brainstemSs_al.nii,MDH_wmparc_al.nii`.
+- Columns painted by default: per-subject tables `OEF,R2P,vCBV`; `--table` (group) every column ending in `_adjMean`, `_t` or `_p` (`hemoGroupStats.sh --paint`: the same for its stats). Template names default to `MDH_aparc_aseg_brainstemSs_al.nii,MDH_wmparc_al.nii`.
 
 ## Calibration sweep (`<allSubjDir>/sweeps/<name>/`, `aseSweep.sh`)
 
@@ -196,7 +196,7 @@ Each condition's fit runs are ordinary fit runs tagged `sw-<name>-<condition>` i
 
 Metric names, units and definitions: `matlab/sweeps/metrics/sweepMetricInfo.m`.
 
-**Motion sweeps** also write, in each session's `ase/sweeps/<sweep>/` (since 2026-12-02; before, in the session folder itself; the session's own files are not touched). `aseManageSessions.sh --sweep <name>` lists and removes them (the whole `sweeps/<name>/` folder per subject, with its fit runs; `--keepRuns` keeps the runs):
+**Motion sweeps** also write, in each session's `ase/sweeps/<sweep>/` (since 2026-12-02; before, in the session folder itself; the session's own files are not touched). `hemoManageSessions.sh --sweep <name>` lists and removes them (the whole `sweeps/<name>/` folder per subject, with its fit runs; `--keepRuns` keeps the runs):
 
 | file | contents |
 |---|---|
@@ -223,11 +223,11 @@ A sweep with `"analysis": "sensitivity"` (aseSweepPlan.m) writes `axes.tsv` (eac
 | `sensitivity_main.png`, `sensitivity_lobes.png` | one axis (200 dpi): change against the setting (OEF and vCBV in %, so their changes in percentage points; R2′ and R2 in 1/s), per region and parameter, ROI fit and voxel median: median, IQR (dotted), each subject; the reference value above each panel; reference dashed; × where no subject has a value |
 | `sensitivity_roi_*.png`, `sensitivity_vox_*.png`, `sensitivity_slices.png` | two axes (200 dpi): heatmaps of the median change (units as above) per region and parameter (one color scale per parameter, the reference outlined with its value above the panel, values in the cells), and the lines through the reference along each axis |
 
-## Regional sources (`sub-X/ses-Y/<source>/`, `aseRegionStats.sh`)
+## Regional sources (`sub-X/ses-Y/<source>/`, `hemoRegionStats.sh`)
 
 `inputs/` (links to the source's volumes and labels), `tables/<source>_ROI_Stats.csv` (per region: `nVox`, and per measure the mean, `_med`, `_nFinite`) with its record, and `manifest.json`. See [regional-sources.md](regional-sources.md).
 
-## Group statistics (`<outPath>/<timestamp>[_<fitTag>][__<tag>]/`, `aseGroupStats.sh`)
+## Group statistics (`<outPath>/<timestamp>[_<fitTag>][__<tag>]/`, `hemoGroupStats.sh`)
 
 Since 2026-12-14 the tables are in `tables/` and the painting in `painted/`; `group_report.txt` and `group_manifest.json` stay at the top. Older runs are flat; neither the viewer nor `Scripts/groupAgeFigure.m` reads them (run the group statistics again).
 

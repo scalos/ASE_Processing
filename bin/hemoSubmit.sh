@@ -47,7 +47,7 @@
 # compile job, and run the command again after).
 #
 # Options (defaults from the config's "slurm" section, then these):
-#   --config <file>       study file (default: $ASE_CONFIG, else config/study.json); merged with
+#   --config <file>       study file (default: $HEMO_CONFIG, else config/study.json); merged with
 #                         config/schema.json into the run's config.json, which every job reads
 #   --allSubjDir <path>   the pipeline's derivatives folder (default: the config's paths.allSubjDir)
 #   --sessions <a,b,...>  these sessions: sub-<s>_ses-<t> or source IDs (bch046_250816) (default: every session:
@@ -185,7 +185,7 @@ run_finished() {
 # resolve_run [<run folder or name>]: the run folder (default: the latest), echoed
 resolve_run() {
 	local run=${1:-} root
-	root=$(python3 "$repoDir/lib/aseConfig.py" get paths.allSubjDir)/$(python3 "$repoDir/lib/aseConfig.py" get slurm.runRoot) \
+	root=$(python3 "$repoDir/lib/hemoConfig.py" get paths.allSubjDir)/$(python3 "$repoDir/lib/hemoConfig.py" get slurm.runRoot) \
 		|| die "cannot read the settings"
 	if [[ -z $run ]]; then
 		run=$(ls -1d "$root"/[0-9]*_[0-9]*_* 2>/dev/null | sort | tail -n 1)    # <timestamp>_<stage>
@@ -389,19 +389,19 @@ run_submit() {
 	dirty=$(git -C "$repoDir" status --porcelain --untracked-files=no -- bin lib matlab config)
 	local mtree                                   # the build's version: the MATLAB code and the compile recipe
 	mtree=$( { git -C "$repoDir" rev-parse HEAD:matlab
-	           git -C "$repoDir" rev-parse HEAD:bin/aseCompile.sh; } | git hash-object --stdin | cut -c1-12)
+	           git -C "$repoDir" rev-parse HEAD:bin/hemoCompile.sh; } | git hash-object --stdin | cut -c1-12)
 
 	# ---- settings: the merged config (schema < study file), its "slurm" section < options ----
 	local cfgSrc
 	cfgSrc=$(mktemp) || die "mktemp failed"
 	cfgTmp=$cfgSrc; trap 'rm -f "${cfgTmp:-}"' EXIT   # global: the trap runs after this function returns
-	python3 "$repoDir/lib/aseConfig.py" resolve --out "$cfgSrc" ${config:+--config "$config"} \
+	python3 "$repoDir/lib/hemoConfig.py" resolve --out "$cfgSrc" ${config:+--config "$config"} \
 		|| { rm -f "$cfgSrc"; die "cannot read the settings${config:+ ($config)}"; }
 	[[ -n $allSubjDir ]] || allSubjDir=$(cfg "$cfgSrc" paths.allSubjDir)
 	[[ -d $allSubjDir ]] || die "allSubjDir not found: $allSubjDir"
 	allSubjDir=$(cd "$allSubjDir" && pwd)
 	local logDir                                     # run logs (paths.logDir: relative to this allSubjDir)
-	logDir=$(python3 "$repoDir/lib/aseConfig.py" get paths.logDir ${config:+--config "$config"} \
+	logDir=$(python3 "$repoDir/lib/hemoConfig.py" get paths.logDir ${config:+--config "$config"} \
 		--set "paths.allSubjDir=$allSubjDir") || die "cannot read paths.logDir"
 	[[ -n $logDir ]] || logDir=$allSubjDir           # empty: allSubjDir itself
 	local account partition runRoot license dataList
@@ -524,7 +524,7 @@ run_submit() {
 	[[ $stage_matlab == none ]] && licLine="# (no MATLAB in this stage)"
 	if [[ $compiled == auto && $stage_matlab != none ]]; then
 		bin=$allSubjDir/$binRoot/${mtree}_$(basename "$(cd "$matlabRoot" 2>/dev/null && pwd -P || echo "$matlabRoot")")
-		[[ -x $bin/run_aseMatlab.sh ]] || needBuild=1
+		[[ -x $bin/run_hemoMatlab.sh ]] || needBuild=1
 		if [[ $stage_matlab == set ]]; then prepArgs+=(--set "matlabCompiled=$bin" --set "matlabRuntime=$matlabRoot")
 		else prepArgs+=(--matlabCompiled "$bin" --matlabRuntime "$matlabRoot"); fi
 		licLine="# (compiled MATLAB: no license)"
@@ -540,7 +540,7 @@ run_submit() {
 		#SBATCH --time=$ctime
 		#SBATCH --output=$run/logs/compile.out
 		# the MATLAB steps of this code version, compiled with the MATLAB the jobs run with
-		bash "$run/code/bin/aseCompile.sh" "$bin" --mcc "$matlabRoot/bin/mcc"
+		bash "$run/code/bin/hemoCompile.sh" "$bin" --mcc "$matlabRoot/bin/mcc"
 		EOF
 	fi
 
@@ -567,7 +567,7 @@ run_submit() {
 			echo "Compiling first: compile job submitted, waiting for it (a few minutes; Ctrl-C stops waiting, the job goes on)..."
 			cmpDone=$("$SBATCH" --parsable --wait "$run/compile.sbatch")
 			cmpDone=${cmpDone%%;*}; cmpDone=${cmpDone%%$'\n'*}
-			if [[ ! -x $bin/run_aseMatlab.sh ]]; then
+			if [[ ! -x $bin/run_hemoMatlab.sh ]]; then
 				[[ -e $run/logs/compile.out ]] && tail -n 20 "$run/logs/compile.out" >&2
 				die "the compile job${cmpDone:+ $cmpDone} made no build (log: $run/logs/compile.out); nothing else submitted"
 			fi

@@ -81,10 +81,10 @@ function [M, S] = aseSweepCollect(sweep, opts)
         addpath(genpath(fileparts(here)));             % the whole matlab/ tree
     end
 
-    if isempty(opts.brainMaskName), opts.brainMaskName = aseSessionName('brainMaskName'); end
-    if isempty(opts.motionDecisionName), opts.motionDecisionName = aseSessionName('motionDecisionName'); end
-    if isempty(opts.xventName), g = aseSessionName('xventName_grid'); opts.xventName = g{1}; end
-    if isempty(opts.asegName), g = aseSessionName('segNames_grid'); opts.asegName = g{1}; end
+    if isempty(opts.brainMaskName), opts.brainMaskName = hemoSessionName('brainMaskName'); end
+    if isempty(opts.motionDecisionName), opts.motionDecisionName = hemoSessionName('motionDecisionName'); end
+    if isempty(opts.xventName), g = hemoSessionName('xventName_grid'); opts.xventName = g{1}; end
+    if isempty(opts.asegName), g = hemoSessionName('segNames_grid'); opts.asegName = g{1}; end
 
     % ---------- the sweep ----------
     if isfolder(sweep), sweepDir = sweep;

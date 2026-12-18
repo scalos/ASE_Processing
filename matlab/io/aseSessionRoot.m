@@ -1,6 +1,6 @@
 function d = aseSessionRoot(allSubjDir, id)
 % aseSessionRoot  A session's folder: <allSubjDir>/sub-<subject>/ses-<session> for the ID sub-<subject>_ses-<session>
-% (docs/sessions.md; lib/hemoSessions.py session_dir, lib/aseConfigLib.sh ase_session_root). Its modality
+% (docs/sessions.md; lib/hemoSessions.py session_dir, lib/hemoConfigLib.sh ase_session_root). Its modality
 % folders (ase/, anat/, <source>/) are inside it. With no arguments but allSubjDir: every session ID
 % under allSubjDir (a string column), from its sub-*/ses-* folders.
     arguments

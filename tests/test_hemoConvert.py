@@ -15,7 +15,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
-import aseConfig  # noqa: E402
+import hemoConfig  # noqa: E402
 import hemoSessions  # noqa: E402
 import hemoConvert as H  # noqa: E402
 
@@ -105,7 +105,7 @@ class ConvertTest(unittest.TestCase):
                 "convert.dcm2niix=%s" % os.path.join(self.d, "dcm2niix"),
                 "convert.rules=%s" % json.dumps(RULES)]
         sets += ["convert.%s=%s" % (k, json.dumps(v)) for k, v in conv.items()]
-        return H.Settings(aseConfig.load(config=os.path.join(self.d, "none.json"), sets=sets))
+        return H.Settings(hemoConfig.load(config=os.path.join(self.d, "none.json"), sets=sets))
 
     def run_all(self):
         S = self.settings()
@@ -182,7 +182,7 @@ class ConvertTest(unittest.TestCase):
         self.assertIsNone(H.convert_session(S, "sa01_250101", log=lambda *a: None))    # skipped
         RULES_NO_T1 = dict(RULES)
         del RULES_NO_T1["t1"]
-        S2 = H.Settings(aseConfig.load(config=os.path.join(self.d, "none.json"), sets=[
+        S2 = H.Settings(hemoConfig.load(config=os.path.join(self.d, "none.json"), sets=[
             "paths.allSubjDir=%s" % os.path.join(self.d, "ase"), "paths.bidsRoot=../bids",
             "convert.dicomDir=../raw/{id}/dcm", "convert.dcm2niix=%s" % os.path.join(self.d, "dcm2niix"),
             "convert.rules=%s" % json.dumps(RULES_NO_T1)]))
@@ -229,7 +229,7 @@ class ConvertTest(unittest.TestCase):
             f.write("#subj ase\nsa01_250101 ase_022\n#sa01_250101 ase_040\n")
         sets = ["paths.allSubjDir=%s" % os.path.join(self.d, "ase"), "paths.bidsRoot=../bids",
                 "convert.covTable=cov", "convert.seedList=dl", "ase.acquisition.echo1Col=2"]
-        cfg = aseConfig.load(config=os.path.join(self.d, "none.json"), sets=sets)
+        cfg = hemoConfig.load(config=os.path.join(self.d, "none.json"), sets=sets)
         S.cfg = cfg
         quiet = lambda *a: None                                                    # noqa: E731
         H.write_tables(S, log=quiet)

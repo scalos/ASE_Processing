@@ -17,8 +17,8 @@
 #   - --prepSets <subject> (with --sweepDir; motion sweeps): only the motion decisions, image sets and
 #     links of one subject, for every unit it still needs; no fitting. hemoSubmit.sh runs it as one task per
 #     subject before the units, so the sets (minutes each) are built in parallel and the units only fit.
-#   - MATLAB steps (planning, motion decisions, collecting) run aseMatlab.m entries, with MATLAB or,
-#     with --matlabCompiled, a compiled build (bin/aseCompile.sh; also passed to aseFit.sh).
+#   - MATLAB steps (planning, motion decisions, collecting) run hemoMatlab.m entries, with MATLAB or,
+#     with --matlabCompiled, a compiled build (bin/hemoCompile.sh; also passed to aseFit.sh).
 #   - Motion sweeps (a "motion" block in the spec): before fitting, each subject of a unit is decided
 #     again from the session's anchor registration, in each session's sweeps/<sweep>/ folder
 #     (since 2026-12-02; before, in the session folder itself) (aseSweepMotionDecide.m: ase_frame_use_<tag>.1D,
@@ -48,7 +48,7 @@ prepSubject=""           # --prepSets: only the image sets of this subject (no f
 # settings: config/schema.json < study file (--config) < --set and these flags; passed on to aseFit.sh.
 # allSubjDir is not one of them: --allSubjDir, else the spec's, else the config's (cfgAllSubjDir).
 configFlagKeys="aseSubjDir fitsSubdir matlabBin matlabCompiled matlabRuntime"
-source "$scriptDir/../lib/aseConfigLib.sh"
+source "$scriptDir/../lib/hemoConfigLib.sh"
 ase_config_load "$configFlagKeys" "$@"
 cfgAllSubjDir=$allSubjDir; allSubjDir=""
 SQUEUE=${SQUEUE:-squeue}
@@ -75,10 +75,10 @@ Options:
   --collect              After the units: metrics, summaries and figure (aseSweepCollect.m) in
                          <sweepDir>/metrics. Alone with --status <name>: collect only, no fitting
   --status <name|dir>    Print the progress table of a sweep (name in <allSubjDir>/$sweepRoot, or its folder)
-  --config <file>        Study file (default: \$ASE_CONFIG, else config/study.json); with --set key=value,
+  --config <file>        Study file (default: \$HEMO_CONFIG, else config/study.json); with --set key=value,
                          passed on to aseSweepPlan.m and aseFit.sh
   --matlabBin <path>     [$matlabBin]
-  --matlabCompiled <dir> Run the MATLAB steps and fits with a compiled build (bin/aseCompile.sh)
+  --matlabCompiled <dir> Run the MATLAB steps and fits with a compiled build (bin/hemoCompile.sh)
   --matlabRuntime <dir>  MATLAB (or Runtime) root of that build's version
   --aseSubjDir <dir>     [$aseSubjDir]   (where finished runs are looked for)
   --fitsSubdir <dir>     [$fitsSubdir]
@@ -151,7 +151,7 @@ json_obj() {
 # so fall back to a standard install
 find_matlab() {
 	if [[ -n $matlabCompiled ]]; then
-		[[ -x $matlabCompiled/run_aseMatlab.sh ]] || { echo "Error: matlabCompiled has no run_aseMatlab.sh: $matlabCompiled" >&2; return 1; }
+		[[ -x $matlabCompiled/run_hemoMatlab.sh ]] || { echo "Error: matlabCompiled has no run_hemoMatlab.sh: $matlabCompiled" >&2; return 1; }
 		[[ -d $matlabRuntime ]] || { echo "Error: matlabRuntime (the build's MATLAB or Runtime root) not found: '$matlabRuntime'" >&2; return 1; }
 		return 0
 	fi
@@ -161,7 +161,7 @@ find_matlab() {
 	if [[ -n $found && -x $found ]]; then matlabBin=$found; return 0; fi
 	echo "Error: MATLAB executable not found: $matlabBin (set --matlabBin)" >&2; return 1
 }
-# matlab_entry <entry> <args JSON text>: aseMatlab('<entry>', <args file>) with MATLAB or the compiled build
+# matlab_entry <entry> <args JSON text>: hemoMatlab('<entry>', <args file>) with MATLAB or the compiled build
 matlab_entry() {
 	local entry=$1 af rc
 	af=$(mktemp "${TMPDIR:-/tmp}/aseSweep_args.XXXXXX") || return 1
@@ -172,12 +172,12 @@ matlab_entry() {
 		local mcr
 		mcr=$(mktemp -d "${TMPDIR:-/tmp}/mcr_cache.XXXXXX") || { rm -f "$af"; return 1; }
 		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="$mcr" \
-			"$matlabCompiled/run_aseMatlab.sh" "$matlabRuntime" "$entry" "$af"
+			"$matlabCompiled/run_hemoMatlab.sh" "$matlabRuntime" "$entry" "$af"
 		rc=$?
 		rm -rf "$mcr" "$af"
 		return $rc
 	else
-		"$matlabBin" -batch "addpath(genpath('$(mq "$repoDir/matlab")')); aseMatlab('$entry', '$(mq "$af")');"
+		"$matlabBin" -batch "addpath(genpath('$(mq "$repoDir/matlab")')); hemoMatlab('$entry', '$(mq "$af")');"
 	fi
 	rc=$?
 	rm -f "$af"
@@ -707,7 +707,7 @@ for cond in "${unitList[@]}"; do
 	# or the condition sets fitOutputs itself
 	case " ${args[*]-} " in
 		*fitOutputs=*) ;;
-		*) ((saveSorted == 1)) || cfg+=(--fit "fitOutputs=$(python3 "$aseLibDir/aseConfig.py" get ase.fit.fitOutputs \
+		*) ((saveSorted == 1)) || cfg+=(--fit "fitOutputs=$(python3 "$aseLibDir/hemoConfig.py" get ase.fit.fitOutputs \
 			${configArgs[@]+"${configArgs[@]}"} | tr ',' '\n' | grep -vx sorted | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().split()))')") ;;
 	esac
 	bash "$scriptDir/aseFit.sh" --allSubjDir "$allSubjDir" --dataList "$sweepRel/units/$cond.todo" \

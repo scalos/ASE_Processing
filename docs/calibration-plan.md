@@ -88,7 +88,7 @@ The cluster steps below (Phase 0 QC onwards) follow once this pass is done.
    - all of them: missing `anat_fs_bstem_al+orig` (now a warning only);
    - `bch045_250823` and `bch046_250816`: the datalist uses the first of two ASE runs (`ase_116`, `ase_022`). The second runs (`ase_124`, `ase_026`) are commented out; they reflect acquisition problems, not test–retest scans, and are not used.
 2. Motion: from `ase_e1_mc.1D`, max displacement and max frame-to-frame movement per subject. Flag subjects above about 1 mm / 1° for a closer look, not automatic exclusion.
-3. Registration: look at `ase_base_al` over `anat_fs_brain_al` for every subject in `aseView.sh` or AFNI. A bad registration would corrupt the segmentations, CSF fraction and ROI membership, and every calibration number with them.
+3. Registration: look at `ase_base_al` over `anat_fs_brain_al` for every subject in `hemoView.sh` or AFNI. A bad registration would corrupt the segmentations, CSF fraction and ROI membership, and every calibration number with them.
 4. Record the result in a table (subject, group, motion, registration OK, notes) in section 6 of this file.
 
 ### Phase 1. Diagnostic fit runs (cluster)
@@ -164,7 +164,7 @@ For the leading one or two candidate sets, plus each criterion alone and a refer
 
 ### Phase 5. Visual check (you)
 
-In `aseView.sh`, on 4–6 subjects chosen to cover the groups and the extremes (highest motion, most and least excluded): flags should cluster at CSF borders, sinuses, the petrous bone and large veins, not in deep tissue. Also check the superior paracentral z-shim cluster seen on the test subject: does it appear in every subject (slab edge) or only some?
+In `hemoView.sh`, on 4–6 subjects chosen to cover the groups and the extremes (highest motion, most and least excluded): flags should cluster at CSF borders, sinuses, the petrous bone and large veins, not in deep tissue. Also check the superior paracentral z-shim cluster seen on the test subject: does it appear in every subject (slab edge) or only some?
 
 ### Phase 6. Decision and defaults
 

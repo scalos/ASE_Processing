@@ -48,7 +48,7 @@ A regional source `asl` (docs/regional-sources.md), nothing new in the pipeline:
   ASE fit's.
 - **Background**: the subject's own `anat_fs_brain_al+orig` (viewer only; converted to NIfTI in `inputs/`). Not
   the NCRC template: that is TT_N27 (161×191×151), the ASL maps and labels are on each subject's native 256³ grid.
-- `aseRegionStats.sh --source asl` then writes `<subj>/session_asl/tables/asl_ROI_Stats.csv` (mean, median per
+- `hemoRegionStats.sh --source asl` then writes `<subj>/session_asl/tables/asl_ROI_Stats.csv` (mean, median per
   region), and a group run can use `--stats asl.CBF_pasl` or `--regionalCovariates asl.CBF_pasl`; the wide table
   carries `asl_CBF_pasl` and `asl_CBF_pcasl` for every run that uses the source.
 

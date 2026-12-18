@@ -39,7 +39,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import aseConfig  # noqa: E402
+import hemoConfig  # noqa: E402
 import hemoSessions  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -830,7 +830,7 @@ def main(argv=None):
     ap.add_argument("--set", action="append", default=[], dest="sets")
     a = ap.parse_args(argv)
     try:
-        S = Settings(aseConfig.load(config=a.config, sets=a.sets))
+        S = Settings(hemoConfig.load(config=a.config, sets=a.sets))
         if a.command == "tables":
             if not S.bidsRoot:
                 raise ConvertError("paths.bidsRoot is not set")
@@ -871,7 +871,7 @@ def main(argv=None):
             write_tables(S)
         print("Done: %d session(s), %d failed" % (len(ids), nfail))
         return 1 if nfail else 0
-    except (ConvertError, aseConfig.ConfigError) as e:
+    except (ConvertError, hemoConfig.ConfigError) as e:
         print("Error: %s" % e, file=sys.stderr)
         return 1
 

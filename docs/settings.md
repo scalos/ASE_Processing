@@ -3,10 +3,10 @@
 Settings come in three layers, the later winning:
 
 1. **`config/schema.json`**: every key, its section, type, default and meaning. Defaults live only here; the scripts keep none of their own.
-2. **The study file**: what this study changes, mostly where its data are (`paths`), its subject selection (`group.select`) and its cluster account (`slurm`). `config/study.json` by default; `--config <file>` or `$ASE_CONFIG` picks another, so another study or user needs no code changes.
+2. **The study file**: what this study changes, mostly where its data are (`paths`), its subject selection (`group.select`) and its cluster account (`slurm`). `config/study.json` by default; `--config <file>` or `$HEMO_CONFIG` picks another, so another study or user needs no code changes.
 3. **`--set key=value`** (any script, repeatable; `section.key` or a key name that is unique) and the scripts' own flags (e.g. `aseFit.sh --segNames`), which become `--set` too.
 
-`lib/aseConfig.py` merges the layers for every language: bash scripts load it through `lib/aseConfigLib.sh`, MATLAB reads its merged JSON (`aseLoadConfig.m`, `jsondecode`), Python imports it. It refuses unknown sections or keys, wrong types, values outside a key's choices and a missing `paths.allSubjDir`. Relative paths in `paths` are taken from `allSubjDir`. `aseConfig.py docs` prints every key as tables; `aseConfig.py get <section.key>` one value; `aseConfig.py resolve` everything merged.
+`lib/hemoConfig.py` merges the layers for every language: bash scripts load it through `lib/hemoConfigLib.sh`, MATLAB reads its merged JSON (`hemoLoadConfig.m`, `jsondecode`), Python imports it. It refuses unknown sections or keys, wrong types, values outside a key's choices and a missing `paths.allSubjDir`. Relative paths in `paths` are taken from `allSubjDir`. `hemoConfig.py docs` prints every key as tables; `hemoConfig.py get <section.key>` one value; `hemoConfig.py resolve` everything merged.
 
 | section | holds |
 |---|---|
@@ -24,7 +24,7 @@ Settings come in three layers, the later winning:
 
 **Modality sections** are named `<modality>.<part>` and nest in a study file and in the merged settings:
 `{"ase": {"fit": {"Hct": 0.4}}}`; Python `cfg["ase"]["fit"]`, MATLAB `cfg.ase.fit`; `--set ase.fit.Hct=0.4`,
-`aseConfig.py get ase.fit.Hct`. A key name unique across sections also works alone (`--set Hct=0.4`). The layout
+`hemoConfig.py get ase.fit.Hct`. A key name unique across sections also works alone (`--set Hct=0.4`). The layout
 changed in schemaVersion 3 (2026-12-17, step C of architecture-plan.md): `acquisition`, `session`, `preproc` and
 `fit` became `ase.acquisition`, `ase.files`, `ase.preproc` and `ase.fit`, with their anatomy keys moved to
 `anatomy`. Older study files and `--set` names are refused with a hint, not translated.
@@ -33,9 +33,9 @@ changed in schemaVersion 3 (2026-12-17, step C of architecture-plan.md): `acquis
 - **The `quality` block** merges key by key, e.g. `--fit 'quality={"enabled":true}'` or `--set ase.fit.quality.snr_min=5` keeps every other quality key. Unknown quality keys raise an error.
 - **Every fit run records the merged settings** in `fits/<timestamp>/config_full.json`, and MATLAB's fit inputs in `config_resolved.json`. Submitted cluster runs keep theirs in `<run>/config.json`.
 - **"auto" names** (`segNames`, `regBaseName`, `qualityMaskNames`, `brainMaskSource`) are resolved by the loader, once for every script, from the names `fsVolumes` gives aparc+aseg, wmparc, the brainstem and brainmask.
-- **Session file names** are marked `"file"` in the schema; the loader lists them (`session_files`, also in the resolved JSON as `_sessionFiles`, with the ASE-grid names as `segNames_grid`, …) and the folders they use (`session_dirs`; bash: `sessionDirs`). MATLAB functions called without a name take it from there (`aseSessionName`).
+- **Session file names** are marked `"file"` in the schema; the loader lists them (`session_files`, also in the resolved JSON as `_sessionFiles`, with the ASE-grid names as `segNames_grid`, …) and the folders they use (`session_dirs`; bash: `sessionDirs`). MATLAB functions called without a name take it from there (`hemoSessionName`).
 
-The tables below describe the keys by topic; the section each key belongs to is in the table above (`aseConfig.py docs` lists them by section).
+The tables below describe the keys by topic; the section each key belongs to is in the table above (`hemoConfig.py docs` lists them by section).
 
 "Changed" marks defaults that differ from the pre-November-2026 pipeline; the reasons are in [decisions.md](decisions.md).
 
@@ -168,7 +168,7 @@ Kept as tissue: lesions, white-matter hypointensities and other intensity abnorm
 | `useR2PEcho`, `r2pEcho_pMax` | **false**, 0.01 | bit 9: off, because it flags a systematic model effect rather than bad voxels |
 | `useImErrS0`, `imErrS0_max` | **false**, 0.061 | bit 10 "imErr/S0": unnormalized imErr / echo-1 spin-echo signal > `imErrS0_max` (needs `repNoise`). Calibrated (clean-WM p99, dB, 2026-12-10) and left off: at that threshold the mask already excludes ~96% of what it flags (decisions.md) |
 
-## Group statistics (`aseGroupStats.sh` → `ASE_groupROIStats.m`)
+## Group statistics (`hemoGroupStats.sh` → `hemoGroupROIStats.m`)
 
 Defaults from the `group` and `paths` sections; the flags replace them for one run.
 
@@ -190,16 +190,16 @@ Defaults from the `group` and `paths` sections; the flags replace them for one r
 | `--colorBy` | `group.colorBy` (study file: `group`) | covariate-table column the group plots color subjects by, one color per level (`""` = one color). The viewer can switch to another column. |
 | `--markerBy` | `group.markerBy` (study file: `sex`) | column the plots choose marker shapes by, one per level in sorted order (`""` = circles) |
 | `--subsetLine` | `group.subsetLine` (none) | a filter in the `--select` form (`age<40`, `group=ctrl`): the plots add, dashed, the model refitted on those subjects. Off when empty. |
-| (setting only) | `group.wideTable` (none) | extra columns of `group_ROI_wide.csv`, at the end of the table (columns, then region flags, in the order given): `columns` {name: a fit ROI-table column, or a regional source's table column as `<source>.<column>`} (`{"nVox": "nVox_kept", "totalVox": "nVox", "ncrcVox": "ncrc.nVox"}`; a source named here is read even if no stat uses it), `regionFlags` {name: [region patterns] or a file, one region per line as `<code> <name>` (`174 Pons`), `#` comments, every line checked against the LUT(s) of `paths.segLUTs` (a name not there or a different code stops the run; patterns only in a list), absolute or from the study file's folder (`{"aPriori": "regions/aPriori.txt"}`)}: 1/0, `labelCode` a column name (`"code"`): each region's code in the LUT(s) of `paths.segLUTs`, right after the region column (blank, with a note in the report, for a region not in them), `dropRegions` [region patterns or codes] or a file as in `regionFlags`: those regions' rows left out (`["Brain-Stem"]` or `[16]`; a code is looked up in the LUT, one not there stops the run, now that Midbrain, Pons and Medulla_Oblongata are there; the wide table only: models and the other tables keep them), `recode` {column: {value: label}} (`{"sex": {"1": "M", "2": "F"}}`; the wide table only: models, term names and plots keep the table's coding), `rename` {column: new name} (`{"roi": "region"}`; applied last, so the other keys use the usual names). Checked by `lib/aseWideTable.py` (`show` prints it resolved). Since 2026-12-17. |
-| `--paint` + `--templateDir`, `--templateNames`, `--LUTs`, … | off | paint the result with `paintStats.sh --table`; columns default to every `<stat>_adjMean` and `<stat>_<term>_t` (`--paintStats` to choose) |
+| (setting only) | `group.wideTable` (none) | extra columns of `group_ROI_wide.csv`, at the end of the table (columns, then region flags, in the order given): `columns` {name: a fit ROI-table column, or a regional source's table column as `<source>.<column>`} (`{"nVox": "nVox_kept", "totalVox": "nVox", "ncrcVox": "ncrc.nVox"}`; a source named here is read even if no stat uses it), `regionFlags` {name: [region patterns] or a file, one region per line as `<code> <name>` (`174 Pons`), `#` comments, every line checked against the LUT(s) of `paths.segLUTs` (a name not there or a different code stops the run; patterns only in a list), absolute or from the study file's folder (`{"aPriori": "regions/aPriori.txt"}`)}: 1/0, `labelCode` a column name (`"code"`): each region's code in the LUT(s) of `paths.segLUTs`, right after the region column (blank, with a note in the report, for a region not in them), `dropRegions` [region patterns or codes] or a file as in `regionFlags`: those regions' rows left out (`["Brain-Stem"]` or `[16]`; a code is looked up in the LUT, one not there stops the run, now that Midbrain, Pons and Medulla_Oblongata are there; the wide table only: models and the other tables keep them), `recode` {column: {value: label}} (`{"sex": {"1": "M", "2": "F"}}`; the wide table only: models, term names and plots keep the table's coding), `rename` {column: new name} (`{"roi": "region"}`; applied last, so the other keys use the usual names). Checked by `lib/hemoWideTable.py` (`show` prints it resolved). Since 2026-12-17. |
+| `--paint` + `--templateDir`, `--templateNames`, `--LUTs`, … | off | paint the result with `hemoPaintStats.sh --table`; columns default to every `<stat>_adjMean` and `<stat>_<term>_t` (`--paintStats` to choose) |
 
 The three plot settings change no statistics: their columns are checked against the covariate table before any work, written to `group_ROI_long.csv` (with `inSubset` for the subset line) and recorded in `group_manifest.json` (`plot`), so the viewer and `Scripts/groupAgeFigure.m` need nothing else. Nothing is read from subject names.
 
 Model per ROI and stat: `value ~ 1 + covariates` (`fitlm`). A subject's value is used when finite and above `minVox`; subjects with a missing covariate are left out. q = Benjamini–Hochberg FDR across ROIs, per stat and term.
 
-## Regional sources (`regional.sources`; `aseRegionStats.sh`)
+## Regional sources (`regional.sources`; `hemoRegionStats.sh`)
 
-Per-subject volumes from outside the pipeline (NCRC coupling maps, …), cut into regions by the source's own labels: each source names its measures' and labels' files by path patterns (`{subj}`, `*`). Definition, outputs and use in group statistics: [regional-sources.md](regional-sources.md). `aseRegionStats.sh` flags: `--source <name>`, `--subjects`, `--overwrite`, `--dryRun`, `--list`.
+Per-subject volumes from outside the pipeline (NCRC coupling maps, …), cut into regions by the source's own labels: each source names its measures' and labels' files by path patterns (`{subj}`, `*`). Definition, outputs and use in group statistics: [regional-sources.md](regional-sources.md). `hemoRegionStats.sh` flags: `--source <name>`, `--subjects`, `--overwrite`, `--dryRun`, `--list`.
 
 ## DICOM to BIDS (`convert`, `paths.bidsRoot`; `hemoConvert.py`)
 
@@ -218,7 +218,7 @@ The BIDS dataset of the restructured pipeline (branch `hemostat`; [architecture-
 | `sessionColumns` | `["age"]` | covariate-table columns that go to `sessions.tsv`; the rest go to `participants.tsv` |
 | `datasetName` | empty (the folder name) | `Name` in `dataset_description.json`, written once |
 
-## Painting (`paintStats.sh` → `ASE_paintROIStats.m`)
+## Painting (`hemoPaintStats.sh` → `hemoPaintROIStats.m`)
 
 | flag | default | meaning |
 |---|---|---|

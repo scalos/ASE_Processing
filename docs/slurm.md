@@ -110,7 +110,7 @@ The same machinery as preprocessing:
 
 Each subject's fit lands in its own `fits/<timestamp>[_<tag>]/` as usual; the timestamps differ between subjects by when each task started. A session whose segmentations or quality masks are not current is not submitted ([Stages](#stages)); `aseFit.sh` also skips one itself (provenance; `--noCheck`, and `--allowStale` after `--`, fit anyway).
 
-`aseFit.sh` hands every MATLAB fit to `aseMatlab('fit', <jobs.json>)` (`matlab/entry/aseMatlab.m`), in one MATLAB session or one compiled process for all its subjects. Checked on bch046: the MATLAB and compiled fits gave byte-identical maps and ROI tables.
+`aseFit.sh` hands every MATLAB fit to `hemoMatlab('fit', <jobs.json>)` (`matlab/entry/hemoMatlab.m`), in one MATLAB session or one compiled process for all its subjects. Checked on bch046: the MATLAB and compiled fits gave byte-identical maps and ROI tables.
 
 ## Sweeps
 
@@ -194,16 +194,16 @@ So the defaults are 4 cores, 8 GB and 1 hour per subject. The registration scale
 
 ## Compiled MATLAB
 
-The pipeline's MATLAB steps (motion decision, motion report, cohort figure) go through one entry point, `matlab/entry/aseMatlab.m`, with JSON arguments. `bin/aseCompile.sh` compiles it with `mcc` into one program. The program needs no MATLAB license, which MLSC asks for non-interactive jobs ("in practice all non-interactive jobs using MATLAB should be compiled").
+The pipeline's MATLAB steps (motion decision, motion report, cohort figure) go through one entry point, `matlab/entry/hemoMatlab.m`, with JSON arguments. `bin/hemoCompile.sh` compiles it with `mcc` into one program. The program needs no MATLAB license, which MLSC asks for non-interactive jobs ("in practice all non-interactive jobs using MATLAB should be compiled").
 
 - **When it builds:** a build is made once per version of the MATLAB code (the git tree of `matlab/`) and MATLAB release. Changes to the bash scripts don't need one.
   - When a run's code has no build, `hemoSubmit.sh` first submits a compile job: a few minutes, and one of the site's 2 MATLAB Compiler licenses.
   - The array waits for that job; if the compile fails, SLURM cancels the tasks and `summary.txt` says so.
   - Two runs building the same version at once keep the first finished build.
-- **Running it:** the tasks call `<build>/run_aseMatlab.sh <matlabRoot> <entry> <args.json>`. Its cache (`MCR_CACHE_ROOT`) goes to a new folder under `TMPDIR` for each call, removed afterwards, so parallel jobs don't share one in the home folder. MLSC sets `TMPDIR=/scratch/$SLURM_JOBID` in every job (the node's local scratch, removed when the job ends; MLSC asks for it instead of `/tmp`). Outside a job, e.g. a sweep planned on the login node, `TMPDIR` is unset and the folder is made in `/tmp`, then removed. Every other temporary file of the pipeline also goes through `mktemp` / `TMPDIR`.
+- **Running it:** the tasks call `<build>/run_hemoMatlab.sh <matlabRoot> <entry> <args.json>`. Its cache (`MCR_CACHE_ROOT`) goes to a new folder under `TMPDIR` for each call, removed afterwards, so parallel jobs don't share one in the home folder. MLSC sets `TMPDIR=/scratch/$SLURM_JOBID` in every job (the node's local scratch, removed when the job ends; MLSC asks for it instead of `/tmp`). Outside a job, e.g. a sweep planned on the login node, `TMPDIR` is unset and the folder is made in `/tmp`, then removed. Every other temporary file of the pipeline also goes through `mktemp` / `TMPDIR`.
 - **Using it outside `hemoSubmit.sh`:** `asePreProcess.sh --set matlabCompiled=<build> --set matlabRuntime=<matlabRoot>`. Without them it starts MATLAB as before.
 - **Startup files:** `mcc` builds in the user's `startup.m`. At Martinos that file adds FreeSurfer's MATLAB folders when `FREESURFER_HOME` / `FSFAST_HOME` are set, so both are unset while compiling and running.
-- **Files `mcc` misses:** `aseCompile.sh` adds MATLAB files that the dependency analysis does not find, when the MATLAB in use has them. R2026a: `niftiinfo` → `affine3d` calls GPU Coder's `coder.gpu.internal.isGpuEnabled` (a `.p` file), and a build without it fails with `undefinedVarOrClass`. The build's version includes `aseCompile.sh`, so a changed recipe gets a new build.
+- **Files `mcc` misses:** `hemoCompile.sh` adds MATLAB files that the dependency analysis does not find, when the MATLAB in use has them. R2026a: `niftiinfo` → `affine3d` calls GPU Coder's `coder.gpu.internal.isGpuEnabled` (a `.p` file), and a build without it fails with `undefinedVarOrClass`. The build's version includes `hemoCompile.sh`, so a changed recipe gets a new build.
 - **Checked on the Mac (R2025b):** the compiled motion decision equals the one from MATLAB in all 30 recorded fields, the report is byte-for-byte the same size, and the cohort figure is made. On macOS the compiled program needs a Java runtime.
 
 ## Trial run (2026-12-02)

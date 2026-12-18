@@ -64,7 +64,7 @@ Once the missing T1s are copied and reconverted, `run` picks them up: the trace 
 
 ## Records and staleness
 
-- **Output records.** Each output has a record (`lib/aseProvenance.py`) with BIDS URIs:
+- **Output records.** Each output has a record (`lib/hemoProvenance.py`) with BIDS URIs:
   - `bids::<path>` for this dataset;
   - `bids:raw:<path>` and `bids:freesurfer:<path>` for the linked datasets.
   - Paths outside every linked dataset stay absolute.

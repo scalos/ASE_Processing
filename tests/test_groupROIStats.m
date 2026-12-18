@@ -1,5 +1,5 @@
 function tests = test_groupROIStats
-% ASE_groupROIStats on a synthetic cohort written to a temporary folder: subject selection from
+% hemoGroupROIStats on a synthetic cohort written to a temporary folder: subject selection from
 % the covariate table, fit-run choice by tag, settings check, and the per-ROI linear model.
     tests = functiontests(localfunctions);
 end
@@ -58,7 +58,7 @@ end
 function testSelectionAndModel(tc)
     [root, ages] = makeCohort(tc);
     out = fullfile(root, 'out');
-    res = ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), out, ...
+    res = hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), out, ...
         'select', "group=ctrl,mdt", 'covariates', "age", 'fitTag', "calib", 'minN', 3, 'verbose', false);
     inc = res.subjects.subject(res.subjects.included);
     tc.verifyEqual(sort(inc), "sub-s0" + string(1:7).' + "_ses-1");           % s08 is AD
@@ -87,12 +87,12 @@ end
 
 function testMinVoxAndMinN(tc)
     root = makeCohort(tc);
-    res = ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out'), ...
+    res = hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out'), ...
         'select', "group=ctrl,mdt", 'covariates', "age", 'fitTag', "calib", 'minVox', 10, 'minN', 3, 'verbose', false);
     % ctx-lh-insula has nVox = 3 in every tagged run -> no usable values
     tc.verifyEqual(res.table{'ctx-lh-insula','OEF_n'}, 0);
     tc.verifyTrue(isnan(res.table{'ctx-lh-insula','OEF_age_beta'}));
-    res2 = ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out2'), ...
+    res2 = hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out2'), ...
         'select', "group=ctrl,mdt", 'covariates', "age", 'fitTag', "calib", 'minN', 10, 'verbose', false);
     tc.verifyTrue(all(isnan(res2.table.OEF_age_beta)));
     tc.verifyEqual(res2.table{'Left-Caudate','OEF_n'}, 7);
@@ -100,7 +100,7 @@ end
 
 function testCategoricalCovariate(tc)
     root = makeCohort(tc);
-    res = ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out'), ...
+    res = hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out'), ...
         'select', ["group=ctrl,mdt","age>=30"], 'covariates', ["age","sex"], 'categorical', "sex", ...
         'fitTag', "calib", 'minN', 3, 'verbose', false);
     tc.verifyEqual(nnz(res.subjects.included), 6);              % s02-s07 (s01 is 25; n01 has no tagged run)
@@ -113,23 +113,23 @@ function testSettingsMismatch(tc)
     f = struct('StO2_max',0.7,'tCrit_buffer',[3 12],'verbose',false);
     writeRun(root, 'sub-s03_ses-1', '20260301_120000_calib', [0.3 0.35 0.4], [100 100 100], f);
     args = {'select', "group=ctrl,mdt", 'covariates', "age", 'fitTag', "calib", 'minN', 3, 'verbose', false};
-    tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o1'), args{:}), ?MException);
+    tc.verifyError(@() hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o1'), args{:}), ?MException);
     try
-        ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o1b'), args{:});
+        hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o1b'), args{:});
     catch ME
         tc.verifySubstring(ME.message, 'fit.StO2_max differs');
         tc.verifyFalse(contains(ME.message, 'verbose'));         % output-only key is ignored
     end
-    res = ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o2'), args{:}, 'settingsCheck', "warn");
+    res = hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o2'), args{:}, 'settingsCheck', "warn");
     tc.verifyNotEmpty(res.settingsMsg);
 end
 
 function testNoOverwrite(tc)
     root = makeCohort(tc);
     args = {'select', "group=ctrl", 'fitTag', "calib", 'minN', 3, 'verbose', false};
-    ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), args{:});
-    tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), args{:}), ?MException);
-    res = ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), args{:}, 'overwrite', true);
+    hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), args{:});
+    tc.verifyError(@() hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), args{:}), ?MException);
+    res = hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), args{:}, 'overwrite', true);
     tc.verifyFalse(any(contains(res.table.Properties.VariableNames, '_beta')));   % no covariates
 end
 
@@ -161,7 +161,7 @@ function testPlotColumns(tc)
     % subjects (inSubset); all three are recorded in group_manifest.json; a bad column fails before any work
     root = makeCohort(tc);
     out = fullfile(root, 'out');
-    ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), out, 'fitTag','calib', 'select',"group=ctrl,mdt", ...
+    hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), out, 'fitTag','calib', 'select',"group=ctrl,mdt", ...
         'covariates',"age", 'colorBy',"group", 'markerBy',"sex", 'subsetLine',"age<50", 'verbose',false);
     L = readtable(fullfile(out, 'tables', 'group_ROI_long.csv'), 'TextType', 'string');
     tc.verifyTrue(all(ismember(["group","sex","inSubset"], string(L.Properties.VariableNames))));
@@ -171,15 +171,15 @@ function testPlotColumns(tc)
     m = jsondecode(fileread(fullfile(out, 'group_manifest.json')));
     tc.verifyEqual(string(m.plot.colorBy), "group");
     tc.verifyEqual(string(m.plot.subsetLine), "age<50");
-    tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out2'), ...
+    tc.verifyError(@() hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out2'), ...
         'fitTag','calib', 'colorBy',"site", 'verbose',false), ?MException);
     tc.verifyFalse(isfolder(fullfile(root, 'out2', 'tables')));
-    tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out3'), ...
+    tc.verifyError(@() hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out3'), ...
         'fitTag','calib', 'subsetLine',"age<<5", 'verbose',false), ?MException);
 end
 
 function writeSource(root, id, rois, vals, nVox)
-% a regional-source table (aseRegionStats.sh layout): ncrc/tables/ncrc_ROI_Stats.csv
+% a regional-source table (hemoRegionStats.sh layout): ncrc/tables/ncrc_ROI_Stats.csv
     d = fullfile(aseSessionRoot(root, id), 'ncrc', 'tables');  mkdir(d);
     t = table(nVox(:), vals(:), vals(:), 2*vals(:), 2*vals(:), 'VariableNames', {'nVox','RERt','RERt_med','HR','HR_med'}, 'RowNames', rois);
     writetable(t, fullfile(d, 'ncrc_ROI_Stats.csv'), 'WriteRowNames', true);
@@ -197,7 +197,7 @@ function testRegionalSource(tc)
         if i < 7, writeSource(root, id, rois, fz, [500 500 500]); end
     end
     out = fullfile(root, 'out');
-    res = ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), out, 'select', "group=ctrl,mdt", ...
+    res = hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), out, 'select', "group=ctrl,mdt", ...
         'covariates', "age", 'fitTag', "calib", 'stats', ["OEF","ncrc.RERt"], ...
         'regionalCovariates', "ncrc.RERt", 'minN', 3, 'verbose', false);
     T = res.table;
@@ -238,12 +238,12 @@ end
 
 function testRegionalCovariateNameChecked(tc)
     root = makeCohort(tc);
-    tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), ...
+    tc.verifyError(@() hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), ...
         'covariates', "age", 'fitTag', "calib", 'regionalCovariates', "RERt", 'verbose', false), ?MException);
 end
 
 function writeDerived(file, defs)
-% a derived-measures file as aseDerived.py resolve writes it: {name: {expr, doc, postfix, inputs}}
+% a derived-measures file as hemoDerived.py resolve writes it: {name: {expr, doc, postfix, inputs}}
     writelines(string(jsonencode(defs)), file);
 end
 
@@ -273,7 +273,7 @@ function testDerivedMeasure(tc)
         'inputs', [dIn("fit.OEF","fit","","OEF"), dIn("asl.CBF_med","source","asl","CBF_med"), dIn("cov.age","cov","","age")]);
     dfile = fullfile(root, 'derived.json');  writeDerived(dfile, defs);
     out = fullfile(root, 'out');
-    res = ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), out, 'select', "group=ctrl,mdt", ...
+    res = hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), out, 'select', "group=ctrl,mdt", ...
         'covariates', "age", 'fitTag', "calib", 'stats', ["OEF","OMI"], 'derived', dfile, ...
         'minVox', 50, 'minN', 3, 'verbose', false);
     T = res.table;
@@ -312,7 +312,7 @@ function testDerivedOperators(tc)
     defs.B = struct('expr', "fit.OEF/(fit.R2P-fit.R2P)", 'doc', "", 'postfix', {{'$1','$2','$2','-','/'}}, ...
         'inputs', [dIn("fit.OEF","fit","","OEF"), dIn("fit.R2P","fit","","R2P")]);
     dfile = fullfile(root, 'derived.json');  writeDerived(dfile, defs);
-    res = ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out'), 'select', "group=ctrl,mdt", ...
+    res = hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'out'), 'select', "group=ctrl,mdt", ...
         'covariates', "age", 'fitTag', "calib", 'stats', ["OEF","A","B"], 'derived', dfile, 'minN', 3, 'verbose', false);
     L = res.long;
     a = L.value(L.stat == "A");  o = L.value(L.stat == "OEF");
@@ -326,11 +326,11 @@ function testDerivedCovariateChecked(tc)
     defs.C = struct('expr', "fit.OEF*cov.group", 'doc', "", 'postfix', {{'$1','$2','*'}}, ...
         'inputs', [dIn("fit.OEF","fit","","OEF"), dIn("cov.group","cov","","group")]);
     dfile = fullfile(root, 'derived.json');  writeDerived(dfile, defs);
-    tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), ...
+    tc.verifyError(@() hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), ...
         'covariates', "age", 'fitTag', "calib", 'stats', "C", 'derived', dfile, 'verbose', false), ?MException);   % text column
     defs.C.inputs(2) = dIn("cov.weight","cov","","weight");
     writeDerived(dfile, defs);
-    tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o2'), ...
+    tc.verifyError(@() hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o2'), ...
         'covariates', "age", 'fitTag', "calib", 'stats', "C", 'derived', dfile, 'verbose', false), ?MException);   % no such column
 end
 
@@ -338,12 +338,12 @@ function testDerivedNameClash(tc)
     root = makeCohort(tc);
     defs.age = struct('expr', "fit.OEF", 'doc', "", 'postfix', {{'$1'}}, 'inputs', dIn("fit.OEF","fit","","OEF"));
     dfile = fullfile(root, 'derived.json');  writeDerived(dfile, defs);
-    tc.verifyError(@() ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), ...
+    tc.verifyError(@() hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), fullfile(root,'o'), ...
         'fitTag', "calib", 'stats', "age", 'derived', dfile, 'verbose', false), ?MException);
 end
 
 function testWideTableExtras(tc)
-    % group.wideTable (aseWideTable.py resolve): fit columns renamed, then region flags, at the end; sex relabelled in
+    % group.wideTable (hemoWideTable.py resolve): fit columns renamed, then region flags, at the end; sex relabelled in
     % the wide table only; a fit column no table has is NaN with a note; recorded in the manifest
     root = makeCohort(tc);
     out = fullfile(root, 'out');
@@ -353,7 +353,7 @@ function testWideTableExtras(tc)
         ' {"name": "none", "patterns": ["Pons"], "file": ""}],' ...
         ' "recode": [{"column": "sex", "pairs": [{"from": "1", "to": "M"}, {"from": "2", "to": "F"}]}],' ...
         ' "rename": [{"from": "roi", "to": "region"}, {"from": "noSuch", "to": "x"}]}'], wt);
-    ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), out, 'fitTag','calib', 'covariates',["age","sex"], ...
+    hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), out, 'fitTag','calib', 'covariates',["age","sex"], ...
         'categorical',"sex", 'wideTable', wt, 'verbose',false);
     W = readtable(fullfile(out, 'tables', 'group_ROI_wide.csv'), 'TextType', 'string', 'Delimiter', ',');
     vn = string(W.Properties.VariableNames);
@@ -383,7 +383,7 @@ function testWideTableCodesAndDrop(tc)
     writelines(['{"columns": [], "regionFlags": [], "recode": [], "rename": [{"from": "roi", "to": "region"}],' ...
         ' "labelCode": [{"name": "code", "luts": ["lut.txt"], "regions": ["Left-Caudate", "Right-Caudate"], "codes": [11, 50]}],' ...
         ' "dropRegions": {"patterns": ["Left-*", "Pons"], "file": ""}}'], wt);
-    ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), out, 'fitTag','calib', 'covariates',"age", ...
+    hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), out, 'fitTag','calib', 'covariates',"age", ...
         'wideTable', wt, 'verbose',false);
     W = readtable(fullfile(out, 'tables', 'group_ROI_wide.csv'), 'TextType', 'string', 'Delimiter', ',');
     vn = string(W.Properties.VariableNames);
@@ -411,7 +411,7 @@ function testWideTableSourceColumn(tc)
     wt = fullfile(root, 'wide.json');
     writelines('{"columns": [{"name": "ncrcVox", "source": "ncrc", "column": "nVox"}], "regionFlags": [], "recode": []}', wt);
     out = fullfile(root, 'out');
-    ASE_groupROIStats(root, fullfile(root,'cov_table_ase'), out, 'select', "group=ctrl,mdt", 'covariates', "age", ...
+    hemoGroupROIStats(root, fullfile(root,'cov_table_ase'), out, 'select', "group=ctrl,mdt", 'covariates', "age", ...
         'fitTag', "calib", 'stats', "OEF", 'wideTable', wt, 'minN', 3, 'verbose', false);
     W = readtable(fullfile(out, 'tables', 'group_ROI_wide.csv'), 'TextType', 'string');
     tc.verifyEqual(string(W.Properties.VariableNames(end)), "ncrcVox");

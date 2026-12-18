@@ -37,14 +37,14 @@ function T = aseSweepMotionDecide(allSubjDir, subjects, tag, motionFile, opts)
         opts.motionAnchorParName (1,:) char = ''
         opts.motionMatName (1,:) char = ''
     end
-    % names not given: from the settings (aseSessionName)
-    if isempty(opts.hdrFileName), opts.hdrFileName = aseSessionName('hdrFileName'); end
-    if isempty(opts.baseName), opts.baseName = aseSessionName('baseName'); end
-    if isempty(opts.rawNii), opts.rawNii = aseSessionName('rawNii'); end
-    if isempty(opts.motionDecisionName), opts.motionDecisionName = aseSessionName('motionDecisionName'); end
-    if isempty(opts.motionAnchorMatName), opts.motionAnchorMatName = aseSessionName('motionAnchorMatName'); end
-    if isempty(opts.motionAnchorParName), opts.motionAnchorParName = aseSessionName('motionAnchorParName'); end
-    if isempty(opts.motionMatName), opts.motionMatName = aseSessionName('motionMatName'); end
+    % names not given: from the settings (hemoSessionName)
+    if isempty(opts.hdrFileName), opts.hdrFileName = hemoSessionName('hdrFileName'); end
+    if isempty(opts.baseName), opts.baseName = hemoSessionName('baseName'); end
+    if isempty(opts.rawNii), opts.rawNii = hemoSessionName('rawNii'); end
+    if isempty(opts.motionDecisionName), opts.motionDecisionName = hemoSessionName('motionDecisionName'); end
+    if isempty(opts.motionAnchorMatName), opts.motionAnchorMatName = hemoSessionName('motionAnchorMatName'); end
+    if isempty(opts.motionAnchorParName), opts.motionAnchorParName = hemoSessionName('motionAnchorParName'); end
+    if isempty(opts.motionMatName), opts.motionMatName = hemoSessionName('motionMatName'); end
     if ischar(subjects) && isfile(subjects)                 % a subject list file
         L = strtrim(splitlines(fileread(subjects)));  subjects = L(strlength(L) > 0);
     end

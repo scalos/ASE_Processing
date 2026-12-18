@@ -1,0 +1,31 @@
+{
+  "name": "Fit review",
+  "description": "The chosen fit run: R2', vCBV, OEF, quality mask and the data as fitted; the ASE base image underneath; 1D plot; click a region to outline it (regions panel)",
+  "files": [
+    {
+      "key": "fit:aseSorted"
+    },
+    {
+      "key": "fit:R2P"
+    },
+    {
+      "key": "fit:vCBV"
+    },
+    {
+      "key": "fit:OEF"
+    },
+    {
+      "key": "fit:qualityMask",
+      "optional": true
+    },
+    {
+      "key": "session:baseName",
+      "under": true,
+      "optional": true
+    }
+  ],
+  "panels": [
+    "ASE plot",
+    "Hemo regions"
+  ]
+}

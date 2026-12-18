@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the sidecar commands of lib/aseProvenance.py (aseSidecars.py): annotate, session,
+"""Tests for the sidecar commands of lib/hemoProvenance.py (aseSidecars.py): annotate, session,
 fitrun, backfill, storage, and the "provenance": "unknown" records they write.
 Run: python3 tests/test_aseSidecars.py
 """
@@ -14,7 +14,7 @@ import tempfile
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TOOL = os.path.join(REPO, "lib", "aseProvenance.py")
+TOOL = os.path.join(REPO, "lib", "hemoProvenance.py")
 sys.path.insert(0, os.path.join(REPO, "lib"))
 import aseSidecars  # noqa: E402
 

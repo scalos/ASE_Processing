@@ -1,6 +1,6 @@
 function [T, normInfo] = regionTable(measureNames, measureFiles, labelFiles, luts, outFile, opts)
 % regionTable  Regional values of volumes that share a grid with their label volumes (regional sources,
-% aseRegionStats.sh; docs/regional-sources.md).
+% hemoRegionStats.sh; docs/regional-sources.md).
 %   T = regionTable(["bER_z","HR_z"], {f1, f2}, {aparc, wmparc}, {lut}, outFile)
 % One row per LUT entry (row names = region names, as in the fit's ROI tables, so the two join by name):
 %   nVox                 the region's voxels in the labels (0: the region is not in them; values NaN)
@@ -13,7 +13,7 @@ function [T, normInfo] = regionTable(measureNames, measureFiles, labelFiles, lut
 %
 % opts.missing     values that mean "no data" (e.g. 0 outside an acquisition's slab): treated as NaN, so
 %                  they are in no mean or median and not counted in _nFinite.
-% opts.normalized  normalized measures (struct array or cell of structs; aseSources.py prepare): name,
+% opts.normalized  normalized measures (struct array or cell of structs; hemoSources.py prepare): name,
 %                  measure (one of measureNames), regions (region name patterns, * and ?), op (divide,
 %                  subtract, zscore), stat (mean, median), file (.nii.gz). The reference is the stat of the
 %                  measure's finite voxels pooled over every region matching a pattern (each voxel once);

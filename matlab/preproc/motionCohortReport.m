@@ -27,7 +27,7 @@ function T = motionCohortReport(allSubjDir, opts)
         opts.jumpThresh double = []
         opts.threshHigh double = []
     end
-    if isempty(opts.decisionName), opts.decisionName = aseSessionName('motionDecisionName'); end
+    if isempty(opts.decisionName), opts.decisionName = hemoSessionName('motionDecisionName'); end
     if isempty(opts.outFile), opts.outFile = fullfile(allSubjDir, 'motion_cohort.png'); end
     subj = opts.subjects;
     if ischar(subj) || isstring(subj)          % "a,b,c" (asePreProcess.sh's cohort.json)

@@ -1,5 +1,5 @@
 function tests = test_paintROIStats
-% ASE_paintROIStats on a small synthetic template: placement order, overlap dropping, NaN fill
+% hemoPaintROIStats on a small synthetic template: placement order, overlap dropping, NaN fill
 % and the combined report.
     tests = functiontests(localfunctions);
 end
@@ -24,7 +24,7 @@ end
 
 function testPaintAndReport(tc)
     d = tc.TestData.dir;
-    rep = ASE_paintROIStats({fullfile(d,'tA.nii'), fullfile(d,'tB.nii')}, {fullfile(d,'lut.txt')}, ...
+    rep = hemoPaintROIStats({fullfile(d,'tA.nii'), fullfile(d,'tB.nii')}, {fullfile(d,'lut.txt')}, ...
         fullfile(d,'tbl.csv'), fullfile(d,'painted_%STAT%'), 'stats', {'OEF','R2P','nope'}, 'verbose', false);
     tc.verifyEqual(rep.painted, ["OEF";"R2P"]);
     V = niftiread(fullfile(d,'painted_OEF.nii.gz'));
@@ -47,7 +47,7 @@ function testLutOrderDecides(tc)
     % listing the overlapping region first places it, and the later regions it overlaps are dropped
     d = tc.TestData.dir;
     writelines(["20	RegOver";"10	RegA";"11	RegB";"21	RegC"], fullfile(d,'lut2.txt'));
-    rep = ASE_paintROIStats({fullfile(d,'tA.nii'), fullfile(d,'tB.nii')}, {fullfile(d,'lut2.txt')}, ...
+    rep = hemoPaintROIStats({fullfile(d,'tA.nii'), fullfile(d,'tB.nii')}, {fullfile(d,'lut2.txt')}, ...
         fullfile(d,'tbl.csv'), fullfile(d,'p2_%STAT%'), 'stats', {'OEF'}, 'verbose', false);
     V = niftiread(fullfile(d,'p2_OEF.nii.gz'));
     tc.verifyEqual(double(V(3,1,1)), 0.5, 'AbsTol', 1e-6);
@@ -58,7 +58,7 @@ end
 
 function testFillValue(tc)
     d = tc.TestData.dir;
-    ASE_paintROIStats({fullfile(d,'tA.nii')}, {fullfile(d,'lut.txt')}, fullfile(d,'tbl.csv'), ...
+    hemoPaintROIStats({fullfile(d,'tA.nii')}, {fullfile(d,'lut.txt')}, fullfile(d,'tbl.csv'), ...
         fullfile(d,'p3_%STAT%'), 'stats', {'OEF'}, 'defaultVal', 0, 'verbose', false);
     V = niftiread(fullfile(d,'p3_OEF.nii.gz'));
     tc.verifyEqual(double(V(7,1,1)), 0);
@@ -67,7 +67,7 @@ end
 function testRegionsLutManifest(tc)
     % the painted regions as codes (dropped regions absent), an FSLeyes LUT and a manifest
     d = tc.TestData.dir;
-    rep = ASE_paintROIStats({fullfile(d,'tA.nii'), fullfile(d,'tB.nii')}, {fullfile(d,'lut.txt')}, ...
+    rep = hemoPaintROIStats({fullfile(d,'tA.nii'), fullfile(d,'tB.nii')}, {fullfile(d,'lut.txt')}, ...
         fullfile(d,'tbl.csv'), fullfile(d,'painted_%STAT%'), 'stats', {'OEF','R2P'}, ...
         'background', '/somewhere/brain.nii', 'verbose', false);
     tc.verifyEqual(string(rep.regionsFile), string(fullfile(d,'painted_regions.nii.gz')));
@@ -93,7 +93,7 @@ end
 
 function testNoRegionsWhenOff(tc)
     d = tc.TestData.dir;
-    rep = ASE_paintROIStats({fullfile(d,'tA.nii')}, {fullfile(d,'lut.txt')}, fullfile(d,'tbl.csv'), ...
+    rep = hemoPaintROIStats({fullfile(d,'tA.nii')}, {fullfile(d,'lut.txt')}, fullfile(d,'tbl.csv'), ...
         fullfile(d,'p4_%STAT%'), 'stats', {'OEF'}, 'writeRegions', false, 'verbose', false);
     tc.verifyFalse(isfield(rep, 'regionsFile'));
     tc.verifyFalse(isfile(fullfile(d,'p4_regions.nii.gz')));

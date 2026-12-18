@@ -42,7 +42,7 @@ startDir=$PWD                       # relative --failFile paths are taken from h
 # ---------------- settings: config/schema.json < study file (--config) < --set and the flags below ----------------
 # Every key, its default and meaning: config/schema.json (docs/settings.md). Flags that set a key directly:
 configFlagKeys="allSubjDir dataList aseSubjDir nEchos"
-source "$scriptDir/../lib/aseConfigLib.sh"
+source "$scriptDir/../lib/hemoConfigLib.sh"
 ase_config_load "$configFlagKeys" "$@"
 echo "Using config: $configStudy${configArgs[*]:+ (${configArgs[*]})}"
 singleSubjID=""
@@ -63,7 +63,7 @@ usage() {
 cat <<EOF
 Usage: $0 [options]
 
-  --config <file>        Study file (default: \$ASE_CONFIG, else config/study.json); config/schema.json
+  --config <file>        Study file (default: \$HEMO_CONFIG, else config/study.json); config/schema.json
                          holds every key and its default
   --set key=value        Override any setting (repeatable), e.g. --set segSuffix=_ase or
                          --set ase.preproc.motionQC=true
@@ -219,10 +219,10 @@ mq() { local sq="'"; printf '%s' "${1//$sq/$sq$sq}"; }   # MATLAB single-quoted 
 # json_s <text>: a JSON string; json_n <number>: a JSON number (".5" -> "0.5")
 json_s() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; s=${s//$'\n'/\\n}; printf '"%s"' "$s"; }
 json_n() { local v=$1; [[ $v == .* ]] && v="0$v"; printf '%s' "$v"; }
-# provenance records of derived files (lib/aseProvenance.py; docs/outputs.md): prov <command> ...;
+# provenance records of derived files (lib/hemoProvenance.py; docs/outputs.md): prov <command> ...;
 # prov_reason <file>: why it is not current (empty when current)
-prov() { python3 "$scriptDir/../lib/aseProvenance.py" "$@"; }
-prov_reason() { python3 "$scriptDir/../lib/aseProvenance.py" check --quiet "$1" 2>&1 | head -n 1; }
+prov() { python3 "$scriptDir/../lib/hemoProvenance.py" "$@"; }
+prov_reason() { python3 "$scriptDir/../lib/hemoProvenance.py" check --quiet "$1" 2>&1 | head -n 1; }
 # prov_setting <file> <key>: the setting recorded when <file> was made (empty: no record or no such key)
 prov_setting() {
 	local d b; d=$(dirname "$1"); b=$(basename "$1"); b=${b%.gz}; b=${b%.nii}
@@ -238,7 +238,7 @@ else
 fi
 
 matlab_label() { if [[ -n $matlabCompiled ]]; then printf 'compiled build %s' "$matlabCompiled"; else printf '%s' "$matlabBin"; fi; }
-# run_matlab <entry> <args.json> <log>: one MATLAB step (matlab/entry/aseMatlab.m), output to the log;
+# run_matlab <entry> <args.json> <log>: one MATLAB step (matlab/entry/hemoMatlab.m), output to the log;
 # the compiled build when matlabCompiled is set (its cache in a temporary folder under TMPDIR, which a
 # SLURM job sets to /scratch/<job>; removed after the call, so none is left in /tmp outside a job), else MATLAB
 run_matlab() {
@@ -246,12 +246,12 @@ run_matlab() {
 		local mcr rc
 		mcr=$(mktemp -d "${TMPDIR:-/tmp}/mcr_cache.XXXXXX") || return 1
 		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="$mcr" \
-			"$matlabCompiled/run_aseMatlab.sh" "$matlabRuntime" "$1" "$2" > "$3" 2>&1
+			"$matlabCompiled/run_hemoMatlab.sh" "$matlabRuntime" "$1" "$2" > "$3" 2>&1
 		rc=$?
 		rm -rf "$mcr"
 		return $rc
 	else
-		"$matlabBin" $matlabOpts -batch "addpath(genpath('$(mq "$matdir/matlab")')); aseMatlab('$1', '$(mq "$2")')" > "$3" 2>&1
+		"$matlabBin" $matlabOpts -batch "addpath(genpath('$(mq "$matdir/matlab")')); hemoMatlab('$1', '$(mq "$2")')" > "$3" 2>&1
 	fi
 }
 relpath() { python3 -c 'import os, sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$1" "$2"; }
@@ -404,7 +404,7 @@ if [[ $motionMode == anchors ]]; then
 		echo "Error: matdir has no matlab/preproc/aseMotionDecide.m: $matdir" >&2; exit 1
 	fi
 	if [[ -n $matlabCompiled ]]; then
-		[[ -x $matlabCompiled/run_aseMatlab.sh ]] || { echo "Error: matlabCompiled has no run_aseMatlab.sh: $matlabCompiled" >&2; exit 1; }
+		[[ -x $matlabCompiled/run_hemoMatlab.sh ]] || { echo "Error: matlabCompiled has no run_hemoMatlab.sh: $matlabCompiled" >&2; exit 1; }
 		[[ -d $matlabRuntime ]] || { echo "Error: matlabRuntime (the build's MATLAB or Runtime root) not found: '$matlabRuntime'" >&2; exit 1; }
 		echo "MATLAB steps: compiled build $matlabCompiled (runtime $matlabRuntime)"
 	elif ! command -v "$matlabBin" > /dev/null 2>&1; then
@@ -751,7 +751,7 @@ drop_other_runs() {
 			done
 			((keep == 1)) && continue
 			echo "[$subjID] Removing $f (not a series of run $aseRun)"
-			rm -f "$f" "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import aseProvenance as P; print(P.record_path(sys.argv[2]))' "$scriptDir/../lib" "$f")"
+			rm -f "$f" "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hemoProvenance as P; print(P.record_path(sys.argv[2]))' "$scriptDir/../lib" "$f")"
 		done
 	done
 }

@@ -34,7 +34,7 @@ changes to the data layout and settings cheapest now.
   `o2co2_ase/`. Main's runs and the new pipeline's runs cannot touch each other's data.
 - **Cluster code:** production keeps its main checkout and compiled MATLAB build; `hemostat` gets its own
   checkout and build folder (`slurm.binRoot`), so a submit from one never runs the other's code.
-- **Mirror:** `hemoProc` is added to the asesync mirror beside `ase/` and `o2co2_ase/`; `aselocal` gets a
+- **Mirror:** `hemoProc` is added to the asesync mirror beside `ase/` and `o2co2_ase/`; `hemolocal` gets a
   `hemostat` mode on the new layout (test subject bch046) while main's mode stays as it is.
 
 ## Data layout (BIDS)
@@ -134,7 +134,7 @@ for manual intervention, never resolved silently. Split in two:
     the FreeSurfer volumes as NIfTI (BIDS names, settings `anatomy.derivedVolumes`), the registration target and
     the tissue mask, sidecars with `Sources`, and records with BIDS URIs.
   - The raw T1 trace: the recon's `mri/orig/001.mgz` against the session's raw T1s.
-  - `lib/aseProvenance.py` writes and reads BIDS URIs (`bids::`, `bids:<DatasetLinks name>:`), and checks raw
+  - `lib/hemoProvenance.py` writes and reads BIDS URIs (`bids::`, `bids:<DatasetLinks name>:`), and checks raw
     inputs against `convert.json`.
   - The AFNI route is removed from `asePreProcess.sh`, `aseFit.sh`, the settings and `linkO2co2Ase.sh` (no more
     `ase/<subj>/session_afni_nortc` links). `asePreProcess.sh` made its own anatomy until A2.
@@ -145,8 +145,8 @@ for manual intervention, never resolved silently. Split in two:
 - **A2 (built 2026-12-17, on `anat-stage`; [sessions.md](sessions.md)):**
   - Sessions are `sub-X_ses-Y`; `paths.allSubjDir` is the derivatives dataset (`hemoProc/derivatives/hemostat`,
     `bidsRoot` `../..`); the ASE folder is `sub-X/ses-Y/ase/` (`aseSubjDir` default `ase`). Every stage, the
-    submission script, sweeps, the session manager, the viewer, regional sources and `aselocal` use them
-    (`lib/hemoSessions.py`, `aseConfigLib.sh`, `matlab/io/aseSessionRoot.m`). `paths.dataList` is now an
+    submission script, sweeps, the session manager, the viewer, regional sources and `hemolocal` use them
+    (`lib/hemoSessions.py`, `hemoConfigLib.sh`, `matlab/io/aseSessionRoot.m`). `paths.dataList` is now an
     optional subset list of session IDs (default: every BIDS session); `paths.covTable` moved to
     `convert.covTable`; new `convert.seedList` (the legacy datalist).
   - The run choice: `ase_run` in `sessions.tsv`, seeded by `hemoConvert.sh tables` from the seed list; a
@@ -157,7 +157,7 @@ for manual intervention, never resolved silently. Split in two:
     are `#` rows; the table and its sources' MD5s are kept in the run.
   - Converter: runs numbered per acquisition (echoes and parts share a run). No converted session has two runs
     of one acquisition (mdh209's aborted run is not converted), so nothing needs reconverting.
-  - Removed: `aseManageSessions.sh --migrate` / `--legacy` (`lib/aseLayout.py`); the unused settings
+  - Removed: `hemoManageSessions.sh --migrate` / `--legacy` (`lib/aseLayout.py`); the unused settings
     `fsSubjDir`, `rawDataDir`, `dcmIndexFile`, `echoSpacing`.
   - Checked on bch046 (laptop, against main's cluster session): raw echoes, base, anatomy and motion
     parameters identical; the registration within ~0.1 mm (laptop AFNI; same inputs and settings); a rerun
@@ -191,6 +191,23 @@ Scripts, libraries, viewer package, docs to `hemo*` / hemostat, done as one mech
 stand (so the large diffs above stay readable). Old record fields (`"madeBy": "asePreProcess ..."`) stay as
 history. Local: the repo folder (`ASE_Code`) can be renamed too; Claude's memory for the project is keyed by
 that path and has to move with it.
+
+- **Done (2026-12-18, `anat-stage`)**, decided with the user: the shared parts became `hemo*`, the ASE
+  modality keeps `ase*`.
+  - bin: `hemoCompile`, `hemoGroupStats`, `hemoManageSessions`, `hemoRegionStats`, `hemoView`,
+    `hemoPaintStats` (was `paintStats`); `asePreProcess`, `aseFit`, `aseSweep` keep their names.
+  - lib: `hemoConfig`, `hemoConfigLib.sh`, `hemoProvenance`, `hemoSources`, `hemoDerived`, `hemoWideTable`;
+    `aseSidecars` keeps its name. Settings keep their names (the `ase.*` sections are the modality's).
+  - MATLAB: `hemoMatlab` (compiled: `run_hemoMatlab.sh`), `hemoLoadConfig`, `hemoSessionName`,
+    `hemoGroupROIStats`, `hemoPaintROIStats`; fitting, motion and sweep functions keep `ase`.
+  - Viewer: package `fsleyes_hemo` (command `fsleyes-hemo`), panels "Hemo file info / manifests / session
+    files / regions", tools "Load / Save hemo preset"; "ASE plot" keeps its name. Presets saved with the old
+    panel names still load; user presets stay in `~/.config/ase_fsleyes/presets`.
+  - `ASE_CONFIG` → `HEMO_CONFIG` (an `ASE_CONFIG` left set stops with a message), `aselocal` → `hemolocal`
+    (`ASE_LOCAL` → `HEMO_LOCAL`; a working copy made by aselocal is taken over); no aliases.
+  - Not changed: `asesync` (to become standalone), meeting notes, record fields.
+  - **At the final merge:** `CLAUDE.md` is git-ignored (one copy for every branch, main still on the old
+    names): update its `aselocal`, `aseRegionStats`, `aseProvenance`, `aseSubmit` mentions then.
 
 ### ASL (then)
 
@@ -226,7 +243,7 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
 ## Verification before the final merge
 
 - Unit tests for every new module (conversion rules, identity, settings migration, stage table).
-- bch046 end to end with `aselocal` on the new layout, compared with main's outputs.
+- bch046 end to end with `hemolocal` on the new layout, compared with main's outputs.
 - The whole cohort on the cluster from `hemostat` into `hemoProc`: ASE maps and group tables equal to a
   main run with the same settings (or differences explained), ASL for the 11 subjects with raw ASL, BIDS
   validator clean.
@@ -279,13 +296,12 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
   2026-12-18 were reconverted and their anatomy redone (all traced), so their preprocessing is being rerun;
   then fits. Step D is untested on the cluster.
 - **To build, in order:**
-  1. Rename to `hemo*` / hemostat (above).
-  2. ASL stage (above). Blocked in part on the pCASL protocol printout (question 3, also pCASL `minVolumes`),
+  1. ASL stage (above). Blocked in part on the pCASL protocol printout (question 3, also pCASL `minVolumes`),
      the end of PASL's Q2TIPS train, and the ASL DICOMs of bch001 and bch045 (question 4).
-  3. E. Pipeline outputs as regional sources (above).
-  4. Group outputs: column dictionary and column order (above); `paths.groupStatsDir` default `group_stats` →
+  2. E. Pipeline outputs as regional sources (above).
+  3. Group outputs: column dictionary and column order (above); `paths.groupStatsDir` default `group_stats` →
      `group`.
-  5. NCRC from raw (later): needs resting BOLD and physio copied into `raw_data` and converted.
+  4. NCRC from raw (later): needs resting BOLD and physio copied into `raw_data` and converted.
 - **Before the final merge:** the verification above (cohort from `hemostat` vs a main run with the same
   settings, ASL for the 11 sessions with raw ASL, BIDS validator clean), then one PR `hemostat` → main and the
   repo rename.

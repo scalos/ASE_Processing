@@ -73,8 +73,8 @@ SETTINGS = [
         ("remote_rsync", "rsync", "rsync on the cluster"),
         ("remote_find", "find", "find on the cluster; must be GNU find (-printf)"),
     ]),
-    ("aselocal: disposable working copy of test subjects (docs/asesync.md, Local working copy)", [
-        ("local_work_root", "~/ase_local", "outside the mirror and any git repo; ASE_LOCAL overrides"),
+    ("hemolocal: disposable working copy of test subjects (docs/asesync.md, Local working copy)", [
+        ("local_work_root", "~/hemo_local", "outside the mirror and any git repo; HEMO_LOCAL overrides"),
         ("local_subjects", "bch046_250816", "test subjects (space-separated)"),
         ("local_skip", "session_ase/fits", "subject subfolders not copied"),
     ]),

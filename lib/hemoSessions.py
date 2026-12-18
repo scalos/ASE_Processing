@@ -28,7 +28,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import aseConfig  # noqa: E402
+import hemoConfig  # noqa: E402
 
 ID_RE = re.compile(r"^sub-([A-Za-z0-9]+)_ses-([A-Za-z0-9]+)$")
 RUN_COLUMN = "ase_run"
@@ -253,7 +253,7 @@ def apply_run_choice(root, sub, ses_rows, seeds, log=print):
 
 # ------------------------------------------------------------------ covariates for group statistics
 def covariate_table(cfg, out):
-    """Writes participants.tsv + sessions.tsv as a covariate table for ASE_groupROIStats (whitespace-separated,
+    """Writes participants.tsv + sessions.tsv as a covariate table for hemoGroupROIStats (whitespace-separated,
     first column the session ID, excluded subjects as '#' rows). Returns the source files and their MD5s."""
     root = bids_root(cfg)
     pfile = os.path.join(root, "participants.tsv")
@@ -306,7 +306,7 @@ def main(argv=None):
     ap.add_argument("--set", action="append", default=[], dest="sets")
     a = ap.parse_args(argv)
     try:
-        cfg = aseConfig.load(config=a.config, sets=a.sets)
+        cfg = hemoConfig.load(config=a.config, sets=a.sets)
         if a.command == "ids":
             for s in session_ids(cfg, a.subset):
                 print(s)
@@ -334,7 +334,7 @@ def main(argv=None):
     except SessionError as e:
         print("Error: %s" % e, file=sys.stderr)
         return 1
-    except aseConfig.ConfigError as e:
+    except hemoConfig.ConfigError as e:
         print("Error: %s" % e, file=sys.stderr)
         return 2
 

@@ -143,7 +143,7 @@ function testInvalidSpecs(tc)
 end
 
 function testMotionConditions(tc)
-    % a study file with motion settings (merged with config/schema.json by aseLoadConfig)
+    % a study file with motion settings (merged with config/schema.json by hemoLoadConfig)
     p = struct('motionThreshLow', 0.3, 'motionJumpRule', 'displacement', ...
         'motionJumpThresh', 0.5, 'motionJumpTransMM', 2, 'motionJumpRotRad', 0.04, 'motionJumpAction', 'exclude', ...
         'motionThreshHigh', 1, 'motionHighAction', 'exclude', 'motionRepDropFrac', 0.5, 'motionApplyInterp', 'wsinc5');

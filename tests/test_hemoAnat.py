@@ -12,8 +12,8 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "lib"))
-import aseConfig  # noqa: E402
-import aseProvenance as prov  # noqa: E402
+import hemoConfig  # noqa: E402
+import hemoProvenance as prov  # noqa: E402
 try:
     import nibabel as nib
     import numpy as np
@@ -55,7 +55,7 @@ class TestAnat(unittest.TestCase):
                                                       "wmparc.mgz": "desc-wmparc_dseg", "brainmask.mgz": "",
                                                       "brainstemSsLabels.v13.FSvoxelSpace.mgz": ""},
                                    "xventExcludeLabels": "4"}}, f)
-        self.S = A.Settings(aseConfig.load(config=cfg))
+        self.S = A.Settings(hemoConfig.load(config=cfg))
         self.log = []
 
     def tearDown(self):

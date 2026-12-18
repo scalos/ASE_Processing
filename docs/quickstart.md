@@ -10,24 +10,24 @@ From a fresh checkout to group statistics. Details: [settings](settings.md), [ou
 | MATLAB Compiler | cluster | compiled builds for SLURM jobs (`hemoSubmit.sh`; `slurm.compiled`) |
 | AFNI (`dcm2niix_afni`, `3dvolreg`, `3dAllineate`, `3dcalc`, ...) and `dcm2niix` | wherever preprocessing runs | DICOM conversion, motion correction, registration. `asePreProcess.sh` checks for the tools a run needs before it starts |
 | FreeSurfer (`mri_convert`) | wherever preprocessing runs | the anatomy from each subject's recon (`anatomy.fsSubjDir`, `anatomy.fsRecon`) |
-| Python 3.9 or later, standard library only | both | settings (`lib/aseConfig.py`), provenance, session layout, the mirror tools |
+| Python 3.9 or later, standard library only | both | settings (`lib/hemoConfig.py`), provenance, session layout, the mirror tools |
 | bash 4 or later (macOS ships 3.2: use Homebrew's) | both | the commands in `bin/` |
-| FSLeyes, with the `fsleyes_ase` plugin | laptop | viewing sessions, fit runs and group runs (`aseView.sh`, [install](fsleyes.md)) |
+| FSLeyes, with the `fsleyes_hemo` plugin | laptop | viewing sessions, fit runs and group runs (`hemoView.sh`, [install](fsleyes.md)) |
 | rsync 3, ssh access to the cluster | laptop | the mirror (`asesync`, [setup](asesync.md)) |
 
-Preprocessing and fitting run on the cluster (SLURM, through `hemoSubmit.sh`); the laptop is for the viewer, the mirror and quick tests (`aselocal`).
+Preprocessing and fitting run on the cluster (SLURM, through `hemoSubmit.sh`); the laptop is for the viewer, the mirror and quick tests (`hemolocal`).
 
 ## Setup, once per machine
 
 ```bash
 git clone https://github.com/scalos/ASE_Processing.git && cd ASE_Processing
-bash tools/install-shortcuts.sh        # aseFit, hemoSubmit, aseView, ... without bash bin/....sh
+bash tools/install-shortcuts.sh        # aseFit, hemoSubmit, hemoView, ... without bash bin/....sh
 bash tools/asesync/install.sh          # laptop only: the mirror commands (docs/asesync.md)
 ```
 
 The shortcuts go to `~/.local/bin` or `~/bin`, whichever is already on `PATH` (`--bin <dir>` to choose); each runs this checkout's `bin/<name>.sh`, so a `git pull` or a branch change reaches them. In tcsh (the cluster's login shell), run `rehash` once in shells already open, or log in again. Below, `aseFit` means `bash bin/aseFit.sh` if you skip them.
 
-**Settings.** `config/schema.json` holds every setting and its default; the study file (`config/study.json`, or `--config <file>`, or `$ASE_CONFIG`) holds what this study changes: where the data are (`paths.allSubjDir`), the subject selection, the cluster account. `--set section.key=value` changes one setting for one run. See [settings](settings.md).
+**Settings.** `config/schema.json` holds every setting and its default; the study file (`config/study.json`, or `--config <file>`, or `$HEMO_CONFIG`) holds what this study changes: where the data are (`paths.allSubjDir`), the subject selection, the cluster account. `--set section.key=value` changes one setting for one run. See [settings](settings.md).
 
 ## A typical round
 
@@ -42,15 +42,15 @@ hemoSubmit status --follow                            # progress; SLURM mails wh
 hemoSubmit ase.fit --sessions <id> -- --tag <label>   # options after -- go to aseFit.sh (e.g. --fit dBCorr=true)
 
 # 3. look at it (laptop: pull the run into the mirror first; docs/asesync.md)
-aseView <id> --preset "Fit review" --run <label>
+hemoView <id> --preset "Fit review" --run <label>
 
 # 4. group statistics: every subject of the covariate table that passes group.select
-aseGroupStats --fitTag <label> --paint            # --tag <name> labels this group run
-aseView <allSubjDir>/group_stats/<run>            # opens with the "Group statistics" preset
+hemoGroupStats --fitTag <label> --paint            # --tag <name> labels this group run
+hemoView <allSubjDir>/group_stats/<run>            # opens with the "Group statistics" preset
 
 # 5. other regional data (NCRC coupling, ...): tables per subject, then in the group model
-aseRegionStats --source ncrc
-aseGroupStats --fitTag <label> --stats OEF,ncrc.bER_z --regionalCovariates ncrc.bER_z --paint
+hemoRegionStats --source ncrc
+hemoGroupStats --fitTag <label> --stats OEF,ncrc.bER_z --regionalCovariates ncrc.bER_z --paint
 ```
 
 - What failed: each run writes a run log in `<allSubjDir>/logs/` (`paths.logDir`); `hemoSubmit ase.preprocess --retry <run log>` (or another stage) resubmits the sessions it does not list as completed.
@@ -62,4 +62,4 @@ aseGroupStats --fitTag <label> --stats OEF,ncrc.bER_z --regionalCovariates ncrc.
 
 ## Quick tests on the laptop
 
-`aselocal run <script> ...` runs a command on a disposable copy of the test subject in `~/ase_local`, refreshed from the cluster (see [asesync](asesync.md), Local working copy). Nothing there is kept; real runs go through the cluster.
+`hemolocal run <script> ...` runs a command on a disposable copy of the test subject in `~/hemo_local`, refreshed from the cluster (see [asesync](asesync.md), Local working copy). Nothing there is kept; real runs go through the cluster.

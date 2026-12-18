@@ -24,7 +24,7 @@ BIDS dataset (`sub-*/ses-*`), or those listed in `paths.dataList` when it is set
 skipped). Preprocessing and fits run on every session; excluded subjects are left out only at group statistics.
 
 Code: `lib/hemoSessions.py` (Python and the command line), `ase_session_ids` / `ase_session_root` /
-`ase_session_base` in `lib/aseConfigLib.sh` (bash), `matlab/io/aseSessionRoot.m` (MATLAB).
+`ase_session_base` in `lib/hemoConfigLib.sh` (bash), `matlab/io/aseSessionRoot.m` (MATLAB).
 
 ```
 python3 lib/hemoSessions.py ids [--subset <list>]       # the session IDs
@@ -53,7 +53,7 @@ the run's label: the file name's entities without `echo` and `part` (`acq-2e`, `
 
 ## Covariates and exclusion
 
-`aseGroupStats.sh` builds its covariate table from the dataset unless `--covTable` names one:
+`hemoGroupStats.sh` builds its covariate table from the dataset unless `--covTable` names one:
 `participants.tsv` (one row per subject: `age`, `sex`, `group`, …, and `exclude`) joined with each subject's
 `sessions.tsv` (per-session columns), one row per session. A subject whose `exclude` is not `n/a` is written as a
 `#` row, i.e. left out, and listed when the run starts. The table is kept in the group run as `covariates.txt`,

@@ -55,10 +55,10 @@ esac
 
 
 def install_config(tmp):
-    """The settings files the copied scripts load (lib/aseConfigLib.sh, aseConfig.py, the schema) and
+    """The settings files the copied scripts load (lib/hemoConfigLib.sh, hemoConfig.py, the schema) and
     a study file whose subjects folder is the test's ase/."""
-    shutil.copy(os.path.join(REPO, "lib", "aseConfigLib.sh"), os.path.join(tmp, "repo", "lib"))
-    shutil.copy(os.path.join(REPO, "lib", "aseConfig.py"), os.path.join(tmp, "repo", "lib"))
+    shutil.copy(os.path.join(REPO, "lib", "hemoConfigLib.sh"), os.path.join(tmp, "repo", "lib"))
+    shutil.copy(os.path.join(REPO, "lib", "hemoConfig.py"), os.path.join(tmp, "repo", "lib"))
     os.makedirs(os.path.join(tmp, "repo", "config"), exist_ok=True)
     shutil.copy(os.path.join(REPO, "config", "schema.json"), os.path.join(tmp, "repo", "config"))
     with open(os.path.join(tmp, "repo", "config", "study.json"), "w") as f:
@@ -74,7 +74,7 @@ class TestUnitLock(unittest.TestCase):
         shutil.copy(SWEEP, bf)
         install_config(self.tmp)
         self.write("repo/bin/aseFit.sh", STUB_FIT)
-        self.write("bin/run_aseMatlab.sh", "#!/bin/bash\nexit 0\n", mode=0o755)
+        self.write("bin/run_hemoMatlab.sh", "#!/bin/bash\nexit 0\n", mode=0o755)
         os.makedirs(os.path.join(self.tmp, "runtime"))
         self.write("squeue", FAKE_SQUEUE, mode=0o755)
         os.makedirs(os.path.join(self.root, "sub-subjA", "ses-1", "ase", "fits"))
@@ -292,7 +292,7 @@ class TestPrepSets(unittest.TestCase):
         shutil.copy(SWEEP, bf)
         install_config(self.tmp)
         self.write("repo/bin/aseFit.sh", STUB_FIT.replace("c1.lock", "u1.lock"))
-        self.write("bin/run_aseMatlab.sh", FAKE_BUILD, 0o755)
+        self.write("bin/run_hemoMatlab.sh", FAKE_BUILD, 0o755)
         os.makedirs(os.path.join(self.tmp, "runtime"))
         for t in ("3dAllineate", "3dTcat", "3dvolreg"):
             self.write(f"afni/{t}", FAKE_AFNI, 0o755)

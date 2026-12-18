@@ -1,0 +1,32 @@
+[build-system]
+requires      = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name            = "fsleyes-hemo"
+version         = "0.2.0"
+description     = "FSLeyes plugin for hemostat sessions: the ASE 1D fit plot, file info, manifests, regions and load presets"
+requires-python = ">=3.8"
+dependencies    = ["numpy", "nibabel", "matplotlib"]   # FSLeyes itself comes with FSL
+
+[project.scripts]
+fsleyes-hemo = "fsleyes_hemo.launch:main"
+
+[project.entry-points.fsleyes_views]
+"ASE plot" = "fsleyes_hemo.view:ASEPlotView"
+
+[project.entry-points.fsleyes_controls]
+"Hemo file info" = "fsleyes_hemo.panels:ASEInfoPanel"
+"Hemo manifests" = "fsleyes_hemo.panels:ASEManifestPanel"
+"Hemo session files" = "fsleyes_hemo.panels:ASEFilesPanel"
+"Hemo regions" = "fsleyes_hemo.regionpanel:ASERegionsPanel"
+
+[project.entry-points.fsleyes_tools]
+"Load hemo preset" = "fsleyes_hemo.tools:LoadPresetAction"
+"Save hemo preset" = "fsleyes_hemo.tools:SavePresetAction"
+
+[tool.setuptools]
+packages = ["fsleyes_hemo"]
+
+[tool.setuptools.package-data]
+fsleyes_hemo = ["presets/*.json"]
