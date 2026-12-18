@@ -17,6 +17,7 @@ group.wideTable = {
                                                  paths.segLUTs (the fit's), right after the region column
   "dropRegions": [region patterns] or "<file>"   rows of these regions left out of the wide table (a file as in
                                                  regionFlags)
+A list of region patterns may also hold codes (16 or "16"): the LUT's name for each.
   "recode":      {"<covariate column>": {"<value>": "<label>", ...}}  e.g. {"sex": {"1": "M", "2": "F"}}; the wide
                                                                     table only (models keep the table's coding)
   "rename":      {"<column>": "<new name>", ...}                    e.g. {"roi": "region"}; applied last, so the
@@ -87,7 +88,7 @@ def lut_codes(luts):
 
 
 def region_list(v, baseDir, where, codes):
-    """Region patterns from a list, or names from a file (absolute or from baseDir) whose every <code> <name>
+    """Region patterns from a list (codes in it, 174 or "174", become the LUT's names for them), or names from a file (absolute or from baseDir) whose every <code> <name>
     must be in the LUTs as given; codes: a function returning {name: code} of the LUTs. (patterns, file or "")."""
     src = ""
     if isinstance(v, str):
@@ -105,10 +106,19 @@ def region_list(v, baseDir, where, codes):
         if bad:
             raise WideTableError("group.wideTable.%s: %s does not match the LUT:\n  %s" % (where, src, "\n  ".join(bad)))
         pats = [name for _, name, _ in rows]
-    elif isinstance(v, list) and all(isinstance(p, str) and p for p in v):
-        pats = list(v)
+    elif isinstance(v, list) and all((isinstance(p, str) and p) or (isinstance(p, int) and not isinstance(p, bool))
+                                     for p in v):
+        pats = []
+        for p in v:                                # a code (174 or "174"): the LUT's name(s) for it
+            if isinstance(p, int) or re.match(r"^-?\d+$", p):
+                names = [n for n, c in codes().items() if c == int(p)]
+                if not names:
+                    raise WideTableError("group.wideTable.%s: no region has code %s in the LUT" % (where, p))
+                pats += names
+            else:
+                pats.append(p)
     else:
-        raise WideTableError("group.wideTable.%s: a list of region patterns or a file path" % where)
+        raise WideTableError("group.wideTable.%s: a list of region patterns and codes, or a file path" % where)
     if not pats:
         raise WideTableError("group.wideTable.%s: no regions listed%s" % (where, " in " + src if src else ""))
     return pats, src

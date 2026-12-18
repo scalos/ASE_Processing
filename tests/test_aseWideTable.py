@@ -79,6 +79,15 @@ class WideTableTest(unittest.TestCase):
             W.resolve({"regionFlags": {"a": "r.txt"}}, self.d, [])
         self.assertEqual(W.resolve({"regionFlags": {"a": ["ctx-*"]}}, self.d)["regionFlags"][0]["patterns"], ["ctx-*"])
 
+    def test_codes_in_lists(self):
+        lut = self.lut()
+        r = W.resolve({"dropRegions": [16, "174", "ctx-*"], "regionFlags": {"a": [1025]}}, self.d, [lut])
+        self.assertEqual(r["dropRegions"]["patterns"], ["Brain-Stem", "Pons", "ctx-*"])
+        self.assertEqual(r["regionFlags"][0]["patterns"], ["ctx-lh-precuneus"])
+        for spec, luts in (({"dropRegions": [99]}, [lut]), ({"dropRegions": [16]}, []), ({"dropRegions": [True]}, [lut])):
+            with self.assertRaises(W.WideTableError, msg=str(spec)):
+                W.resolve(spec, self.d, luts)
+
     def test_errors(self):
         for spec in ({"fitColumns": {}}, {"columns": {"1bad": "nVox"}}, {"columns": {"a": ""}},
                      {"columns": {"a": "nc_rc.nVox"}}, {"columns": {"a": "nVox"}, "regionFlags": {"A": ["Pons"]}},
