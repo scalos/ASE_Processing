@@ -265,7 +265,24 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
 - Then the stack folded into one branch (`hemostat` fast-forwarded to `anat-stage`, which holds every step),
   one PR `hemostat` → main, and the repo rename.
 
-## Status (2026-12-17)
+## Status (2026-12-18, end of day)
+
+- **Where things stand:** every step but NCRC from raw is built on `anat-stage` (7fc4c47, pushed, no PR):
+  B, C, A1, A2, D (`hemoSubmit.sh <stage>`), Rename (`hemo*`), ASL (`hemoAsl.sh`, stage `asl`), E (source
+  `asl` from the stage, `asl_collab` the collaborators'), group outputs (column dictionaries, `order`, folder
+  `group/`). All test suites pass on the laptop (Python, 18 MATLAB group-stats tests, 74 viewer tests with
+  `fsleyes_hemo` installed). NCRC from raw is left for a future build.
+- **On the cluster (user):** the 9 sessions with new T1s reprocessed (`ase.preprocess`); the `asl` stage
+  submitted for the 11 sessions with ASL (first cluster run of D's asl stage and of `hemoAsl`).
+- **Next when resumed:** check the asl run (`hemoSubmit.sh status`, failures); fits with `hemoSubmit.sh ase.fit`
+  and a group run from this branch; the same group run from main; compare them region by region (a comparison
+  script offered); BIDS validator on `hemoProc`; then fold the stack (`hemostat` ← `anat-stage`), one PR
+  `hemostat` → main when asked (user merges), repo rename, CLAUDE.md names.
+- **Laptop:** `fsleyes_hemo` installed (`fsleyes-ase` uninstalled; on main reinstall it); `fsleyes_ase/` deleted.
+- **Still missing data:** mdh200's T1 visit, bch001 and bch045 T1 and ASL (user asked); the pCASL protocol
+  printout (timing unconfirmed).
+
+### Earlier status (2026-12-17)
 
 - **Branches:** `hemostat` (plan, c8348e7); `bids-convert` from it (step B, ee3acff + 3011632), pushed, no PR
   into `hemostat` yet. `main` untouched since PR #44.
