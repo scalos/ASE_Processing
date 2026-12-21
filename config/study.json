@@ -44,7 +44,7 @@
       "ase": {"match": {"PulseSequenceDetails": "ep2d_ase",
                         "ImageType": ["ORIGINAL", "PRIMARY"]},
               "datatype": "ase", "suffix": "ase",
-              "entities": {"echo": "{EchoIndex}", "part": "{ImageComponent}"}, "commentScript": true,
+              "entities": {"echo": "{hemo:EchoIndex}", "part": "{hemo:ImageComponent}"}, "commentScript": true,
               "minVolumes": 98, "belowMinVolumes": "skip",
               "_doc": "the ASE sequence program (a_ep2d_ase_vtzRG_XA30A, ep2d_ase_vtzRG_XA60A). No acq label: a session's ASE scans are run-1, run-2, ... in series order, their parameters in scans.tsv. Complete runs have 98 frames (2e and 3e) or 100 (3e); an aborted run (mdh209 022: 3 frames) is not converted"},
       "pasl": {"match": {"ArterialSpinLabelingType": {"is": "PASL"},
@@ -58,7 +58,7 @@
                "_doc": "ArterialSpinLabelingType PASL: dcm2niix reads it from Siemens' ep2d_asl; ImageType ORIGINAL keeps out the scanner's derived series (Perfusion_Weighted, relCBF, MoCoSeries). Timing from the protocol printout (Mindfulness_64ch, 2026-02-01): PICORE Q2TIPS, bolus (TI1) 600 ms, TI 1800 ms, labeling slab 100 mm, no background suppression. Not in the printout: the end of the Q2TIPS saturation train (BolusCutOffDelayTime). Volume 1 is M0, then label-control pairs (label first, checked in bch046)."},
       "pcasl": {"match": {"PulseSequenceDetails": "CMRR_XFL_mbPCASL$",
                           "ImageType": ["ORIGINAL", "PRIMARY"]},
-                "datatype": "perf", "suffix": "asl", "entities": {"acq": "pcasl", "dir": "{PhaseEncodingAnatomical}"},
+                "datatype": "perf", "suffix": "asl", "entities": {"acq": "pcasl", "dir": "{hemo:PhaseEncodingAnatomical}"},
                 "sidecar": {"ArterialSpinLabelingType": "PCASL", "LabelingDuration": 1.5, "M0Type": "Included",
                             "RepetitionTimePreparation": "{RepetitionTime}", "B0FieldSource": "pcasl"},
                 "aslcontext": {"repeat": ["label", "control"], "tail": ["noRF", "noRF", "m0scan", "m0scan"],
@@ -66,7 +66,7 @@
                 "unconfirmed": ["LabelingDuration", "PostLabelingDelay"], "minVolumes": 90,
                 "_doc": "the CMRR multiband pCASL program (dcm2niix gives it no ArterialSpinLabelingType: set here). dir: the phase-encoding direction computed from the header (PA in every pCASL so far). Label duration and delays from the collaborators' oxford_asl script, not a protocol printout. Volume layout from the data: label-control pairs (label first), then 2 volumes without signal and 2 M0 (mdh199: 90 volumes; bch039: 86, its last delay block 13 pairs). Background suppression unknown (left out)."},
       "pcasl_fieldmap": {"match": {"PulseSequenceDetails": "cmrr_mbep2d_se$"},
-                         "datatype": "fmap", "suffix": "epi", "entities": {"acq": "pcasl", "dir": "{PhaseEncodingAnatomical}"},
+                         "datatype": "fmap", "suffix": "epi", "entities": {"acq": "pcasl", "dir": "{hemo:PhaseEncodingAnatomical}"},
                          "sidecar": {"B0FieldIdentifier": "pcasl"},
                          "_doc": "the pCASL's spin-echo field maps (CMRR multiband SE EPI), one per phase-encoding direction (AP and PA so far)"}
     }

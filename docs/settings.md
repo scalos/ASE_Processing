@@ -227,7 +227,7 @@ The BIDS dataset of the restructured pipeline (branch `hemostat`; [architecture-
 | `dcm2niix`, `dcm2niixArgs` | `dcm2niix`, `-z y -ba y` | the converter and its options |
 | `covTable` | empty (study file: `../../../ase/cov_table_ase`) | the covariate table `tables` turns into `participants.tsv` and `sessions.tsv` (moved from `paths.covTable`, 2026-12-17) |
 | `seedList` | empty (study file: `../../../ase/datalist_ase`) | the legacy datalist: seeds each session's `ase_run` in `sessions.tsv` from its echo-1 series (column `ase.acquisition.echo1Col`); a disagreement with a value already there is a conflict ([sessions.md](sessions.md)) |
-| `scansColumns` | `["PulseSequenceDetails", "SliceOrientation", "SliceThickness", "EchoIndex", "ImageComponent", "EchoTime", "RepetitionTime", "AcquisitionTime"]` | the header fields `scans.tsv` lists for each file, described in `scans.json` |
+| `scansColumns` | `["PulseSequenceDetails", "hemo:SliceOrientation", "SliceThickness", "hemo:EchoIndex", "hemo:ImageComponent", "EchoTime", "RepetitionTime", "AcquisitionTime"]` | the header fields `scans.tsv` lists for each file, described in `scans.json` |
 | `sessionColumns` | `["age"]` | covariate-table columns that go to `sessions.tsv`; the rest go to `participants.tsv` |
 | `datasetName` | empty (the folder name) | `Name` in `dataset_description.json`, written once |
 

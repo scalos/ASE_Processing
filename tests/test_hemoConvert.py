@@ -308,7 +308,7 @@ SAG = [0, 1, 0, 0, 0, -1]         # normal along x
 COR = [1, 0, 0, 0, 0, -1]         # normal along y
 HEADER_RULES = {
     "ase": {"match": {"PulseSequenceDetails": "ep2d_ase", "ImageType": "^ORIGINAL\\\\PRIMARY\\\\"},
-            "datatype": "ase", "suffix": "ase", "entities": {"echo": "{EchoIndex}", "part": "{ImageComponent}"}},
+            "datatype": "ase", "suffix": "ase", "entities": {"echo": "{hemo:EchoIndex}", "part": "{hemo:ImageComponent}"}},
 }
 
 
@@ -358,27 +358,27 @@ class HeaderRulesTest(unittest.TestCase):
 
     def test_derived_fields(self):
         d = H.derived_fields
-        self.assertEqual(d({"ImageOrientationPatientDICOM": AX})["SliceOrientation"], "axial")
-        self.assertEqual(d({"ImageOrientationPatientDICOM": SAG})["SliceOrientation"], "sagittal")
-        self.assertEqual(d({"ImageOrientationPatientDICOM": COR})["SliceOrientation"], "coronal")
+        self.assertEqual(d({"ImageOrientationPatientDICOM": AX})["hemo:SliceOrientation"], "axial")
+        self.assertEqual(d({"ImageOrientationPatientDICOM": SAG})["hemo:SliceOrientation"], "sagittal")
+        self.assertEqual(d({"ImageOrientationPatientDICOM": COR})["hemo:SliceOrientation"], "coronal")
         # oblique: the closest axis wins (an axial slab tilted by 20 degrees)
-        self.assertEqual(d({"ImageOrientationPatientDICOM": [1, 0, 0, 0, 0.94, -0.34]})["SliceOrientation"], "axial")
-        self.assertNotIn("SliceOrientation", d({}))
-        self.assertEqual(d({"ImageType": ["ORIGINAL", "PRIMARY", "M", "NONE"]})["ImageComponent"], "mag")
-        self.assertEqual(d({"ImageType": ["ORIGINAL", "PRIMARY", "P", "NONE", "PHASE"]})["ImageComponent"], "phase")
-        self.assertEqual(d({"ImageType": "ORIGINAL\\PRIMARY\\OTHER"}).get("ImageComponent"), None)
+        self.assertEqual(d({"ImageOrientationPatientDICOM": [1, 0, 0, 0, 0.94, -0.34]})["hemo:SliceOrientation"], "axial")
+        self.assertNotIn("hemo:SliceOrientation", d({}))
+        self.assertEqual(d({"ImageType": ["ORIGINAL", "PRIMARY", "M", "NONE"]})["hemo:ImageComponent"], "mag")
+        self.assertEqual(d({"ImageType": ["ORIGINAL", "PRIMARY", "P", "NONE", "PHASE"]})["hemo:ImageComponent"], "phase")
+        self.assertEqual(d({"ImageType": "ORIGINAL\\PRIMARY\\OTHER"}).get("hemo:ImageComponent"), None)
         # phase encoding in the head: real orientations (mdh211's pCASL field maps, its sagittal ASE)
         fm = [0.99955, 0.0238467, -0.0181715, -0.0226829, 0.997833, 0.061762]
-        self.assertEqual(d({"ImageOrientationPatientDICOM": fm, "PhaseEncodingDirection": "j"})["PhaseEncodingAnatomical"], "PA")
-        self.assertEqual(d({"ImageOrientationPatientDICOM": fm, "PhaseEncodingDirection": "j-"})["PhaseEncodingAnatomical"], "AP")
+        self.assertEqual(d({"ImageOrientationPatientDICOM": fm, "PhaseEncodingDirection": "j"})["hemo:PhaseEncodingAnatomical"], "PA")
+        self.assertEqual(d({"ImageOrientationPatientDICOM": fm, "PhaseEncodingDirection": "j-"})["hemo:PhaseEncodingAnatomical"], "AP")
         sag = [-0.0167622, 0.971832, -0.235077, -0.0562197, -0.235654, -0.97021]
-        self.assertEqual(d({"ImageOrientationPatientDICOM": sag, "PhaseEncodingDirection": "i"})["PhaseEncodingAnatomical"], "AP")
-        self.assertEqual(d({"ImageOrientationPatientDICOM": AX, "PhaseEncodingDirection": "i"})["PhaseEncodingAnatomical"], "RL")
-        self.assertNotIn("PhaseEncodingAnatomical", d({"ImageOrientationPatientDICOM": AX}))
-        self.assertEqual(d({})["EchoIndex"], 1)
-        self.assertEqual(d({"EchoNumber": 3})["EchoIndex"], 3)
+        self.assertEqual(d({"ImageOrientationPatientDICOM": sag, "PhaseEncodingDirection": "i"})["hemo:PhaseEncodingAnatomical"], "AP")
+        self.assertEqual(d({"ImageOrientationPatientDICOM": AX, "PhaseEncodingDirection": "i"})["hemo:PhaseEncodingAnatomical"], "RL")
+        self.assertNotIn("hemo:PhaseEncodingAnatomical", d({"ImageOrientationPatientDICOM": AX}))
+        self.assertEqual(d({})["hemo:EchoIndex"], 1)
+        self.assertEqual(d({"EchoNumber": 3})["hemo:EchoIndex"], 3)
         # a sidecar field of the same name wins over a computed one
-        self.assertEqual(H.header_values({"EchoIndex": 7})["EchoIndex"], 7)
+        self.assertEqual(H.header_values({"hemo:EchoIndex": 7})["hemo:EchoIndex"], 7)
 
     def test_match_conditions(self):
         c = lambda cond, v: H.condition_holds(cond, v)[0]                        # noqa: E731
@@ -399,8 +399,8 @@ class HeaderRulesTest(unittest.TestCase):
             H.check_rule("r", {"match": {"ImageType": {"like": "M"}}, "ignore": True})
 
     def test_runs_without_labels_and_scans_table(self):
-        S = self.settings(["convert.scansColumns=%s" % json.dumps(["SliceOrientation", "SliceThickness", "EchoIndex",
-                                                                   "ImageComponent", "NoSuchField"])])
+        S = self.settings(["convert.scansColumns=%s" % json.dumps(["hemo:SliceOrientation", "SliceThickness", "hemo:EchoIndex",
+                                                                   "hemo:ImageComponent", "NoSuchField"])])
         H.write_dataset_files(S, log=lambda *a: None)
         for sid in H.session_ids(S):
             H.convert_session(S, sid, log=lambda *a: None)
@@ -413,15 +413,15 @@ class HeaderRulesTest(unittest.TestCase):
         self.assertEqual(len([g for g in got if g.endswith(".nii.gz")]), 8)
         with open(os.path.join(ses, "sub-sb01_ses-250101_scans.tsv")) as f:
             rows = [l.rstrip("\n").split("\t") for l in f]
-        self.assertEqual(rows[0], ["filename", "source_series", "source_description", "SliceOrientation",
-                                   "SliceThickness", "EchoIndex", "ImageComponent", "NoSuchField"])
+        self.assertEqual(rows[0], ["filename", "source_series", "source_description", "hemo:SliceOrientation",
+                                   "SliceThickness", "hemo:EchoIndex", "hemo:ImageComponent", "NoSuchField"])
         byname = {r[0]: r for r in rows[1:]}
         self.assertEqual(byname["ase/sub-sb01_ses-250101_run-1_echo-1_part-mag_ase.nii.gz"][3:],
                          ["axial", "4.8", "1", "mag", "n/a"])
         self.assertEqual(byname["ase/sub-sb01_ses-250101_run-2_echo-2_part-phase_ase.nii.gz"][3:],
                          ["sagittal", "3", "2", "phase", "n/a"])
         doc = json.load(open(os.path.join(ses, "sub-sb01_ses-250101_scans.json")))
-        self.assertTrue(doc["SliceOrientation"]["Description"].startswith("Computed from the header"))
+        self.assertTrue(doc["hemo:SliceOrientation"]["Description"].startswith("Computed from the header"))
         self.assertIn("JSON sidecar", doc["SliceThickness"]["Description"])
         rec = json.load(open(os.path.join(S.bidsRoot, "sourcedata", "sub-sb01", "ses-250101", "convert.json")))
         self.assertIn("sub-sb01/ses-250101/sub-sb01_ses-250101_scans.json", [f["file"] for f in rec["files"]])

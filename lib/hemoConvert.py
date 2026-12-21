@@ -134,7 +134,7 @@ def fill(template, values):
     """Replaces {name} by values[name]; a template that is exactly one {name} keeps the value's type."""
     if not isinstance(template, str):
         return template
-    m = re.fullmatch(r"\{(\w+)\}", template)
+    m = re.fullmatch(r"\{([\w:]+)\}", template)
     if m:
         if m.group(1) not in values:
             raise ConvertError("no value for {%s}" % m.group(1))
@@ -144,20 +144,21 @@ def fill(template, values):
         if mm.group(1) not in values:
             raise ConvertError("no value for {%s}" % mm.group(1))
         return field_text(values[mm.group(1)])
-    return re.sub(r"\{(\w+)\}", rep, template)
+    return re.sub(r"\{([\w:]+)\}", rep, template)
 
 
 # ------------------------------------------------------------------ fields computed from the header
-# Rules match, and name with, these as with any dcm2niix sidecar field. Each is computed from header values
+# Rules match, and name with, these as with any dcm2niix sidecar field. Their names start with hemo: (never a
+# dcm2niix field name), so a rule shows which values were computed. Each is computed from header values
 # only (never from series or protocol names) and is absent when its source field is.
 DERIVED_DOC = collections.OrderedDict([
-    ("SliceOrientation", "axial, sagittal or coronal: the scanner axis closest to the slice normal, from "
+    ("hemo:SliceOrientation", "axial, sagittal or coronal: the scanner axis closest to the slice normal, from "
                          "ImageOrientationPatientDICOM (the cross product of its row and column directions)"),
-    ("ImageComponent", "mag, phase, real or imag: from the ImageType values MAGNITUDE/M, PHASE/P, REAL/R, "
+    ("hemo:ImageComponent", "mag, phase, real or imag: from the ImageType values MAGNITUDE/M, PHASE/P, REAL/R, "
                        "IMAGINARY/I (the first one present)"),
-    ("PhaseEncodingAnatomical", "AP, PA, LR, RL, SI or IS: the phase-encoding direction in the head (from where to "
+    ("hemo:PhaseEncodingAnatomical", "AP, PA, LR, RL, SI or IS: the phase-encoding direction in the head (from where to "
                                 "where), from PhaseEncodingDirection and ImageOrientationPatientDICOM"),
-    ("EchoIndex", "the echo's number: EchoNumber, or 1 when the sidecar has none (dcm2niix leaves EchoNumber out "
+    ("hemo:EchoIndex", "the echo's number: EchoNumber, or 1 when the sidecar has none (dcm2niix leaves EchoNumber out "
                   "of a series' first echo)"),
 ])
 COMPONENTS = [("MAGNITUDE", "mag"), ("M", "mag"), ("PHASE", "phase"), ("P", "phase"), ("REAL", "real"),
@@ -171,18 +172,18 @@ def derived_fields(sc):
     if isinstance(o, list) and len(o) == 6:
         r, c = [float(x) for x in o[:3]], [float(x) for x in o[3:]]
         n = [r[1] * c[2] - r[2] * c[1], r[2] * c[0] - r[0] * c[2], r[0] * c[1] - r[1] * c[0]]
-        out["SliceOrientation"] = ("sagittal", "coronal", "axial")[max(range(3), key=lambda i: abs(n[i]))]
+        out["hemo:SliceOrientation"] = ("sagittal", "coronal", "axial")[max(range(3), key=lambda i: abs(n[i]))]
     pe = sc.get("PhaseEncodingDirection")
     if isinstance(o, list) and len(o) == 6 and pe in ("i", "i-", "j", "j-"):
-        out["PhaseEncodingAnatomical"] = pe_anatomical(o, pe)
+        out["hemo:PhaseEncodingAnatomical"] = pe_anatomical(o, pe)
     it = sc.get("ImageType")
     if it:
         vals = [str(v).upper() for v in (it if isinstance(it, list) else str(it).split("\\"))]
         for token, comp in COMPONENTS:
             if token in vals:
-                out["ImageComponent"] = comp
+                out["hemo:ImageComponent"] = comp
                 break
-    out["EchoIndex"] = int(sc["EchoNumber"]) if isinstance(sc.get("EchoNumber"), (int, float)) else 1
+    out["hemo:EchoIndex"] = int(sc["EchoNumber"]) if isinstance(sc.get("EchoNumber"), (int, float)) else 1
     return out
 
 

@@ -36,7 +36,7 @@ Common options as in every pipeline script: `--config <study file>`, `--set sect
    (it reads sidecars only); it marks an output whose folder has fewer DICOM files than `minVolumes`.
 4. **Conversion.** The series with an output to convert go through `dcm2niix` (`convert.dcm2niixArgs`). Each
    output is named `sub-<s>_ses-<t>[_<entity>-<v>...]_<suffix>` in `sub-<s>/ses-<t>/<datatype>/`. Its entities
-   come from the rule, and can use sidecar fields, the computed fields (`{EchoIndex}`) or a regular expression's
+   come from the rule, and can use sidecar fields, the computed fields (`{hemo:EchoIndex}`) or a regular expression's
    named groups. Several outputs of one
    rule with the same entities get `run-1`, `run-2`, ... in the order of the source folders. A run is one
    acquisition: its echoes and parts share the run number, and a repeated echo/part starts the next run (fixed
@@ -84,16 +84,17 @@ Fields with several values (`ImageType`, `ScanningSequence`, `SequenceVariant`: 
 are compared value by value, so no backslashes are written. A field the sidecar lacks fails the condition.
 
 Besides the sidecar's fields, rules can match and name with four computed from the header
-(`DERIVED_DOC` in `lib/hemoConvert.py`):
+(`DERIVED_DOC` in `lib/hemoConvert.py`). Their names start with `hemo:`, so a rule shows at a glance which
+values the pipeline computed and which dcm2niix read, and no dcm2niix field can ever share a name with one:
 
-- `SliceOrientation`: `axial`, `sagittal` or `coronal`, the scanner axis closest to the slice normal
+- `hemo:SliceOrientation`: `axial`, `sagittal` or `coronal`, the scanner axis closest to the slice normal
   (`ImageOrientationPatientDICOM`).
-- `PhaseEncodingAnatomical`: `AP`, `PA`, `LR`, `RL`, `SI` or `IS`, the phase-encoding direction in the head (from
+- `hemo:PhaseEncodingAnatomical`: `AP`, `PA`, `LR`, `RL`, `SI` or `IS`, the phase-encoding direction in the head (from
   where to where), from `PhaseEncodingDirection` (an axis of dcm2niix's image) and `ImageOrientationPatientDICOM`.
   It names the pCASL and its field maps (`dir-PA`, `dir-AP`) whatever their slice orientation. Checked against the
   AP/PA of every pCASL and field-map series of the cohort and mdh210-212.
-- `ImageComponent`: `mag`, `phase`, `real` or `imag`, from `ImageType`.
-- `EchoIndex`: `EchoNumber`, or 1 when the sidecar has none. dcm2niix leaves `EchoNumber` out of a series'
+- `hemo:ImageComponent`: `mag`, `phase`, `real` or `imag`, from `ImageType`.
+- `hemo:EchoIndex`: `EchoNumber`, or 1 when the sidecar has none. dcm2niix leaves `EchoNumber` out of a series'
   first echo (XA30 and XA60 ASE), so 1 is the one value this assumes.
 
 The study's rules (2026-12-21) identify the T1 by its MPRAGE header (`GR`/`IR`, `MP`, 3D) and its RMS
