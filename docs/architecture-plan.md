@@ -227,11 +227,11 @@ FreeSurfer anatomy), maps on the ASE grid for voxel products. Details: docs/cbf-
 ### E. Pipeline outputs as regional sources
 
 Stage outputs (ASL CBF) become regional sources like external ones, so group runs use `asl.CBF` as they now
-use the collaborators' maps. The collaborators' maps stay, renamed (e.g. `asl_collab`), for comparison.
+use the collaborators' maps. The collaborators' maps stay, renamed (e.g. `aslcollab`), for comparison.
 
 - **Done (2026-12-18), settings only:** the source `asl` reads the stage's `space-T1w` maps (`CBF_pasl`,
   `CBF_pcasl`, `ATT_pcasl`, and `rCBF_*` as before), cut by the session's own aparc+aseg, wmparc and brainstem
-  labels from the anatomy stage (same grid, nothing resampled); the collaborators' maps are `asl_collab`. Group
+  labels from the anatomy stage (same grid, nothing resampled); the collaborators' maps are `aslcollab`. Group
   runs keep the names `asl.CBF_pasl`, `asl.rCBF_pasl`. The stage writes its resampled maps with the target
   grid's header, so `regionTable`'s grid check accepts them against the anatomy stage's labels.
 
@@ -275,9 +275,9 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
   1. Reconvert the 23 cohort sessions with the new rules (`convert -- --overwrite`); `ase_run` is replaced
      from the seed list (check `tables.log`, bch045 and bch046 especially).
   2. Preprocess and fit them again (`ase.preprocess`, `ase.fit -- --tag qualityNew`).
-  3. Regional source tables (`hemoRegionStats.sh --source ncrc | asl | asl_collab`), then the group runs of
+  3. Regional source tables (`hemoRegionStats.sh --source ncrc | asl | aslcollab`), then the group runs of
      main's `qualityNew__ncrcAgeSex` and `qualityNew__aslAgeSex` from this branch (main's `asl` is
-     `asl_collab` here), compared region by region with main's.
+     `aslcollab` here), compared region by region with main's.
   4. The full test suite on the final commit.
   5. Fold the stack, one PR `hemostat` -> main (user merges); decide what the production checkout does
      (main's new code no longer runs on the old `ase/` tree); repo rename, CLAUDE.md names.
@@ -290,7 +290,7 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
 
 - **Where things stand:** every step but NCRC from raw is built on `anat-stage` (7fc4c47, pushed, no PR):
   B, C, A1, A2, D (`hemoSubmit.sh <stage>`), Rename (`hemo*`), ASL (`hemoAsl.sh`, stage `asl`), E (source
-  `asl` from the stage, `asl_collab` the collaborators'), group outputs (column dictionaries, `order`, folder
+  `asl` from the stage, `aslcollab` the collaborators'), group outputs (column dictionaries, `order`, folder
   `group/`). All test suites pass on the laptop (Python, 18 MATLAB group-stats tests, 74 viewer tests with
   `fsleyes_hemo` installed). NCRC from raw is left for a future build.
 - **On the cluster (user):** the 9 sessions with new T1s reprocessed (`ase.preprocess`); the `asl` stage

@@ -7,7 +7,7 @@ CBF × OEF is a **per-fit** quantity (it changes with every refit of OEF).
 
 **Since 2026-12-18 (branch `hemostat`):** the pipeline makes its own CBF from the raw ASL ([asl.md](asl.md),
 stage `asl`). The regional source `asl` now reads those maps (both sequences quantified the same way, by
-oxford_asl with voxelwise calibration); the collaborators' maps described below are the source `asl_collab`,
+oxford_asl with voxelwise calibration); the collaborators' maps described below are the source `aslcollab`,
 kept for comparison. The rest of this page is the plan as it was for the collaborators' maps.
 
 Decided 2026-12-15: **regions first** (CBF as a regional source, CBF × OEF per region); voxel maps second.

@@ -147,7 +147,7 @@
         "luts": "",
         "background": "sub-{subject}/ses-{session}/anat/sub-{subject}_ses-{session}_desc-fsbrain_T1w.nii.gz"
       },
-      "asl_collab": {
+      "aslcollab": {
         "doc": "The collaborators' ASL maps, kept for comparison with asl (renamed from asl on 2026-12-18). One measure per sequence (no subject has both; the two are not comparable, docs/cbf-sequence-comparison.md): CBF_pcasl, an oxford_asl perfusion map (uncalibrated: their script registers native_space/perfusion, not perfusion_calib; docs/asl.md); CBF_pasl, the collaborators' AFNI quantification (ml/100 g/min, clipped to 0-150). 0 is no data: outside the field of view, or a value of 0 or below (PASL: the collaborators' script sets negatives to 0.00001, which the final resampling to the anatomy turns into 0; pCASL has no negative values, so its in-brain zeros may be clipped noise too). rCBF_*: CBF relative to the subject's median cortical GM CBF (unit-free). In the collaborators' anatomy space (anat_fs_brain_al+orig, 1 mm), from o2co2_ase/analyzed/<subj>/session_{pcasl,pasl}; labels: the subject's FreeSurfer labels in the same space (session_afni_nortc). docs/cbf-plan.md.",
         "measures": {
           "CBF_pcasl": "../../../o2co2_ase/analyzed/{subject}_{session}/session_pcasl/pcasl_*_CBF_al.nii.gz",
