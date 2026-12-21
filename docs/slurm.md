@@ -8,6 +8,7 @@
 
 | stage | script (one task per) | needs, checked before submitting | final job also |
 |---|---|---|---|
+| `unpack` | `hemoUnpack.sh run` (raw session) | the session folder is raw: files, no series folders yet ([unpack.md](unpack.md)) | |
 | `convert` | `hemoConvert.sh run --noTables` (DICOM session) | the session's DICOM folder | `hemoConvert.sh tables` (participants.tsv, sessions.tsv, dataset files) |
 | `anat` | `hemoAnat.sh run` (session) | `convert`: the session's `sourcedata/.../convert.json` | |
 | `asl` | `hemoAsl.sh run` (session with an ASL run; others are left out) | `anat`: its outputs current | |
@@ -15,7 +16,7 @@
 | `ase.fit` | `aseFit.sh` (session) | `ase.preprocess`: header and processed echoes, segmentations and quality masks current | |
 | `ase.sweep` | `aseSweep.sh --only` (condition) | | collects the metrics |
 
-- **Sessions:** `--sessions` takes `sub-X_ses-Y` or source IDs (`bch046_250816`), comma-separated; without it, every session: for `convert` every DICOM session (`convert.dicomDir`), otherwise every session of the BIDS dataset (`paths.dataList`'s with one). `convert` names its tasks by source ID, the others by `sub-X_ses-Y`.
+- **Sessions:** `--sessions` takes `sub-X_ses-Y` or source IDs (`bch046_250816`), comma-separated; without it, every session: for `unpack` every raw session (`unpack.rawDir`), for `convert` every DICOM session with series folders (`convert.dicomDir`), otherwise every session of the BIDS dataset (`paths.dataList`'s with one). `unpack` and `convert` name their tasks by source ID, the others by `sub-X_ses-Y`.
 - **Prerequisites:** a session whose earlier stage is missing or out of date stops the submission, with the reason per session; nothing is submitted. `--skipNotReady` submits the ready ones and lists the others; `--noCheck` skips the check (the stage's own script still checks what it needs). Earlier stages are never submitted for you.
 - **MATLAB:** only the ASE stages use it: `convert` and `anat` need no build, compile job or license.
 - **Run logs:** `<paths.logDir>/<log>_<timestamp>.txt` as the scripts write them (`prepASE_failures`, `fitASE_failures`; the new stages `convert_failures`, `anat_failures`), so `--retry <run log>` resubmits what it does not list as completed.
@@ -41,6 +42,7 @@
 | `maxMatlabJobs` | 5 | not compiled: tasks running at once (MLSC allows 5 licensed MATLAB jobs per user) |
 | `matlabLicense` | `matlab:1` | not compiled: `--license` of every job that runs MATLAB |
 | `convert.*`, `anat.*` (`cpus`, `mem`, `time`) | 1, `4G`, 30 min | per session (a conversion about 50 s, the anatomy stage about 35 s); `--cpus`, `--mem`, `--time` for one run |
+| `unpack.*` | 1, `2G`, 3 h | per raw session (dcmunpack's scan: about 30 min for 1700 files) |
 | `asl.*` | 2, `8G`, 3 h | per session ([asl.md](asl.md); a PASL run took 7 min on a laptop) |
 | `asePreprocess.*` | see below | per session |
 | `aseFit.*` | 1, `8G`, 1 h | per session, fitting (a full diagnostic fit peaked at 6.2 GB; one core: see [Cores per task](#cores-per-task)) |

@@ -303,5 +303,141 @@ class ConvertTest(unittest.TestCase):
                                "aslcontext": {"repeat": ["tag"]}})
 
 
+AX = [1, 0, 0, 0, 1, 0]           # ImageOrientationPatientDICOM: slice normal along z
+SAG = [0, 1, 0, 0, 0, -1]         # normal along x
+COR = [1, 0, 0, 0, 0, -1]         # normal along y
+HEADER_RULES = {
+    "ase": {"match": {"PulseSequenceDetails": "ep2d_ase", "ImageType": "^ORIGINAL\\\\PRIMARY\\\\"},
+            "datatype": "ase", "suffix": "ase", "entities": {"echo": "{EchoIndex}", "part": "{ImageComponent}"}},
+}
+
+
+def ase_out(n, comp, echo, orient, thick, name="ignored by the rules"):
+    """An ASE series as dcm2niix lists it: echo 1 without EchoNumber (as dcm2niix writes it)."""
+    sc = {"SeriesDescription": name, "SeriesNumber": n, "PulseSequenceDetails": "%CustomerSeq%\\ep2d_ase_x",
+          "ImageType": ["ORIGINAL", "PRIMARY", comp, "NONE", "MAGNITUDE" if comp == "M" else "PHASE"],
+          "ImageOrientationPatientDICOM": orient, "SliceThickness": thick, "EchoTime": 0.06 + 0.03 * (echo - 1)}
+    if echo > 1:
+        sc["EchoNumber"] = echo
+    return {"stem": "%d_ase" % n, "sidecar": sc, "nvol": 98}
+
+
+class HeaderRulesTest(unittest.TestCase):
+    """Rules on header fields only: the computed fields, runs without acquisition labels, scans.tsv columns."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="hemoconvert_hdr_")
+        fake = os.path.join(self.d, "dcm2niix")
+        with open(fake, "w") as f:
+            f.write(FAKE)
+        os.chmod(fake, 0o755)
+        os.makedirs(os.path.join(self.d, "ase"))
+        with open(os.path.join(self.d, "none.json"), "w") as f:
+            f.write("{}")
+        with open(os.path.join(self.d, "ase", "cov"), "w") as f:
+            f.write("#subj age\nsb01_250101 30\nsb02_250202 40\n")
+        # sb01: an axial 4.8 mm and a sagittal 3 mm ASE, the second one with the same series names as the first
+        n = 10
+        for orient, thick in ((AX, 4.8), (SAG, 3)):
+            for echo, comp in ((1, "M"), (1, "P"), (2, "M"), (2, "P")):
+                series(self.d, "sb01_250101", "%03d" % n, [ase_out(n, comp, echo, orient, thick, "same_name")])
+                n += 1
+        # sb02: one ASE only
+        for i, (echo, comp) in enumerate(((1, "M"), (1, "P"), (2, "M"), (2, "P"))):
+            series(self.d, "sb02_250202", "%03d" % (20 + i), [ase_out(20 + i, comp, echo, AX, 4.8)])
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def settings(self, extra=()):
+        sets = ["paths.allSubjDir=%s" % os.path.join(self.d, "ase"), "paths.bidsRoot=../bids",
+                "convert.covTable=cov", "convert.dicomDir=../raw/{id}/dcm",
+                "convert.dcm2niix=%s" % os.path.join(self.d, "dcm2niix"),
+                "convert.rules=%s" % json.dumps(HEADER_RULES)] + list(extra)
+        return H.Settings(hemoConfig.load(config=os.path.join(self.d, "none.json"), sets=sets))
+
+    def test_derived_fields(self):
+        d = H.derived_fields
+        self.assertEqual(d({"ImageOrientationPatientDICOM": AX})["SliceOrientation"], "axial")
+        self.assertEqual(d({"ImageOrientationPatientDICOM": SAG})["SliceOrientation"], "sagittal")
+        self.assertEqual(d({"ImageOrientationPatientDICOM": COR})["SliceOrientation"], "coronal")
+        # oblique: the closest axis wins (an axial slab tilted by 20 degrees)
+        self.assertEqual(d({"ImageOrientationPatientDICOM": [1, 0, 0, 0, 0.94, -0.34]})["SliceOrientation"], "axial")
+        self.assertNotIn("SliceOrientation", d({}))
+        self.assertEqual(d({"ImageType": ["ORIGINAL", "PRIMARY", "M", "NONE"]})["ImageComponent"], "mag")
+        self.assertEqual(d({"ImageType": ["ORIGINAL", "PRIMARY", "P", "NONE", "PHASE"]})["ImageComponent"], "phase")
+        self.assertEqual(d({"ImageType": "ORIGINAL\\PRIMARY\\OTHER"}).get("ImageComponent"), None)
+        self.assertEqual(d({})["EchoIndex"], 1)
+        self.assertEqual(d({"EchoNumber": 3})["EchoIndex"], 3)
+        # a sidecar field of the same name wins over a computed one
+        self.assertEqual(H.header_values({"EchoIndex": 7})["EchoIndex"], 7)
+
+    def test_match_conditions(self):
+        c = lambda cond, v: H.condition_holds(cond, v)[0]                        # noqa: E731
+        it = ["ORIGINAL", "PRIMARY", "M", "NONE"]
+        self.assertTrue(c(["ORIGINAL", "PRIMARY", "M"], it))                      # list: the values start so
+        self.assertFalse(c(["ORIGINAL", "PRIMARY", "OTHER"], it))
+        self.assertFalse(c(["PRIMARY"], it))
+        self.assertTrue(c({"has": "MP"}, "SK\\SP\\MP"))                          # text joined by \ counts too
+        self.assertFalse(c({"has": "MP"}, "SK\\SP\\MPX"))                        # whole values only
+        self.assertTrue(c({"has": ["ND", "NORM"]}, ["ORIGINAL", "NORM", "ND"]))
+        self.assertTrue(c({"is": ["GR", "IR"]}, "GR\\IR"))
+        self.assertFalse(c({"is": "GR"}, "GR\\IR"))
+        self.assertTrue(c({"is": 2}, 2))
+        self.assertTrue(c("ep2d_ase", "%CustomerSeq%\\ep2d_ase_vtzRG"))         # text: a regular expression
+        for bad in ([], {"is": 1, "has": 2}, {"like": "x"}, "(", 3):
+            self.assertIsNotNone(H.check_condition(bad), bad)
+        with self.assertRaises(H.ConvertError):
+            H.check_rule("r", {"match": {"ImageType": {"like": "M"}}, "ignore": True})
+
+    def test_runs_without_labels_and_scans_table(self):
+        S = self.settings(["convert.scansColumns=%s" % json.dumps(["SliceOrientation", "SliceThickness", "EchoIndex",
+                                                                   "ImageComponent", "NoSuchField"])])
+        H.write_dataset_files(S, log=lambda *a: None)
+        for sid in H.session_ids(S):
+            H.convert_session(S, sid, log=lambda *a: None)
+        quiet = lambda *a: None                                                    # noqa: E731
+        H.write_tables(S, log=quiet)
+        ses = os.path.join(S.bidsRoot, "sub-sb01", "ses-250101")
+        got = sorted(os.listdir(os.path.join(ses, "ase")))
+        self.assertIn("sub-sb01_ses-250101_run-1_echo-1_part-mag_ase.nii.gz", got)
+        self.assertIn("sub-sb01_ses-250101_run-2_echo-2_part-phase_ase.nii.gz", got)
+        self.assertEqual(len([g for g in got if g.endswith(".nii.gz")]), 8)
+        with open(os.path.join(ses, "sub-sb01_ses-250101_scans.tsv")) as f:
+            rows = [l.rstrip("\n").split("\t") for l in f]
+        self.assertEqual(rows[0], ["filename", "source_series", "source_description", "SliceOrientation",
+                                   "SliceThickness", "EchoIndex", "ImageComponent", "NoSuchField"])
+        byname = {r[0]: r for r in rows[1:]}
+        self.assertEqual(byname["ase/sub-sb01_ses-250101_run-1_echo-1_part-mag_ase.nii.gz"][3:],
+                         ["axial", "4.8", "1", "mag", "n/a"])
+        self.assertEqual(byname["ase/sub-sb01_ses-250101_run-2_echo-2_part-phase_ase.nii.gz"][3:],
+                         ["sagittal", "3", "2", "phase", "n/a"])
+        doc = json.load(open(os.path.join(ses, "sub-sb01_ses-250101_scans.json")))
+        self.assertTrue(doc["SliceOrientation"]["Description"].startswith("Computed from the header"))
+        self.assertIn("JSON sidecar", doc["SliceThickness"]["Description"])
+        rec = json.load(open(os.path.join(S.bidsRoot, "sourcedata", "sub-sb01", "ses-250101", "convert.json")))
+        self.assertIn("sub-sb01/ses-250101/sub-sb01_ses-250101_scans.json", [f["file"] for f in rec["files"]])
+        # a session's only run: no run entity in the names, run-1 as its label
+        self.assertIn("sub-sb02_ses-250202_echo-1_part-mag_ase.nii.gz",
+                      os.listdir(os.path.join(S.bidsRoot, "sub-sb02", "ses-250202", "ase")))
+        cfg = S.cfg
+        label, files, how = hemoSessions.ase_run(cfg, "sub-sb02_ses-250202")
+        self.assertEqual(label, "run-1")
+        self.assertIn("the session's only ASE run", how)
+        self.assertEqual(len(files), 2)
+        with self.assertRaises(hemoSessions.SessionError) as e:
+            hemoSessions.ase_run(cfg, "sub-sb01_ses-250101")
+        self.assertIn("2 ASE runs (run-1, run-2) and no choice", str(e.exception))
+        # a value naming a run the session no longer has (an old label after reconversion) is replaced, and said
+        st = os.path.join(S.bidsRoot, "sub-sb02", "sub-sb02_sessions.tsv")
+        with open(st, "w") as f:
+            f.write("session_id\tage\tase_run\nses-250202\t40\tacq-2e\n")
+        lines = []
+        H.write_tables(S, log=lines.append)
+        self.assertTrue(any("ase_run acq-2e is not one of the session's ASE runs (run-1" in l for l in lines))
+        self.assertTrue(open(st).read().endswith("\tn/a\n"))
+        self.assertEqual(hemoSessions.ase_run(cfg, "sub-sb02_ses-250202")[0], "run-1")
+
+
 if __name__ == "__main__":
     unittest.main()

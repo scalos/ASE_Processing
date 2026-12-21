@@ -38,14 +38,18 @@ python3 lib/hemoSessions.py covtable <out>              # the covariate table gr
 
 ## The ASE run of a session
 
-A session can hold more than one ASE acquisition (bch046: `acq-2e` and `acq-3e`). The one preprocessed is the
-`ase_run` column of the subject's `sub-X_sessions.tsv`, in plain sight and edited by hand when needed. Its value is
-the run's label: the file name's entities without `echo` and `part` (`acq-2e`, `acq-3e_run-2`).
+A session can hold more than one ASE acquisition (bch046: a 2-echo and a 3-echo run; mdh210: four orientation and
+slice-thickness variants). The one preprocessed is the `ase_run` column of the subject's `sub-X_sessions.tsv`, in
+plain sight and edited by hand when needed. Its value is the run's label: the file name's entities without `echo`
+and `part` (`run-2`), and `run-1` for a session's only run (its files carry no run entity). What each run is
+(orientation, slice thickness, echo times) is listed in the session's `scans.tsv`.
 
 - `hemoConvert.sh tables` fills it: a value already there is kept; an empty one (`n/a`) is seeded from
   `convert.seedList` (the legacy `datalist_ase`: its echo-1 series, column `ase.acquisition.echo1Col`, found in the
   session's `scans.tsv`). When the seed list disagrees with a value already there, `tables` writes the tables,
   reports a **CONFLICT** per session and exits with an error: change the column or the seed list by hand.
+- A value that names no run the session has (an old label such as `acq-2e` after reconversion) is replaced by
+  the seed, or `n/a`, with a message.
 - Preprocessing: `n/a` with exactly one run uses that run; `n/a` with several runs, or a value that is not one of the
   session's runs, stops the session with a message (no guessing).
 - Changing `ase_run` redoes the session from stage 1: the new run's echoes are copied into `raw/` (with their

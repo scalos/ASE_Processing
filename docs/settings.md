@@ -202,6 +202,15 @@ Model per ROI and stat: `value ~ 1 + covariates` (`fitlm`). A subject's value is
 
 Per-subject volumes from outside the pipeline (NCRC coupling maps, …), cut into regions by the source's own labels: each source names its measures' and labels' files by path patterns (`{subj}`, `*`). Definition, outputs and use in group statistics: [regional-sources.md](regional-sources.md). `hemoRegionStats.sh` flags: `--source <name>`, `--subjects`, `--overwrite`, `--dryRun`, `--list`.
 
+## Unpacking and FreeSurfer (`unpack`, `freesurfer`; `hemoUnpack.py`)
+
+Raw sessions (unsorted files) sorted into series folders by `dcmunpack` ([unpack.md](unpack.md)).
+
+| key | default | meaning |
+|---|---|---|
+| `unpack.rawDir` | empty (study file: `../../../o2co2_ase/raw_data/{id}`) | a raw session's folder, `{id}` the source ID; raw when it holds files and `convert.dicomDir` is missing or empty. The series folders go to `convert.dicomDir`, the logs and `unpack.json` to `convert.dicomDir` + `.unpack` |
+| `freesurfer.home` | empty (study file: `/usr/local/freesurfer/stable7.4.1`) | the FreeSurfer the pipeline runs, in a clean environment (`LD_LIBRARY_PATH` and the login shell's FreeSurfer variables cleared) |
+
 ## DICOM to BIDS (`convert`, `paths.bidsRoot`; `hemoConvert.py`)
 
 The BIDS dataset of the restructured pipeline (branch `hemostat`; [architecture-plan.md](architecture-plan.md)). Rules, outputs and records: [bids-convert.md](bids-convert.md).
@@ -212,10 +221,11 @@ The BIDS dataset of the restructured pipeline (branch `hemostat`; [architecture-
 | `dicomDir` | empty (study file: `../../../o2co2_ase/raw_data/{id}/dcm`) | one session's series folders, `{id}` the source ID (e.g. `bch046_250816`) |
 | `idPattern` | `^(?P<subject>[A-Za-z]+[0-9]+)_(?P<session>[0-9]+)$` | splits a source ID into subject and session |
 | `sessions` | `[]` (every folder `dicomDir` matches) | source IDs to convert |
-| `rules` | `{}` (study file: T1, ASE, PASL, pCASL and its fieldmaps) | named rules, first match wins: `match` (sidecar field → regular expression), `datatype`, `suffix`, `entities`; optional `ignore`, `sidecar`, `unconfirmed`, `aslcontext`, `minVolumes`, `commentScript` |
+| `rules` | `{}` (study file: T1, ASE, PASL, pCASL and its fieldmaps) | named rules, first match wins: `match` (header field → condition: a list of first values, `{"is": ...}`, `{"has": ...}` or a regular expression; [bids-convert.md](bids-convert.md#rules)), `datatype`, `suffix`, `entities`; optional `ignore`, `sidecar`, `unconfirmed`, `aslcontext`, `minVolumes`, `commentScript` |
 | `dcm2niix`, `dcm2niixArgs` | `dcm2niix`, `-z y -ba y` | the converter and its options |
 | `covTable` | empty (study file: `../../../ase/cov_table_ase`) | the covariate table `tables` turns into `participants.tsv` and `sessions.tsv` (moved from `paths.covTable`, 2026-12-17) |
 | `seedList` | empty (study file: `../../../ase/datalist_ase`) | the legacy datalist: seeds each session's `ase_run` in `sessions.tsv` from its echo-1 series (column `ase.acquisition.echo1Col`); a disagreement with a value already there is a conflict ([sessions.md](sessions.md)) |
+| `scansColumns` | `["PulseSequenceDetails", "SliceOrientation", "SliceThickness", "EchoIndex", "ImageComponent", "EchoTime", "RepetitionTime", "AcquisitionTime"]` | the header fields `scans.tsv` lists for each file, described in `scans.json` |
 | `sessionColumns` | `["age"]` | covariate-table columns that go to `sessions.tsv`; the rest go to `participants.tsv` |
 | `datasetName` | empty (the folder name) | `Name` in `dataset_description.json`, written once |
 

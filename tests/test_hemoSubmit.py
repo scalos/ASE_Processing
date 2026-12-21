@@ -212,7 +212,8 @@ class TestSubmit(unittest.TestCase):
             os.makedirs(os.path.join(self.repo, d))
         shutil.copy(SUBMIT, os.path.join(self.repo, "bin", "hemoSubmit.sh"))
         here = os.path.dirname(os.path.dirname(os.path.abspath(SUBMIT)))     # the real repository
-        for f in ("hemoConfig.py", "hemoSessions.py", "hemoStages.py", "hemoProvenance.py", "hemoConvert.py", "hemoAnat.py"):
+        for f in ("hemoConfig.py", "hemoSessions.py", "hemoStages.py", "hemoProvenance.py", "hemoConvert.py", "hemoAnat.py",
+                  "hemoUnpack.py"):
             shutil.copy(os.path.join(here, "lib", f), os.path.join(self.repo, "lib"))
         shutil.copy(os.path.join(here, "config", "schema.json"), os.path.join(self.repo, "config"))
         self.write("repo/bin/asePreProcess.sh", STUB)
@@ -221,8 +222,15 @@ class TestSubmit(unittest.TestCase):
         self.write("repo/bin/aseSweep.sh", STUB_SWEEP)
         self.write("repo/bin/hemoConvert.sh", STUB_STAGE)
         self.write("repo/bin/hemoAnat.sh", STUB_STAGE)
-        for sid in ("sa01_250101", "bad09_250101", "warn03_250101"):                  # DICOM sessions
-            os.makedirs(os.path.join(self.tmp, "raw", sid, "dcm"))
+        self.write("repo/bin/hemoUnpack.sh", STUB_STAGE)
+        for sid in ("sa01_250101", "bad09_250101", "warn03_250101"):                  # DICOM sessions (unpacked)
+            os.makedirs(os.path.join(self.tmp, "raw", sid, "dcm", "001"))
+        for sid in ("new01_251201", "badnew02_251201"):                               # raw: unsorted files
+            os.makedirs(os.path.join(self.tmp, "raw", sid))
+            self.write(os.path.join(self.tmp, "raw", sid, "MR.1"), "x")
+        os.makedirs(os.path.join(self.tmp, "raw", "badnew02_251201", "dcm"))           # an empty dcm/ is raw too
+        os.makedirs(os.path.join(self.tmp, "fs"))
+        self.write(os.path.join(self.tmp, "fs", "SetUpFreeSurfer.sh"), "true\n")
         os.makedirs(os.path.join(self.repo, "calibration", "sweeps"))
         self.write("repo/calibration/sweeps/sw.json", '{"name": "sw", "units": "condA,condB,bad1"}\n')
         self.write("repo/calibration/sweeps/swm.json",
@@ -234,6 +242,7 @@ class TestSubmit(unittest.TestCase):
         self.write("repo/config/study.json",
                    '{"paths": {"allSubjDir": "%s", "dataList": "datalist_ase", "bidsRoot": "../.."},\n'
                    ' "convert": {"dicomDir": "%s/raw/{id}/dcm"},\n'
+                   ' "unpack": {"rawDir": "%s/raw/{id}"}, "freesurfer": {"home": "%s/fs"},\n'
                    ' "slurm": {"account": "yen", "partition": "basic", "runRoot": "slurm", "mailType": "END",\n'
                    '           "compiled": "auto", "matlabRoot": "%s", "binRoot": "slurm/bin", "maxConcurrent": 0,\n'
                    '           "maxMatlabJobs": 5, "matlabLicense": "matlab:1",\n'
@@ -241,7 +250,8 @@ class TestSubmit(unittest.TestCase):
                    '           "aseFit": {"cpus": 3, "mem": "12G", "time": "0-02:00:00"},\n'
                    '           "aseSweep": {"cpus": 1, "mem": "12G", "time": "0-03:00:00"},\n'
                    '           "finish": {"cpus": 1, "mem": "4G", "time": "0-00:30:00"},\n'
-                   '           "compile": {"cpus": 2, "mem": "8G", "time": "0-00:30:00"}}}\n' % (self.data, self.tmp, self.mroot))
+                   '           "compile": {"cpus": 2, "mem": "8G", "time": "0-00:30:00"}}}\n'
+                   % (self.data, self.tmp, self.tmp, self.tmp, self.mroot))
         self.write("hemo/derivatives/hemostat/datalist_ase", "#session\nsub-subjA_ses-1\nsub-bad1_ses-1\nsub-warnC_ses-1\n")
         for subj in ("subjA", "bad1", "warnC", "other"):                  # raw BIDS sessions
             os.makedirs(os.path.join(self.tmp, "hemo", "sub-" + subj, "ses-1"))
@@ -507,6 +517,31 @@ class TestSubmit(unittest.TestCase):
         r = self.submit("convert", "--", "--noTables", rc=1)
         self.assertIn("is set by hemoSubmit.sh", r.stderr)
 
+    def test_unpack_stage(self):
+        r = self.submit("unpack")                                               # every raw session
+        run = self.run_dir(r)
+        self.assertTrue(run.endswith("_unpack"))
+        self.assertEqual(self.read(os.path.join(run, "subjects.txt")).split(), ["badnew02_251201", "new01_251201"])
+        arr = self.read(os.path.join(run, "prep_array.sbatch"))
+        self.assertIn("--job-name=hemo_unpack", arr)
+        self.assertIn("--mem=2G", arr)                                           # slurm.unpack defaults
+        self.assertIn("--time=0-03:00:00", arr)
+        calls = self.read(os.path.join(self.data, "calls.txt")).splitlines()
+        tasks = [c for c in calls if c.startswith("hemoUnpack.sh run")]
+        self.assertEqual(len(tasks), 2)
+        self.assertIn("--sessions new01_251201", "\n".join(tasks))
+        log = os.path.join(self.data, "logs", "unpack_failures_" + os.path.basename(run)[:-len("_unpack")] + ".txt")
+        self.assertIn("+new01_251201", self.read(log))
+        self.assertIn("Failed badnew02_251201:", self.read(log))
+        r = self.submit("unpack", "--sessions", "new01_251201,sa01_250101", rc=1)  # sa01 is unpacked
+        self.assertIn("1 of 2 session(s) not raw; nothing done", r.stderr)
+        self.assertIn("sa01_250101: unpacked", r.stderr)
+        r = self.submit("convert", "--sessions", "new01_251201", rc=1)            # convert waits for unpack
+        self.assertIn("no DICOM folder", r.stderr)
+        r = self.submit("convert", "--sessions", "badnew02_251201", rc=1)
+        self.assertIn("no series folders in", r.stderr)
+        self.assertIn("submit unpack first", r.stderr)
+
     def test_anat_stage_needs_conversion(self):
         src = os.path.join(self.tmp, "hemo", "sourcedata", "sub-subjA", "ses-1")
         os.makedirs(src)
@@ -542,7 +577,7 @@ class TestSubmit(unittest.TestCase):
         self.assertIn("ase.preprocess, ase.fit or ase.sweep", r.stderr)
         r = self.submit("ase.nope", rc=1)
         self.assertIn("unknown command ase.nope", r.stderr)
-        self.assertIn("(a stage: convert, anat, asl, ase.preprocess, ase.fit, ase.sweep; or status", r.stderr)
+        self.assertIn("(a stage: unpack, convert, anat, asl, ase.preprocess, ase.fit, ase.sweep; or status", r.stderr)
 
     def test_mem_time_checked(self):
         r = self.submit("ase.fit", "--sessions", "sub-subjA_ses-1", "--mem", "12GB", rc=1)

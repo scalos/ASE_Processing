@@ -2,6 +2,8 @@
 # hemoSubmit.sh: run a pipeline stage on the MLSC SLURM cluster, one job per session (docs/slurm.md).
 #
 #   hemoSubmit.sh <stage> [options] [-- stage options]   submit a run of a stage (hemoSubmit.sh stages lists them):
+#       unpack            raw DICOM sessions (unsorted files, as exported) into one folder per series (dcmunpack,
+#                         hemoUnpack.sh), one raw session per task; every raw session by default
 #       convert           DICOM to BIDS (hemoConvert.sh), one DICOM session per task; the final job writes the
 #                         dataset files and participants.tsv / sessions.tsv (hemoConvert.sh tables)
 #       anat              the anatomy stage (hemoAnat.sh), one session per task; needs convert
@@ -22,7 +24,7 @@
 #
 # Run it on the MLSC login node (mlsc.nmr.mgh.harvard.edu), from the repository checkout. Before anything is
 # made, the sessions are checked against the stage's prerequisite (lib/hemoStages.py): each must have the
-# earlier stage's outputs, current (convert: none; anat: converted; ase.preprocess: the anatomy stage current;
+# earlier stage's outputs, current (unpack, convert: none; anat: converted; ase.preprocess: the anatomy stage current;
 # ase.fit: preprocessed, its ASE-grid segmentations and quality masks current). If some are not ready the
 # command lists them and submits nothing (--skipNotReady: submit the ready ones). A run:
 #   1. makes a run folder <allSubjDir>/<runRoot>/<timestamp>_<stage> with the session list, the options,
@@ -51,7 +53,7 @@
 #                         config/schema.json into the run's config.json, which every job reads
 #   --allSubjDir <path>   the pipeline's derivatives folder (default: the config's paths.allSubjDir)
 #   --sessions <a,b,...>  these sessions: sub-<s>_ses-<t> or source IDs (bch046_250816) (default: every session:
-#                         convert: every DICOM session; the others: the BIDS dataset's, or paths.dataList's;
+#                         unpack: every raw session; convert: every DICOM session; the others: the BIDS dataset's, or paths.dataList's;
 #                         not for sweeps). Checked before anything is made or submitted
 #   --retry <file>        the sessions not listed as completed (+session) in this run log (not for sweeps)
 #   --skipNotReady        submit the sessions that are ready and leave out the others (listed)
@@ -65,7 +67,7 @@
 #                         CPU-only jobs generally on basic; on the GPU partitions (rtx6000, rtx8000, dgx-a100)
 #                         only with good reason and a look at the load, since their cores are what GPU jobs
 #                         need (about 3-16 per GPU)
-#   --cpus <n> --mem <m> --time <d-hh:mm:ss>   per session or unit (slurm.<stage's resources>: convert, anat,
+#   --cpus <n> --mem <m> --time <d-hh:mm:ss>   per session or unit (slurm.<stage's resources>: unpack, convert, anat,
 #                         asePreprocess, aseFit, aseSweep)
 #   --compiled auto|no    auto (slurm.compiled): the MATLAB steps run as a compiled build (no license,
 #                         no limit on tasks at once); built by a compile job first if this version of

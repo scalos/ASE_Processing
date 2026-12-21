@@ -22,8 +22,7 @@ Common options as in every pipeline script: `--config <study file>`, `--set sect
 2. **Inventory.** Every series folder (a folder named by digits; `deleteme`, `log` and the like are skipped) is
    run through `dcm2niix` for its sidecars only. A series `dcm2niix` cannot read is not converted (reason: unreadable).
 3. **Rules.** Each sidecar is matched against `convert.rules`, in order; the first rule whose every `match`
-   field fits (a regular expression, searched; a list such as `ImageType` joined with `\`) decides. Its
-   status ends up as one of three:
+   field fits decides (how to write them: [Rules](#rules), below). Its status ends up as one of three:
    - `converted`: in the dataset. Problems found on the way (fewer volumes than `minVolumes` with
      `belowMinVolumes` warn, a short pCASL run, missing ASL fields, ...) are printed as
      `warning (converted, check): ...` and kept in the record's `warnings`: the file is there, check it.
@@ -37,7 +36,8 @@ Common options as in every pipeline script: `--config <study file>`, `--set sect
    (it reads sidecars only); it marks an output whose folder has fewer DICOM files than `minVolumes`.
 4. **Conversion.** The series with an output to convert go through `dcm2niix` (`convert.dcm2niixArgs`). Each
    output is named `sub-<s>_ses-<t>[_<entity>-<v>...]_<suffix>` in `sub-<s>/ses-<t>/<datatype>/`. Its entities
-   come from the rule, and can use the match's named groups (`{echo}`) or sidecar fields. Several outputs of one
+   come from the rule, and can use sidecar fields, the computed fields (`{EchoIndex}`) or a regular expression's
+   named groups. Several outputs of one
    rule with the same entities get `run-1`, `run-2`, ... in the order of the source folders. A run is one
    acquisition: its echoes and parts share the run number, and a repeated echo/part starts the next run (fixed
    2026-12-17: before, echo 2 of a second run could be numbered `run-1`; reconvert a session with several runs
@@ -62,9 +62,48 @@ Common options as in every pipeline script: `--config <study file>`, `--set sect
    is a warning (the comments cover the whole series folder, the kept part of a split series has fewer frames).
    ASE has no BIDS data type. Its folder `ase/` is listed in `.bidsignore`, so the dataset still validates.
 
-Checked on bch046 (2026-12-17): the converted `acq-2e_echo-1_part-mag_ase.nii.gz` has the same voxels, frame
+Checked on bch046 (2026-12-17): the converted `echo-1_part-mag_ase.nii.gz` of its 2-echo run has the same voxels, frame
 for frame, as `session_ase/raw/ase_022.nii.gz` from `asePreProcess.sh`. The headers differ only because
 preprocessing de-obliques its copy (and will keep doing so).
+
+## Rules
+
+A rule names what a series is from its **header fields only**: never from the series or protocol name
+(`SeriesDescription`, `ProtocolName`), so renaming a protocol on the console changes nothing. Every
+identification is in the settings (`convert.rules`), none in the code; a series no rule matches is reported as
+not converted, never guessed. Each rule's `match` maps a field to a condition:
+
+| condition | holds when | example |
+|---|---|---|
+| `["A", "B", ...]` | the field's values start with these | `"ImageType": ["ORIGINAL", "PRIMARY", "M"]` |
+| `{"is": v}` | the field is exactly `v` (a value, or a list of values) | `"ScanningSequence": {"is": ["GR", "IR"]}` |
+| `{"has": v}` | one of the field's values is `v` (a list: each of them is) | `"ImageTypeText": {"has": "NORM"}` |
+| `"text"` | the regular expression is found in the field | `"PulseSequenceDetails": "ep2d_ase"` |
+
+Fields with several values (`ImageType`, `ScanningSequence`, `SequenceVariant`: DICOM shows them joined by `\`)
+are compared value by value, so no backslashes are written. A field the sidecar lacks fails the condition.
+
+Besides the sidecar's fields, rules can match and name with three computed from the header
+(`DERIVED_DOC` in `lib/hemoConvert.py`):
+
+- `SliceOrientation`: `axial`, `sagittal` or `coronal`, the scanner axis closest to the slice normal
+  (`ImageOrientationPatientDICOM`). With `PhaseEncodingDirection` it gives a direction (`j` on an axial slice:
+  posterior to anterior).
+- `ImageComponent`: `mag`, `phase`, `real` or `imag`, from `ImageType`.
+- `EchoIndex`: `EchoNumber`, or 1 when the sidecar has none. dcm2niix leaves `EchoNumber` out of a series'
+  first echo (XA30 and XA60 ASE), so 1 is the one value this assumes.
+
+The study's rules (2026-12-21) identify the T1 by its MPRAGE header (`GR`/`IR`, `MP`, 3D) and its RMS
+combination by `ImageType` `OTHER`, ASE and pCASL by their sequence program (`PulseSequenceDetails`), PASL by the
+`ArterialSpinLabelingType` dcm2niix reads, and the pCASL field maps by program and phase-encoding direction.
+They reproduce the earlier name-based decisions for every series of the 23 cohort sessions, and classify
+mdh210-212 (XA60, renamed T1 and ASE protocols). ASE takes no `acq` label: a session's ASE scans are `run-1`,
+`run-2`, ... in series order, and what tells them apart (orientation, slice thickness, echo times) is in the
+session's `scans.tsv`.
+
+**`scans.tsv`.** `filename`, `source_series`, `source_description` (the protocol name, for reference), then the
+columns `convert.scansColumns` names: sidecar fields or computed ones, `n/a` where a file has none. Each column is
+described in the session's `scans.json`. Change the list and reconvert to change the table.
 
 ## What a converted dataset holds
 
@@ -75,9 +114,10 @@ hemoProc/
   sub-bch046/sub-bch046_sessions.tsv (+ sessions.json)     per session: sessionColumns
   sub-bch046/ses-250816/
     anat/sub-bch046_ses-250816_acq-memprage_rec-rmsnorm_T1w.nii.gz (+ .json)
-    ase/sub-bch046_ses-250816_acq-2e_echo-1_part-mag_ase.nii.gz (+ .json, .comments.txt)
+    ase/sub-bch046_ses-250816_run-1_echo-1_part-mag_ase.nii.gz (+ .json, .comments.txt)
     perf/sub-bch046_ses-250816_acq-pasl_asl.nii.gz (+ .json, _aslcontext.tsv)
-    sub-bch046_ses-250816_scans.tsv                        every file, its source series and description
+    sub-bch046_ses-250816_scans.tsv (+ scans.json)         every file, its source series and the
+                                                           convert.scansColumns of its header
   sourcedata/sub-bch046/ses-250816/
     dicom -> .../o2co2_ase/raw_data/bch046_250816/dcm      the session's DICOMs (a link)
     convert.json                                           the record (below)

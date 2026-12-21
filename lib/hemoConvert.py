@@ -147,6 +147,47 @@ def fill(template, values):
     return re.sub(r"\{(\w+)\}", rep, template)
 
 
+# ------------------------------------------------------------------ fields computed from the header
+# Rules match, and name with, these as with any dcm2niix sidecar field. Each is computed from header values
+# only (never from series or protocol names) and is absent when its source field is.
+DERIVED_DOC = collections.OrderedDict([
+    ("SliceOrientation", "axial, sagittal or coronal: the scanner axis closest to the slice normal, from "
+                         "ImageOrientationPatientDICOM (the cross product of its row and column directions)"),
+    ("ImageComponent", "mag, phase, real or imag: from the ImageType values MAGNITUDE/M, PHASE/P, REAL/R, "
+                       "IMAGINARY/I (the first one present)"),
+    ("EchoIndex", "the echo's number: EchoNumber, or 1 when the sidecar has none (dcm2niix leaves EchoNumber out "
+                  "of a series' first echo)"),
+])
+COMPONENTS = [("MAGNITUDE", "mag"), ("M", "mag"), ("PHASE", "phase"), ("P", "phase"), ("REAL", "real"),
+              ("R", "real"), ("IMAGINARY", "imag"), ("I", "imag")]
+
+
+def derived_fields(sc):
+    """The DERIVED_DOC fields of a dcm2niix sidecar, as far as its header values give them."""
+    out = collections.OrderedDict()
+    o = sc.get("ImageOrientationPatientDICOM")
+    if isinstance(o, list) and len(o) == 6:
+        r, c = [float(x) for x in o[:3]], [float(x) for x in o[3:]]
+        n = [r[1] * c[2] - r[2] * c[1], r[2] * c[0] - r[0] * c[2], r[0] * c[1] - r[1] * c[0]]
+        out["SliceOrientation"] = ("sagittal", "coronal", "axial")[max(range(3), key=lambda i: abs(n[i]))]
+    it = sc.get("ImageType")
+    if it:
+        vals = [str(v).upper() for v in (it if isinstance(it, list) else str(it).split("\\"))]
+        for token, comp in COMPONENTS:
+            if token in vals:
+                out["ImageComponent"] = comp
+                break
+    out["EchoIndex"] = int(sc["EchoNumber"]) if isinstance(sc.get("EchoNumber"), (int, float)) else 1
+    return out
+
+
+def header_values(sc):
+    """A sidecar's fields with the derived ones added (a sidecar field of the same name wins)."""
+    v = dict(derived_fields(sc))
+    v.update(sc)
+    return v
+
+
 # ------------------------------------------------------------------ settings and sessions
 class Settings(object):
     def __init__(self, cfg):
@@ -167,6 +208,7 @@ class Settings(object):
         self.dcm2niix = c["dcm2niix"]
         self.dcm2niixArgs = shlex.split(c["dcm2niixArgs"] or "")
         self.sessionColumns = list(c["sessionColumns"] or [])
+        self.scansColumns = list(c["scansColumns"] or [])
         self.datasetName = c["datasetName"]
         a = cfg["ase"]["acquisition"]
         self.commentScript = os.path.join(REPO, "lib", "scanners", a["commentScript"]) if a["commentScript"] else ""
@@ -195,11 +237,10 @@ def check_rule(name, r):
         raise ConvertError("convert.rules.%s must be an object" % name)
     if not isinstance(r.get("match"), dict) or not r["match"]:
         raise ConvertError("convert.rules.%s: \"match\" must be a non-empty object" % name)
-    for f, rx in r["match"].items():
-        try:
-            re.compile(rx)
-        except (re.error, TypeError) as e:
-            raise ConvertError("convert.rules.%s.match.%s: bad regular expression (%s)" % (name, f, e))
+    for f, cond in r["match"].items():
+        problem = check_condition(cond)
+        if problem:
+            raise ConvertError("convert.rules.%s.match.%s: %s" % (name, f, problem))
     if r.get("ignore"):
         return
     for k in ("datatype", "suffix"):
@@ -234,7 +275,7 @@ def session_ids(S, given=None):
     out = []
     for p in sorted(glob.glob(pre + "*" + post)):
         sid = p[len(pre):len(p) - len(post)] if post else p[len(pre):]
-        if "/" not in sid and S.split_id(sid):
+        if "/" not in sid and S.split_id(sid) and series_folders(p):   # an empty one: not unpacked yet
             out.append(sid)
     return out
 
@@ -270,17 +311,69 @@ def dcm2niix_version(S):
 
 
 # ------------------------------------------------------------------ matching and naming
+# A rule's "match" maps a header field to a condition (docs/bids-convert.md, Rules):
+#   "text"                a regular expression, searched in the field (named groups become {name} values)
+#   ["A", "B", ...]       the field's values start with these (ImageType ["ORIGINAL", "PRIMARY", "M"])
+#   {"is": v}             the field is exactly v (a value, or a list of values)
+#   {"has": v}            one of the field's values is v; a list: each of them is among its values
+# A field holding several values (dcm2niix writes a list; DICOM shows them joined by \) is compared value by value.
+CONDITION_KEYS = ("is", "has")
+
+
+def check_condition(cond):
+    """What is wrong with a match condition, or None."""
+    if isinstance(cond, str):
+        try:
+            re.compile(cond)
+        except re.error as e:
+            return "bad regular expression (%s)" % e
+        return None
+    if isinstance(cond, list):
+        return None if cond and all(isinstance(v, (str, int, float)) for v in cond) else \
+            "a list must hold values (the field's first values)"
+    if isinstance(cond, dict):
+        if len(cond) != 1 or list(cond)[0] not in CONDITION_KEYS:
+            return "an object condition has exactly one of %s" % ", ".join(CONDITION_KEYS)
+        return None
+    return "a condition is a regular expression, a list of values, or {\"is\": ...} / {\"has\": ...}"
+
+
+def field_values(v):
+    """A field's values as texts: a list's elements; a text holding \\ split there; else the one value."""
+    if isinstance(v, list):
+        return [field_text(x) for x in v]
+    if isinstance(v, str):
+        return v.split("\\")
+    return [field_text(v)]
+
+
+def condition_holds(cond, v):
+    """(holds, named groups) of one condition on a field's value."""
+    if isinstance(cond, str):
+        m = re.search(cond, field_text(v))
+        return (True, {k: x for k, x in m.groupdict().items() if x is not None}) if m else (False, {})
+    vals = field_values(v)
+    if isinstance(cond, list):
+        want = [field_text(c) for c in cond]
+        return vals[:len(want)] == want, {}
+    key, want = list(cond.items())[0]
+    want = [field_text(w) for w in want] if isinstance(want, list) else [field_text(want)]
+    if key == "is":
+        return vals == want, {}
+    return all(w in vals for w in want), {}                            # has
+
+
 def match(S, sidecar):
     """(rule name, rule, groups) of the first rule whose every field matches, or (None, None, None)."""
     for name, r in S.rules.items():
         groups = {}
-        for f, rx in r["match"].items():
+        for f, cond in r["match"].items():
             if f not in sidecar:
                 break
-            m = re.search(rx, field_text(sidecar[f]))
-            if not m:
+            ok, g = condition_holds(cond, sidecar[f])
+            if not ok:
                 break
-            groups.update({k: v for k, v in m.groupdict().items() if v is not None})
+            groups.update(g)
         else:
             return name, r, groups
     return None, None, None
@@ -354,7 +447,7 @@ def plan_session(S, sid, workdir):
             series.append(entry)
             continue
         for j in jsons:
-            sc = read_json(j)
+            sc = header_values(read_json(j))
             name, rule, groups = match(S, sc)
             o = collections.OrderedDict([
                 ("dcm2niix", os.path.splitext(os.path.basename(j))[0]),
@@ -372,7 +465,8 @@ def plan_session(S, sid, workdir):
                 values.update(groups)
                 p = {"folder": folder, "src": src, "stem": o["dcm2niix"], "rule": name, "groups": groups,
                      "datatype": rule["datatype"], "suffix": rule["suffix"],
-                     "entities": entities(rule, values), "series": sc.get("SeriesNumber"), "entry": o}
+                     "entities": entities(rule, values), "series": sc.get("SeriesNumber"), "entry": o,
+                     "header": sc}
                 planned.append(p)
             entry["outputs"].append(o)
         if not jsons:
@@ -441,7 +535,7 @@ def pld_per_volume(types, blocks):
 # ------------------------------------------------------------------ conversion
 def finish_output(S, p, rule, nii, sidecar, warnings, unconfirmed):
     """Adds the rule's sidecar fields and ASL files; returns the extra files to move {suffix: path}."""
-    values = dict(sidecar)
+    values = header_values(sidecar)
     values.update(p["groups"])
     for k, v in (rule.get("sidecar") or {}).items():
         try:
@@ -481,6 +575,26 @@ def finish_output(S, p, rule, nii, sidecar, warnings, unconfirmed):
         unconfirmed[p["rel"] + ".nii.gz"] = unc
     sidecar["SourceSeries"] = p["folder"]
     return extra
+
+
+def scans_value(v):
+    """A scans.tsv cell: lists joined with \\, missing values n/a, no tabs or line breaks."""
+    if v is None or v == "":
+        return "n/a"
+    return re.sub(r"[\t\r\n]+", " ", field_text(v))
+
+
+def scans_columns_doc(columns):
+    """scans.json: what each column of scans.tsv holds."""
+    doc = collections.OrderedDict([
+        ("source_series", {"Description": "The DICOM series folder (series number) the file was converted from."}),
+        ("source_description", {"Description": "The series' SeriesDescription (the protocol name on the console): "
+                                               "for reference only; the converter's rules read header fields."})])
+    for c in columns:
+        doc[c] = {"Description": "Computed from the header (hemoConvert.py): " + DERIVED_DOC[c] if c in DERIVED_DOC
+                  else "The %s field of the file's JSON sidecar (dcm2niix, or set by its convert rule); n/a: "
+                       "not in the sidecar." % c}
+    return doc
 
 
 def run_comment_script(S, p, dest_stem, warnings):
@@ -568,6 +682,7 @@ def convert_session(S, sid, overwrite=False, log=print):
             nii, js, cdir = p["nii"], p["js"], p["cdir"]
             sidecar = read_json(js)
             extra = finish_output(S, p, rule, nii, sidecar, warnings, unconfirmed)
+            p["final"] = header_values(sidecar)
             dest_dir = os.path.join(S.bidsRoot, os.path.dirname(p["rel"]))
             os.makedirs(dest_dir, exist_ok=True)
             dest_stem = os.path.join(S.bidsRoot, p["rel"])
@@ -601,15 +716,21 @@ def convert_session(S, sid, overwrite=False, log=print):
             log("  %s -> %s" % (p["folder"], p["rel"] + ext))
         # scans.tsv
         sesdir = os.path.join(S.bidsRoot, "sub-" + sub, "ses-" + ses)
-        rows = [(e["bids"], p["folder"], p["entry"]["SeriesDescription"])
-                for p in planned for e in [p["entry"]] if e.get("status") == "converted" and "bids" in e]
-        if rows:
+        done = [p for p in planned if p["entry"].get("status") == "converted" and "bids" in p["entry"]]
+        if done:
             scans = os.path.join(sesdir, "sub-%s_ses-%s_scans.tsv" % (sub, ses))
+            cols = ["filename", "source_series", "source_description"] + S.scansColumns
             with open(scans, "w") as f:
-                f.write("filename\tsource_series\tsource_description\n")
-                for b, folder, desc in rows:
-                    f.write("%s\t%s\t%s\n" % (os.path.relpath(os.path.join(S.bidsRoot, b), sesdir), folder, desc))
-            files.append(collections.OrderedDict([("file", os.path.relpath(scans, S.bidsRoot)), ("md5", md5(scans))]))
+                f.write("\t".join(cols) + "\n")
+                for p in done:
+                    vals = [os.path.relpath(os.path.join(S.bidsRoot, p["entry"]["bids"]), sesdir), p["folder"],
+                            scans_value(p["entry"]["SeriesDescription"])]
+                    vals += [scans_value(p["final"].get(c)) for c in S.scansColumns]
+                    f.write("\t".join(vals) + "\n")
+            sj = scans[:-len(".tsv")] + ".json"
+            write_json(sj, scans_columns_doc(S.scansColumns))
+            for x in (scans, sj):
+                files.append(collections.OrderedDict([("file", os.path.relpath(x, S.bidsRoot)), ("md5", md5(x))]))
         # sourcedata: the DICOM folder and the record
         os.makedirs(srcdir, exist_ok=True)
         link = os.path.join(srcdir, "dicom")

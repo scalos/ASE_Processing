@@ -225,23 +225,36 @@
         "references": {"type": "object", "default": {}, "doc": "Named reference regions for normalized measures: {name: [region name patterns]} (* and ?, matched against the source's LUT names, e.g. [\"ctx-lh-*\", \"ctx-rh-*\"]). A reference value is the stat of the measure's voxels pooled over every matching region."}
       }
     },
+    "unpack": {
+      "doc": "Raw DICOM sessions (one folder of unsorted files, as the scanner exports them) sorted by FreeSurfer's dcmunpack into one folder per series, convert.dicomDir (hemoUnpack.py; docs/unpack.md).",
+      "keys": {
+        "rawDir": {"type": "string", "default": "", "doc": "A raw session's folder, with {id} for the session's ID as the source names it (e.g. mdh210_261218). Absolute, or from allSubjDir. Raw: it holds files and its series folder (convert.dicomDir) is missing or empty. The series folders are written to convert.dicomDir, dcmunpack's logs and the record (unpack.json) to convert.dicomDir + '.unpack'."}
+      }
+    },
+    "freesurfer": {
+      "doc": "The FreeSurfer the pipeline runs (dcmunpack; later recon-all), in a clean environment: LD_LIBRARY_PATH and the login shell's FreeSurfer variables are cleared before SetUpFreeSurfer.sh.",
+      "keys": {
+        "home": {"type": "string", "default": "", "doc": "FREESURFER_HOME (e.g. /usr/local/freesurfer/stable7.4.1)."}
+      }
+    },
     "convert": {
       "doc": "DICOM to BIDS conversion (hemoConvert.py; docs/bids-convert.md). Every series of a session is listed from its dcm2niix sidecar and matched against the rules; matching series are converted and named by their rule, the rest are listed in the session's record and left out.",
       "keys": {
         "dicomDir": {"type": "string", "default": "", "doc": "Folder of one session's DICOM series (one folder per series), with {id} for the session's ID as the source names it (e.g. bch046_250816). Absolute, or from allSubjDir."},
         "idPattern": {"type": "string", "default": "^(?P<subject>[A-Za-z]+[0-9]+)_(?P<session>[0-9]+)$", "doc": "Regular expression splitting a source ID into the named groups subject and session (BIDS labels: letters and digits only). Covariate-table IDs are split the same way."},
         "sessions": {"type": "list", "default": [], "doc": "Source IDs to convert. Empty: every folder dicomDir matches (its {id} part) whose name fits idPattern."},
-        "rules": {"type": "object", "default": {}, "doc": "Named rules, tried in order; the first that matches an output of dcm2niix names it. Each: \"match\": {sidecar field: regular expression} (searched; a list value is joined with \\; named groups can be used in entities and sidecar values as {name}); \"datatype\" (anat, perf, fmap, func, ... or a non-BIDS one such as ase, then listed in .bidsignore); \"suffix\"; \"entities\": {acq, ce, rec, dir, echo, part, ...: a value, {group} or {SidecarField}}. Optional: \"ignore\": true (known, not converted); \"sidecar\": {field: value} added to the JSON (a value \"{Field}\" copies a sidecar field or group); \"unconfirmed\": [fields whose values are placeholders: listed in the sidecar as UnconfirmedFields and in warnings]; \"aslcontext\": {\"head\": [types], \"repeat\": [types], \"tail\": [types], \"pldBlocks\": [[delay, pairs], ...]} (volume types for <name>_aslcontext.tsv, repeat filling the volumes between head and tail; pldBlocks: PostLabelingDelay per volume, pairs per delay in order, the last block may be short); \"minVolumes\" and \"belowMinVolumes\": warn (default: an output with fewer volumes is converted, with a warning) or skip (it is not converted, takes no run number, and is listed with the reason in the record's notConverted); \"commentScript\": true (ase.acquisition.commentScript on the series, output beside the NIfTI as <name>.comments.txt). Outputs of one rule with the same entities in a session get run-1, run-2, ... in series order."},
+        "rules": {"type": "object", "default": {}, "doc": "Named rules, tried in order; the first that matches an output of dcm2niix names it. Match on header fields, not on series or protocol names, so that renaming a protocol on the console changes nothing. Fields: the dcm2niix sidecar's, plus three computed from the header (hemoConvert.py DERIVED_DOC): SliceOrientation (axial, sagittal, coronal), ImageComponent (mag, phase, real, imag, from ImageType), EchoIndex (EchoNumber, 1 when the sidecar has none). Each: \"match\": {field: condition}, a condition being a list (the field's values start with these), {\"is\": v} (exactly v), {\"has\": v} (one of its values is v) or text (a regular expression, searched; its named groups can be used in entities and sidecar values as {name}); fields with several values are compared value by value (docs/bids-convert.md, Rules); \"datatype\" (anat, perf, fmap, func, ... or a non-BIDS one such as ase, then listed in .bidsignore); \"suffix\"; \"entities\": {acq, ce, rec, dir, echo, part, ...: a value, {group} or {SidecarField}}. Optional: \"ignore\": true (known, not converted); \"sidecar\": {field: value} added to the JSON (a value \"{Field}\" copies a sidecar field or group); \"unconfirmed\": [fields whose values are placeholders: listed in the sidecar as UnconfirmedFields and in warnings]; \"aslcontext\": {\"head\": [types], \"repeat\": [types], \"tail\": [types], \"pldBlocks\": [[delay, pairs], ...]} (volume types for <name>_aslcontext.tsv, repeat filling the volumes between head and tail; pldBlocks: PostLabelingDelay per volume, pairs per delay in order, the last block may be short); \"minVolumes\" and \"belowMinVolumes\": warn (default: an output with fewer volumes is converted, with a warning) or skip (it is not converted, takes no run number, and is listed with the reason in the record's notConverted); \"commentScript\": true (ase.acquisition.commentScript on the series, output beside the NIfTI as <name>.comments.txt). Outputs of one rule with the same entities in a session get run-1, run-2, ... in series order."},
         "dcm2niix": {"type": "string", "default": "dcm2niix", "doc": "The dcm2niix command."},
         "dcm2niixArgs": {"type": "string", "default": "-z y -ba y", "doc": "Options passed to dcm2niix when converting (-b, -f and -o are set by the converter)."},
         "covTable": {"type": "path", "default": "", "base": "allSubjDir", "doc": "The study's covariate table (header line, one row per session with its source ID first; '#' rows excluded), read by hemoConvert.py tables into participants.tsv and sessions.tsv. Group statistics read those, not this."},
         "seedList": {"type": "path", "default": "", "base": "allSubjDir", "doc": "A datalist (column 1 the source ID, column ase.acquisition.echo1Col the echo-1 series as ase_<NNN>) that seeds the ase_run column of sessions.tsv (hemoConvert.py tables; docs/sessions.md). Empty: no seeding."},
+        "scansColumns": {"type": "list", "default": ["PulseSequenceDetails", "SliceOrientation", "SliceThickness", "EchoIndex", "ImageComponent", "EchoTime", "RepetitionTime", "AcquisitionTime"], "doc": "Columns of each session's sub-<s>_ses-<t>_scans.tsv after filename, source_series and source_description: sidecar fields or the computed ones of convert.rules (n/a when a file has none), described in the session's scans.json. For telling a session's runs apart without reading their names."},
         "sessionColumns": {"type": "list", "default": ["age"], "doc": "Covariate-table columns that belong to a session (sub-<subject>_sessions.tsv); the other columns go to participants.tsv. A row commented out with '#' gives the subject an exclude reason in participants.tsv."},
         "datasetName": {"type": "string", "default": "", "doc": "Name in dataset_description.json (written once; edit it there afterwards). Empty: the bidsRoot folder name."}
       }
     },
     "slurm": {
-      "doc": "Cluster submission (hemoSubmit.sh): account, partitions, MATLAB builds, and per stage the resources of its tasks (convert, anat, asl, asePreprocess, aseFit, aseSweep).",
+      "doc": "Cluster submission (hemoSubmit.sh): account, partitions, MATLAB builds, and per stage the resources of its tasks (unpack, convert, anat, asl, asePreprocess, aseFit, aseSweep).",
       "keys": {
         "account": {"type": "string", "default": "", "doc": "SLURM account (required to submit)."},
         "partition": {"type": "string", "default": "basic", "doc": "Partition(s), comma-separated."},
@@ -253,6 +266,10 @@
         "maxConcurrent": {"type": "int", "default": 0, "doc": "Most tasks at once with compiled builds or in stages without MATLAB (0: no limit)."},
         "maxMatlabJobs": {"type": "int", "default": 5, "doc": "Most tasks at once with licensed MATLAB."},
         "matlabLicense": {"type": "string", "default": "matlab:1", "doc": "License request of a licensed-MATLAB job."},
+        "unpack": {"type": "object", "doc": "unpack tasks (one raw session each: dcmunpack reads every file's header, about 30 min for 1700 files).", "keys": {
+          "cpus": {"type": "int", "default": 1, "doc": "Cores."},
+          "mem": {"type": "string", "default": "2G", "doc": "Memory."},
+          "time": {"type": "string", "default": "0-03:00:00", "doc": "Time limit."}}},
         "convert": {"type": "object", "doc": "convert tasks (one DICOM session each).", "keys": {
           "cpus": {"type": "int", "default": 1, "doc": "Cores."}, "mem": {"type": "string", "default": "4G", "doc": "Memory."},
           "time": {"type": "string", "default": "0-00:30:00", "doc": "Time limit."}}},

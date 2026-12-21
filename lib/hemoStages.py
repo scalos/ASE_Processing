@@ -5,9 +5,10 @@ is ready for one (its prerequisite stage current). Python 3.6+, standard library
   hemoStages.py list                                   the stages: name, the stage it needs, what it does
   hemoStages.py shell STAGE                            the stage's entry as shell assignments (hemoSubmit.sh)
   hemoStages.py units STAGE [--sessions a,b] [--subset FILE]
-                                                       the stage's units, one per line: source IDs for convert,
-                                                       session IDs (sub-<s>_ses-<t>) otherwise. --sessions takes
-                                                       either form; default: every session (convert: every DICOM
+                                                       the stage's units, one per line: source IDs for unpack and
+                                                       convert, session IDs (sub-<s>_ses-<t>) otherwise. --sessions
+                                                       takes either form (unpack: source IDs); default: every
+                                                       session (unpack: every raw session; convert: every DICOM
                                                        session; the others: the BIDS dataset's, or FILE's)
   hemoStages.py check STAGE --units FILE [--aseSubjDir D]
                                                        per unit "<unit><TAB>ready" or "<unit><TAB><why not>";
@@ -16,7 +17,8 @@ Common options: --config FILE, --set K=V.
 
 A stage's prerequisite is the stage before it; a session is ready when that stage's outputs for it are there
 and current (provenance records, lib/hemoProvenance.py):
-  convert         none (its DICOM folder must exist)
+  unpack          none (its session folder must be raw: files, and no series folders yet)
+  convert         none (its DICOM folder must exist and hold series folders: unpack first)
   anat            convert: the session is in the BIDS dataset with its conversion record
   ase.preprocess  anat: every output of the anatomy stage current (hemoAnat.py check)
   ase.fit         ase.preprocess: the header and one processed file per echo there; the ASE-grid segmentations
@@ -45,6 +47,9 @@ class StageError(Exception):
 # MATLAB (none / set: --set matlabCompiled=... / flags: --matlabCompiled ...), the slurm section of its
 # resources, the prerequisite stage, the final job's extra step, and the unit kind.
 STAGES = collections.OrderedDict([
+    ("unpack", dict(script="hemoUnpack.sh", args="run", unitOpt="--sessions", failFile=0,
+                    matlab="none", resources="unpack", prereq="", finish="", units="raw",
+                    doc="raw DICOM sessions (unsorted files) into one folder per series (dcmunpack), one session per task")),
     ("convert", dict(script="hemoConvert.sh", args="run --noTables", unitOpt="--sessions", failFile=0,
                      matlab="none", resources="convert", prereq="", finish="tables", units="source",
                      doc="DICOM to BIDS, one DICOM session per task; the final job writes the dataset files and tables")),
@@ -86,6 +91,18 @@ def units(cfg, name, given=(), subset=None):
     st = stage(name)
     if st["units"] == "sweep":
         raise StageError("%s: its units come from the sweep's plan (--spec)" % name)
+    if st["units"] == "raw":
+        import hemoUnpack
+        try:
+            U = hemoUnpack.Settings(cfg)
+            U.require()
+            out = hemoUnpack.raw_sessions(U, list(given))
+        except hemoUnpack.UnpackError as e:
+            raise StageError(str(e))
+        if not out:
+            raise StageError("no raw sessions in %s (raw: files, and no series folders in %s)"
+                             % (U.rawDir, U.dicomDir))
+        return out
     if st["units"] == "source":
         H, S = _convert(cfg)
         if "{id}" not in (S.dicomDir or ""):
@@ -109,6 +126,8 @@ def units(cfg, name, given=(), subset=None):
                 bad.append("%s: neither sub-<s>_ses-<t> nor a source ID (convert.idPattern)" % g)
             elif not os.path.isdir(S.dicomDir.replace("{id}", g)):
                 bad.append("%s: no DICOM folder %s" % (g, S.dicomDir.replace("{id}", g)))
+            elif not H.series_folders(S.dicomDir.replace("{id}", g)):
+                bad.append("%s: no series folders in %s (raw files? submit unpack first)" % (g, S.dicomDir.replace("{id}", g)))
             else:
                 out.append(g)
         if bad:

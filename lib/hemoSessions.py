@@ -14,9 +14,10 @@ BIDS derivatives dataset.
                                               (whitespace-separated, excluded subjects as '#' rows)
 Common options: --config FILE, --set K=V.
 
-The ASE run of a session is the ase_run column of sub-<s>_sessions.tsv (e.g. acq-2e, acq-3e_run-2). It is
-written by hemoConvert.py tables (seeded from convert.seedList) and can be edited by hand. Empty (n/a): the
-session's only ASE run is used; with several, the session stops until one is chosen. Never guessed.
+The ASE run of a session is the ase_run column of sub-<s>_sessions.tsv (e.g. run-2): the entities of its files
+apart from echo and part, run-1 for a session's only run (whose files carry no run entity). It is written by
+hemoConvert.py tables (seeded from convert.seedList) and can be edited by hand. Empty (n/a): the session's only
+ASE run is used; with several, the session stops until one is chosen. Never guessed.
 """
 import argparse
 import collections
@@ -35,7 +36,8 @@ RUN_COLUMN = "ase_run"
 NA = ("", "n/a", "NA")
 ENTITY_ORDER = ("task", "acq", "ce", "rec", "dir", "run", "mod", "echo", "flip", "inv", "mt", "part", "chunk")
 RUN_DOC = ("The ASE run this session's ASE processing uses: the entities of its files without echo and part "
-           "(e.g. acq-2e, acq-3e_run-2). Seeded from convert.seedList by hemoConvert.py tables, editable here: "
+           "(e.g. run-2; run-1 for a session's only run, whose files have no run entity). The runs' parameters are "
+           "listed in the session's scans.tsv. Seeded from convert.seedList by hemoConvert.py tables, editable here: "
            "the converter keeps a value and reports a disagreement with the seed list as a conflict. n/a: the "
            "session's only ASE run; with several runs and n/a the session stops until one is chosen.")
 
@@ -117,9 +119,10 @@ def parse_entities(name):
 
 
 def run_label(ents):
+    """The run's label: its entities apart from echo and part; run-1 when none is left (a session's only run)."""
     keys = [k for k in ENTITY_ORDER if k in ents and k not in ("echo", "part")]
     keys += [k for k in ents if k not in ENTITY_ORDER and k not in ("echo", "part")]
-    return "_".join("%s-%s" % (k, ents[k]) for k in keys)
+    return "_".join("%s-%s" % (k, ents[k]) for k in keys) or "run-1"
 
 
 def ase_runs(root, sub, ses):
@@ -241,6 +244,11 @@ def apply_run_choice(root, sub, ses_rows, seeds, log=print):
         have = r.get(RUN_COLUMN, "")
         have = "" if have in NA else have
         seed = seeds.get((sub, ses))
+        runs = ase_runs(root, sub, ses)
+        if have and runs and have not in runs:
+            log("sub-%s ses-%s: %s %s is not one of the session's ASE runs (%s; reconverted?): replaced by %s"
+                % (sub, ses, RUN_COLUMN, have, ", ".join(runs), seed or "n/a (the seed list has none)"))
+            have = ""
         if have:
             if seed and seed != have:
                 conflicts.append("sub-%s ses-%s: %s is %s, the seed list says %s (kept; edit one of them)"
