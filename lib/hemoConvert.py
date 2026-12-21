@@ -155,6 +155,8 @@ DERIVED_DOC = collections.OrderedDict([
                          "ImageOrientationPatientDICOM (the cross product of its row and column directions)"),
     ("ImageComponent", "mag, phase, real or imag: from the ImageType values MAGNITUDE/M, PHASE/P, REAL/R, "
                        "IMAGINARY/I (the first one present)"),
+    ("PhaseEncodingAnatomical", "AP, PA, LR, RL, SI or IS: the phase-encoding direction in the head (from where to "
+                                "where), from PhaseEncodingDirection and ImageOrientationPatientDICOM"),
     ("EchoIndex", "the echo's number: EchoNumber, or 1 when the sidecar has none (dcm2niix leaves EchoNumber out "
                   "of a series' first echo)"),
 ])
@@ -170,6 +172,9 @@ def derived_fields(sc):
         r, c = [float(x) for x in o[:3]], [float(x) for x in o[3:]]
         n = [r[1] * c[2] - r[2] * c[1], r[2] * c[0] - r[0] * c[2], r[0] * c[1] - r[1] * c[0]]
         out["SliceOrientation"] = ("sagittal", "coronal", "axial")[max(range(3), key=lambda i: abs(n[i]))]
+    pe = sc.get("PhaseEncodingDirection")
+    if isinstance(o, list) and len(o) == 6 and pe in ("i", "i-", "j", "j-"):
+        out["PhaseEncodingAnatomical"] = pe_anatomical(o, pe)
     it = sc.get("ImageType")
     if it:
         vals = [str(v).upper() for v in (it if isinstance(it, list) else str(it).split("\\"))]
@@ -179,6 +184,22 @@ def derived_fields(sc):
                 break
     out["EchoIndex"] = int(sc["EchoNumber"]) if isinstance(sc.get("EchoNumber"), (int, float)) else 1
     return out
+
+
+def pe_anatomical(orient, pe):
+    """The phase-encoding direction in the head, e.g. "PA" (posterior to anterior), of a dcm2niix image.
+
+    PhaseEncodingDirection names an axis of dcm2niix's NIfTI: i runs along the DICOM row direction (the first
+    three values of ImageOrientationPatientDICOM), j against the DICOM column direction (the last three:
+    dcm2niix flips the rows), "-" reverses it. DICOM's axes run to the patient's left, posterior and superior
+    (LPS). Checked 2026-12-21 against the AP/PA of every pCASL and field-map series of the cohort and mdh210-212."""
+    r, c = [float(x) for x in orient[:3]], [float(x) for x in orient[3:]]
+    v = r if pe[0] == "i" else [-x for x in c]
+    if pe.endswith("-"):
+        v = [-x for x in v]
+    k = max(range(3), key=lambda n: abs(v[n]))
+    to = ("L", "P", "S")[k] if v[k] > 0 else ("R", "A", "I")[k]
+    return {"L": "R", "R": "L", "P": "A", "A": "P", "S": "I", "I": "S"}[to] + to
 
 
 def header_values(sc):

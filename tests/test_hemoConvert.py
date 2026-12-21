@@ -367,6 +367,14 @@ class HeaderRulesTest(unittest.TestCase):
         self.assertEqual(d({"ImageType": ["ORIGINAL", "PRIMARY", "M", "NONE"]})["ImageComponent"], "mag")
         self.assertEqual(d({"ImageType": ["ORIGINAL", "PRIMARY", "P", "NONE", "PHASE"]})["ImageComponent"], "phase")
         self.assertEqual(d({"ImageType": "ORIGINAL\\PRIMARY\\OTHER"}).get("ImageComponent"), None)
+        # phase encoding in the head: real orientations (mdh211's pCASL field maps, its sagittal ASE)
+        fm = [0.99955, 0.0238467, -0.0181715, -0.0226829, 0.997833, 0.061762]
+        self.assertEqual(d({"ImageOrientationPatientDICOM": fm, "PhaseEncodingDirection": "j"})["PhaseEncodingAnatomical"], "PA")
+        self.assertEqual(d({"ImageOrientationPatientDICOM": fm, "PhaseEncodingDirection": "j-"})["PhaseEncodingAnatomical"], "AP")
+        sag = [-0.0167622, 0.971832, -0.235077, -0.0562197, -0.235654, -0.97021]
+        self.assertEqual(d({"ImageOrientationPatientDICOM": sag, "PhaseEncodingDirection": "i"})["PhaseEncodingAnatomical"], "AP")
+        self.assertEqual(d({"ImageOrientationPatientDICOM": AX, "PhaseEncodingDirection": "i"})["PhaseEncodingAnatomical"], "RL")
+        self.assertNotIn("PhaseEncodingAnatomical", d({"ImageOrientationPatientDICOM": AX}))
         self.assertEqual(d({})["EchoIndex"], 1)
         self.assertEqual(d({"EchoNumber": 3})["EchoIndex"], 3)
         # a sidecar field of the same name wins over a computed one

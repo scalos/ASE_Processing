@@ -83,19 +83,23 @@ not converted, never guessed. Each rule's `match` maps a field to a condition:
 Fields with several values (`ImageType`, `ScanningSequence`, `SequenceVariant`: DICOM shows them joined by `\`)
 are compared value by value, so no backslashes are written. A field the sidecar lacks fails the condition.
 
-Besides the sidecar's fields, rules can match and name with three computed from the header
+Besides the sidecar's fields, rules can match and name with four computed from the header
 (`DERIVED_DOC` in `lib/hemoConvert.py`):
 
 - `SliceOrientation`: `axial`, `sagittal` or `coronal`, the scanner axis closest to the slice normal
-  (`ImageOrientationPatientDICOM`). With `PhaseEncodingDirection` it gives a direction (`j` on an axial slice:
-  posterior to anterior).
+  (`ImageOrientationPatientDICOM`).
+- `PhaseEncodingAnatomical`: `AP`, `PA`, `LR`, `RL`, `SI` or `IS`, the phase-encoding direction in the head (from
+  where to where), from `PhaseEncodingDirection` (an axis of dcm2niix's image) and `ImageOrientationPatientDICOM`.
+  It names the pCASL and its field maps (`dir-PA`, `dir-AP`) whatever their slice orientation. Checked against the
+  AP/PA of every pCASL and field-map series of the cohort and mdh210-212.
 - `ImageComponent`: `mag`, `phase`, `real` or `imag`, from `ImageType`.
 - `EchoIndex`: `EchoNumber`, or 1 when the sidecar has none. dcm2niix leaves `EchoNumber` out of a series'
   first echo (XA30 and XA60 ASE), so 1 is the one value this assumes.
 
 The study's rules (2026-12-21) identify the T1 by its MPRAGE header (`GR`/`IR`, `MP`, 3D) and its RMS
 combination by `ImageType` `OTHER`, ASE and pCASL by their sequence program (`PulseSequenceDetails`), PASL by the
-`ArterialSpinLabelingType` dcm2niix reads, and the pCASL field maps by program and phase-encoding direction.
+`ArterialSpinLabelingType` dcm2niix reads, and the pCASL field maps by program; the direction in their names
+(`dir-AP`, `dir-PA`) is computed from the header.
 They reproduce the earlier name-based decisions for every series of the 23 cohort sessions, and classify
 mdh210-212 (XA60, renamed T1 and ASE protocols). ASE takes no `acq` label: a session's ASE scans are `run-1`,
 `run-2`, ... in series order, and what tells them apart (orientation, slice thickness, echo times) is in the
