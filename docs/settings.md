@@ -202,13 +202,15 @@ Model per ROI and stat: `value ~ 1 + covariates` (`fitlm`). A subject's value is
 
 Per-subject volumes from outside the pipeline (NCRC coupling maps, …), cut into regions by the source's own labels: each source names its measures' and labels' files by path patterns (`{subj}`, `*`). Definition, outputs and use in group statistics: [regional-sources.md](regional-sources.md). `hemoRegionStats.sh` flags: `--source <name>`, `--subjects`, `--overwrite`, `--dryRun`, `--list`.
 
-## Unpacking and FreeSurfer (`unpack`, `freesurfer`; `hemoUnpack.py`)
+## Unpacking, recons and FreeSurfer (`unpack`, `recon`, `freesurfer`; `hemoUnpack.py`, `hemoRecon.py`)
 
 Raw sessions (unsorted files) sorted into series folders by `dcmunpack` ([unpack.md](unpack.md)).
 
 | key | default | meaning |
 |---|---|---|
 | `unpack.rawDir` | empty (study file: `../../../o2co2_ase/raw_data/{id}`) | a raw session's folder, `{id}` the source ID; raw when it holds files and `convert.dicomDir` is missing or empty. The series folders go to `convert.dicomDir`, the logs and `unpack.json` to `convert.dicomDir` + `.unpack` |
+| `recon.t1` | `[]` (study file: `["acq-memprage_rec-rmsnorm_T1w", "acq-memprage_rec-rms_T1w"]`) | the T1 the recon stage uses: names after `sub-<s>_ses-<t>_` in the session's `anat/`, first present wins ([recon.md](recon.md)) |
+| `recon.brainstem` | `true` | the recon stage also runs `segmentBS.sh` (brainstem substructures) |
 | `freesurfer.home` | empty (study file: `/usr/local/freesurfer/stable7.4.1`) | the FreeSurfer the pipeline runs, in a clean environment (`LD_LIBRARY_PATH` and the login shell's FreeSurfer variables cleared) |
 
 ## DICOM to BIDS (`convert`, `paths.bidsRoot`; `hemoConvert.py`)

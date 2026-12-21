@@ -213,7 +213,7 @@ class TestSubmit(unittest.TestCase):
         shutil.copy(SUBMIT, os.path.join(self.repo, "bin", "hemoSubmit.sh"))
         here = os.path.dirname(os.path.dirname(os.path.abspath(SUBMIT)))     # the real repository
         for f in ("hemoConfig.py", "hemoSessions.py", "hemoStages.py", "hemoProvenance.py", "hemoConvert.py", "hemoAnat.py",
-                  "hemoUnpack.py"):
+                  "hemoUnpack.py", "hemoRecon.py"):
             shutil.copy(os.path.join(here, "lib", f), os.path.join(self.repo, "lib"))
         shutil.copy(os.path.join(here, "config", "schema.json"), os.path.join(self.repo, "config"))
         self.write("repo/bin/asePreProcess.sh", STUB)
@@ -243,6 +243,8 @@ class TestSubmit(unittest.TestCase):
                    '{"paths": {"allSubjDir": "%s", "dataList": "datalist_ase", "bidsRoot": "../.."},\n'
                    ' "convert": {"dicomDir": "%s/raw/{id}/dcm"},\n'
                    ' "unpack": {"rawDir": "%s/raw/{id}"}, "freesurfer": {"home": "%s/fs"},\n'
+                   ' "anatomy": {"fsRecon": "%s/fsrecon/{subject}_{session}"},\n'
+                   ' "recon": {"t1": ["T1w"]},\n'
                    ' "slurm": {"account": "yen", "partition": "basic", "runRoot": "slurm", "mailType": "END",\n'
                    '           "compiled": "auto", "matlabRoot": "%s", "binRoot": "slurm/bin", "maxConcurrent": 0,\n'
                    '           "maxMatlabJobs": 5, "matlabLicense": "matlab:1",\n'
@@ -251,7 +253,7 @@ class TestSubmit(unittest.TestCase):
                    '           "aseSweep": {"cpus": 1, "mem": "12G", "time": "0-03:00:00"},\n'
                    '           "finish": {"cpus": 1, "mem": "4G", "time": "0-00:30:00"},\n'
                    '           "compile": {"cpus": 2, "mem": "8G", "time": "0-00:30:00"}}}\n'
-                   % (self.data, self.tmp, self.tmp, self.tmp, self.mroot))
+                   % (self.data, self.tmp, self.tmp, self.tmp, self.tmp, self.mroot))
         self.write("hemo/derivatives/hemostat/datalist_ase", "#session\nsub-subjA_ses-1\nsub-bad1_ses-1\nsub-warnC_ses-1\n")
         for subj in ("subjA", "bad1", "warnC", "other"):                  # raw BIDS sessions
             os.makedirs(os.path.join(self.tmp, "hemo", "sub-" + subj, "ses-1"))
@@ -546,6 +548,10 @@ class TestSubmit(unittest.TestCase):
         src = os.path.join(self.tmp, "hemo", "sourcedata", "sub-subjA", "ses-1")
         os.makedirs(src)
         self.write(os.path.join(src, "convert.json"), "{}")
+        r = self.submit("anat", "--sessions", "sub-subjA_ses-1", rc=1, check=True)     # converted, no recon
+        self.assertIn("sub-subjA_ses-1: no FreeSurfer recon at %s/fsrecon/subjA_1: submit recon first" % self.tmp,
+                      r.stderr)
+        os.makedirs(os.path.join(self.tmp, "fsrecon", "subjA_1", "mri"))
         r = self.submit("anat", "--sessions", "sub-subjA_ses-1,sub-warnC_ses-1", rc=1, check=True)
         self.assertIn("1 of 2 session(s) not ready for anat", r.stderr)
         self.assertIn("sub-warnC_ses-1: not converted (no sourcedata/sub-warnC/ses-1/convert.json): submit convert first", r.stderr)
@@ -557,6 +563,26 @@ class TestSubmit(unittest.TestCase):
         self.assertIn("--sessions sub-subjA_ses-1", calls[0])
         self.assertEqual(len(calls), 1)                                          # no final step
         self.assertIn("1 done, 0 failed", self.read(os.path.join(run, "summary.txt")))
+
+    def test_recon_stage(self):
+        for subj in ("subjA", "warnC"):                                          # converted, with a T1
+            anat = os.path.join(self.tmp, "hemo", "sub-" + subj, "ses-1", "anat")
+            os.makedirs(anat)
+            self.write(os.path.join(anat, "sub-%s_ses-1_T1w.nii.gz" % subj), "x")
+            src = os.path.join(self.tmp, "hemo", "sourcedata", "sub-" + subj, "ses-1")
+            os.makedirs(src)
+            self.write(os.path.join(src, "convert.json"), "{}")
+        os.makedirs(os.path.join(self.tmp, "fsrecon", "warnC_1", "mri"))           # already has a recon
+        r = self.submit("recon", "--dryRun", check=True)                          # by default: only subjA
+        run = self.run_dir(r)
+        self.assertEqual(self.read(os.path.join(run, "subjects.txt")).split(), ["sub-subjA_ses-1"])
+        arr = self.read(os.path.join(run, "prep_array.sbatch"))
+        self.assertIn("--cpus-per-task=4", arr)                                  # slurm.recon defaults
+        self.assertIn("--time=1-00:00:00", arr)
+        self.assertIn("MATLAB: not used by this stage", r.stdout)
+        self.assertIn("  sub-subjA_ses-1\n", r.stdout)                            # the sessions are listed
+        r = self.submit("recon", "--sessions", "sub-warnC_ses-1", rc=1, check=True)
+        self.assertIn("has a recon at %s/fsrecon/warnC_1 (remove it by hand to redo)" % self.tmp, r.stderr)
 
     def test_asl_stage_only_sessions_with_asl(self):
         perf = os.path.join(self.tmp, "hemo", "sub-subjA", "ses-1", "perf")
@@ -577,7 +603,7 @@ class TestSubmit(unittest.TestCase):
         self.assertIn("ase.preprocess, ase.fit or ase.sweep", r.stderr)
         r = self.submit("ase.nope", rc=1)
         self.assertIn("unknown command ase.nope", r.stderr)
-        self.assertIn("(a stage: unpack, convert, anat, asl, ase.preprocess, ase.fit, ase.sweep; or status", r.stderr)
+        self.assertIn("(a stage: unpack, convert, recon, anat, asl, ase.preprocess, ase.fit, ase.sweep; or status", r.stderr)
 
     def test_mem_time_checked(self):
         r = self.submit("ase.fit", "--sessions", "sub-subjA_ses-1", "--mem", "12GB", rc=1)

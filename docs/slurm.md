@@ -10,7 +10,8 @@
 |---|---|---|---|
 | `unpack` | `hemoUnpack.sh run` (raw session) | the session folder is raw: files, no series folders yet ([unpack.md](unpack.md)) | |
 | `convert` | `hemoConvert.sh run --noTables` (DICOM session) | the session's DICOM folder | `hemoConvert.sh tables` (participants.tsv, sessions.tsv, dataset files) |
-| `anat` | `hemoAnat.sh run` (session) | `convert`: the session's `sourcedata/.../convert.json` | |
+| `recon` | `hemoRecon.sh run` (session) | `convert`, a T1 of `recon.t1`, and no recon (nor attempt) yet ([recon.md](recon.md)) | |
+| `anat` | `hemoAnat.sh run` (session) | `recon`: the session's `sourcedata/.../convert.json` and its recon (`anatomy.fsRecon`, with `mri/`) | |
 | `asl` | `hemoAsl.sh run` (session with an ASL run; others are left out) | `anat`: its outputs current | |
 | `ase.preprocess` | `asePreProcess.sh` (session) | `anat`: its outputs current | the cohort motion figure |
 | `ase.fit` | `aseFit.sh` (session) | `ase.preprocess`: header and processed echoes, segmentations and quality masks current | |
@@ -42,6 +43,7 @@
 | `maxMatlabJobs` | 5 | not compiled: tasks running at once (MLSC allows 5 licensed MATLAB jobs per user) |
 | `matlabLicense` | `matlab:1` | not compiled: `--license` of every job that runs MATLAB |
 | `convert.*`, `anat.*` (`cpus`, `mem`, `time`) | 1, `4G`, 30 min | per session (a conversion about 50 s, the anatomy stage about 35 s); `--cpus`, `--mem`, `--time` for one run |
+| `recon.*` | 4, `8G`, 1 day | per session; the cores are recon-all's threads |
 | `unpack.*` | 1, `2G`, 3 h | per raw session (dcmunpack's scan: about 30 min for 1700 files) |
 | `asl.*` | 2, `8G`, 3 h | per session ([asl.md](asl.md); a PASL run took 7 min on a laptop) |
 | `asePreprocess.*` | see below | per session |

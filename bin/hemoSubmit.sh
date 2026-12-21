@@ -6,6 +6,8 @@
 #                         hemoUnpack.sh), one raw session per task; every raw session by default
 #       convert           DICOM to BIDS (hemoConvert.sh), one DICOM session per task; the final job writes the
 #                         dataset files and participants.tsv / sessions.tsv (hemoConvert.sh tables)
+#       recon             FreeSurfer recon-all and the brainstem substructures (hemoRecon.sh) on a converted
+#                         session's T1, one session per task; needs convert; every session with a T1 and no recon
 #       anat              the anatomy stage (hemoAnat.sh), one session per task; needs convert
 #       ase.preprocess    ASE preprocessing (asePreProcess.sh); needs anat; the final job: cohort motion figure
 #       ase.fit           ASE fits (aseFit.sh, e.g. -- --tag init); needs ase.preprocess
@@ -488,6 +490,9 @@ run_submit() {
 			[[ -n $u ]] || continue
 			if [[ $why == ready ]]; then ready+=("$u"); else notReady+=("  $u: $why"); fi
 		done <<< "$chk"
+		# every session must have its answer: a check that crashed (exit 1 with no lines) is not "not ready"
+		((${#ready[@]} + ${#notReady[@]} == ${#list[@]})) \
+			|| die "the prerequisite check answered for $((${#ready[@]} + ${#notReady[@]})) of ${#list[@]} session(s); nothing submitted"
 		if ((${#notReady[@]} > 0)); then
 			if ((skipNotReady == 0)); then
 				die "${#notReady[@]} of ${#list[@]} session(s) not ready for $kind; nothing submitted (--skipNotReady: submit the ${#ready[@]} ready ones):"$'\n'"$(printf '%s\n' "${notReady[@]}")"
@@ -734,8 +739,16 @@ rc=\$?
 	local limit="at most $maxc at once"; ((maxc == 0)) && limit="no limit on tasks at once"
 	local what="Sessions: $n; per session"; ((isSweep == 1)) && what="Units: $n ($sweepDir); per unit"
 	echo "$what $cpus core(s), $mem, $time; $limit; account $account, partition $partition; mail $mail"
+	if ((isSweep == 0)); then                        # the sessions themselves (all of them up to 12)
+		local shown
+		shown=$(head -n 12 "$run/subjects.txt" | paste -sd ' ' -)
+		((n > 12)) && shown+=" ... ($((n - 12)) more: $run/subjects.txt)"
+		echo "  $shown"
+	fi
 	((nSets > 0)) && echo "Image sets first: $nSets subject(s), one task each ($scpus core(s), $smem, $stime); the units start after them"
-	if [[ $compiled == auto ]]; then
+	if [[ $stage_matlab == none ]]; then
+		echo "MATLAB: not used by this stage"
+	elif [[ $compiled == auto ]]; then
 		if ((needBuild == 1)); then echo "MATLAB: compiled; no build of this version yet: a compile job builds $bin first"
 		else echo "MATLAB: compiled build $bin"; fi
 	else

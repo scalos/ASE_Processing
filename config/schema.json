@@ -237,6 +237,13 @@
         "home": {"type": "string", "default": "", "doc": "FREESURFER_HOME (e.g. /usr/local/freesurfer/stable7.4.1)."}
       }
     },
+    "recon": {
+      "doc": "FreeSurfer recon-all and the brainstem substructures on a converted session's T1 (hemoRecon.py; docs/recon.md), into anatomy.fsRecon, with freesurfer.home. Threads: the task's cores (slurm.recon.cpus).",
+      "keys": {
+        "t1": {"type": "list", "default": [], "doc": "The T1 to recon: names after sub-<s>_ses-<t>_ in the session's anat/ (without .nii.gz), in order of preference; the first present is used."},
+        "brainstem": {"type": "bool", "default": true, "doc": "Also segmentBS.sh (brainstem substructures; anatomy.derivedVolumes uses brainstemSsLabels)."}
+      }
+    },
     "convert": {
       "doc": "DICOM to BIDS conversion (hemoConvert.py; docs/bids-convert.md). Every series of a session is listed from its dcm2niix sidecar and matched against the rules; matching series are converted and named by their rule, the rest are listed in the session's record and left out.",
       "keys": {
@@ -254,7 +261,7 @@
       }
     },
     "slurm": {
-      "doc": "Cluster submission (hemoSubmit.sh): account, partitions, MATLAB builds, and per stage the resources of its tasks (unpack, convert, anat, asl, asePreprocess, aseFit, aseSweep).",
+      "doc": "Cluster submission (hemoSubmit.sh): account, partitions, MATLAB builds, and per stage the resources of its tasks (unpack, convert, recon, anat, asl, asePreprocess, aseFit, aseSweep).",
       "keys": {
         "account": {"type": "string", "default": "", "doc": "SLURM account (required to submit)."},
         "partition": {"type": "string", "default": "basic", "doc": "Partition(s), comma-separated."},
@@ -273,6 +280,10 @@
         "convert": {"type": "object", "doc": "convert tasks (one DICOM session each).", "keys": {
           "cpus": {"type": "int", "default": 1, "doc": "Cores."}, "mem": {"type": "string", "default": "4G", "doc": "Memory."},
           "time": {"type": "string", "default": "0-00:30:00", "doc": "Time limit."}}},
+        "recon": {"type": "object", "doc": "recon tasks (one session each: recon-all and segmentBS.sh, 5-12 h single-threaded); the cores are recon-all's threads.", "keys": {
+          "cpus": {"type": "int", "default": 4, "doc": "Cores."},
+          "mem": {"type": "string", "default": "8G", "doc": "Memory."},
+          "time": {"type": "string", "default": "1-00:00:00", "doc": "Time limit."}}},
         "anat": {"type": "object", "doc": "anat tasks (one session each).", "keys": {
           "cpus": {"type": "int", "default": 1, "doc": "Cores."}, "mem": {"type": "string", "default": "4G", "doc": "Memory."},
           "time": {"type": "string", "default": "0-00:30:00", "doc": "Time limit."}}},

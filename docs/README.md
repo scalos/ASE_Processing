@@ -9,6 +9,7 @@
 | [derived-measures.md](derived-measures.md) | measures computed from others per subject and region (OEF × CBF): `group.derived`, `hemoGroupStats --listMeasures`, records |
 | [architecture-plan.md](architecture-plan.md) | **hemostat** (2026-12-17, branch `hemostat`): restructuring into a multi-modality pipeline: BIDS, sessions, anatomy stage, stages by name, ASL; branches and safety for main |
 | [unpack.md](unpack.md) | Raw DICOM sessions (unsorted files) into one folder per series with FreeSurfer's `dcmunpack`: the `unpack` stage, `hemoUnpack.py`, before `convert` |
+| [recon.md](recon.md) | FreeSurfer recons for new sessions: the `recon` stage (`recon-all` and `segmentBS.sh`, `hemoRecon.py`), between `convert` and `anat` |
 | [bids-convert.md](bids-convert.md) | DICOM to BIDS (branch `hemostat`, step B): `hemoConvert.py`, the rules in `convert.rules`, what a session becomes, records, warnings and placeholders |
 | [asl.md](asl.md) | The ASL stage (branch `hemostat`): `hemoAsl.py`, every ASL run to CBF and arrival time with oxford_asl, from the BIDS files; outputs, settings, and the differences from the collaborators' processing |
 | [anatomy.md](anatomy.md) | The anatomy stage (branch `hemostat`, step A1): `hemoAnat.py`, the FreeSurfer anatomy in the BIDS derivatives, the recon link, the raw T1 trace, BIDS-URI records |

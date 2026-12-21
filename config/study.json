@@ -14,6 +14,9 @@
   "freesurfer": {
     "home": "/usr/local/freesurfer/stable7.4.1"
   },
+  "recon": {
+    "t1": ["acq-memprage_rec-rmsnorm_T1w", "acq-memprage_rec-rms_T1w"]
+  },
   "convert": {
     "dicomDir": "../../../o2co2_ase/raw_data/{id}/dcm",
     "covTable": "../../../ase/cov_table_ase",

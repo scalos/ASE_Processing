@@ -19,7 +19,8 @@ A stage's prerequisite is the stage before it; a session is ready when that stag
 and current (provenance records, lib/hemoProvenance.py):
   unpack          none (its session folder must be raw: files, and no series folders yet)
   convert         none (its DICOM folder must exist and hold series folders: unpack first)
-  anat            convert: the session is in the BIDS dataset with its conversion record
+  recon           convert: as anat; and no recon (nor attempt) yet in anatomy.fsRecon, a T1 of recon.t1
+  anat            recon: converted (its conversion record), and its recon there (anatomy.fsRecon, with mri/)
   ase.preprocess  anat: every output of the anatomy stage current (hemoAnat.py check)
   ase.fit         ase.preprocess: the header and one processed file per echo there; the ASE-grid segmentations
                   and quality masks the fit uses there and current (as aseFit.sh requires); processed files
@@ -53,8 +54,11 @@ STAGES = collections.OrderedDict([
     ("convert", dict(script="hemoConvert.sh", args="run --noTables", unitOpt="--sessions", failFile=0,
                      matlab="none", resources="convert", prereq="", finish="tables", units="source",
                      doc="DICOM to BIDS, one DICOM session per task; the final job writes the dataset files and tables")),
+    ("recon", dict(script="hemoRecon.sh", args="run", unitOpt="--sessions", failFile=0, matlab="none",
+                   resources="recon", prereq="convert", finish="", units="session", select="recon",
+                   doc="FreeSurfer recon-all and brainstem substructures on the session's T1, one session per task")),
     ("anat", dict(script="hemoAnat.sh", args="run", unitOpt="--sessions", failFile=0, matlab="none",
-                  resources="anat", prereq="convert", finish="", units="session",
+                  resources="anat", prereq="recon", finish="", units="session",
                   doc="the anatomy stage (FreeSurfer anatomy in T1 space), one session per task")),
     ("asl", dict(script="hemoAsl.sh", args="run", unitOpt="--sessions", failFile=0, matlab="none",
                  resources="asl", prereq="anat", finish="", units="session", has="perf/*_asl.nii.gz",
@@ -138,6 +142,12 @@ def units(cfg, name, given=(), subset=None):
         out = hemoSessions.session_ids(cfg, subset) if subset else have
         if st.get("has"):                               # only the sessions with that stage's raw data
             out = [s for s in out if _has(cfg, s, st["has"])]
+        if st.get("select") == "recon":                 # only the sessions with a T1 and no recon yet
+            import hemoRecon
+            out = hemoRecon.todo(hemoRecon.Settings(cfg), out)
+            if not out:
+                raise StageError("no sessions to recon (each has a recon or an attempt in anatomy.fsRecon, "
+                                 "or no T1 of recon.t1)")
         if not out:
             raise StageError("no sessions in the BIDS dataset%s" % (" (" + subset + ")" if subset else ""))
         return out
@@ -181,6 +191,19 @@ def ready_anat(cfg, sid):
     if not os.path.isfile(rec):
         return "not converted (no %s): submit convert first" % os.path.relpath(rec, root)
     return ""
+
+
+def ready_recon(cfg, sid):
+    """The session's recon is there (anatomy.fsRecon, with mri/): made by the recon stage or by hand."""
+    import hemoRecon
+    S = hemoRecon.Settings(cfg)
+    sub, ses = hemoSessions.split_id(sid)
+    r = S.recon(sub, ses)
+    if os.path.isdir(os.path.join(r, "mri")):
+        return ""
+    if os.path.lexists(r + hemoRecon.WORK):
+        return "its recon is not finished (%s%s): wait for it, or remove it by hand and submit recon" % (r, hemoRecon.WORK)
+    return "no FreeSurfer recon at %s: submit recon first" % r
 
 
 def ready_preprocess(cfg, sid):
@@ -238,6 +261,11 @@ def check(cfg, name, ids, aseSubjDir=None):
             continue
         if pre == "convert":
             why = ready_anat(cfg, u)
+            if not why and st.get("select") == "recon":
+                import hemoRecon
+                why = hemoRecon.why_not(hemoRecon.Settings(cfg), u)
+        elif pre == "recon":
+            why = ready_anat(cfg, u) or ready_recon(cfg, u)
         elif pre == "anat":
             why = ready_preprocess(cfg, u)
         elif pre == "ase.preprocess":
