@@ -271,16 +271,31 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
 - **Built since 12/18:** header-only conversion rules (computed fields `hemo:*`), ASE runs named `run-N`,
   `scans.tsv` columns, and the stages `unpack` (dcmunpack), `recon` (recon-all + brainstem) and `validate`
   (BIDS validator, report in `logs/`). New sessions mdh210-212 (XA60) unpacked and converted; recon running.
-- **Before the merge (decided 2026-12-21), in order:**
-  1. Reconvert the 23 cohort sessions with the new rules (`convert -- --overwrite`); `ase_run` is replaced
-     from the seed list (check `tables.log`, bch045 and bch046 especially).
-  2. Preprocess and fit them again (`ase.preprocess`, `ase.fit -- --tag qualityNew`).
-  3. Regional source tables (`hemoRegionStats.sh --source ncrc | asl | aslcollab`), then the group runs of
-     main's `qualityNew__ncrcAgeSex` and `qualityNew__aslAgeSex` from this branch (main's `asl` is
-     `aslcollab` here), compared region by region with main's.
-  4. The full test suite on the final commit.
-  5. Fold the stack, one PR `hemostat` -> main (user merges); decide what the production checkout does
-     (main's new code no longer runs on the old `ase/` tree); repo rename, CLAUDE.md names.
+- **Done 2026-12-21 (verification):**
+  1. The 23 cohort sessions reconverted with the new rules (run `20261221_150624_convert`): every `ase_run`
+     `acq-2e` replaced by `run-1` (bch045 and bch046 have `run-1` and `run-2`; `run-1` is the run main used).
+  2. Then `anat` (`20261221_151857`), `ase.preprocess` (`20261221_152004`) and `ase.fit -- --tag qualityNew`
+     (`20261221_161809`): 23/23 each, no failures.
+  3. Regional sources `ncrc`, `asl`, `aslcollab` (the collaborators' source was `asl_collab` until b2b2cab:
+     source names are letters and digits only, as columns are named `<source>_<measure>`). Group runs in
+     `hemoProc/derivatives/hemostat/group/`: `20261221_165048_qualityNew__ncrcAgeSex` and
+     `20261221_165157_qualityNew__aslAgeSex`, with main's settings (select group=ctrl,mdt; age, sex; minVox 0,
+     minN 5). Compared with main's `20261215_152005_qualityNew__ncrcAgeSex` and
+     `20261216_102416_qualityNew__aslAgeSex` by `Scripts/groupCompare.py` (ASL run with
+     `--rename asl_CBF_pasl=aslcollab_CBF_pasl,asl_rCBF_pasl=aslcollab_rCBF_pasl`):
+     - the same 18 subjects; NCRC `bER_z` and the collaborators' CBF / rCBF identical;
+     - OEF, R2', vCBV (means and medians): r >= 0.995, at most 0.4% of values move more than half an SD;
+     - model terms (age, sex, `ncrc_bER_z`): t r >= 0.99; 0-4 regions per term change significance
+       (p < .05 uncorrected);
+     - by session: 9 bit-identical; bch046, bch048, mdh196 differ only at rounding; bch015, bch017, bch018,
+       bch039, bch044, mdh197, mdh205 differ by a median 0.1-0.35% (up to ~8% in a region). **Cause not yet
+       checked** (all 23 were preprocessed again after the reconversion: motion correction or registration
+       may differ for these 7).
+- **Left before the merge, in order:**
+  1. Explain the 7 sessions above (compare their preprocessing records and motion with main's).
+  2. The full test suite on the final commit (Python, MATLAB group stats, viewer).
+  3. Fold the stack, one PR `hemostat` -> main when the user asks (user merges); decide what the production
+     checkout does (main's new code no longer runs on the old `ase/` tree); repo rename, CLAUDE.md names.
 - **After the merge:** mdh210-212 through anat and preprocessing (they need covariate rows and an `ase_run`);
   the ASL calibration question (pCASL reads high; undecided, first thing after the merge;
   `Scripts/aslPipelineCompare.py`, `docs/figures/asl/`); BIDS fixes; the exclusion rule and run choice

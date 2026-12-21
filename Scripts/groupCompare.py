@@ -2,6 +2,11 @@
 run (same settings) from the hemostat pipeline on hemoProc.
 
   $FSLDIR/bin/python Scripts/groupCompare.py <run A> <run B> <out folder> [--labels main,hemostat]
+      [--rename old=new,...]
+
+--rename: stats of run A named differently in run B, as A's name=B's name (main's asl_CBF_pasl is hemostat's
+aslcollab_CBF_pasl: the collaborators' maps became the source aslcollab). A's stats, and model terms named after
+them (regional covariates), are renamed before the runs are paired; the report lists the renames.
 
 <run A>, <run B>: group run folders (with tables/group_ROI_long.csv, group_ROI_Stats.csv, group_subjects.csv).
 Subjects are matched by subject and session whatever the naming (bch046_250816 and sub-bch046_ses-250816 are the
@@ -28,8 +33,10 @@ import sys
 
 import numpy as np
 import pandas as pd
+import warnings
 import matplotlib
 matplotlib.use("Agg")
+warnings.filterwarnings("ignore", "Mean of empty slice")       # medians of groups with no finite pairs: nan
 import matplotlib.pyplot as plt  # noqa: E402
 
 ID_RE = [re.compile(r"^sub-([A-Za-z0-9]+)_ses-([A-Za-z0-9]+)$"), re.compile(r"^([A-Za-z]+[0-9]+)_([0-9]+)$")]
@@ -68,6 +75,24 @@ def read_run(run):
     return L, S, Sub
 
 
+def rename_stats(L, S, pairs):
+    """Run A's stat names changed to run B's: the long table's stat column, and the model table's columns
+    <stat>_... and ..._<stat>_... (a regional covariate as a term)."""
+    if not pairs:
+        return L, S
+    L = L.copy()
+    L["stat"] = L["stat"].replace(pairs)
+    cols = {}
+    for c in S.columns:
+        n = c
+        for old, new in sorted(pairs.items(), key=lambda kv: len(kv[0]), reverse=True):
+            if n == old or n.startswith(old + "_"):
+                n = new + n[len(old):]
+            n = n.replace("_" + old + "_", "_" + new + "_")
+        cols[c] = n
+    return L, S.rename(columns=cols)
+
+
 def model_terms(S, stats):
     """Long form of the model table: roi, stat, term, beta, t, p (and the adjusted mean as term 'adjMean')."""
     rows = []
@@ -98,12 +123,25 @@ def main():
     ap.add_argument("runB")
     ap.add_argument("out")
     ap.add_argument("--labels", default="A,B")
+    ap.add_argument("--rename", default="", help="old=new,...: run A's stat names as run B names them")
     a = ap.parse_args()
+    pairs = {}
+    for it in [x.strip() for x in a.rename.split(",") if x.strip()]:
+        if it.count("=") != 1 or not all(it.split("=")):
+            sys.exit("--rename: %r is not old=new" % it)
+        old, new = it.split("=")
+        pairs[old] = new
     la, lb = (a.labels.split(",") + ["A", "B"])[:2]
     os.makedirs(a.out, exist_ok=True)
     LA, SA, UA = read_run(a.runA)
     LB, SB, UB = read_run(a.runB)
-    rep = ["Group runs compared", "  %s: %s" % (la, os.path.abspath(a.runA)), "  %s: %s" % (lb, os.path.abspath(a.runB)), ""]
+    absent = sorted(set(pairs) - set(LA["stat"]))
+    if absent:
+        sys.exit("--rename: %s not among %s's stats (%s)" % (", ".join(absent), la, ", ".join(LA["stat"].drop_duplicates())))
+    LA, SA = rename_stats(LA, SA, pairs)
+    rep = ["Group runs compared", "  %s: %s" % (la, os.path.abspath(a.runA)), "  %s: %s" % (lb, os.path.abspath(a.runB))]
+    rep += ["  renamed in %s: %s" % (la, ", ".join("%s -> %s" % kv for kv in pairs.items()))] if pairs else []
+    rep.append("")
 
     # ---- subjects
     incA = set(UA.loc[UA["included"] == 1, "key"]); incB = set(UB.loc[UB["included"] == 1, "key"])
@@ -139,9 +177,10 @@ def main():
             if len(O):
                 top = O.groupby("roi").size().sort_values(ascending=False).head(6)
                 rep.append("  only in %s, most often: %s" % (name, ", ".join("%s (%d)" % kv for kv in top.items())))
+    W = max([14] + [len(x) for x in stats])           # width of the stat column
     rep += ["", "Values (pairs over both runs' subjects and regions; diff = %s - %s; z = diff / SD of %s's values)"
             % (lb, la, la),
-            "  %-14s %7s %7s %7s %7s %10s %10s %8s %8s %9s" % ("stat", "pairs", "equal", "1 nan", "r", "SD",
+            "  %-*s %7s %7s %7s %7s %10s %10s %8s %8s %9s" % (W, "stat", "pairs", "equal", "1 nan", "r", "SD",
                                                           "med diff", "med |z|", "|z|>0.5", "nVox B/A")]
     for st in stats:
         d = V[V["stat"] == st]
@@ -150,8 +189,8 @@ def main():
         eq = (d["value_A"] == d["value_B"]) | (d["value_A"].isna() & d["value_B"].isna())
         onenan = d["value_A"].isna() ^ d["value_B"].isna()
         z = d["zdiff"].dropna()
-        rep.append("  %-14s %7d %6.1f%% %7d %7.4f %10.4g %10.3g %8.3f %7.1f%% %9.3f" % (
-            st, len(d), 100 * eq.mean(), onenan.sum(), r, sd[st], d["diff"].median(), z.abs().median(),
+        rep.append("  %-*s %7d %6.1f%% %7d %7.4f %10.4g %10.3g %8.3f %7.1f%% %9.3f" % (
+            W, st, len(d), 100 * eq.mean(), onenan.sum(), r, sd[st], d["diff"].median(), z.abs().median(),
             100 * (z.abs() > 0.5).mean(), nv))
     rep.append("")
 
@@ -176,16 +215,16 @@ def main():
     T.to_csv(os.path.join(a.out, "groupcompare_terms.csv"), index=False)
     rep += ["Models (per region; r over regions; sig A / sig B: regions with p < .05 in %s / %s, uncorrected;"
             " changed: significant in one run only)" % (la, lb),
-            "  %-14s %-12s %7s %8s %8s %6s %6s %6s %8s" % ("stat", "term", "regions", "r beta", "r t",
+            "  %-*s %-12s %7s %8s %8s %6s %6s %6s %8s" % (W, "stat", "term", "regions", "r beta", "r t",
                                                         "sig A", "sig B", "both", "changed")]
     for (st, term), d in T.groupby(["stat", "term"], sort=False):
         rb = corr(d["beta_A"], d["beta_B"])
         if term == "adjMean":
-            rep.append("  %-14s %-12s %7d %8.4f" % (st, term, len(d), rb))
+            rep.append("  %-*s %-12s %7d %8.4f" % (W, st, term, len(d), rb))
             continue
         rt = corr(d["t_A"], d["t_B"])
         sa, sb = d["p_A"] < .05, d["p_B"] < .05
-        rep.append("  %-14s %-12s %7d %8.4f %8.4f %6d %6d %6d %8d" % (st, term, len(d), rb, rt, sa.sum(), sb.sum(),
+        rep.append("  %-*s %-12s %7d %8.4f %8.4f %6d %6d %6d %8d" % (W, st, term, len(d), rb, rt, sa.sum(), sb.sum(),
                                                                       (sa & sb).sum(), (sa ^ sb).sum()))
     rep.append("")
     open(os.path.join(a.out, "groupcompare_report.txt"), "w").write("\n".join(rep) + "\n")
