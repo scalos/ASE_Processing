@@ -260,10 +260,31 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
 - Unit tests for every new module (conversion rules, identity, settings migration, stage table).
 - bch046 end to end with `hemolocal` on the new layout, compared with main's outputs.
 - The whole cohort on the cluster from `hemostat` into `hemoProc`: ASE maps and group tables equal to a
-  main run with the same settings (or differences explained), ASL for the 11 subjects with raw ASL, BIDS
-  validator clean.
+  main run with the same settings (or differences explained), ASL for the 11 subjects with raw ASL, the BIDS
+  validator run (decided 2026-12-21: full compliance can wait; its known issues are listed in
+  bids-convert.md, Validation).
 - Then the stack folded into one branch (`hemostat` fast-forwarded to `anat-stage`, which holds every step),
   one PR `hemostat` → main, and the repo rename.
+
+## Status (2026-12-21): before the final merge
+
+- **Built since 12/18:** header-only conversion rules (computed fields `hemo:*`), ASE runs named `run-N`,
+  `scans.tsv` columns, and the stages `unpack` (dcmunpack), `recon` (recon-all + brainstem) and `validate`
+  (BIDS validator, report in `logs/`). New sessions mdh210-212 (XA60) unpacked and converted; recon running.
+- **Before the merge (decided 2026-12-21), in order:**
+  1. Reconvert the 23 cohort sessions with the new rules (`convert -- --overwrite`); `ase_run` is replaced
+     from the seed list (check `tables.log`, bch045 and bch046 especially).
+  2. Preprocess and fit them again (`ase.preprocess`, `ase.fit -- --tag qualityNew`).
+  3. Regional source tables (`hemoRegionStats.sh --source ncrc | asl | asl_collab`), then the group runs of
+     main's `qualityNew__ncrcAgeSex` and `qualityNew__aslAgeSex` from this branch (main's `asl` is
+     `asl_collab` here), compared region by region with main's.
+  4. The full test suite on the final commit.
+  5. Fold the stack, one PR `hemostat` -> main (user merges); decide what the production checkout does
+     (main's new code no longer runs on the old `ase/` tree); repo rename, CLAUDE.md names.
+- **After the merge:** mdh210-212 through anat and preprocessing (they need covariate rows and an `ase_run`);
+  the ASL calibration question (pCASL reads high; undecided, first thing after the merge;
+  `Scripts/aslPipelineCompare.py`, `docs/figures/asl/`); BIDS fixes; the exclusion rule and run choice
+  revisited.
 
 ## Status (2026-12-18, end of day)
 
