@@ -3,6 +3,7 @@
 Each series folder holds spec.json: [{"stem": ..., "sidecar": {...}, "nvol": n}]; the stand-in writes the sidecars
 (and, when converting, a NIfTI-1 header with that many volumes).
 Run: python3 -m unittest tests.test_hemoConvert"""
+import glob
 import gzip
 import json
 import os
@@ -11,6 +12,7 @@ import struct
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -106,6 +108,56 @@ class ConvertTest(unittest.TestCase):
                 "convert.rules=%s" % json.dumps(RULES)]
         sets += ["convert.%s=%s" % (k, json.dumps(v)) for k, v in conv.items()]
         return H.Settings(hemoConfig.load(config=os.path.join(self.d, "none.json"), sets=sets))
+
+    def test_validate_report(self):
+        """validate: Deno with LD_LIBRARY_PATH cleared, the pinned validator, the report in paths.logDir."""
+        deno = os.path.join(self.d, "deno")
+        with open(deno, "w") as f:
+            f.write('#!/bin/bash\necho "args: $*"; echo "LD=[${LD_LIBRARY_PATH-unset}] NO_COLOR=$NO_COLOR"\n'
+                    'case $MODE in\n'
+                    '  issues) echo "    [WARNING] README_FILE_SMALL x"; echo "    [ERROR] NOT_INCLUDED y"; '
+                    'echo "    [ERROR] FILENAME_MISMATCH z"; echo "  Summary:"; exit 16 ;;\n'
+                    '  crash) echo "Fatal process out of memory"; exit 133 ;;\n'
+                    '  *) echo "This dataset appears to be BIDS compatible."; echo "  Summary:"; exit 0 ;;\n'
+                    'esac\n')
+        os.chmod(deno, 0o755)
+        os.makedirs(os.path.join(self.d, "bids"))
+        S = H.Settings(hemoConfig.load(config=os.path.join(self.d, "none.json"), sets=[
+            "paths.allSubjDir=%s" % os.path.join(self.d, "ase"), "paths.bidsRoot=../bids", "validate.deno=%s" % deno]))
+        logs = os.path.join(self.d, "ase", "logs")
+        old = dict(os.environ)
+        try:
+            os.environ.update(LD_LIBRARY_PATH="/old/matlab/lib", MODE="issues")
+            os.environ.pop("SLURM_JOB_ID", None)
+            out = []
+            self.assertEqual(H.cmd_validate(S, log=out.append), 0)            # finished, with issues: done
+            reports = glob.glob(os.path.join(logs, "bids_validation_*.txt"))
+            self.assertEqual(len(reports), 1)
+            text = open(reports[0]).read()
+            self.assertIn("args: run -ERWN jsr:@bids/validator@3.1.1 %s" % os.path.join(self.d, "bids"), text)
+            self.assertIn("LD=[unset] NO_COLOR=1", text)
+            self.assertIn("Result: 2 kinds of error, 1 kinds of warning", text)
+            self.assertIn("[ERROR] NOT_INCLUDED y", text)
+            self.assertIn("Report: %s" % reports[0], out[-1])
+            os.environ["MODE"] = "crash"
+            time.sleep(1.1)                                                   # a new report name
+            out = []
+            self.assertEqual(H.cmd_validate(S, log=out.append), 1)            # did not finish: failed
+            self.assertIn("did not finish (exit 133); on a login node", out[-1])
+            os.environ.update(MODE="clean", SLURM_JOB_ID="1")
+            time.sleep(1.1)
+            out = []
+            self.assertEqual(H.cmd_validate(S, log=out.append), 0)
+            self.assertIn("Result: valid: no errors", out[-1])
+            self.assertEqual(len(glob.glob(os.path.join(logs, "bids_validation_*.txt"))), 3)
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+        S2 = H.Settings(hemoConfig.load(config=os.path.join(self.d, "none.json"), sets=[
+            "paths.allSubjDir=%s" % os.path.join(self.d, "ase"), "paths.bidsRoot=../bids",
+            "validate.deno=%s" % os.path.join(self.d, "nodeno")]))
+        with self.assertRaisesRegex(H.ConvertError, "Deno not found"):
+            H.cmd_validate(S2)
 
     def run_all(self):
         S = self.settings()

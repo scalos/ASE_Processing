@@ -11,6 +11,9 @@
   "unpack": {
     "rawDir": "../../../o2co2_ase/raw_data/{id}"
   },
+  "validate": {
+    "deno": "~/bin/deno"
+  },
   "freesurfer": {
     "home": "/usr/local/freesurfer/stable7.4.1"
   },

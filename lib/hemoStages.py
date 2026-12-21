@@ -69,6 +69,9 @@ STAGES = collections.OrderedDict([
     ("ase.fit", dict(script="aseFit.sh", args="", unitOpt="--singleSubjID", failFile=1, matlab="flags",
                      resources="aseFit", prereq="ase.preprocess", finish="", units="session",
                      doc="ASE fits, one session per task")),
+    ("validate", dict(script="hemoConvert.sh", args="validate", unitOpt="", failFile=0, matlab="none",
+                      resources="validate", prereq="", finish="", units="dataset",
+                      doc="the BIDS validator on the whole dataset, one task; its report goes to the logs folder")),
     ("ase.sweep", dict(script="aseSweep.sh", args="", unitOpt="", failFile=0, matlab="flags",
                        resources="aseSweep", prereq="", finish="collect", units="sweep",
                        doc="a calibration sweep (--spec), one condition per task")),
@@ -95,6 +98,10 @@ def units(cfg, name, given=(), subset=None):
     st = stage(name)
     if st["units"] == "sweep":
         raise StageError("%s: its units come from the sweep's plan (--spec)" % name)
+    if st["units"] == "dataset":                      # one task for the whole dataset
+        if given or subset:
+            raise StageError("%s checks the whole BIDS dataset: it takes no --sessions" % name)
+        return ["dataset"]
     if st["units"] == "raw":
         import hemoUnpack
         try:

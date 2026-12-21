@@ -244,6 +244,13 @@
         "brainstem": {"type": "bool", "default": true, "doc": "Also segmentBS.sh (brainstem substructures; anatomy.derivedVolumes uses brainstemSsLabels)."}
       }
     },
+    "validate": {
+      "doc": "The BIDS validator on the dataset (hemoConvert.py validate; hemoSubmit.sh validate submits it as one job). Its report: <paths.logDir>/bids_validation_<timestamp>.txt (docs/bids-convert.md, Validation).",
+      "keys": {
+        "deno": {"type": "string", "default": "deno", "doc": "The Deno executable that runs the validator (~ allowed, e.g. ~/bin/deno). LD_LIBRARY_PATH is cleared for it."},
+        "validator": {"type": "string", "default": "jsr:@bids/validator@3.1.1", "doc": "The validator, as Deno names it, with its version pinned (Deno downloads it on first use into ~/.cache/deno)."}
+      }
+    },
     "convert": {
       "doc": "DICOM to BIDS conversion (hemoConvert.py; docs/bids-convert.md). Every series of a session is listed from its dcm2niix sidecar and matched against the rules; matching series are converted and named by their rule, the rest are listed in the session's record and left out.",
       "keys": {
@@ -261,7 +268,7 @@
       }
     },
     "slurm": {
-      "doc": "Cluster submission (hemoSubmit.sh): account, partitions, MATLAB builds, and per stage the resources of its tasks (unpack, convert, recon, anat, asl, asePreprocess, aseFit, aseSweep).",
+      "doc": "Cluster submission (hemoSubmit.sh): account, partitions, MATLAB builds, and per stage the resources of its tasks (unpack, convert, validate, recon, anat, asl, asePreprocess, aseFit, aseSweep).",
       "keys": {
         "account": {"type": "string", "default": "", "doc": "SLURM account (required to submit)."},
         "partition": {"type": "string", "default": "basic", "doc": "Partition(s), comma-separated."},
@@ -280,6 +287,10 @@
         "convert": {"type": "object", "doc": "convert tasks (one DICOM session each).", "keys": {
           "cpus": {"type": "int", "default": 1, "doc": "Cores."}, "mem": {"type": "string", "default": "4G", "doc": "Memory."},
           "time": {"type": "string", "default": "0-00:30:00", "doc": "Time limit."}}},
+        "validate": {"type": "object", "doc": "The validate task (the whole dataset: a few minutes, mostly listing folders).", "keys": {
+          "cpus": {"type": "int", "default": 1, "doc": "Cores."},
+          "mem": {"type": "string", "default": "4G", "doc": "Memory."},
+          "time": {"type": "string", "default": "0-01:00:00", "doc": "Time limit."}}},
         "recon": {"type": "object", "doc": "recon tasks (one session each: recon-all and segmentBS.sh, 5-12 h single-threaded); the cores are recon-all's threads.", "keys": {
           "cpus": {"type": "int", "default": 4, "doc": "Cores."},
           "mem": {"type": "string", "default": "8G", "doc": "Memory."},

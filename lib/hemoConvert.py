@@ -7,7 +7,7 @@
                                                            (--noTables: the sessions only)
   hemoConvert.py tables                                    the dataset files, and participants.tsv and
                                                            sessions.tsv from the covariate table
-  hemoConvert.py validate                                  the BIDS validator on the dataset, if it is installed
+  hemoConvert.py validate                                  the BIDS validator on the dataset (Deno; submit it: hemoSubmit.sh validate)
 Common options: --config FILE, --set section.key=value (repeatable), as every pipeline script.
 
 A session is one folder of DICOM series (convert.dicomDir with {id}); its ID (e.g. bch046_250816) is split by
@@ -37,6 +37,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hemoConfig  # noqa: E402
@@ -855,6 +856,49 @@ EXCLUDE_DOC = ("Why the subject is left out of group statistics; n/a: included. 
                "in the covariate table).")
 
 
+def cmd_validate(S, log=print):
+    """The BIDS validator (validate.validator, run by Deno) on the dataset; its report into paths.logDir."""
+    if not S.bidsRoot:
+        raise ConvertError("paths.bidsRoot is not set")
+    v = S.cfg["validate"]
+    deno = os.path.expanduser(v["deno"] or "deno")
+    if not (os.path.isfile(deno) and os.access(deno, os.X_OK)) and not shutil.which(deno):
+        raise ConvertError("Deno not found (validate.deno: %s); docs/bids-convert.md, Validation, says how to "
+                           "install it" % v["deno"])
+    deno = shutil.which(deno) or deno
+    logDir = S.cfg["paths"]["logDir"] or S.allSubjDir
+    os.makedirs(logDir, exist_ok=True)
+    report = os.path.join(logDir, "bids_validation_%s.txt" % time.strftime("%Y%m%d_%H%M%S"))
+    env = dict(os.environ, NO_COLOR="1")
+    env.pop("LD_LIBRARY_PATH", None)        # a login setup's old libraries (e.g. MATLAB's) break Deno and curl
+    cmd = [deno, "run", "-ERWN", v["validator"], os.path.abspath(S.bidsRoot)]
+    log("BIDS validation of %s (%s), report: %s" % (os.path.abspath(S.bidsRoot), v["validator"], report))
+    t0 = time.time()
+    p = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    out = p.stdout or ""
+    errors = len(re.findall(r"^\s*\[ERROR\]", out, re.M))
+    warns = len(re.findall(r"^\s*\[WARNING\]", out, re.M))
+    finished = p.returncode == 0 or "Summary:" in out
+    if p.returncode == 0:
+        verdict = "valid: no errors (%d kinds of warning)" % warns
+    elif finished:
+        verdict = "%d kinds of error, %d kinds of warning" % (errors, warns)
+    else:
+        verdict = "the validator did not finish (exit %d)" % p.returncode
+        if not os.environ.get("SLURM_JOB_ID"):
+            verdict += ("; on a login node Deno often cannot start (a cap on virtual memory): submit it, "
+                        "bin/hemoSubmit.sh validate")
+    with open(report, "w") as f:
+        f.write("BIDS validation of %s\n" % os.path.abspath(S.bidsRoot))
+        f.write("Validator: %s (%s)\nCommand: %s\n" % (v["validator"], deno, " ".join(cmd)))
+        f.write("Run: %s, %.0f s, exit %d\nResult: %s\n\n" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t0)),
+                                                         time.time() - t0, p.returncode, verdict))
+        f.write(out)
+    log(out.rstrip())
+    log("Result: %s. Report: %s" % (verdict, report))
+    return 0 if finished else 1
+
+
 def write_tables(S, log=print):
     if not S.covTable or not os.path.isfile(S.covTable):
         log("no covariate table (%s): participants.tsv and sessions.tsv not written" % S.covTable)
@@ -982,14 +1026,7 @@ def main(argv=None):
             write_tables(S)
             return 0
         if a.command == "validate":
-            if not S.bidsRoot:
-                raise ConvertError("paths.bidsRoot is not set")
-            exe = shutil.which("bids-validator")
-            if not exe:
-                print("bids-validator not found; install it (https://bids-validator.readthedocs.io), or use deno: "
-                      "deno run -ERWN jsr:@bids/validator %s" % S.bidsRoot)
-                return 2
-            return subprocess.call([exe, S.bidsRoot])
+            return cmd_validate(S)
         S.require()
         ids = session_ids(S, [s for s in a.sessions.split(",") if s])
         if not ids:

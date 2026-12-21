@@ -230,6 +230,8 @@ The BIDS dataset of the restructured pipeline (branch `hemostat`; [architecture-
 | `scansColumns` | `["PulseSequenceDetails", "hemo:SliceOrientation", "SliceThickness", "hemo:EchoIndex", "hemo:ImageComponent", "EchoTime", "RepetitionTime", "AcquisitionTime"]` | the header fields `scans.tsv` lists for each file, described in `scans.json` |
 | `sessionColumns` | `["age"]` | covariate-table columns that go to `sessions.tsv`; the rest go to `participants.tsv` |
 | `datasetName` | empty (the folder name) | `Name` in `dataset_description.json`, written once |
+| `validate.deno` | `deno` (study file: `~/bin/deno`) | the Deno that runs the BIDS validator (`hemoSubmit.sh validate`; [bids-convert.md](bids-convert.md#validation)) |
+| `validate.validator` | `jsr:@bids/validator@3.1.1` | the validator, version pinned |
 
 ## Painting (`hemoPaintStats.sh` → `hemoPaintROIStats.m`)
 

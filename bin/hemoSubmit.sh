@@ -9,6 +9,8 @@
 #       recon             FreeSurfer recon-all and the brainstem substructures (hemoRecon.sh) on a converted
 #                         session's T1, one session per task; needs convert; every session with a T1 and no recon
 #       anat              the anatomy stage (hemoAnat.sh), one session per task; needs convert
+#       validate          the BIDS validator on the whole dataset (hemoConvert.sh validate, with Deno), one task;
+#                         its report: <paths.logDir>/bids_validation_<timestamp>.txt
 #       ase.preprocess    ASE preprocessing (asePreProcess.sh); needs anat; the final job: cohort motion figure
 #       ase.fit           ASE fits (aseFit.sh, e.g. -- --tag init); needs ase.preprocess
 #       ase.sweep         a calibration sweep (aseSweep.sh) --spec <file>, one condition per task
@@ -69,7 +71,7 @@
 #                         CPU-only jobs generally on basic; on the GPU partitions (rtx6000, rtx8000, dgx-a100)
 #                         only with good reason and a look at the load, since their cores are what GPU jobs
 #                         need (about 3-16 per GPU)
-#   --cpus <n> --mem <m> --time <d-hh:mm:ss>   per session or unit (slurm.<stage's resources>: unpack, convert, anat,
+#   --cpus <n> --mem <m> --time <d-hh:mm:ss>   per session or unit (slurm.<stage's resources>: unpack, convert, validate, anat,
 #                         asePreprocess, aseFit, aseSweep)
 #   --compiled auto|no    auto (slurm.compiled): the MATLAB steps run as a compiled build (no license,
 #                         no limit on tasks at once); built by a compile job first if this version of
@@ -645,11 +647,13 @@ bash \"$run/code/bin/$script\" --config \"$run/config.json\" --allSubjDir \"$all
 	    $stage_unitOpt \"\$subj\" --failFile \"$run/status/\$subj.txt\"$sargs > \"$run/logs/\$subj.log\" 2>&1"
 	else
 		# a script without a status file of its own: the status from its exit code, the reason from its log
+		local unitArg=""                              # validate: one task, no unit option
+		[[ -n $stage_unitOpt ]] && unitArg=" $stage_unitOpt \"\$subj\""
 		taskLines="# one session per task (line SLURM_ARRAY_TASK_ID of subjects.txt), with the run's code snapshot
 subj=\$(sed -n \"\${SLURM_ARRAY_TASK_ID}p\" \"$run/subjects.txt\")
 echo \"task \$SLURM_ARRAY_TASK_ID: \$subj on \$(hostname), \$SLURM_CPUS_PER_TASK core(s), \$(date)\"
 bash \"$run/code/bin/$script\" $stage_args --config \"$run/config.json\" --set \"paths.allSubjDir=$allSubjDir\" \\
-	    $stage_unitOpt \"\$subj\"$sargs > \"$run/logs/\$subj.log\" 2>&1
+	   $unitArg$sargs > \"$run/logs/\$subj.log\" 2>&1
 rc=\$?
 {
 	echo \"Run started: \$(date)\"; echo \"Completed subjects:\"
@@ -738,6 +742,7 @@ rc=\$?
 	fi
 	local limit="at most $maxc at once"; ((maxc == 0)) && limit="no limit on tasks at once"
 	local what="Sessions: $n; per session"; ((isSweep == 1)) && what="Units: $n ($sweepDir); per unit"
+	[[ $stage_units == dataset ]] && what="The whole dataset, one task:"
 	echo "$what $cpus core(s), $mem, $time; $limit; account $account, partition $partition; mail $mail"
 	if ((isSweep == 0)); then                        # the sessions themselves (all of them up to 12)
 		local shown

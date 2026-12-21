@@ -584,6 +584,20 @@ class TestSubmit(unittest.TestCase):
         r = self.submit("recon", "--sessions", "sub-warnC_ses-1", rc=1, check=True)
         self.assertIn("has a recon at %s/fsrecon/warnC_1 (remove it by hand to redo)" % self.tmp, r.stderr)
 
+    def test_validate_stage(self):
+        r = self.submit("validate", "--dryRun")
+        run = self.run_dir(r)
+        self.assertEqual(self.read(os.path.join(run, "subjects.txt")).split(), ["dataset"])   # one task
+        arr = self.read(os.path.join(run, "prep_array.sbatch"))
+        self.assertIn("--array=1-1", arr)
+        self.assertIn("--mem=4G", arr)                                             # slurm.validate defaults
+        self.assertIn("--time=0-01:00:00", arr)
+        self.assertRegex(arr, r'hemoConvert\.sh" validate --config "[^"]*" --set "paths\.allSubjDir=[^"]*" \\\n\s* >')
+        self.assertNotIn("--sessions", arr)
+        self.assertIn("MATLAB: not used by this stage", r.stdout)
+        r = self.submit("validate", "--sessions", "sub-subjA_ses-1", "--dryRun", rc=1)
+        self.assertIn("validate checks the whole BIDS dataset: it takes no --sessions", r.stderr)
+
     def test_asl_stage_only_sessions_with_asl(self):
         perf = os.path.join(self.tmp, "hemo", "sub-subjA", "ses-1", "perf")
         os.makedirs(perf)
@@ -603,7 +617,7 @@ class TestSubmit(unittest.TestCase):
         self.assertIn("ase.preprocess, ase.fit or ase.sweep", r.stderr)
         r = self.submit("ase.nope", rc=1)
         self.assertIn("unknown command ase.nope", r.stderr)
-        self.assertIn("(a stage: unpack, convert, recon, anat, asl, ase.preprocess, ase.fit, ase.sweep; or status", r.stderr)
+        self.assertIn("(a stage: unpack, convert, recon, anat, asl, ase.preprocess, ase.fit, validate, ase.sweep; or status", r.stderr)
 
     def test_mem_time_checked(self):
         r = self.submit("ase.fit", "--sessions", "sub-subjA_ses-1", "--mem", "12GB", rc=1)

@@ -15,6 +15,7 @@
 | `asl` | `hemoAsl.sh run` (session with an ASL run; others are left out) | `anat`: its outputs current | |
 | `ase.preprocess` | `asePreProcess.sh` (session) | `anat`: its outputs current | the cohort motion figure |
 | `ase.fit` | `aseFit.sh` (session) | `ase.preprocess`: header and processed echoes, segmentations and quality masks current | |
+| `validate` | `hemoConvert.sh validate` (one task: the whole dataset; no `--sessions`) | | |
 | `ase.sweep` | `aseSweep.sh --only` (condition) | | collects the metrics |
 
 - **Sessions:** `--sessions` takes `sub-X_ses-Y` or source IDs (`bch046_250816`), comma-separated; without it, every session: for `unpack` every raw session (`unpack.rawDir`), for `convert` every DICOM session with series folders (`convert.dicomDir`), otherwise every session of the BIDS dataset (`paths.dataList`'s with one). `unpack` and `convert` name their tasks by source ID, the others by `sub-X_ses-Y`.

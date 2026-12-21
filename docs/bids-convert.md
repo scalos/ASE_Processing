@@ -8,7 +8,7 @@ session's DICOM series into a [BIDS](https://bids-specification.readthedocs.io) 
 bin/hemoConvert.sh list  [--sessions bch046_250816]   # what each series would become; converts nothing
 bin/hemoConvert.sh run   [--sessions a,b] [--overwrite] [--noTables]   # --noTables: the sessions only
 bin/hemoConvert.sh tables                              # the dataset files, participants.tsv and sessions.tsv
-bin/hemoConvert.sh validate                            # the BIDS validator, if installed
+bin/hemoConvert.sh validate                            # the BIDS validator (run it as a job: hemoSubmit.sh validate)
 ```
 
 Common options as in every pipeline script: `--config <study file>`, `--set section.key=value`.
@@ -185,11 +185,32 @@ converted until a rule is added.
 - The ASL processing stage will refuse runs whose timing is unconfirmed or missing. A placeholder never becomes
   a CBF value silently.
 
+## Validation
+
+`bin/hemoSubmit.sh validate` submits one job that runs `hemoConvert.sh validate` on the whole dataset. It writes the
+validator's full report to `<paths.logDir>/bids_validation_<timestamp>.txt` (by default
+`derivatives/hemostat/logs/`), headed by the command, the validator's version and the result: the number of
+kinds of error and warning. The job counts as done when the validator finishes, whatever it reports; it fails
+only when the validator could not run. The run's own log (`slurm/<run>/logs/dataset.log`) holds the same output.
+
+- **Deno** runs the validator (`validate.deno`; study file `~/bin/deno`). It is one executable, installed in the
+  home folder from its GitHub release (`denoland/deno`, `deno-x86_64-unknown-linux-gnu.zip`, with its
+  `.sha256sum`). The validator (`validate.validator`, pinned: `jsr:@bids/validator@3.1.1`) is downloaded by Deno
+  on first use into `~/.cache/deno`.
+- **Why a job:** Deno's JavaScript engine reserves a large range of address space when it starts, which the MLSC
+  login node's cap on virtual memory refuses ("Fatal process out of memory: Oilpan: CagedHeap reservation").
+  The validation itself is light: a few minutes, mostly listing folders.
+- **`LD_LIBRARY_PATH`** is cleared for Deno, as for FreeSurfer: a login setup's old MATLAB libraries break it.
+- **Known issues (2026-12-21, not yet fixed):** `participants.tsv` lists only subjects with a covariate-table row;
+  `.bidsignore`'s `**/ase/` does not cover the `ase` folders themselves (`**/ase` would); the aslcontext file is
+  named `..._asl_aslcontext.tsv` instead of `..._aslcontext.tsv`; PASL lacks `BolusCutOffDelayTime` and pCASL
+  `BackgroundSuppression` (protocol values); sessions converted before `scans.json` existed lack column
+  descriptions.
+
 ## Not yet
 
 - **A volume signal check**, e.g. no-RF volumes near zero and M0 brighter than the pairs. It needs NIfTI data,
   not just headers.
 - **BOLD and physio** (NCRC), with rules once raw processing starts.
-- **The BIDS validator** is not installed locally or on the cluster yet (`validate` says how to run it with deno).
 - **Submission through SLURM**, as a stage (step D). For now, `run` goes session by session in one process:
   about 2 minutes for bch046, most of it the ASE series.
