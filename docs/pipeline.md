@@ -16,7 +16,7 @@ flowchart TD
         S2["2. (the dTE / z-moment table comes with the echoes)"]
         S3["3. combined header ase_hdr.json<br/>(TEs, dTEs, z-moments, slice thickness)"]
         S4["4. link the anatomy stage's volumes, target and tissue mask<br/>(stops if they are missing or not current)"]
-        S5["5. register ase_base (raw echo-1 frame 0) to the anatomy<br/>(12 parameters by default); inverse matrix"]
+        S5["5. register ase_base (raw echo-1 spin echo, by default the middle one:<br/>frame 45, repetition 2) to the anatomy (12 parameters by default); inverse matrix"]
         S6["6. brain mask → ASE grid (ase_brain_mask)"]
         S7["7. motion: 3dvolreg on the short-τ anchor frames, interpolated;<br/>decision (none / correct), frame use and motion report (MATLAB);<br/>echo 1's transforms for all echoes"]
         S8["8. segmentations → ASE space (nearest neighbour)"]
@@ -43,12 +43,12 @@ flowchart TD
     FIT --> OUT["fits/{timestamp}[_tag]/<br/>maps · ROI_Stats.csv · manifest.json · config_resolved.json"]
     OUT --> VIEW["hemoView.sh → FSLeyes (fsleyes_hemo)"]
     OUT --> PAINT["hemoPaintStats.sh → one subject's ROI values painted on templates"]
-    OUT --> GROUP["hemoGroupStats.sh → hemoGroupROIStats.m<br/>per-ROI model across subjects (cov_table_ase)"]
+    OUT --> GROUP["hemoGroupStats.sh → hemoGroupROIStats.m<br/>per-ROI model across subjects<br/>(covariates from participants.tsv and sessions.tsv)"]
     GROUP --> GPAINT["hemoPaintStats.sh --table → group results painted on templates"]
     OUT --> MANAGE["hemoManageSessions.sh → list / prune fit runs and sweep files"]
 ```
 
-**Anatomy.** Since 2026-11-24 the anatomy comes straight from the FreeSurfer recon with `mri_convert`: `T1`, `aseg`, `aparc+aseg`, `wmparc` and the brainstem labels, all on FreeSurfer's own grid. The ASE base is registered once to the unifized T1 brain, and the labels are resampled once into ASE space. The old route took BOLD-aligned copies from the o2co2 BOLD pipeline's `session_afni_nortc`; it was removed on 2026-12-17. `hemoAnat.sh` makes the same anatomy in the BIDS derivatives ([anatomy.md](anatomy.md)). Evidence and figures: [anat-route-report.md](anat-route-report.md).
+**Anatomy.** Since 2026-11-24 the anatomy comes straight from the FreeSurfer recon: `T1`, `aseg`, `aparc+aseg`, `wmparc` and the brainstem labels, all on FreeSurfer's own grid. Since 2026-12-17 the anatomy stage (`hemoAnat`, nibabel) converts them and builds the registration target; preprocessing stage 4 links its outputs (before: `mri_convert` in stage 4). The ASE base is registered once to the unifized T1 brain, and the labels are resampled once into ASE space. The old route took BOLD-aligned copies from the o2co2 BOLD pipeline's `session_afni_nortc`; it was removed on 2026-12-17. `hemoAnat.sh` makes the same anatomy in the BIDS derivatives ([anatomy.md](anatomy.md)). Evidence and figures: [anat-route-report.md](anat-route-report.md).
 
 **Settings** ([settings.md](settings.md)), in every script: `config/schema.json` (every key and its default) < the study file (`config/study.json`, or `--config`) < `--set key=value` and command-line flags. One loader, `lib/hemoConfig.py`, merges and checks them for bash, MATLAB and Python.
 - Fit options are the `"fit"` section. Override them with `aseFit.sh --set fit.<key>=<value>` or `--fit key=value`.
@@ -112,7 +112,7 @@ flowchart TD
     G --> H["long fit → R2, R2′, intercept<br/>short fit → intercept, k"]
     H --> I["vCBV, OEF; error map"]
     I --> J{"quality features?"}
-    J -- yes --> K["noise (σ, SNR), vCBV consistency (z, SE),<br/>k/SE(k), per-echo R2′, (CSF) fraction, imErr / S0<br/>→ 11-bit flag mask"]
+    J -- yes --> K["noise (σ, SNR), vCBV consistency (z, SE),<br/>k/SE(k), per-echo R2′, (CSF) fraction, imErr / S0<br/>→ flag map, one bit per criterion (11)"]
     J -- no --> L
     K --> L["write maps (bounded; raw optional)"]
     L --> M{"segmentations?"}
@@ -126,7 +126,7 @@ flowchart TD
 | **z-shim (through-slice) correction** | `dBCorr` | Estimates the through-slice field gradient Gz per voxel from the z-shim block, using a sinc slice profile. Divides each frame by its predicted attenuation F. Frames with F < `zshim_Fcut` are dropped; the rest get weight F². ROI averages use one fixed weight per voxel (F² at its worst frame), so every frame averages the same voxel mix. |
 | **repetition noise** | `quality.repNoise` | σ from the difference between the two repetitions; SNR = spin-echo signal / σ. |
 | **fit extensions** | `quality.fitExtensions` | A second vCBV estimate from the short-regime curvature (vCBV_quad = −0.3·R2′²/k), analytic standard errors, the z-score of the two vCBVs' difference, k/SE(k), and separate R2′ per echo. |
-| **quality mask** | `quality.enabled` | Combines the criteria below into a per-voxel 16-bit flag map. Flagged voxels are excluded from ROI averages, and regions left with fewer than `minVoxKept` effective voxels get NaN. |
+| **quality mask** | `quality.enabled` | Combines the criteria below into a per-voxel flag map (one bit per criterion, stored as a 16-bit integer). Flagged voxels are excluded from ROI averages, and regions left with fewer than `minVoxKept` effective voxels get NaN. |
 
 **Quality criteria** (bit = position in `_qualityFlags`):
 
