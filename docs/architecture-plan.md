@@ -288,13 +288,19 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
      - model terms (age, sex, `ncrc_bER_z`): t r >= 0.99; 0-4 regions per term change significance
        (p < .05 uncorrected);
      - by session: 9 bit-identical; bch046, bch048, mdh196 differ only at rounding; bch015, bch017, bch018,
-       bch039, bch044, mdh197, mdh205 differ by a median 0.1-0.35% (up to ~8% in a region). **Cause not yet
-       checked** (all 23 were preprocessed again after the reconversion: motion correction or registration
-       may differ for these 7).
+       bch039, bch044, mdh197, mdh205 differ by a median 0.1-0.35% (up to ~8% in a region).
+     - **Explained 2026-12-22:** motion correction is identical in all 23; only the ASE-to-T1 matrix
+       (`ase_base_al_mat.aff12.1D`) differs, in exactly these 7 (and bch001, mdh199; mdh186 also differs in
+       motion, excluded). The registration target's voxels are identical, but its origin differs by one
+       float32 step (~1.5e-5 mm, e.g. bch015 `qoffset_x` 129.80661 vs 129.806625): main converts the
+       FreeSurfer volumes with `mri_convert`, `hemoAnat` with nibabel, and they round the origin differently.
+       The 13 unchanged sessions have identical headers. `3dAllineate` (`-twopass -cost lpa+`) is
+       deterministic (same files, same matrix, on any node; 8 test runs, job 10826303) but converges to a
+       slightly different solution (bch015: ~0.4 deg, ~0.1 mm) from that perturbation. Both answers are
+       equally valid: the differences are the registration's own precision, not a change in the branch.
 - **Left before the merge, in order:**
-  1. Explain the 7 sessions above (compare their preprocessing records and motion with main's).
-  2. The full test suite on the final commit (Python, MATLAB group stats, viewer).
-  3. Fold the stack, one PR `hemostat` -> main when the user asks (user merges); decide what the production
+  1. The full test suite on the final commit (Python, MATLAB group stats, viewer).
+  2. Fold the stack, one PR `hemostat` -> main when the user asks (user merges); decide what the production
      checkout does (main's new code no longer runs on the old `ase/` tree); repo rename, CLAUDE.md names.
 - **After the merge:** mdh210-212 through anat and preprocessing (they need covariate rows and an `ase_run`);
   the ASL calibration question (pCASL reads high; undecided, first thing after the merge;
