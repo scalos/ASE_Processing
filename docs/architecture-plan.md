@@ -298,10 +298,14 @@ processing starts; it needs `func/` and `_physio` in step B, and AFNI-format ana
        deterministic (same files, same matrix, on any node; 8 test runs, job 10826303) but converges to a
        slightly different solution (bch015: ~0.4 deg, ~0.1 mm) from that perturbation. Both answers are
        equally valid: the differences are the registration's own precision, not a change in the branch.
-- **Left before the merge, in order:**
-  1. The full test suite on the final commit (Python, MATLAB group stats, viewer).
-  2. Fold the stack, one PR `hemostat` -> main when the user asks (user merges); decide what the production
-     checkout does (main's new code no longer runs on the old `ase/` tree); repo rename, CLAUDE.md names.
+- **Test suite done 2026-12-22** (Mac mini, 262889b): Python 235 passed (asesync's 62 need `gfind` and
+  rsync 3.x: `brew install findutils rsync`), MATLAB 110 passed, viewer 73 passed and 1 skipped
+  (`test_placeholder`: no user extended attributes on macOS). Found there: the group-stats and paint manifests
+  normalized paths with `java.io.File`, and MATLAB on Apple silicon has no Java without a JDK; now plain
+  MATLAB (`matlab/io/absPath.m`, 262889b). A cluster group run from the branch confirms it there.
+- **Left before the merge:** fold the stack, one PR `hemostat` -> main when the user asks (user merges).
+  Production checkout decided 2026-12-22: `ASE_Processing` stays as it is for now (main's new code does not
+  run on the old `ase/` tree, so it is not pulled there). Repo rename and CLAUDE.md names after this push.
 - **After the merge:** mdh210-212 through anat and preprocessing (they need covariate rows and an `ase_run`);
   the ASL calibration question (pCASL reads high; undecided, first thing after the merge;
   `Scripts/aslPipelineCompare.py`, `docs/figures/asl/`); BIDS fixes; the exclusion rule and run choice
