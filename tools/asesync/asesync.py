@@ -239,6 +239,17 @@ def is_placeholder(path: str) -> bool:
     return stat.S_ISREG(st.st_mode) and st.st_size == 0 and getx(path, XATTR) is not None
 
 
+def lost_marker(path: str, size: int) -> bool:
+    """A placeholder whose marker is gone: an empty regular file without the attribute where the cluster's
+    file is not empty. Dropbox syncs the mirror's files to other computers but not this attribute, so there
+    every placeholder arrives as one. An empty file holds nothing, so restoring the marker loses nothing."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    return stat.S_ISREG(st.st_mode) and st.st_size == 0 and size > 0 and getx(path, XATTR) is None
+
+
 def make_placeholder(path: str, size: int, mtime: str) -> None:
     with open(path, "wb"):
         pass
@@ -679,6 +690,11 @@ class Mirror:
                             make_placeholder(L, size, mt)
                         s["placeholders_updated"] += 1
                     return
+                if lost_marker(L, size):
+                    if not dry:
+                        make_placeholder(L, size, mt)
+                    s["markers_restored"] += 1
+                    return
                 if os.path.isfile(L) and not os.path.islink(L):
                     st = os.lstat(L)
                     if st.st_size == size and int(st.st_mtime) == isec(mt):
@@ -815,7 +831,7 @@ class Mirror:
                     res["current"] += 1
                 else:
                     todo.append(rel)
-            elif not os.path.lexists(L) or is_placeholder(L):
+            elif not os.path.lexists(L) or is_placeholder(L) or lost_marker(L, self.index[rel][1]):
                 todo.append(rel)
             elif os.path.isfile(L) and not os.path.islink(L) and self.same_as_index(rel):
                 unmark(L)                       # same size and time as the cluster (as sync does):
@@ -901,7 +917,7 @@ class Mirror:
 def new_summary() -> dict:
     return {"dirs_added": 0, "links_added": 0, "placeholders_added": 0, "placeholders_updated": 0,
             "placeholders_removed": 0, "links_removed": 0, "dirs_removed": 0, "adopted": 0,
-            "kept_unlisted": 0, "conflicts": [], "orphaned": []}
+            "markers_restored": 0, "kept_unlisted": 0, "conflicts": [], "orphaned": []}
 
 
 def show_list(title: str, items: list[str], limit: int = 20, hint: str = "") -> None:
@@ -976,6 +992,9 @@ def cmd_sync(m: Mirror, a) -> int:
         parts.append(f"links +{s['links_added']} -{s['links_removed']}")
     if s["adopted"]:
         parts.append(f"{s['adopted']} existing files adopted as downloaded")
+    if s["markers_restored"]:
+        parts.append(f"{s['markers_restored']} placeholders {verb}given back their marker "
+                     "(empty files without it, e.g. synced by Dropbox)")
     print(", ".join(parts))
     if stale:
         print(f"{len(stale)} downloaded files are stale (asestatus --stale)")

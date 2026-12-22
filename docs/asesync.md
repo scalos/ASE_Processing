@@ -167,6 +167,8 @@ If the remote root or an included folder is missing (e.g. the file system is not
 
 The mirror is inside `ASE_Code`, so Dropbox syncs it. Pulled files upload to Dropbox, and other computers linked to this Dropbox, including collaborators' if they share `ASE_Code`, receive the mirror too, unless they set `mirror/` to online-only. Run `asesync` from one Mac only: the bookkeeping in `.asesync/` belongs to the Mac that runs it. On other computers, placeholders are plain empty files.
 
+Dropbox copies the placeholders but not their marker (`user.asesync`; Finder tags do arrive). Where asesync runs on such a copy, it gives the marker back to every empty file whose cluster file is not empty, and `asepull` downloads over them; before 2026-12-22 they were left alone as conflicts. An empty file holds nothing, so nothing is lost. This does not make two Macs safe: the records in `.asesync/` are still shared through Dropbox.
+
 ## Local working copy: hemolocal
 
 For building and quick tests on the laptop, one test subject (bch046) is kept downloaded and a disposable copy of it is rebuilt for every run. Real runs and formal analysis always go through the cluster.

@@ -224,6 +224,30 @@ class TestSync(Base):
         res = m.pull(["S1/a.nii"], quiet=True)
         self.assertEqual((res["adopted"], res["conflicts"]), (1, []))
 
+    def test_placeholder_without_marker_is_restored(self):
+        self.put("S1/a.nii", b"cluster data")
+        self.run_cmd("sync")
+        A.rmx(self.L("S1/a.nii"), A.XATTR)      # as Dropbox delivers it to another computer
+        self.assertFalse(A.is_placeholder(self.L("S1/a.nii")))
+        r = self.run_cmd("sync", "--dry-run")
+        self.assertIn("1 placeholders would be given back their marker", r.stdout)
+        self.assertNotIn("Conflicts", r.stdout)
+        self.assertFalse(A.is_placeholder(self.L("S1/a.nii")))
+        r = self.run_cmd("sync")
+        self.assertIn("1 placeholders given back their marker", r.stdout)
+        self.assertPlaceholder("S1/a.nii", len(b"cluster data"))
+        A.rmx(self.L("S1/a.nii"), A.XATTR)      # pull from the listing alone works too
+        self.run_cmd("pull", "S1/a.nii")
+        self.assertDownloaded("S1/a.nii")
+
+    def test_empty_file_where_cluster_is_empty_is_not_restored(self):
+        self.put("S1/empty.txt", b"", mtime=T0)
+        os.makedirs(self.L("S1"))
+        open(self.L("S1/empty.txt"), "w").close()         # different time: a conflict as before
+        r = self.run_cmd("sync")
+        self.assertNotIn("marker", r.stdout)
+        self.assertIsNone(A.getx(self.L("S1/empty.txt"), A.XATTR))
+
     def test_identical_existing_file_is_adopted(self):
         os.makedirs(self.L("S1"))
         self.put("S1/a.nii", b"same")
