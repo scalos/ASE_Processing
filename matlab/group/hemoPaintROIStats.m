@@ -175,9 +175,7 @@ end
 
 function n = fileName(p)
 % a written file as the manifest records it: its absolute path (since 2026-12-14; the bare name before)
-    p = char(p);
-    if ~(startsWith(p, filesep) || ~isempty(regexp(p, '^[A-Za-z]:[\\/]', 'once'))), p = fullfile(pwd, p); end
-    n = string(char(java.io.File(p).toPath().normalize().toString()));   % links kept as given
+    n = string(absPath(p));   % links kept as given
 end
 
 function L = fsleyesLut(codes, names)

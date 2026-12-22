@@ -794,15 +794,6 @@ function manFile = writeGroupManifest(outDir, outFiles, allSubjDir, covTableFile
     writelines(string(jsonencode(man, 'PrettyPrint', true)), manFile);
 end
 
-function p = absPath(p)
-% p as an absolute path (relative ones from the current folder); empty stays empty
-    if isempty(p), return, end
-    if ~(startsWith(p, filesep) || ~isempty(regexp(p, '^[A-Za-z]:[\\/]', 'once')))
-        p = fullfile(pwd, p);
-    end
-    p = char(java.io.File(p).toPath().normalize().toString());   % links kept as given
-end
-
 function [rn, val, nv] = derivedValues(d, covCol, t, srcTi, covRow)
 % One subject's values of a derived measure: per region (the rows of its fit table and of the sources it
 % uses), each input's value (NaN where the region or the table is absent), combined by d.postfix; nv is the
