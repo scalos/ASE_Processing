@@ -1,8 +1,11 @@
 """asesync mirror placeholders (docs/asesync.md).
 
 A placeholder is a 0-byte file at the cluster file's path with the extended attribute
-user.asesync = "<size>\\t<mtime>" (the cluster size and modification time). Without the attribute
-(another computer), a 0-byte NIfTI is just an empty file, never offered for download.
+user.asesync = "<size>\\t<mtime>" (the cluster size and modification time). Dropbox syncs the mirror to other
+computers without the attribute, so there a placeholder arrives as a plain 0-byte file: such a file is still a
+placeholder when the mirror's cluster listing (<mirror>/.asesync/index.tsv) has it with a size above zero (as
+asesync and asepull decide, docs/asesync.md). A 0-byte file the listing does not have, or lists as empty, is
+just an empty file, never offered for download.
 """
 import ctypes
 import ctypes.util
@@ -11,9 +14,12 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 
 XATTR = "user.asesync"
 _lib = None
+_index = {}                    # mirror root -> (index.tsv mtime, {relative path: (size, mtime)})
+_index_lock = threading.Lock()
 
 
 def _libc():
@@ -49,9 +55,49 @@ def link_target(path):
     return path
 
 
+def mirror_root(path):
+    """The asesync mirror holding path (the nearest folder above it with .asesync/index.tsv), or None."""
+    d = os.path.dirname(os.path.abspath(path))
+    while True:
+        if os.path.isfile(os.path.join(d, ".asesync", "index.tsv")):
+            return d
+        up = os.path.dirname(d)
+        if up == d:
+            return None
+        d = up
+
+
+def listed(path):
+    """(size, mtime) of path's file in its mirror's cluster listing, or None (not in a mirror, not listed)."""
+    root = mirror_root(path)
+    if not root:
+        return None
+    f = os.path.join(root, ".asesync", "index.tsv")
+    try:
+        mt = os.path.getmtime(f)
+    except OSError:
+        return None
+    with _index_lock:
+        have = _index.get(root)
+        if not have or have[0] != mt:                     # read once, again only when asesync rewrites it
+            files = {}
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if line.startswith("f\t"):
+                        parts = line.rstrip("\n").split("\t")
+                        if len(parts) >= 4:
+                            try:
+                                files[parts[3]] = (int(float(parts[1])), float(parts[2]))
+                            except ValueError:
+                                pass
+            have = _index[root] = (mt, files)
+    return have[1].get(os.path.relpath(os.path.abspath(path), root))
+
+
 def placeholder_info(path):
     """(remote size in bytes, remote mtime) if path is an asesync placeholder, else None. A link is judged by
-    its target (links under ase/ point into o2co2_ase/, downloaded there)."""
+    its target (links under ase/ point into o2co2_ase/, downloaded there). A placeholder is a 0-byte file with
+    the attribute, or, without it (synced here by Dropbox), one the mirror's cluster listing has as not empty."""
     path = link_target(path)
     try:
         if not os.path.isfile(path) or os.path.getsize(path) != 0:
@@ -60,7 +106,8 @@ def placeholder_info(path):
         return None
     v = getxattr(path)
     if not v:
-        return None
+        hit = listed(path)
+        return hit if hit and hit[0] > 0 else None
     try:
         size, mtime = v.decode().split("\t")[:2]
         return int(float(size)), float(mtime)

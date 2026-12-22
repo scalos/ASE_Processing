@@ -463,6 +463,59 @@ class TestPlotting(unittest.TestCase):
         plt.close(fig)
 
 
+class TestUnmarkedPlaceholders(unittest.TestCase):
+    """Placeholders synced by Dropbox lose their attribute: the mirror's cluster listing still says what they are."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="fsleyes_hemo_mirror_")
+        os.makedirs(os.path.join(self.root, ".asesync"))
+        os.makedirs(os.path.join(self.root, "hemoProc", "perf"))
+        self.f = lambda n: os.path.join(self.root, "hemoProc", "perf", n)
+        for n in ("listed.nii.gz", "listed_empty.nii.gz", "unlisted.nii.gz"):
+            open(self.f(n), "w").close()
+        with open(self.f("downloaded.nii.gz"), "wb") as fh:
+            fh.write(b"x" * 10)
+        with open(os.path.join(self.root, ".asesync", "index.tsv"), "w") as fh:
+            fh.write("# asesync index v1: type\tsize\tmtime\tpath\tlink\n"
+                     "d\t0\t1.0\themoProc\t\n"
+                     "f\t468052\t1797615529.7\themoProc/perf/listed.nii.gz\t\n"
+                     "f\t0\t1797615529.7\themoProc/perf/listed_empty.nii.gz\t\n"
+                     "f\t10\t1797615529.7\themoProc/perf/downloaded.nii.gz\t\n")
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_listing_decides(self):
+        P = placeholders
+        self.assertEqual(P.mirror_root(self.f("listed.nii.gz")), self.root)
+        self.assertEqual(P.placeholder_info(self.f("listed.nii.gz")), (468052, 1797615529.7))   # no attribute
+        self.assertFalse(P.is_empty_nifti(self.f("listed.nii.gz")))
+        self.assertIsNone(P.placeholder_info(self.f("listed_empty.nii.gz")))      # empty on the cluster too
+        self.assertTrue(P.is_empty_nifti(self.f("listed_empty.nii.gz")))
+        self.assertIsNone(P.placeholder_info(self.f("unlisted.nii.gz")))          # not in the listing: empty
+        self.assertTrue(P.is_empty_nifti(self.f("unlisted.nii.gz")))
+        self.assertIsNone(P.placeholder_info(self.f("downloaded.nii.gz")))        # has data
+
+    def test_not_in_a_mirror(self):
+        d = tempfile.mkdtemp(prefix="fsleyes_hemo_plain_")
+        try:
+            f = os.path.join(d, "a.nii.gz")
+            open(f, "w").close()
+            self.assertIsNone(placeholders.mirror_root(f))
+            self.assertIsNone(placeholders.placeholder_info(f))
+            self.assertTrue(placeholders.is_empty_nifti(f))
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_listing_reread_when_changed(self):
+        self.assertIsNone(placeholders.placeholder_info(self.f("unlisted.nii.gz")))
+        idx = os.path.join(self.root, ".asesync", "index.tsv")
+        with open(idx, "a") as fh:
+            fh.write("f\t77\t1797615529.7\themoProc/perf/unlisted.nii.gz\t\n")
+        os.utime(idx, (os.path.getmtime(idx) + 5,) * 2)
+        self.assertEqual(placeholders.placeholder_info(self.f("unlisted.nii.gz"))[0], 77)
+
+
 class TestSessionPresets(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="fsleyes_hemo_")
