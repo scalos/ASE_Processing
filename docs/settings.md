@@ -58,11 +58,11 @@ The tables below describe the keys by topic; the section each key belongs to is 
 | **`motionMode`** | **`anchors`** (changed 2026-11-30) | `anchors`: 3dvolreg on the short-τ anchor frames only, transforms interpolated to the other frames, then the motion decision below, computed in MATLAB (`matlab/preproc/aseMotionDecide.m`; preprocessing then needs MATLAB, see `matlabBin`; the stage fails if MATLAB fails). See docs/motion-correction-plan.md. `echo1`: 3dvolreg on every echo-1 frame (the method from 2026-11-16 to 2026-11-30). Both apply echo 1's transforms to all echoes. `perEcho` was removed. |
 | `motionMatName`, `motionApplyInterp` | `preproc/ase_e1_mc_mat.aff12.1D`, `wsinc5` | per-frame echo-1 transforms (`anchors`: interpolated, written whether applied or not); interpolation used when applying them |
 | `motionAnchorMaxDTE` | 8 | `anchors`: sweep frames with dTE ≤ this (ms) are registered (8 ms: 18 frames, one every 5). Calibration stages 1b/1c measured 0–44 ms; 17 ms was the default from 2026-12-04 to 2026-12-07, then back to 8 ms (decisions.md, 2026-12-07) |
-| `motionThreshLow` | 0 (config, until calibrated: always correct; script default 0.3) | `anchors`: largest brain displacement from the base frame (voxels: each component / voxel size) below this → no correction and no exclusion; the raw frames are used |
-| `motionJumpThresh`, `motionJumpAction` | 0.5, `correct` (config, until calibrated; script default `exclude`) | displacement between consecutive anchors above this → the frames strictly between them are "in motion": `exclude` or `correct` |
+| `motionThreshLow` | 0 (always correct; decisions.md, 2026-12-03) | `anchors`: largest brain displacement from the base frame (voxels: each component / voxel size) below this → no correction and no exclusion; the raw frames are used |
+| `motionJumpThresh`, `motionJumpAction` | 0.5, `correct` (decisions.md, 2026-12-03) | displacement between consecutive anchors above this → the frames strictly between them are "in motion": `exclude` or `correct` |
 | `motionJumpRule` | `displacement` | how a jump between consecutive anchors is detected: `displacement` (`motionJumpThresh`, voxels) or `parameters` (An's lab: any translation dS / dL / dP changes by more than `motionJumpTransMM` or any rotation by more than `motionJumpRotRad`) |
 | `motionJumpTransMM`, `motionJumpRotRad` | 2, 0.04 | limits of the `parameters` rule, in mm and radians (An's lab: 2 mm, and 0.04 rad = 2 mm at 50 mm radius) |
-| `motionThreshHigh`, `motionHighAction` | 3, `correct` (config, until calibrated; script defaults 1.0, `exclude`) | frames displaced more than this from the base frame (in motion or settled) → `exclude` or `correct` |
+| `motionThreshHigh`, `motionHighAction` | 3, `correct` (the high-motion rule in effect off; decisions.md, 2026-12-03) | frames displaced more than this from the base frame (in motion or settled) → `exclude` or `correct` |
 | `motionRepDropFrac` | 0.5 | a repetition with more than this fraction of its sweep frames excluded is dropped whole |
 | `motionReportName` | `motion_qc/motion_report.png` | `anchors`: the per-subject motion figure (`matlab/preproc/motionReport.m`), redrawn whenever the decision is; empty = none |
 | `motionCohortReportName` | `motion_cohort.png` | `anchors`, multi-subject runs: after all subjects, the cohort motion figure (and a `.csv` table) in `allSubjDir`, from every data-list subject with a decision file; a failure is only a warning; empty = none |
@@ -125,7 +125,7 @@ Kept as tissue: lesions, white-matter hypointensities and other intensity abnorm
 | `overwriteOpts` | every group | output groups whose files may be replaced |
 | `compressOutputs` | true | write the run's images as `.nii.gz` (added 2026-12-08; before, `.nii`) |
 | `sortedEncoding` | int16 | `int16`: scaled integers (slope in the header and the manifest), 0 = no value, only voxels in `brainMaskFile`; `single`: float32, NaN = no value |
-| `brainMaskFile` | `""` (`aseFit.sh`: the session's `brainMaskName`, `preproc/ase_brain_mask.nii.gz`) | voxels kept in `_aseSorted` with int16; empty = every voxel with a value |
+| `brainMaskFile` | not a setting: `aseFit.sh` passes the session's `brainMaskName` (`preproc/ase_brain_mask.nii.gz`) | voxels kept in `_aseSorted` with int16; empty = every voxel with a value |
 | `roiVoxelMedians` | true | the ROI table also gets the medians of the voxel maps (`OEF_med` …), even when no map is written (the voxel fits then run in memory); added 2026-12-03 |
 | `warnSegIssues`, `verbose` | true, true | |
 

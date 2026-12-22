@@ -43,7 +43,7 @@ Settings:
       provenance/stage-anat.json                        the stage's record (below)
 ```
 
-- **The volumes.** They keep FreeSurfer's conformed 256³ grid: no resampling, the same voxels, data type and transform as `mri_convert` gives. On bch046 all eight outputs are identical to `asePreProcess.sh` stage 4's `anat/anat_fs_*` files.
+- **The volumes.** They keep FreeSurfer's conformed 256³ grid: no resampling, the same voxels and data type as `mri_convert` gives, and the same transform up to float32 rounding: nibabel and `mri_convert` can round the origin differently by one float32 step (about 1.5e-5 mm; 9 of 23 cohort sessions, 2026-12-22), enough to move the ASE → T1 registration by about 0.4° / 0.1 mm (`3dAllineate` is sensitive to it; [architecture-plan.md](architecture-plan.md), status 2026-12-21). On bch046 all eight outputs are identical to `asePreProcess.sh` stage 4's former `anat/anat_fs_*` files.
 - **`derivedVolumes`.** T1, aseg and aparc+aseg are required. A volume missing from a recon is a warning: for example, a recon without the brainstem module gets no brainstem labels.
 - **The recon link.** It is relative, so it resolves on the cluster and in the mirror alike. Where a recon lives is a setting: `anatomy.fsRecon`, with `{subject}` and `{session}` (the BIDS labels), relative to `paths.allSubjDir`. A changed setting moves the link on the next run, and the run logs it.
 

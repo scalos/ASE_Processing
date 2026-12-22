@@ -75,14 +75,14 @@ asesync ase/bch046 --exact  # the same, for one subject only
 ### asepull: download
 
 ```bash
-asepull ase/bch046/session_ase/fits/20261201_120000_calib1      # a folder
-asepull 'ase/bch046/session_ase/fits/*_calib1/maps/*OEF*'       # a pattern (quote it, or use noglob)
-asepull ase/bch046/fsrecon/mri/aseg.mgz                         # through a link: lands in o2co2_ase/
-cd mirror/ase/bch046/session_ase/preproc && asepull ase_base.nii.gz   # from the current folder
-asepull /autofs/space/guasha_004/users/crbc/yen/ase/bch046/session_ase/ase_hdr.json   # a cluster path
+asepull hemoProc/derivatives/hemostat/sub-bch046/ses-250816/ase/fits/20261221_161822_qualityNew      # a folder
+asepull 'hemoProc/derivatives/hemostat/sub-bch046/ses-250816/ase/fits/*_qualityNew/maps/*OEF*'       # a pattern (quote it, or use noglob)
+asepull hemoProc/derivatives/freesurfer/sub-bch046_ses-250816/mri/aseg.mgz   # through a link: lands in o2co2_ase/
+cd mirror/hemoProc/derivatives/hemostat/sub-bch046/ses-250816/ase/preproc && asepull ase_base.nii.gz   # from the current folder
+asepull /autofs/space/guasha_004/users/crbc/yen/hemoProc/derivatives/hemostat/sub-bch046/ses-250816/ase/ase_hdr.json   # a cluster path
 ```
 
-`asepull` refreshes the listing of the paths first, so it works without a recent `asesync`. It prints the file count, size and estimated time (`412 files, 18.6 GB, about 26 min at 12 MB/s`), then starts at once, with rsync showing overall progress. Patterns: `*` and `?` stay within one folder, `**` spans folders. A folder's links are followed: pulling `session_afni_nortc` pulls the files its links point to.
+`asepull` refreshes the listing of the paths first, so it works without a recent `asesync`. It prints the file count, size and estimated time (`412 files, 18.6 GB, about 26 min at 12 MB/s`), then starts at once, with rsync showing overall progress. Patterns: `*` and `?` stay within one folder, `**` spans folders. A folder's links are followed: pulling a recon link (`derivatives/freesurfer/sub-X_ses-Y`) pulls the files it points to. The paths must be in a mirrored folder (`include`: add `hemoProc` for the pipeline's data).
 
 Ctrl-C stops safely: finished files are recorded, the interrupted file stays a placeholder, and the same command resumes. A file changed locally since download is not overwritten without `--force`. `--dry-run` prints the count and size only.
 
@@ -90,7 +90,7 @@ Ctrl-C stops safely: finished files are recorded, the interrupted file stays a p
 
 ```bash
 asestatus                   # counts and sizes for the whole mirror
-asestatus ase/bch046        # one subject
+asestatus hemoProc/derivatives/hemostat/sub-bch046   # one subject
 asestatus --stale           # every stale file
 asestatus --list orphaned   # every file of one kind (placeholder, downloaded, stale, orphaned, edited, conflict, missing, local)
 ```
@@ -100,8 +100,8 @@ asestatus --list orphaned   # every file of one kind (placeholder, downloaded, s
 ### asefree: give disk space back
 
 ```bash
-asefree ase/bch046/session_ase/fits
-asefree --dry-run 'bch*/session_ase/fits/*_sw-*'
+asefree hemoProc/derivatives/hemostat/sub-bch046/ses-250816/ase/fits
+asefree --dry-run 'hemoProc/derivatives/hemostat/sub-*/ses-*/ase/fits/*_sw-*'
 ```
 
 `asefree` turns downloaded files back into placeholders. It refuses files changed since download, and orphaned files.
