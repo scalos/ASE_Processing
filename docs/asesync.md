@@ -167,6 +167,8 @@ If the remote root or an included folder is missing (e.g. the file system is not
 
 The mirror is inside the repo folder (`hemostat`, in Dropbox), so Dropbox syncs it. Pulled files upload to Dropbox, and other computers linked to this Dropbox, including collaborators' if they share the repo folder, receive the mirror too, unless they set `mirror/` to online-only. Run `asesync` from one Mac only: the bookkeeping in `.asesync/` belongs to the Mac that runs it. On other computers, placeholders are plain empty files.
 
+Dropbox copies the placeholders but not their marker (`user.asesync`; Finder tags do arrive). Where asesync runs on such a copy, it gives the marker back to every empty file whose cluster file is not empty, and `asepull` downloads over them; before 2026-12-22 they were left alone as conflicts. An empty file holds nothing, so nothing is lost. This does not make two Macs safe: the records in `.asesync/` are still shared through Dropbox.
+
 ## Local working copy: hemolocal
 
 For building and quick tests on the laptop, one test subject (bch046) is kept downloaded and a disposable copy of it is rebuilt for every run. Real runs and formal analysis always go through the cluster.
@@ -212,6 +214,7 @@ Agreed 2026-12-09, to be done after the `cleanup` branch is merged. The mirrorin
   4. *Resume.* Rerun the pull; completed files are recorded and skipped. Keep partial files (`--partial-dir` in the temp folder) so a large file continues instead of restarting.
   5. *Limits and log.* Give up after a set number of trips or when no probe succeeds within a maximum wait (e.g. 15 min), saying so; finished files are kept. Log each trip (time, data since the last resume, time to release), which over time shows per network whether the limit counts data or active time. Optionally lower the cap a step if trips recur.
   6. *Scope.* Built into pulls, on by default, with a flag to turn it off.
+- **Records per device** (the user's preference, 2026-12-22). A mirror inside Dropbox reaches every linked Mac, but its bookkeeping (`.asesync/index.tsv`, `state.tsv`) travels with it, so two Macs running asesync overwrite each other's records. Seen 2026-12-22, when the user worked on a laptop and a Mac mini: on the Mac mini 908 `hemoProc` and 416 `ase` downloads showed as changed locally, and every placeholder arrived without its marker (handled since PR #49). Keep each device's records outside the mirror (e.g. `~/.local/state/<tool>/<mirror id>/`); a file that arrives by Dropbox, downloaded on the other device, is then adopted by its size and time (Dropbox keeps modification times), and each device can sync and pull. Until then: run asesync from one Mac only.
 - **Existing mirrors carry over:** keep the `.asesync/` file formats and the `user.asesync` attribute (or migrate them once), so `mirror/` isn't downloaded again.
 
 **Requirements to state in the new repo:** the remote needs ssh key login, rsync 3.x and GNU `find` (listings use `find -printf`); the local side is macOS (extended attributes, Finder tags, APFS clones). For scanner consoles: keep `include` narrow and a `--bwlimit` cap so listings and pulls don't load the console during acquisitions, and agree on use with whoever runs the scanners. The tool never writes to the remote.
