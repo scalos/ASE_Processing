@@ -20,7 +20,7 @@ Preprocessing and fitting run on the cluster (SLURM, through `hemoSubmit.sh`); t
 ## Setup, once per machine
 
 ```bash
-git clone https://github.com/scalos/ASE_Processing.git && cd ASE_Processing
+git clone https://github.com/scalos/hemostat.git && cd hemostat
 bash tools/install-shortcuts.sh        # aseFit, hemoSubmit, hemoView, ... without bash bin/....sh
 bash tools/asesync/install.sh          # laptop only: the mirror commands (docs/asesync.md)
 ```
