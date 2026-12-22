@@ -9,7 +9,7 @@ Plan and design: the "ASE Viewer → FSLeyes Plugin Plan" doc (claude.ai artifac
 FSLeyes comes with FSL. Install the plugin into FSLeyes' own Python, once per machine:
 
 ```bash
-$FSLDIR/bin/python -m pip install -e /path/to/ASE_Processing/fsleyes_hemo
+$FSLDIR/bin/python -m pip install -e /path/to/hemostat/fsleyes_hemo
 #   (older FSL: $FSLDIR/bin/fslpython -m pip install -e ...)
 ```
 

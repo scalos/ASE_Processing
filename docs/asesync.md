@@ -1,6 +1,6 @@
 # asesync: a local mirror of the cluster data
 
-`asesync` keeps `ASE_Code/mirror/` in step with the cluster's data tree. Every cluster file appears there under the same path. Small review files download by themselves; anything else downloads with one command. Copying runs one way only, cluster to Mac: nothing is ever copied to the cluster or deleted there.
+`asesync` keeps the repo's `mirror/` folder in step with the cluster's data tree. Every cluster file appears there under the same path. Small review files download by themselves; anything else downloads with one command. Copying runs one way only, cluster to Mac: nothing is ever copied to the cluster or deleted there.
 
 Design and decisions: [asesync-cluster-mirror-plan.md](asesync-cluster-mirror-plan.md). Code: `tools/asesync/asesync.sh` (entry point) and `tools/asesync/asesync.py`. Tests: `python3 tests/test_asesync.py`.
 
@@ -165,7 +165,7 @@ If the remote root or an included folder is missing (e.g. the file system is not
 
 ## Dropbox
 
-The mirror is inside `ASE_Code`, so Dropbox syncs it. Pulled files upload to Dropbox, and other computers linked to this Dropbox, including collaborators' if they share `ASE_Code`, receive the mirror too, unless they set `mirror/` to online-only. Run `asesync` from one Mac only: the bookkeeping in `.asesync/` belongs to the Mac that runs it. On other computers, placeholders are plain empty files.
+The mirror is inside the repo folder (`hemostat`, in Dropbox), so Dropbox syncs it. Pulled files upload to Dropbox, and other computers linked to this Dropbox, including collaborators' if they share the repo folder, receive the mirror too, unless they set `mirror/` to online-only. Run `asesync` from one Mac only: the bookkeeping in `.asesync/` belongs to the Mac that runs it. On other computers, placeholders are plain empty files.
 
 ## Local working copy: hemolocal
 
@@ -193,17 +193,17 @@ Anything worth keeping goes to the cluster or into a git-tracked folder, not her
 
 ## Planned: a standalone mirroring tool (not started)
 
-Agreed 2026-12-09, to be done after the `cleanup` branch is merged. The mirroring core moves into its own public repo, as a general one-way placeholder mirror of any Linux host over ssh, so it can also serve the 47T and 94T scanners. ASE_Code then uses it as a dependency.
+Agreed 2026-12-09, to be done after the `cleanup` branch is merged. The mirroring core moves into its own public repo, as a general one-way placeholder mirror of any Linux host over ssh, so it can also serve the 47T and 94T scanners. hemostat then uses it as a dependency.
 
 **What moves and what stays.** About three quarters of `asesync.py` is already generic and moves: placeholders and their attributes, the `.asesync/` bookkeeping, listing and reconciling, `pull`, `free`, `status`, `--prune`/`--exact`, links, globs, the lock, the git-ignore check, the config machinery and `speedtest`. The ASE-specific parts don't move:
 
 - **Shortcuts are dropped** (done 2026-12-14: `latest [tag]`, `--maps`, `--sweep`, `preproc`, `--all`, with `subjects_dir` and bare subject names, `ase_subdir`, `fits_subdir`, `preproc_set`; `install.sh` removes those settings from an existing config). The usual way of working is to browse the placeholders and pull files by path, which needs none of them. If "newest folder matching a pattern" is ever missed, a generic `--newest` on pulls covers it.
-- **`hemolocal` stays in ASE_Code.** Its generic step (clone a subset of a mirror into a disposable working copy) could become a core command; rewriting `ase_config.json`, picking a session's files and running pipeline scripts stay here as a thin layer on the package's API.
+- **`hemolocal` stays in hemostat.** Its generic step (clone a subset of a mirror into a disposable working copy) could become a core command; rewriting `ase_config.json`, picking a session's files and running pipeline scripts stay here as a thin layer on the package's API.
 
 **Design changes in the new repo:**
 
 - **One config per mirror** instead of one per user. Each mirror holds its own settings (host, remote root, includes), and commands find them by walking up from the path given, as git finds its repo. Several mirrors (this cluster, 47T, 94T) then work side by side with no profile flags. Per-user settings (rsync path, defaults) stay in `~/.config`. A transfer cap belongs to a network and host, so `speedtest --write` writes it into the mirror's config.
-- **Generic defaults.** A public repo carries no lab specifics: no host names, cluster paths or user names in defaults, docs or tests. Each mirror's config supplies them; the ASE settings live in ASE_Code (or its setup notes).
+- **Generic defaults.** A public repo carries no lab specifics: no host names, cluster paths or user names in defaults, docs or tests. Each mirror's config supplies them; the ASE settings live in hemostat (or its setup notes).
 - **Packaging:** standard library only, as now; installable with `pip`/`pipx` with the commands as entry points, replacing `install.sh`. Commands get a neutral name.
 - **Throttle-aware pulls.** A cap alone only delays the MGB Wi-Fi throttle: at 1 MiB/s it still tripped after about 1.4 GB / 38 min of near-continuous transfer, and it released after about 3 minutes idle, as after a burst (2026-12-09). So every pull (and `hemolocal setup`) watches itself and waits the throttle out:
   1. *Cap per network.* (Done in part, 2026-12-16: wired connections pull uncapped, wireless and unknown ones use the one cap.) Caps are stored per network, keyed by the router's address and the interface (the Wi-Fi name needs location permission on recent macOS). On an unknown network, `speedtest` runs before the first large pull (or asks); a known network reuses its cap. `speedtest` can always be rerun by hand.
@@ -216,7 +216,7 @@ Agreed 2026-12-09, to be done after the `cleanup` branch is merged. The mirrorin
 
 **Requirements to state in the new repo:** the remote needs ssh key login, rsync 3.x and GNU `find` (listings use `find -printf`); the local side is macOS (extended attributes, Finder tags, APFS clones). For scanner consoles: keep `include` narrow and a `--bwlimit` cap so listings and pulls don't load the console during acquisitions, and agree on use with whoever runs the scanners. The tool never writes to the remote.
 
-**Follow-up in ASE_Code once it exists:** depend on the package, reduce `tools/asesync/` to the `hemolocal` layer, move this mirror's settings into its own config, and update `CLAUDE.md` and this page.
+**Follow-up in hemostat once it exists:** depend on the package, reduce `tools/asesync/` to the `hemolocal` layer, move this mirror's settings into its own config, and update `CLAUDE.md` and this page.
 
 ## For Claude
 
