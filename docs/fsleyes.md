@@ -25,6 +25,7 @@ bash bin/hemoView.sh <subject> --preset "Regional sources" --source ncrc   # one
 bash bin/hemoView.sh <session>/ase/fits/<run>          # that run, "Fit review"
 bash bin/hemoView.sh <file.nii.gz>                     # "Layout" with the file loaded
 bash bin/hemoView.sh <subject> --preset "Motion QC"
+bash bin/hemoView.sh <subject> --preset Perfusion        # the ASL stage's CBF (and arrival time) on the ASE grid
 bash bin/hemoView.sh <subject> --download              # fetch placeholders the preset needs (asepull)
 bash bin/hemoView.sh --list-presets                    # the presets, built-in and your own
 bash bin/hemoView.sh <allSubjDir>/group/<run>    # a painted group statistics run ("Group statistics")
@@ -93,6 +94,7 @@ A key the records do not hold matches nothing, and the preset says which (unless
 | Motion QC | `ase_e1_proc`, `motion_qc/anchors_*`, `motion_qc/repdiff_*`; plot |
 | Z-shim | the chosen fit run's R2′, Gz, z-shim fraction low, SNR, `_aseSorted`; plot, regions |
 | Quality | the chosen fit run's quality bits: one mask per enabled bit and one for any bit (shown), the maps each criterion tests (hidden), OEF over `ase_base`; info (explains the bits at the cursor), plot, session files, regions. See below |
+| Perfusion | the ASL stage's maps on the ASE grid ([asl.md](asl.md); `perf/*_space-ase_*`, named by pattern: the ASL outputs have no record key yet): CBF of each ASL run (ml/100 g/min, `hot` 0–80, zero hidden; the first shown) and arrival time of multi-delay runs (s, `cool` 0.5–2.5; hidden), over `ase_base`; session files. A session without ASL says the CBF is missing. Same grid as a fit run's maps, so OEF can be added from the session files |
 | Regional sources | one regional source of the subject (chosen: `--source` or the list) ([regional-sources.md](regional-sources.md); NCRC coupling) on the source's `background` (the MDH template for NCRC): every measure volume (the first shown, `hot`, 0–0.3) over the source's label volumes (FreeSurfer colors, outlined; the first shown); named from the record (`bER_z [ncrc]`). On the source's grid, not the ASE grid (NCRC: TT_N27 Talairach 1 mm, the same grid as the MDH template and the painted group maps); session files, regions (a click outlines the region) |
 | Regional covariate (group run) | a painted group run with `group.regionalCovariates`: MDH brain, the t of OEF against the covariate where p < 0.05 (shown), the other measures against it, the covariate's own terms (age, sex) and its adjusted mean (hidden); the regions panel and the ASE plot start on OEF against the covariate, so a click shows each subject's OEF against their coupling in that region |
 

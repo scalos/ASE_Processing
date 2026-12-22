@@ -535,9 +535,27 @@ class TestSessionPresets(unittest.TestCase):
         _, missing = presets.resolve(presets.get("Motion QC"), self.s)
         self.assertEqual(missing, ["session:aseProcName"])
 
+    def test_builtin_perfusion(self):
+        # the ASL stage's ASE-grid maps, in perf/ beside the session's ASE folder; no fit run needed
+        p = presets.get("Perfusion")
+        self.assertFalse(presets.needs_run(p))
+        _, missing = presets.resolve(p, self.s)
+        self.assertEqual(missing, ["../perf/*_space-ase_cbf.nii.gz"])        # no ASL run: said so
+        perf = os.path.join(os.path.dirname(self.s), "perf")
+        os.makedirs(perf)
+        names = ["sub-x_ses-1_acq-pasl_space-ase_cbf.nii.gz", "sub-x_ses-1_acq-pcasl_dir-PA_space-ase_cbf.nii.gz",
+                 "sub-x_ses-1_acq-pcasl_dir-PA_space-ase_att.nii.gz", "sub-x_ses-1_acq-pasl_space-T1w_cbf.nii.gz"]
+        for n in names:
+            open(os.path.join(perf, n), "w").close()
+        entries, missing = presets.resolve(p, self.s)
+        self.assertEqual(missing, [])
+        self.assertEqual([os.path.basename(e.path) for e in entries], names[:3] + ["ase_base.nii.gz"])   # not T1w
+        self.assertEqual([e.display.get("visible", True) for e in entries[:3]], [True, False, False])  # first CBF shown
+        self.assertTrue(entries[-1].under)
+
     def test_all_builtins_parse(self):
         ps = presets.list_presets()
-        for n in ("Layout", "Fit review", "Quality", "Preprocessing QC", "Motion QC", "Z-shim"):
+        for n in ("Layout", "Fit review", "Quality", "Preprocessing QC", "Motion QC", "Z-shim", "Perfusion"):
             self.assertIn(n, ps)
         self.assertEqual(list(ps)[0], "Layout")                          # first in the Load preset list
         self.assertEqual([n for n in ("Layout", "Fit review", "Quality", "Preprocessing QC", "Motion QC", "Z-shim")
