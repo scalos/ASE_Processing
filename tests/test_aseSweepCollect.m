@@ -22,10 +22,10 @@ function setupOnce(tc)
     writeText(fullfile(sweep, 'plan.tsv'), sprintf('condition\ttag\tnSubjects\tfitOverrides\n%s', ...
         sprintf('%s\tsw-t-%s\t1\t{}\n', string([conds; conds]))));
     writeText(fullfile(sweep, 'spec.json'), '{"name": "t", "reference": "ref"}');
-    for k = 1:3, writeText(fullfile(sweep, 'units', [conds{k} '.subjects']), sprintf('s1\ns2\n')); end
+    for k = 1:3, writeText(fullfile(sweep, 'units', [conds{k} '.subjects']), sprintf('sub-s1_ses-1\nsub-s2_ses-1\n')); end
     dte = [0:4 0:4];
-    for s = {'s1', 's2'}
-        sd = fullfile(all, s{1}, 'session_ase');  mkdir(sd);
+    for s = {'sub-s1_ses-1', 'sub-s2_ses-1'}
+        sd = fullfile(aseSessionRoot(all, s{1}), 'ase');  mkdir(sd);
         hdr = struct('MagneticFieldStrength', 3, 'ImagingFrequency', 123.1, 'nEchos', 1, ...
             'echos', {{struct('echo', 1, 'EchoTime_ms', 60, 'nFrames', 10, 'MaxDTE_ms', 4, 'StepDTE_ms', 1, ...
             'dTE_ms', dte, 'ZMoment', zeros(1,10), 'SliceThickness_mm', 4.8)}});
@@ -35,7 +35,7 @@ function setupOnce(tc)
         img = fullfile(sd, 'ase_e1.nii');
         niftiwrite(single(100 * ones(2,2,2,10)), img);
         for k = 1:3
-            if strcmp(s{1}, 's2') && k ~= 2, continue, end       % s2: exA only
+            if strcmp(s{1}, 'sub-s2_ses-1') && k ~= 2, continue, end       % s2: exA only
             rd = fullfile(sd, 'fits', ['20261203_000000_sw-t-' conds{k}]);  mkdir(rd);
             use = ones(10,1);  use(excl{k}) = 0;
             fu = fullfile(sd, ['use_' conds{k} '.1D']);
@@ -69,28 +69,28 @@ end
 function testPairwiseSetsAreTheConditionsOwn(tc)
     M = collect(tc, 'pairwise');
     % each condition is scored on the frames it shares with the reference: its own (ref uses all)
-    tc.verifyEqual(pick(M, "s1", "ref", "nCommonLong", "value"), 10);
-    tc.verifyEqual(pick(M, "s1", "exA", "nCommonLong", "value"), 8);
-    tc.verifyEqual(pick(M, "s1", "exB", "nCommonLong", "value"), 8);   % not narrowed by exA
+    tc.verifyEqual(pick(M, "sub-s1_ses-1", "ref", "nCommonLong", "value"), 10);
+    tc.verifyEqual(pick(M, "sub-s1_ses-1", "exA", "nCommonLong", "value"), 8);
+    tc.verifyEqual(pick(M, "sub-s1_ses-1", "exB", "nCommonLong", "value"), 8);   % not narrowed by exA
     % dropping the bad frames is no advantage: the reference is scored on the same frames
-    tc.verifyEqual(pick(M, "s1", "exA", "residualLong", "value"), 1, 'AbsTol', 1e-12);
-    tc.verifyEqual(pick(M, "s1", "exA", "residualLong", "paired"), 0, 'AbsTol', 1e-12);
-    tc.verifyEqual(pick(M, "s1", "exB", "residualLong", "value"), 1.25, 'AbsTol', 1e-12);
-    tc.verifyEqual(pick(M, "s1", "exB", "residualLong", "paired"), 0, 'AbsTol', 1e-12);
-    tc.verifyEqual(pick(M, "s1", "ref", "residualLong", "value"), 1.2, 'AbsTol', 1e-12);
-    tc.verifyEqual(pick(M, "s1", "ref", "residualLong", "paired"), 0, 'AbsTol', 1e-12);
+    tc.verifyEqual(pick(M, "sub-s1_ses-1", "exA", "residualLong", "value"), 1, 'AbsTol', 1e-12);
+    tc.verifyEqual(pick(M, "sub-s1_ses-1", "exA", "residualLong", "paired"), 0, 'AbsTol', 1e-12);
+    tc.verifyEqual(pick(M, "sub-s1_ses-1", "exB", "residualLong", "value"), 1.25, 'AbsTol', 1e-12);
+    tc.verifyEqual(pick(M, "sub-s1_ses-1", "exB", "residualLong", "paired"), 0, 'AbsTol', 1e-12);
+    tc.verifyEqual(pick(M, "sub-s1_ses-1", "ref", "residualLong", "value"), 1.2, 'AbsTol', 1e-12);
+    tc.verifyEqual(pick(M, "sub-s1_ses-1", "ref", "residualLong", "paired"), 0, 'AbsTol', 1e-12);
     % no reference run: own frames, no paired change
-    tc.verifyEqual(pick(M, "s2", "exA", "nCommonLong", "value"), 8);
-    tc.verifyTrue(isnan(pick(M, "s2", "exA", "residualLong", "paired")));
+    tc.verifyEqual(pick(M, "sub-s2_ses-1", "exA", "nCommonLong", "value"), 8);
+    tc.verifyTrue(isnan(pick(M, "sub-s2_ses-1", "exA", "residualLong", "paired")));
     tc.verifyEqual(strtrim(fileread(fullfile(tc.TestData.sweep, 'metrics_pairwise', 'common.txt'))), 'pairwise');
 end
 
 function testAllUsesOneSetPerSubject(tc)
     M = collect(tc, 'all');
     for c = ["ref", "exA", "exB"]                                      % frames every condition uses
-        tc.verifyEqual(pick(M, "s1", c, "nCommonLong", "value"), 6);
-        tc.verifyEqual(pick(M, "s1", c, "residualLong", "value"), 1, 'AbsTol', 1e-12);
-        tc.verifyEqual(pick(M, "s1", c, "residualLong", "paired"), 0, 'AbsTol', 1e-12);
+        tc.verifyEqual(pick(M, "sub-s1_ses-1", c, "nCommonLong", "value"), 6);
+        tc.verifyEqual(pick(M, "sub-s1_ses-1", c, "residualLong", "value"), 1, 'AbsTol', 1e-12);
+        tc.verifyEqual(pick(M, "sub-s1_ses-1", c, "residualLong", "paired"), 0, 'AbsTol', 1e-12);
     end
 end
 
@@ -102,7 +102,7 @@ function testSpecChoosesTheMode(tc)
     out = fullfile(tc.TestData.sweep, 'metrics_spec');
     M = aseSweepCollect(tc.TestData.sweep, 'outDir', out, 'figure', false, 'verbose', false, ...
         'metrics', {@metricFrameUse, @badnessMetric});
-    tc.verifyEqual(pick(M, "s1", "exB", "nCommonLong", "value"), 6);
+    tc.verifyEqual(pick(M, "sub-s1_ses-1", "exB", "nCommonLong", "value"), 6);
     tc.verifyError(@() aseSweepCollect(tc.TestData.sweep, 'common', 'some', 'outDir', out, 'figure', false, ...
         'verbose', false), ?MException);
 end

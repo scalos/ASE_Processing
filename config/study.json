@@ -1,11 +1,89 @@
 {
-  "_doc": "Yen lab ASE study on the Martinos cluster. Only what differs from config/schema.json. Relative paths in 'paths' are from allSubjDir.",
+  "_doc": "Yen lab study on the Martinos cluster. Only what differs from config/schema.json. allSubjDir is the pipeline's derivatives dataset (yen/hemoProc/derivatives/hemostat); relative paths are from it, so ../../../ is yen/. The covariate table, the datalist and the segmentation LUT still live in the old tree (yen/ase).",
   "paths": {
-    "allSubjDir": "/autofs/space/guasha_004/users/crbc/yen/ase",
-    "segLUTs": "GM_WM_long.txt",
+    "allSubjDir": "/autofs/space/guasha_004/users/crbc/yen/hemoProc/derivatives/hemostat",
+    "segLUTs": "../../../ase/GM_WM_long.txt",
     "templateDir": "/autofs/space/guasha_004/users/crbc/yen/templates",
     "templateNames": "MDH_aparc_aseg_brainstemSs_al.nii,MDH_wmparc_al.nii",
-    "templateBackground": "MDH_brain_al.nii"
+    "templateBackground": "MDH_brain_al.nii",
+    "bidsRoot": "../.."
+  },
+  "unpack": {
+    "rawDir": "../../../o2co2_ase/raw_data/{id}"
+  },
+  "validate": {
+    "deno": "~/bin/deno"
+  },
+  "freesurfer": {
+    "home": "/usr/local/freesurfer/stable7.4.1"
+  },
+  "recon": {
+    "t1": ["acq-memprage_rec-rmsnorm_T1w", "acq-memprage_rec-rms_T1w"]
+  },
+  "convert": {
+    "dicomDir": "../../../o2co2_ase/raw_data/{id}/dcm",
+    "covTable": "../../../ase/cov_table_ase",
+    "seedList": "../../../ase/datalist_ase",
+    "_rulesDoc": "Rules read header fields only, never series or protocol names, so renaming a protocol on the console changes nothing. A condition is a list (the field's values start with these), {\"is\": ...} (exactly this), {\"has\": ...} (one of the values is this) or text (a regular expression). Fields with several values (ImageType, ScanningSequence, ...) are compared value by value. Checked 2026-12-21 against every series of the 23 cohort sessions (XA30) and mdh210-212 (XA60).",
+    "rules": {
+      "T1w_echoes": {"match": {"ScanningSequence": {"is": ["GR", "IR"]},
+                               "SequenceVariant": {"has": "MP"},
+                               "MRAcquisitionType": {"is": "3D"},
+                               "ImageType": ["ORIGINAL", "PRIMARY", "M"]},
+                     "ignore": true,
+                     "_doc": "an MPRAGE's single echoes (ImageType M); their RMS combination is converted below"},
+      "T1w_rms_norm": {"match": {"ScanningSequence": {"is": ["GR", "IR"]},
+                                 "SequenceVariant": {"has": "MP"},
+                                 "MRAcquisitionType": {"is": "3D"},
+                                 "ImageType": ["ORIGINAL", "PRIMARY", "OTHER"],
+                                 "ImageTypeText": {"has": "NORM"}},
+                       "datatype": "anat", "suffix": "T1w", "entities": {"acq": "memprage", "rec": "rmsnorm"},
+                       "_doc": "the echoes' RMS combination (ImageType OTHER), prescan-normalized (NORM): the image FreeSurfer was run on (anat_011 of bch046). The XA60 sessions (mdh210-212) have no normalized copy"},
+      "T1w_rms": {"match": {"ScanningSequence": {"is": ["GR", "IR"]},
+                            "SequenceVariant": {"has": "MP"},
+                            "MRAcquisitionType": {"is": "3D"},
+                            "ImageType": ["ORIGINAL", "PRIMARY", "OTHER"]},
+                  "datatype": "anat", "suffix": "T1w", "entities": {"acq": "memprage", "rec": "rms"}},
+      "ase": {"match": {"PulseSequenceDetails": "ep2d_ase",
+                        "ImageType": ["ORIGINAL", "PRIMARY"]},
+              "datatype": "ase", "suffix": "ase",
+              "entities": {"echo": "{hemo:EchoIndex}", "part": "{hemo:ImageComponent}"}, "commentScript": true,
+              "minVolumes": 98, "belowMinVolumes": "skip",
+              "_doc": "the ASE sequence program (a_ep2d_ase_vtzRG_XA30A, ep2d_ase_vtzRG_XA60A). No acq label: a session's ASE scans are run-1, run-2, ... in series order, their parameters in scans.tsv. Complete runs have 98 frames (2e and 3e) or 100 (3e); an aborted run (mdh209 022: 3 frames) is not converted"},
+      "pasl": {"match": {"ArterialSpinLabelingType": {"is": "PASL"},
+                         "ImageType": ["ORIGINAL", "PRIMARY", "ASL"]},
+               "datatype": "perf", "suffix": "asl", "entities": {"acq": "pasl"},
+               "sidecar": {"ArterialSpinLabelingType": "PASL", "PASLType": "PICORE",
+                           "BolusCutOffFlag": true, "BolusCutOffTechnique": "Q2TIPS",
+                           "PostLabelingDelay": 1.8, "BackgroundSuppression": false, "M0Type": "Included",
+                           "RepetitionTimePreparation": "{RepetitionTime}", "LabelingSlabThickness": 100},
+               "aslcontext": {"head": ["m0scan"], "repeat": ["label", "control"]}, "minVolumes": 121, "belowMinVolumes": "skip",
+               "_doc": "ArterialSpinLabelingType PASL: dcm2niix reads it from Siemens' ep2d_asl; ImageType ORIGINAL keeps out the scanner's derived series (Perfusion_Weighted, relCBF, MoCoSeries). Timing from the protocol printout (Mindfulness_64ch, 2026-02-01): PICORE Q2TIPS, bolus (TI1) 600 ms, TI 1800 ms, labeling slab 100 mm, no background suppression. Not in the printout: the end of the Q2TIPS saturation train (BolusCutOffDelayTime). Volume 1 is M0, then label-control pairs (label first, checked in bch046)."},
+      "pcasl": {"match": {"PulseSequenceDetails": "CMRR_XFL_mbPCASL$",
+                          "ImageType": ["ORIGINAL", "PRIMARY"]},
+                "datatype": "perf", "suffix": "asl", "entities": {"acq": "pcasl", "dir": "{hemo:PhaseEncodingAnatomical}"},
+                "sidecar": {"ArterialSpinLabelingType": "PCASL", "LabelingDuration": 1.5, "M0Type": "Included",
+                            "RepetitionTimePreparation": "{RepetitionTime}", "B0FieldSource": "pcasl"},
+                "aslcontext": {"repeat": ["label", "control"], "tail": ["noRF", "noRF", "m0scan", "m0scan"],
+                               "pldBlocks": [[0.2, 6], [0.7, 6], [1.2, 6], [1.7, 10], [2.2, 15]]},
+                "unconfirmed": ["LabelingDuration", "PostLabelingDelay"], "minVolumes": 90,
+                "_doc": "the CMRR multiband pCASL program (dcm2niix gives it no ArterialSpinLabelingType: set here). dir: the phase-encoding direction computed from the header (PA in every pCASL so far). Label duration and delays from the collaborators' oxford_asl script, not a protocol printout. Volume layout from the data: label-control pairs (label first), then 2 volumes without signal and 2 M0 (mdh199: 90 volumes; bch039: 86, its last delay block 13 pairs). Background suppression unknown (left out)."},
+      "pcasl_fieldmap": {"match": {"PulseSequenceDetails": "cmrr_mbep2d_se$"},
+                         "datatype": "fmap", "suffix": "epi", "entities": {"acq": "pcasl", "dir": "{hemo:PhaseEncodingAnatomical}"},
+                         "sidecar": {"B0FieldIdentifier": "pcasl"},
+                         "_doc": "the pCASL's spin-echo field maps (CMRR multiband SE EPI), one per phase-encoding direction (AP and PA so far)"}
+    }
+  },
+  "anatomy": {
+    "fsRecon": "../../../o2co2_ase/fsrecon/{subject}_{session}"
+  },
+  "asl": {
+    "fslDir": "/usr/pubsw/packages/fsl/6.0.7.24",
+    "runs": {
+      "pasl": {"bolus": 0.6,
+               "_doc": "TI1 600 ms from the protocol printout (Mindfulness_64ch, 2026-02-01); the end of the Q2TIPS train (the second BolusCutOffDelayTime) is not in it, and oxford_asl does not need it. Labeling efficiency: oxford_asl's PASL default, 0.98 (the collaborators' AFNI script used 0.95)."},
+      "pcasl": {"_doc": "LabelingDuration (1.5 s) and the delays come from the sidecars, which mark them unconfirmed (from the collaborators' oxford_asl script, not a protocol printout); labeling efficiency oxford_asl's pCASL default, 0.85 (as the collaborators')."}
+    }
   },
   "group": {
     "covariates": ["age", "sex"],
@@ -33,27 +111,28 @@
       "ncrc": {
         "doc": "Neuro-cardiorespiratory coupling of resting-state BOLD with each physiological trace: Fisher z of AFNI 3ddelay's correlation at each voxel's best lag (sub-brick FisherZ). bER_z: with breath-by-breath bER = dO2/dCO2 (the collaborators' RERt trace); HR_z: with heart rate; deltaO2_z, deltaCO2_z: with each gas alone. Every measure is a Fisher z, hence _z. TT_N27 (Talairach) space, 1 mm, from the o2co2_ase AFNI analysis; labels: each subject's own FreeSurfer labels warped to TT_N27 by the same analysis.",
         "measures": {
-          "bER_z": "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_RERt_delay_al.nii.gz",
+          "bER_z": "../../../o2co2_ase/analysis_group_ncrc/{subject}_{session}_bold_rest_*_RERt_delay_al.nii.gz",
           "HR_z": [
-            "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_ekg_RRmaxt_delay_al.nii.gz",
-            "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_spo_RRmaxt_delay_al.nii.gz"
+            "../../../o2co2_ase/analysis_group_ncrc/{subject}_{session}_bold_rest_*_ekg_RRmaxt_delay_al.nii.gz",
+            "../../../o2co2_ase/analysis_group_ncrc/{subject}_{session}_bold_rest_*_spo_RRmaxt_delay_al.nii.gz"
           ],
-          "deltaO2_z": "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_deltaO2_delay_al.nii.gz",
-          "deltaCO2_z": "../o2co2_ase/analysis_group_ncrc/{subj}_bold_rest_*_deltaCO2_delay_al.nii.gz"
+          "deltaO2_z": "../../../o2co2_ase/analysis_group_ncrc/{subject}_{session}_bold_rest_*_deltaO2_delay_al.nii.gz",
+          "deltaCO2_z": "../../../o2co2_ase/analysis_group_ncrc/{subject}_{session}_bold_rest_*_deltaCO2_delay_al.nii.gz"
         },
         "labels": [
-          "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_aparc_aseg_al_al+tlrc.HEAD",
-          "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_wmparc_al_al+tlrc.HEAD",
-          "{subj}/session_ncrc/labels/brainstemSs_al_al_tlrc.nii.gz"
+          "../../../o2co2_ase/analyzed/{subject}_{session}/session_afni_nortc/anat_fs_aparc_aseg_al_al+tlrc.HEAD",
+          "../../../o2co2_ase/analyzed/{subject}_{session}/session_afni_nortc/anat_fs_wmparc_al_al+tlrc.HEAD",
+          "../../../ase/{subject}_{session}/session_ncrc/labels/brainstemSs_al_al_tlrc.nii.gz"
         ],
         "luts": "",
-        "background": "../templates/MDH_brain_al.nii"
+        "background": "../../../templates/MDH_brain_al.nii"
       },
       "asl": {
-        "doc": "ASL cerebral blood flow, one measure per sequence (no subject has both; the two are not comparable, docs/cbf-sequence-comparison.md): CBF_pcasl, an oxford_asl perfusion map (units to be confirmed); CBF_pasl, the collaborators' AFNI quantification (ml/100 g/min, clipped to 0-150). 0 is no data: outside the field of view, or a value of 0 or below (PASL: the collaborators' script sets negatives to 0.00001, which the final resampling to the anatomy turns into 0; pCASL has no negative values, so its in-brain zeros may be clipped noise too). rCBF_*: CBF relative to the subject's median cortical GM CBF (unit-free). In the collaborators' anatomy space (anat_fs_brain_al+orig, 1 mm), from o2co2_ase/analyzed/<subj>/session_{pcasl,pasl}; labels: the subject's FreeSurfer labels in the same space (session_afni_nortc). docs/cbf-plan.md.",
+        "doc": "ASL cerebral blood flow from the pipeline's ASL stage (hemoAsl.sh, docs/asl.md): oxford_asl with voxelwise M0 calibration, ml/100 g/min, both sequences processed the same way. One measure per sequence all the same (no subject has both; docs/cbf-sequence-comparison.md): CBF_pasl, CBF_pcasl; ATT_pcasl, the arterial transit time (s; several delays: pCASL only). rCBF_*: CBF relative to the session's median cortical GM CBF (unit-free). The maps on the anatomy's T1 grid (space-T1w), cut by the session's own FreeSurfer labels from the anatomy stage on the same grid, nothing resampled; brainstem substructures from the brainstem module. 0 is no data (outside oxford_asl's mask or the ASL field of view); negative values are kept (no clipping).",
         "measures": {
-          "CBF_pcasl": "../o2co2_ase/analyzed/{subj}/session_pcasl/pcasl_*_CBF_al.nii.gz",
-          "CBF_pasl": "../o2co2_ase/analyzed/{subj}/session_pasl/pasl_*_CBF_al.nii.gz"
+          "CBF_pasl": "sub-{subject}/ses-{session}/perf/sub-{subject}_ses-{session}_acq-pasl*_space-T1w_cbf.nii.gz",
+          "CBF_pcasl": "sub-{subject}/ses-{session}/perf/sub-{subject}_ses-{session}_acq-pcasl*_space-T1w_cbf.nii.gz",
+          "ATT_pcasl": "sub-{subject}/ses-{session}/perf/sub-{subject}_ses-{session}_acq-pcasl*_space-T1w_att.nii.gz"
         },
         "missing": 0,
         "normalized": {
@@ -61,11 +140,30 @@
           "rCBF_pasl": {"measure": "CBF_pasl", "by": "corticalGM", "op": "divide", "stat": "median"}
         },
         "labels": [
-          "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_aparc_aseg_al+orig.HEAD",
-          "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_wmparc_al+orig.HEAD"
+          "sub-{subject}/ses-{session}/anat/sub-{subject}_ses-{session}_desc-aparcaseg_dseg.nii.gz",
+          "sub-{subject}/ses-{session}/anat/sub-{subject}_ses-{session}_desc-wmparc_dseg.nii.gz",
+          "sub-{subject}/ses-{session}/anat/sub-{subject}_ses-{session}_desc-brainstem_dseg.nii.gz"
         ],
         "luts": "",
-        "background": "../o2co2_ase/analyzed/{subj}/session_afni_nortc/anat_fs_brain_al+orig.HEAD"
+        "background": "sub-{subject}/ses-{session}/anat/sub-{subject}_ses-{session}_desc-fsbrain_T1w.nii.gz"
+      },
+      "aslcollab": {
+        "doc": "The collaborators' ASL maps, kept for comparison with asl (renamed from asl on 2026-12-18). One measure per sequence (no subject has both; the two are not comparable, docs/cbf-sequence-comparison.md): CBF_pcasl, an oxford_asl perfusion map (uncalibrated: their script registers native_space/perfusion, not perfusion_calib; docs/asl.md); CBF_pasl, the collaborators' AFNI quantification (ml/100 g/min, clipped to 0-150). 0 is no data: outside the field of view, or a value of 0 or below (PASL: the collaborators' script sets negatives to 0.00001, which the final resampling to the anatomy turns into 0; pCASL has no negative values, so its in-brain zeros may be clipped noise too). rCBF_*: CBF relative to the subject's median cortical GM CBF (unit-free). In the collaborators' anatomy space (anat_fs_brain_al+orig, 1 mm), from o2co2_ase/analyzed/<subj>/session_{pcasl,pasl}; labels: the subject's FreeSurfer labels in the same space (session_afni_nortc). docs/cbf-plan.md.",
+        "measures": {
+          "CBF_pcasl": "../../../o2co2_ase/analyzed/{subject}_{session}/session_pcasl/pcasl_*_CBF_al.nii.gz",
+          "CBF_pasl": "../../../o2co2_ase/analyzed/{subject}_{session}/session_pasl/pasl_*_CBF_al.nii.gz"
+        },
+        "missing": 0,
+        "normalized": {
+          "rCBF_pcasl": {"measure": "CBF_pcasl", "by": "corticalGM", "op": "divide", "stat": "median"},
+          "rCBF_pasl": {"measure": "CBF_pasl", "by": "corticalGM", "op": "divide", "stat": "median"}
+        },
+        "labels": [
+          "../../../o2co2_ase/analyzed/{subject}_{session}/session_afni_nortc/anat_fs_aparc_aseg_al+orig.HEAD",
+          "../../../o2co2_ase/analyzed/{subject}_{session}/session_afni_nortc/anat_fs_wmparc_al+orig.HEAD"
+        ],
+        "luts": "",
+        "background": "../../../o2co2_ase/analyzed/{subject}_{session}/session_afni_nortc/anat_fs_brain_al+orig.HEAD"
       }
     }
   },

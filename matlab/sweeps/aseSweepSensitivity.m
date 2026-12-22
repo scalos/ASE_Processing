@@ -30,7 +30,7 @@ function S = aseSweepSensitivity(sweep, opts)
     arguments
         sweep (1,:) char
         opts.outDir (1,:) char = ''
-        opts.aseSubjDir (1,:) char = 'session_ase'
+        opts.aseSubjDir (1,:) char = 'ase'
         opts.fitsSubdir (1,:) char = 'fits'
         opts.figure (1,1) logical = true
         opts.verbose (1,1) logical = true
@@ -69,7 +69,7 @@ function S = aseSweepSensitivity(sweep, opts)
     V = nan(nS, nC, nR, nP, 2);  nFin = nan(nS, nC);
     say('Sensitivity sweep %s: %d condition(s) on %d axis(es), %d subject(s); reference %s\n', env.name, nC, nA, nS, ref);
     for s = 1:nS
-        sd = fullfile(allSubjDir, subj(s), opts.aseSubjDir, opts.fitsSubdir);
+        sd = fullfile(aseSessionRoot(allSubjDir, subj(s)), opts.aseSubjDir, opts.fitsSubdir);
         for c = 1:nC
             T = roiTable(sd, tags(c));
             if isempty(T), continue, end

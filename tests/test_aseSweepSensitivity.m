@@ -17,13 +17,13 @@ function setupOnce(tc)
     writeText(fullfile(sw, 'axes.tsv'), sprintf('condition\tStO2_max\n%s', sprintf('%s\t%g\n', cx{:})));
     writeText(fullfile(sw, 'plan.tsv'), sprintf('condition\ttag\tnSubjects\tfitOverrides\n%s', ...
         sprintf('%s\tsw-sx-%s\t3\t{}\n', cc{:})));
-    subj = {'s1','s2','s3'};  base = [0.25 0.30 0.35];
+    subj = {'sub-s1_ses-1','sub-s2_ses-1','sub-s3_ses-1'};  base = [0.25 0.30 0.35];
     for c = 1:3, writeText(fullfile(sw, 'units', [conds{c} '.subjects']), sprintf('%s\n', subj{:})); end
     rows = {'WM','GM','BS','ctx-lh-superiorfrontal','ctx-rh-superiorfrontal','ctx-lh-lingual','Left-Caudate'};
     nVox = [1000 800 100 50 150 40 30]';
     for s = 1:3
         for c = 1:3
-            d = fullfile(all, subj{s}, 'session_ase', 'fits', ['20261203_000000_sw-sx-' conds{c}]);  mkdir(d);
+            d = fullfile(aseSessionRoot(all, subj{s}), 'ase', 'fits', ['20261203_000000_sw-sx-' conds{c}]);  mkdir(d);
             writeText(fullfile(d, 'config_resolved.json'), '{}');
             oef = base(s) * (1 + 2*(x(c) - 0.6)) * ones(numel(rows), 1);
             oef(5) = oef(5) * 2;                                   % rh superiorfrontal twice lh: weighted lobe mean
@@ -51,7 +51,7 @@ function testValuesChangesSlopes(tc)
     r = pick(sm, {'condition', "StO2_max-0.7"}, {'region', "BS"}, {'param', "R2P"}, {'summary', "roi"});
     tc.verifyEqual(r.medianRel, 0, 'AbsTol', 1e-12);                          % unaffected parameter
     % lobes: the nVox-weighted mean of their parcels (frontal: lh 50 x v, rh 150 x 2v)
-    f = pick(v, {'subject', "s1"}, {'condition', "StO2_max-0.6"}, {'region', "frontal"}, {'param', "OEF"}, {'summary', "roi"});
+    f = pick(v, {'subject', "sub-s1_ses-1"}, {'condition', "StO2_max-0.6"}, {'region', "frontal"}, {'param', "OEF"}, {'summary', "roi"});
     tc.verifyEqual(f.value, 0.25 * (50 + 150*2) / 200, 'AbsTol', 1e-9);
     tc.verifyEmpty(pick(v, {'region', "temporal"}));                            % no parcel of it in the table
     % slope at the reference: per unit of StO2_max and in % of the reference value per unit

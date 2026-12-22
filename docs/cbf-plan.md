@@ -5,6 +5,11 @@ CBF and CBF × OEF can be modelled like OEF (per region against age and sex, bes
 mapped per voxel. CBF is a **per-subject** quantity (one map per scan session, independent of the ASE fit);
 CBF × OEF is a **per-fit** quantity (it changes with every refit of OEF).
 
+**Since 2026-12-18 (branch `hemostat`):** the pipeline makes its own CBF from the raw ASL ([asl.md](asl.md),
+stage `asl`). The regional source `asl` now reads those maps (both sequences quantified the same way, by
+oxford_asl with voxelwise calibration); the collaborators' maps described below are the source `aslcollab`,
+kept for comparison. The rest of this page is the plan as it was for the collaborators' maps.
+
 Decided 2026-12-15: **regions first** (CBF as a regional source, CBF × OEF per region); voxel maps second.
 
 ## What the data are
@@ -48,7 +53,7 @@ A regional source `asl` (docs/regional-sources.md), nothing new in the pipeline:
   ASE fit's.
 - **Background**: the subject's own `anat_fs_brain_al+orig` (viewer only; converted to NIfTI in `inputs/`). Not
   the NCRC template: that is TT_N27 (161×191×151), the ASL maps and labels are on each subject's native 256³ grid.
-- `aseRegionStats.sh --source asl` then writes `<subj>/session_asl/tables/asl_ROI_Stats.csv` (mean, median per
+- `hemoRegionStats.sh --source asl` then writes `<subj>/session_asl/tables/asl_ROI_Stats.csv` (mean, median per
   region), and a group run can use `--stats asl.CBF_pasl` or `--regionalCovariates asl.CBF_pasl`; the wide table
   carries `asl_CBF_pasl` and `asl_CBF_pcasl` for every run that uses the source.
 
@@ -70,7 +75,7 @@ A regional source `asl` (docs/regional-sources.md), nothing new in the pipeline:
   `session_afni_nortc`), composed with the inverse of ours; one resampling (no nearest-neighbour chain as in
   `_al_al`).
 - **CBF × OEF per fit run** (`<run>/maps/..._CBFxOEF.nii.gz`, or a separate `derived/` group in
-  `fit.fitOutputs`): the product on the ASE grid, with the quality mask; region summaries of it then come
+  `ase.fit.fitOutputs`): the product on the ASE grid, with the quality mask; region summaries of it then come
   from the fit's own regions, and the voxel median of the product is available beside the product of the
   region values.
 - Partial volume: ASL voxels are 3–4 mm, smoothed by the warps; GM CBF in WM-adjacent ASE voxels is diluted.

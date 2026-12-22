@@ -218,7 +218,7 @@ class TestSync(Base):
         self.assertNotIn("did not make", r.stdout)
         self.assertDownloaded("S1/a.nii")
         with unittest.mock.patch.dict(os.environ, ASESYNC_CONFIG=self.cfg):
-            m = A.Mirror(A.load_config())                # pull without a fresh listing (aselocal)
+            m = A.Mirror(A.load_config())                # pull without a fresh listing (hemolocal)
         m.load()
         del m.state["S1/a.nii"]
         res = m.pull(["S1/a.nii"], quiet=True)
@@ -596,7 +596,7 @@ class TestUnits(unittest.TestCase):
             self.assertEqual(A.unesc(A.esc(s)), s)
 
 
-LOCALSCRIPT = os.path.join(CODE, "aselocal.py")
+LOCALSCRIPT = os.path.join(CODE, "hemolocal.py")
 
 
 @unittest.skipUnless(GFIND and RSYNC, "needs GNU find (gfind) and rsync 3.x")
@@ -735,113 +735,133 @@ class TestSpeedtest(Base):
 
 
 class TestLocal(Base):
-    """aselocal: the test subject is downloaded into the mirror, and the working copy is rebuilt from it
+    """hemolocal: the test session is downloaded into the mirror, and the working copy is rebuilt from it
     with clones; runs write only to the working copy."""
+
+    D = "hemoProc/derivatives/hemostat/"              # the pipeline's allSubjDir, under the mirror root
+    S1 = D + "sub-S1/ses-1/"
 
     def setUp(self):
         super().setUp()
         self.work = os.path.join(self.tmp, "work")
-        self.config(local_work_root=self.work, local_subjects="S1")
-        self.put("S1/session_ase/a.nii", b"a" * 3000)
-        self.put("S1/session_ase/provenance/a.json", b"{}")
-        self.put("S1/session_ase/fits/20261201_000000_old/OEF.nii", b"f" * 4000)
-        self.put("other/S1/mri/aseg.mgz", b"g" * 2000)                 # like o2co2_ase/fsrecon
-        os.symlink("../other/S1", os.path.join(self.remote, "S1/fsrecon"))
-        self.put("S2/session_ase/a.nii", b"z")
-        self.put("datalist_ase", b"#subj ase\nS1 ase_022\nS2 ase_030\n")
-        self.put("GM_WM_long.txt", b"lut")
-        # the pipeline's settings (aselocal finds the subjects folder there): the study file, with the
-        # fake cluster as allSubjDir
+        self.config(local_work_root=self.work, local_subjects="S1_1", local_skip="ase/fits")
+        self.put("hemoProc/dataset_description.json", b"{}")
+        self.put("hemoProc/participants.tsv", b"participant_id\texclude\nsub-S1\tn/a\nsub-S2\tn/a\n")
+        self.put("hemoProc/sub-S1/sub-S1_sessions.tsv", b"session_id\tase_run\nses-1\tn/a\n")
+        self.put("hemoProc/sub-S1/ses-1/ase/sub-S1_ses-1_echo-1_ase.nii.gz", b"r" * 1000)
+        self.put("hemoProc/sourcedata/sub-S1/ses-1/convert.json", b"{}")
+        self.put("hemoProc/sub-S2/ses-1/ase/sub-S2_ses-1_echo-1_ase.nii.gz", b"q")
+        self.put(self.D + "dataset_description.json", b"{}")
+        self.put(self.S1 + "ase/a.nii", b"a" * 3000)
+        self.put(self.S1 + "ase/provenance/a.json", b"{}")
+        self.put(self.S1 + "ase/fits/20261201_000000_old/OEF.nii", b"f" * 4000)
+        self.put(self.D + "sub-S2/ses-1/ase/a.nii", b"z")
+        self.put("o2co2_ase/fsrecon/S1_1/mri/aseg.mgz", b"g" * 2000)
+        os.makedirs(os.path.join(self.remote, "hemoProc/derivatives/freesurfer"))
+        os.symlink("../../../o2co2_ase/fsrecon/S1_1", os.path.join(self.remote, "hemoProc/derivatives/freesurfer/sub-S1_ses-1"))
+        self.put("ase/GM_WM_long.txt", b"lut")
+        # the pipeline's settings (hemolocal finds the folders there): the study file, with the fake cluster
         with open(os.path.join(REPO, "config", "study.json")) as f:
             study = json.load(f)
-        study["paths"]["allSubjDir"] = self.remote
+        study["paths"]["allSubjDir"] = os.path.join(self.remote, self.D)
         self.study = os.path.join(self.tmp, "study.json")
         with open(self.study, "w") as f:
             json.dump(study, f)
         self.script = os.path.join(self.tmp, "fake.sh")
         with open(self.script, "w") as f:                               # writes outputs and an input
-            f.write('#!/bin/bash\nroot=$(dirname "$2")\necho out > "$root/S1/session_ase/out.txt"\n'
-                    'echo changed >> "$root/S1/session_ase/a.nii"\necho "args: $*"\n')
+            f.write('#!/bin/bash\nroot=$(dirname "$2")/%s\necho out > "$root/ase/out.txt"\n'
+                    'echo changed >> "$root/ase/a.nii"\necho "args: $*"\n' % self.S1)
 
-    def aselocal(self, *args, rc=0):
+    def hemolocal(self, *args, rc=0):
         env = dict(os.environ, ASESYNC_CONFIG=self.cfg, ASESYNC_TMP=os.path.join(self.tmp, "cache"),
-                   ASE_CONFIG=self.study)
-        env.pop("ASE_LOCAL", None)
+                   HEMO_CONFIG=self.study)
+        env.pop("HEMO_LOCAL", None)
         r = subprocess.run([sys.executable, LOCALSCRIPT, *args], capture_output=True, text=True,
                            env=env, cwd=self.tmp)
         if rc is not None:
-            self.assertEqual(r.returncode, rc, f"aselocal {args}\nstdout:\n{r.stdout}\nstderr:\n{r.stderr}")
+            self.assertEqual(r.returncode, rc, f"hemolocal {args}\nstdout:\n{r.stdout}\nstderr:\n{r.stderr}")
         return r
 
     def W(self, rel):
         return os.path.join(self.work, rel)
 
-    def test_setup_downloads_subject_without_fits(self):
-        r = self.aselocal("setup")
-        self.assertDownloaded("S1/session_ase/a.nii")
-        self.assertDownloaded("other/S1/mri/aseg.mgz")                 # followed through the link
-        self.assertDownloaded("datalist_ase")
+    def test_setup_downloads_session_without_fits(self):
+        r = self.hemolocal("setup")
+        self.assertDownloaded(self.S1 + "ase/a.nii")
+        self.assertDownloaded("hemoProc/sub-S1/ses-1/ase/sub-S1_ses-1_echo-1_ase.nii.gz")     # raw BIDS
+        self.assertDownloaded("o2co2_ase/fsrecon/S1_1/mri/aseg.mgz")      # followed through the recon link
+        self.assertDownloaded("hemoProc/participants.tsv")
+        self.assertDownloaded("hemoProc/sub-S1/sub-S1_sessions.tsv")
+        self.assertDownloaded("ase/GM_WM_long.txt")                       # the settings' LUT
         self.run_cmd("sync")
-        self.assertPlaceholder("S1/session_ase/fits/20261201_000000_old/OEF.nii", 4000)
-        self.assertPlaceholder("S2/session_ase/a.nii", 1)
+        self.assertPlaceholder(self.S1 + "ase/fits/20261201_000000_old/OEF.nii", 4000)
+        self.assertPlaceholder(self.D + "sub-S2/ses-1/ase/a.nii", 1)
         self.assertIn("files", r.stdout)
 
     def test_run_writes_only_to_the_working_copy(self):
-        self.aselocal("setup")
-        r = self.aselocal("run", self.script, "--singleSubjID", "S1")
-        self.assertIn("--config " + self.W("ase_config.local.json") + " --singleSubjID S1", r.stdout)
-        self.assertEqual(self.read("S1/session_ase/a.nii"), b"a" * 3000)        # mirror untouched
-        self.assertEqual(self.read("S1/session_ase/a.nii", self.work), b"a" * 3000 + b"changed\n")
-        self.assertTrue(os.path.exists(self.W("S1/session_ase/out.txt")))
-        self.assertFalse(os.path.exists(self.L("S1/session_ase/out.txt")))
-        self.assertFalse(os.path.exists(self.W("S1/session_ase/fits")))          # skipped
-        self.assertFalse(os.path.exists(self.W("S2")))                            # not a test subject
-        self.assertEqual(os.readlink(self.W("S1/fsrecon")), "../other/S1")       # link kept relative
-        self.assertEqual(self.read("S1/fsrecon/mri/aseg.mgz", self.work), b"g" * 2000)
-        self.assertIsNone(A.getx(self.W("S1/session_ase/a.nii"), A.XATTR))
-        with open(self.W("datalist_ase")) as f:                                  # only the test subject
-            self.assertEqual(f.read(), "#subj ase\nS1 ase_022\n")
-        self.aselocal("run", self.script)                                            # fresh copy again
-        self.assertEqual(self.read("S1/session_ase/a.nii", self.work), b"a" * 3000 + b"changed\n")
+        self.hemolocal("setup")
+        r = self.hemolocal("run", self.script, "--singleSubjID", "sub-S1_ses-1")
+        self.assertIn("--config " + self.W("ase_config.local.json") + " --singleSubjID sub-S1_ses-1", r.stdout)
+        self.assertEqual(self.read(self.S1 + "ase/a.nii"), b"a" * 3000)                # mirror untouched
+        self.assertEqual(self.read(self.S1 + "ase/a.nii", self.work), b"a" * 3000 + b"changed\n")
+        self.assertTrue(os.path.exists(self.W(self.S1 + "ase/out.txt")))
+        self.assertFalse(os.path.exists(self.L(self.S1 + "ase/out.txt")))
+        self.assertFalse(os.path.exists(self.W(self.S1 + "ase/fits")))                   # skipped
+        self.assertFalse(os.path.exists(self.W(self.D + "sub-S2")))                       # not a test session
+        self.assertFalse(os.path.exists(self.W("hemoProc/sub-S2")))
+        link = self.W("hemoProc/derivatives/freesurfer/sub-S1_ses-1")
+        self.assertEqual(os.readlink(link), "../../../o2co2_ase/fsrecon/S1_1")             # kept relative
+        self.assertEqual(self.read("hemoProc/derivatives/freesurfer/sub-S1_ses-1/mri/aseg.mgz", self.work), b"g" * 2000)
+        self.assertIsNone(A.getx(self.W(self.S1 + "ase/a.nii"), A.XATTR))
+        with open(self.W("ase_config.local.json")) as f:
+            self.assertEqual(json.load(f)["paths"]["allSubjDir"], self.W(self.D).rstrip("/"))
+        self.hemolocal("run", self.script)                                            # fresh copy again
+        self.assertEqual(self.read(self.S1 + "ase/a.nii", self.work), b"a" * 3000 + b"changed\n")
+
+    def test_new_session_without_derivatives(self):
+        shutil.rmtree(os.path.join(self.remote, self.D, "sub-S1"))                    # not processed yet
+        self.hemolocal("setup")
+        self.hemolocal("reset")
+        self.assertTrue(os.path.exists(self.W("hemoProc/sub-S1/ses-1/ase/sub-S1_ses-1_echo-1_ase.nii.gz")))
 
     def test_keep_chains_runs(self):
-        self.aselocal("setup")
-        self.aselocal("run", self.script)
-        self.aselocal("run", "--keep", self.script)
-        self.assertEqual(self.read("S1/session_ase/a.nii", self.work), b"a" * 3000 + b"changed\nchanged\n")
-        self.aselocal("reset")
-        self.assertEqual(self.read("S1/session_ase/a.nii", self.work), b"a" * 3000)
+        self.hemolocal("setup")
+        self.hemolocal("run", self.script)
+        self.hemolocal("run", "--keep", self.script)
+        self.assertEqual(self.read(self.S1 + "ase/a.nii", self.work), b"a" * 3000 + b"changed\nchanged\n")
+        self.hemolocal("reset")
+        self.assertEqual(self.read(self.S1 + "ase/a.nii", self.work), b"a" * 3000)
 
     def test_run_refreshes_from_the_cluster(self):
-        self.aselocal("setup")
-        self.put("S1/session_ase/a.nii", b"new", mtime=T0 + 100)
-        self.aselocal("run", self.script)
-        self.assertEqual(self.read("S1/session_ase/a.nii"), b"new")
-        self.assertEqual(self.read("S1/session_ase/a.nii", self.work), b"new" + b"changed\n")
+        self.hemolocal("setup")
+        self.put(self.S1 + "ase/a.nii", b"new", mtime=T0 + 100)
+        self.hemolocal("run", self.script)
+        self.assertEqual(self.read(self.S1 + "ase/a.nii"), b"new")
+        self.assertEqual(self.read(self.S1 + "ase/a.nii", self.work), b"new" + b"changed\n")
 
     def test_offline_with_placeholders_refuses(self):
         self.run_cmd("sync")                                   # placeholders only, nothing downloaded
-        r = self.aselocal("run", "--offline", self.script, rc=1)
+        r = self.hemolocal("run", "--offline", self.script, rc=1)
         self.assertIn("placeholders", r.stderr)
 
     def test_root_safety(self):
-        self.config(local_work_root=os.path.join(self.local, "w"), local_subjects="S1")
-        self.assertIn("overlaps the mirror", self.aselocal("reset", rc=2).stderr)
+        self.config(local_work_root=os.path.join(self.local, "w"), local_subjects="S1_1")
+        self.assertIn("overlaps the mirror", self.hemolocal("reset", rc=2).stderr)
         foreign = os.path.join(self.tmp, "foreign")
         os.makedirs(foreign)
         with open(os.path.join(foreign, "keep.txt"), "w") as f:
             f.write("mine")
-        self.config(local_work_root=foreign, local_subjects="S1")
-        self.assertIn("was not made by aselocal", self.aselocal("reset", rc=2).stderr)
+        self.config(local_work_root=foreign, local_subjects="S1_1")
+        self.assertIn("was not made by hemolocal", self.hemolocal("reset", rc=2).stderr)
         self.assertTrue(os.path.exists(os.path.join(foreign, "keep.txt")))
 
     def test_path_and_clean(self):
-        self.aselocal("setup")
-        self.aselocal("reset")
-        self.assertEqual(self.aselocal("path").stdout.strip(), self.work)
-        self.aselocal("clean")
+        self.hemolocal("setup")
+        self.hemolocal("reset")
+        self.assertEqual(self.hemolocal("path").stdout.strip(), self.W(self.D).rstrip("/"))
+        self.hemolocal("clean")
         self.assertFalse(os.path.exists(self.work))
-        self.assertDownloaded("S1/session_ase/a.nii")                  # the mirror keeps the downloads
+        self.assertDownloaded(self.S1 + "ase/a.nii")                  # the mirror keeps the downloads
 
 
 if __name__ == "__main__":

@@ -3,29 +3,40 @@
 Settings come in three layers, the later winning:
 
 1. **`config/schema.json`**: every key, its section, type, default and meaning. Defaults live only here; the scripts keep none of their own.
-2. **The study file**: what this study changes, mostly where its data are (`paths`), its subject selection (`group.select`) and its cluster account (`slurm`). `config/study.json` by default; `--config <file>` or `$ASE_CONFIG` picks another, so another study or user needs no code changes.
+2. **The study file**: what this study changes, mostly where its data are (`paths`), its subject selection (`group.select`) and its cluster account (`slurm`). `config/study.json` by default; `--config <file>` or `$HEMO_CONFIG` picks another, so another study or user needs no code changes.
 3. **`--set key=value`** (any script, repeatable; `section.key` or a key name that is unique) and the scripts' own flags (e.g. `aseFit.sh --segNames`), which become `--set` too.
 
-`lib/aseConfig.py` merges the layers for every language: bash scripts load it through `lib/aseConfigLib.sh`, MATLAB reads its merged JSON (`aseLoadConfig.m`, `jsondecode`), Python imports it. It refuses unknown sections or keys, wrong types, values outside a key's choices and a missing `paths.allSubjDir`. Relative paths in `paths` are taken from `allSubjDir`. `aseConfig.py docs` prints every key as tables; `aseConfig.py get <section.key>` one value; `aseConfig.py resolve` everything merged.
+`lib/hemoConfig.py` merges the layers for every language: bash scripts load it through `lib/hemoConfigLib.sh`, MATLAB reads its merged JSON (`hemoLoadConfig.m`, `jsondecode`), Python imports it. It refuses unknown sections or keys, wrong types, values outside a key's choices and a missing `paths.allSubjDir`. Relative paths in `paths` are taken from `allSubjDir`. `hemoConfig.py docs` prints every key as tables; `hemoConfig.py get <section.key>` one value; `hemoConfig.py resolve` everything merged.
 
 | section | holds |
 |---|---|
-| `paths` | where the study's data are: `allSubjDir`, `dataList`, `covTable`, `segLUTs`, templates, `groupStatsDir`, `sweepRoot` |
-| `acquisition` | how the scanner data are laid out: `echo1Col`, `echoSpacing`, `nEchos`, `rawDataDir`, `dcmIndexFile`, `scannerCode`, `commentScript`, `B0` |
-| `session` | file and folder names inside a subject's session (every `*Name`, `rawNii`, `pattern_*`, `fitsSubdir`, `outPref`, `segNames`, …). The file names include their subfolder (`preproc/ase_e%ECHO%_proc.nii.gz`): the session layout is these defaults (outputs.md, Session layout) |
-| `preproc` | preprocessing choices: motion, base frame, anatomy source, registration, brain mask |
+| `paths` | where the study's data are: `allSubjDir`, `bidsRoot`, `dataList`, `segLUTs`, templates, `groupStatsDir`, `sweepRoot`, `logDir` ([sessions.md](sessions.md)) |
+| `asl` | the ASL stage (`hemoAsl.sh`, [asl.md](asl.md)): FSL (`fslDir`), per acquisition the model's constants (`runs`), smoothing, calibration, motion correction and registration options, the ASE-grid maps |
+| `anatomy` | the subject's anatomy, shared by every modality: the FreeSurfer recon (`hemoAnat.sh`: `fsRecon`, `derivedVolumes`; the session's links to them: `fsVolumes`), the segmentations (`segNames`), the registration target (`regBaseName`), tissue and brain masks (`xventName`, `qualityMaskNames`, `brainMaskSource`, …) |
+| `ase.acquisition` | the ASE acquisition: `nEchos`, `echo1Col` (seeding `ase_run`), `scannerCode`, `commentScript` (read by `hemoConvert`), `B0` |
+| `ase.files` | file and folder names inside a subject's ASE session (every ASE `*Name`, `rawNii`, `pattern_*`, `aseGridDir`, `segSuffix`, `fitsSubdir`, `outPref`, …). The file names include their subfolder (`preproc/ase_e%ECHO%_proc.nii.gz`): the session layout is these defaults (outputs.md, Session layout) |
+| `ase.preproc` | ASE preprocessing choices: motion, base frame, registration to the anatomy, brain mask on the ASE grid |
+| `ase.fit` | ASE fit options, read by `runASEFromConfig.m` |
 | `matlab` | `matlabBin`, `matdir`, `matlabCompiled`, `matlabRuntime` |
 | `group` | group statistics, painting and the group plots: `select`, `covariates`, `categorical`, `stats`, `minVox`, `minN`, `settingsCheck`, `paintStats`, `paintFillValue`, `colorBy`, `markerBy`, `subsetLine`, `wideTable` |
-| `fit` | fit options, read by `runASEFromConfig.m` |
+| `regional` | regional sources and reference regions (regional-sources.md) |
+| `convert` | DICOM to BIDS (bids-convert.md) |
 | `slurm` | cluster submission (slurm.md) |
 
-- **Fit keys** can also be overridden with `aseFit.sh --fit key=value` (values are JSON), as before.
-- **The `quality` block** merges key by key, e.g. `--fit 'quality={"enabled":true}'` or `--set fit.quality.snr_min=5` keeps every other quality key. Unknown quality keys raise an error.
-- **Every fit run records the merged settings** in `fits/<timestamp>/config_full.json`, and MATLAB's fit inputs in `config_resolved.json`. Submitted cluster runs keep theirs in `<run>/config.json`.
-- **"auto" names** (`segNames`, `regBaseName`, `qualityMaskNames`, `brainMaskSource`) are resolved from `preproc.anatSource` by the loader, once for every script (`fsrecon`: from the names `fsVolumes` gives aparc+aseg, wmparc, the brainstem and brainmask).
-- **Session file names** are marked `"file"` in the schema; the loader lists them (`session_files`, also in the resolved JSON as `_sessionFiles`, with the ASE-grid names as `segNames_grid`, …) and the folders they use (`session_dirs`; bash: `sessionDirs`). MATLAB functions called without a name take it from there (`aseSessionName`).
+**Modality sections** are named `<modality>.<part>` and nest in a study file and in the merged settings:
+`{"ase": {"fit": {"Hct": 0.4}}}`; Python `cfg["ase"]["fit"]`, MATLAB `cfg.ase.fit`; `--set ase.fit.Hct=0.4`,
+`hemoConfig.py get ase.fit.Hct`. A key name unique across sections also works alone (`--set Hct=0.4`). The layout
+changed in schemaVersion 3 (2026-12-17, step C of architecture-plan.md): `acquisition`, `session`, `preproc` and
+`fit` became `ase.acquisition`, `ase.files`, `ase.preproc` and `ase.fit`, with their anatomy keys moved to
+`anatomy`. Older study files and `--set` names are refused with a hint, not translated.
 
-The tables below describe the keys by topic; the key names are unchanged, and the section each belongs to is in the table above (`aseConfig.py docs` lists them by section).
+- **Fit keys** can also be overridden with `aseFit.sh --fit key=value` (values are JSON), as before.
+- **The `quality` block** merges key by key, e.g. `--fit 'quality={"enabled":true}'` or `--set ase.fit.quality.snr_min=5` keeps every other quality key. Unknown quality keys raise an error.
+- **Every fit run records the merged settings** in `fits/<timestamp>/config_full.json`, and MATLAB's fit inputs in `config_resolved.json`. Submitted cluster runs keep theirs in `<run>/config.json`.
+- **"auto" names** (`segNames`, `regBaseName`, `qualityMaskNames`, `brainMaskSource`) are resolved by the loader, once for every script, from the names `fsVolumes` gives aparc+aseg, wmparc, the brainstem and brainmask.
+- **Session file names** are marked `"file"` in the schema; the loader lists them (`session_files`, also in the resolved JSON as `_sessionFiles`, with the ASE-grid names as `segNames_grid`, …) and the folders they use (`session_dirs`; bash: `sessionDirs`). MATLAB functions called without a name take it from there (`hemoSessionName`).
+
+The tables below describe the keys by topic; the section each key belongs to is in the table above (`hemoConfig.py docs` lists them by section).
 
 "Changed" marks defaults that differ from the pre-November-2026 pipeline; the reasons are in [decisions.md](decisions.md).
 
@@ -33,13 +44,13 @@ The tables below describe the keys by topic; the key names are unchanged, and th
 
 | key | default | meaning |
 |---|---|---|
-| `allSubjDir` | required (study file: `/autofs/…/yen/ase`) | folder holding all subject folders, `dataList` and `covTable` |
-| `logDir` | `logs` (in `allSubjDir`) | run logs (`prepASE_failures_<timestamp>.txt`, `fitASE_failures_<timestamp>.txt`): preprocessing, fitting and `aseSubmit.sh` write them here and `--retryMostRecent` looks here; empty: `allSubjDir` itself. Since 2026-12-14; older logs stay where they were. Sweeps keep theirs in the sweep's `logs/`. |
-| `dataList` | `datalist_ase` | subject list: column 1 is the subject ID, column `echo1Col` the echo-1 series |
-| `echo1Col`, `echoSpacing`, `nEchos` | 28, 2, 2 | echo-k series = echo-1 series + (k−1)·echoSpacing |
-| `aseSubjDir` | `session_ase` | per-subject working folder |
-| `rawDataDir`, `dcmIndexFile` | `raw_data/dcm`, `dcm.index.dat` | DICOM location (one folder per series). The index is passed to the comment script but no longer used: it reads every DICOM in the series folder and stops if the folder mixes series (2026-11-24). |
-| `scannerCode`, `commentScript` | 3, `Siemens_ase_XA30.sh` | decodes dTE / z-moment from the DICOM image comments |
+| `allSubjDir` | required (study file: `/autofs/…/yen/hemoProc/derivatives/hemostat`) | the derivatives dataset: one folder per session, `sub-X/ses-Y/` ([sessions.md](sessions.md)). Since 2026-12-17 (step A2); before, `/autofs/…/yen/ase` with `<subject>/session_ase/` |
+| `bidsRoot` | (study: `../..`, relative to `allSubjDir`) | the BIDS dataset whose sessions are processed ([bids-convert.md](bids-convert.md)) |
+| `logDir` | `logs` (in `allSubjDir`) | run logs (`prepASE_failures_<timestamp>.txt`, `fitASE_failures_<timestamp>.txt`): preprocessing, fitting and `hemoSubmit.sh` write them here and `--retryMostRecent` looks here; empty: `allSubjDir` itself. Since 2026-12-14; older logs stay where they were. Sweeps keep theirs in the sweep's `logs/`. |
+| `dataList` | empty | empty: every session of the BIDS dataset. Otherwise a file (in `allSubjDir`) of session IDs to process, one per line, `#` lines skipped |
+| `echo1Col`, `nEchos` | 28, 2 | `echo1Col`: the column of `convert.seedList` (the legacy datalist) holding the echo-1 series, used only to seed `ase_run` ([sessions.md](sessions.md)). The echoes are the chosen run's `echo-1`…`echo-<nEchos>` files |
+| `aseSubjDir` | `ase` (changed 2026-12-17; was `session_ase`) | the session's ASE folder, in `<allSubjDir>/sub-X/ses-Y/` |
+| `scannerCode`, `commentScript` | 3, `Siemens_ase_XA30.sh` | decodes dTE / z-moment from the DICOM image comments, at conversion (`hemoConvert`, the `.comments.txt` beside each ASE echo) |
 | `rawNii`, `pattern_dicomHdr`, `pattern_dteHdr` | `raw/ase_%SERIES%.nii.gz`, `raw/dcm_hdr_%SERIES%.json`, `raw/dcm_hdr_%SERIES%_dtes.txt` | names of the converted series and their headers |
 | `hdrFileName` | `ase_hdr.json` | combined header (TEs, dTEs, z-moments, `SliceThickness_mm`) |
 | `aseProcName`, `motionParamName` | `preproc/ase_e%ECHO%_proc.nii.gz`, `preproc/ase_e%ECHO%_mc.1D` | motion-corrected data and motion parameters |
@@ -61,20 +72,16 @@ The tables below describe the keys by topic; the key names are unchanged, and th
 | `motionAnchorMatName`, `motionAnchorParName`, `motionDecisionName`, `frameUseName` | `preproc/ase_e1_mc_anchor_mat.aff12.1D`, `preproc/ase_e1_mc_anchor.1D`, `preproc/ase_motion_decision.json`, `preproc/ase_frame_use.1D` | `anchors` outputs (see outputs.md) |
 | `baseName` | `preproc/ase_base.nii.gz` | motion and registration reference: a raw echo-1 spin echo (`baseSpinEcho`) or any frame (`baseFrame`) |
 | `baseSpinEcho`, `baseFrame` | `middle`, empty | the base is the spin echo of repetition `baseSpinEcho` (`1`, `2`, …) or `middle` (the spin echo nearest the middle of the series: frame 45 of 98 with 2 repetitions), so slow drift is split around it; `baseFrame` (0-based echo-1 frame) takes precedence when set (`baseFrame=0`: the first spin echo, the default before 2026-12-02). A change rebuilds `ase_base` and redoes the registration, brain mask, motion, segmentation and quality-mask stages; all displacements (and so `motionThreshLow` / `motionThreshHigh`) are measured from the base |
-| **`anatSource`** | **`fsrecon`** (changed) | where the anatomy comes from. `fsrecon`: the FreeSurfer recon, converted with `mri_convert` (needs FreeSurfer on PATH). `afni`: the legacy BOLD-aligned `_al` copies in `transferSrcDir` (`session_afni_nortc`), kept to reproduce old results. Also read by `aseFit.sh` (`--anatSource`) to resolve `auto` names. See [anat-route-report.md](anat-route-report.md). |
-| `fsSubjDir` | `fsrecon` | FreeSurfer subject folder (`fsrecon`): subject-relative, or absolute with `%SUBJ%` for the subject ID, e.g. `/autofs/…/fsrecon/%SUBJ%`. `Scripts/linkO2co2Ase.sh` links `<subj>/fsrecon`. |
-| `fsVolumes` | T1, aseg, aparc+aseg, wmparc, brainstemSsLabels.v13.FSvoxelSpace | `<file in fsSubjDir/mri>=<name>` pairs (names in `anat/` by default), converted into the session (`fsrecon`). `T1.mgz` and `aseg.mgz` are required (registration target); `aparc+aseg.mgz` is required when the xvent mask is used. A missing segmentation (e.g. no brainstem module) is left out with a warning. |
-| `xventName`, `xventExcludeLabels` | `anat/anat_fs_xvent_mask.nii.gz`, every non-tissue label of FreeSurfer's color table (below) | tissue mask built from aparc+aseg (`fsrecon`): labelled voxels minus these labels. Unlabelled voxels (sulcal CSF, outside the brain) are 0 too. (CSF) fraction (quality bit 4) = 1 − this mask on the ASE grid: not only CSF, every non-tissue label. A mask made with other labels is rebuilt on the next run (its provenance records them). |
-| `regBaseName` | `auto` | registration target. `auto`: `anat_fs_brain.nii.gz` in the folder of the `T1.mgz` entry of `fsVolumes` (`fsrecon`: T1 × step(aseg), 3dUnifize, built in stage 4) or `anat_fs_brain_al.nii.gz` (`afni`) |
+| `fsRecon`, `derivedVolumes`, `regTargetName`, `tissueMaskName` | `../../../o2co2_ase/fsrecon/{subject}_{session}` (study); T1, aseg, aparc+aseg, wmparc, brainstem, brainmask; `desc-regtarget_T1w`; `desc-tissue_mask` | **`hemoAnat.sh`** (the anatomy stage, [anatomy.md](anatomy.md)): the session's recon (BIDS labels; relative to `allSubjDir`), the volumes converted and their BIDS names. A study file adds to `derivedVolumes`; an empty name leaves a default out. |
+| `fsVolumes` | T1, aseg, aparc+aseg, wmparc, brainstemSsLabels.v13.FSvoxelSpace, brainmask | `<recon volume>=<name>` pairs: the session's `anat/` links to the anatomy stage's outputs (`anatomy.derivedVolumes` names them by the same keys; preprocessing stops if one is missing or not current: run `hemoAnat.sh run`). `T1.mgz` and `aseg.mgz` are required; `aparc+aseg.mgz` is required when the xvent mask is used. A missing optional segmentation (e.g. no brainstem module) is left out with a warning. |
+| `xventName`, `xventExcludeLabels` | `anat/anat_fs_xvent_mask.nii.gz`, every non-tissue label of FreeSurfer's color table (below) | tissue mask built from aparc+aseg: labelled voxels minus these labels. Unlabelled voxels (sulcal CSF, outside the brain) are 0 too. (CSF) fraction (quality bit 4) = 1 − this mask on the ASE grid: not only CSF, every non-tissue label. A mask made with other labels is rebuilt on the next run (its provenance records them). |
+| `regBaseName` | `auto` | registration target. `auto`: `anat_fs_brain.nii.gz` in the folder of the `T1.mgz` entry of `fsVolumes` (T1 × step(aseg), 3dUnifize, built in stage 4) |
 | **`registerDof`** | **12** | parameters of the ASE → anatomy registration: 12 (affine), 9 (shift, rotation, scale) or 6 (rigid). 12 matches the old route; a rigid fit misses the ~3–4% anterior–posterior compression of the EPI (report §3). Changing it re-registers on the next run. |
 | `baseAlName`, `allineateOpts` | `anat/ase_base_al.nii.gz`, `-twopass -cost lpa+ -autoweight -fineblur 1 -cmass` | registered ASE base on the anatomy grid; 3dAllineate options (no `-warp`: set `registerDof`) |
-| `tformName`, `tformApplyName` | `preproc/ase_base_al_mat.aff12.1D`, `…_inv_mat…` | forward and inverse transforms. Their settings are recorded in `<tformName without .aff12.1D>_settings.txt`; if `anatSource`, the target, `registerDof` or `allineateOpts` change, the next run re-registers and redoes the brain mask (6), segmentations (8) and quality masks (9). |
-| `segNames`, `aseGridDir`, `segSuffix`, `segLUTs` | `auto`; `anat_ase`; `_ase`; `GM_WM_long.txt` | segmentations moved to ASE space (NN) for the ROI table, as `<aseGridDir>/<name without folder><segSuffix>.nii.gz` (empty `aseGridDir`: beside the source; quality masks the same); empty `segNames` means no ROI stats. `auto`: `anat_fs_aparc_aseg`, `anat_fs_wmparc`, `anat_fs_bstem` (`fsrecon`); `anat_fs_aparc_aseg_al`, `anat_fs_wmparc_al` (`afni`; `aseFit.sh` also looks for `anat_fs_bstem_al`). In `aseFit.sh`, a missing `<seg>_ase` file is left out with a warning (its ROIs are absent from the table); the subject is skipped only when none is found. |
-| `qualityMaskNames` | `auto` | tissue-fraction masks resampled to the ASE grid (linear); CSF = 1 − fraction. `auto`: `xventName` (`fsrecon`) or `anat_fs_xvent_mask_al.nii.gz` (`afni`) |
-| `brainMaskName`, `brainMaskSource`, `brainMaskThresh` | `preproc/ase_brain_mask.nii.gz`, `auto`, 0.5 | stage 6: whole-brain mask on the ASE grid. The source's brain (step(source) > 0) is resampled linearly with the inverse registration (a brain fraction per ASE voxel), thresholded at `brainMaskThresh`, and enclosed holes are filled. `auto`: the `brainmask.mgz` entry of `fsVolumes` (`fsrecon`: FreeSurfer's skull-stripped brain, which includes the sulcal CSF that aseg leaves out; required, a missing one fails the subject) or `anat_fs_brain_al_mask.nii.gz` (`afni`). The settings are recorded in `ase_brain_mask_settings.txt`; a change rebuilds the mask (and so redoes the motion decision). Empty `brainMaskName` = not made. Used for the motion decision and by `motionReport.m`. |
-| `transferSrcDir`, `transferNames` | `session_afni_nortc`, brain, mask, xvent, bstem | **`afni` only.** Anatomy copied from AFNI `+orig` to NIfTI. Entries that a later stage reads are required; others (e.g. bstem) are optional: a missing source is a warning. |
-| `tissuePosteriorName` | `""` (off) | **`afni` only.** Optional SynthSeg posteriors (e.g. `anat_fs_al_posteriors.nii.gz`) for an alternative tissue fraction |
-| `tissueFracName`, `posteriorNonTissueVols`, `posteriorNVols` | `anat_fs_tissueFrac_al.nii.gz`, `0,3,4,11,12,16,21,22`, 33 | **`afni` only.** SynthSeg tissue fraction = 1 − (background + CSF + ventricles). To use it, also set `qualityMaskNames` to `tissueFracName`. |
+| `tformName`, `tformApplyName` | `preproc/ase_base_al_mat.aff12.1D`, `…_inv_mat…` | forward and inverse transforms. Their settings are recorded in `<tformName without .aff12.1D>_settings.txt`; if the target, `registerDof` or `allineateOpts` change, the next run re-registers and redoes the brain mask (6), segmentations (8) and quality masks (9). |
+| `segNames`, `aseGridDir`, `segSuffix`, `segLUTs` | `auto`; `anat_ase`; `_ase`; `GM_WM_long.txt` | segmentations moved to ASE space (NN) for the ROI table, as `<aseGridDir>/<name without folder><segSuffix>.nii.gz` (empty `aseGridDir`: beside the source; quality masks the same); empty `segNames` means no ROI stats. `auto`: `anat_fs_aparc_aseg`, `anat_fs_wmparc`, `anat_fs_bstem`. In `aseFit.sh`, a missing `<seg>_ase` file is left out with a warning (its ROIs are absent from the table); the subject is skipped only when none is found. |
+| `qualityMaskNames` | `auto` | tissue-fraction masks resampled to the ASE grid (linear); CSF = 1 − fraction. `auto`: `xventName` |
+| `brainMaskName`, `brainMaskSource`, `brainMaskThresh` | `preproc/ase_brain_mask.nii.gz`, `auto`, 0.5 | stage 6: whole-brain mask on the ASE grid. The source's brain (step(source) > 0) is resampled linearly with the inverse registration (a brain fraction per ASE voxel), thresholded at `brainMaskThresh`, and enclosed holes are filled. `auto`: the `brainmask.mgz` entry of `fsVolumes` (FreeSurfer's skull-stripped brain, which includes the sulcal CSF that aseg leaves out; required, a missing one fails the subject). The settings are recorded in `ase_brain_mask_settings.txt`; a change rebuilds the mask (and so redoes the motion decision). Empty `brainMaskName` = not made. Used for the motion decision and by `motionReport.m`. |
 | `fitsSubdir`, `outPref` | `fits`, `ase_fit_results` | output folder (`<subject>/<aseSubjDir>/<fitsSubdir>/<timestamp>/`) and file prefix. `aseFit.sh --tag <label>` names the run folder `<timestamp>_<label>` so later steps can select it (`--fitTag`). |
 | `matlabBin`, `matdir` | `matlab`, repo | MATLAB location; used by `aseFit.sh` and, with `motionMode=anchors`, by `asePreProcess.sh` stage 7 |
 | **`B0`** | null = header `B0_T` (changed) | field strength (T) for t_crit and the OEF scale. By default the **actual** field from each subject's header, `B0_T` = ImagingFrequency / 42.577478518 MHz/T, written by `asePreProcess.sh`. It used to be the nominal `MagneticFieldStrength` (3). Set a number (or `aseFit.sh --B0`) to override. Headers without `B0_T` are rejected: rerun `asePreProcess.sh --regenHdr`. |
@@ -162,13 +169,13 @@ Kept as tissue: lesions, white-matter hypointensities and other intensity abnorm
 | `useR2PEcho`, `r2pEcho_pMax` | **false**, 0.01 | bit 9: off, because it flags a systematic model effect rather than bad voxels |
 | `useImErrS0`, `imErrS0_max` | **false**, 0.061 | bit 10 "imErr/S0": unnormalized imErr / echo-1 spin-echo signal > `imErrS0_max` (needs `repNoise`). Calibrated (clean-WM p99, dB, 2026-12-10) and left off: at that threshold the mask already excludes ~96% of what it flags (decisions.md) |
 
-## Group statistics (`aseGroupStats.sh` → `ASE_groupROIStats.m`)
+## Group statistics (`hemoGroupStats.sh` → `hemoGroupROIStats.m`)
 
 Defaults from the `group` and `paths` sections; the flags replace them for one run.
 
 | flag | default | meaning |
 |---|---|---|
-| `--covTable` | `paths.covTable` (`cov_table_ase`, in `allSubjDir`) | **Defines the subjects.** Header line (may start with `#`), one row per subject, first column = subject ID. `#` rows are excluded; `NA` = missing. The data list is not used. |
+| `--covTable` | none: built from `participants.tsv` and `sessions.tsv` ([sessions.md](sessions.md)) | **Defines the sessions.** Header line (may start with `#`), one row per session, first column the session ID (`sub-X_ses-Y`). `#` rows are excluded (a subject with an `exclude` reason); `NA` = missing. The data list is not used. The table used is kept in the run as `covariates.txt`. |
 | `--select` (repeatable) | `group.select` (study file: `group=ctrl,mdt`) | row filters, all must hold: `col=a,b`, `col!=a`, `col>x`, `col>=x`, `col<x`, `col<=x`. `--selectAll` uses every row. |
 | `--covariates` | `age` | covariate columns (`""` = none). Numeric ones are centred on the cohort mean. |
 | `--categorical` | none | numeric columns to treat as categorical (e.g. `sex`); text columns always are (reference = first level in sorted order) |
@@ -180,22 +187,53 @@ Defaults from the `group` and `paths` sections; the flags replace them for one r
 | `--fitTag` | none = latest run | each subject's latest run tagged `<label>`; no fallback to other runs |
 | `--settingsCheck` | `error` | `error` / `warn` / `off` when the chosen runs' `config_resolved.json` "fit" sections differ (output-only keys ignored) |
 | `--tag` | none | a label for this group run, to tell apart several runs on the same fits (other covariates, selection, …): the folder becomes `<timestamp>[_<fitTag>]__<label>` (double underscore), and the label is recorded in `group_manifest.json` (`tag`) and the report. Letters, digits, `.`, `-`, single `_`. |
-| `--outPath` | `<allSubjDir>/group_stats` | results go to `<outPath>/<timestamp>[_<fitTag>][__<tag>]/` |
+| `--outPath` | `<allSubjDir>/group` (`paths.groupStatsDir`) | results go to `<outPath>/<timestamp>[_<fitTag>][__<tag>]/` |
 | `--colorBy` | `group.colorBy` (study file: `group`) | covariate-table column the group plots color subjects by, one color per level (`""` = one color). The viewer can switch to another column. |
 | `--markerBy` | `group.markerBy` (study file: `sex`) | column the plots choose marker shapes by, one per level in sorted order (`""` = circles) |
 | `--subsetLine` | `group.subsetLine` (none) | a filter in the `--select` form (`age<40`, `group=ctrl`): the plots add, dashed, the model refitted on those subjects. Off when empty. |
-| (setting only) | `group.wideTable` (none) | extra columns of `group_ROI_wide.csv`, at the end of the table (columns, then region flags, in the order given): `columns` {name: a fit ROI-table column, or a regional source's table column as `<source>.<column>`} (`{"nVox": "nVox_kept", "totalVox": "nVox", "ncrcVox": "ncrc.nVox"}`; a source named here is read even if no stat uses it), `regionFlags` {name: [region patterns] or a file, one region per line as `<code> <name>` (`174 Pons`), `#` comments, every line checked against the LUT(s) of `paths.segLUTs` (a name not there or a different code stops the run; patterns only in a list), absolute or from the study file's folder (`{"aPriori": "regions/aPriori.txt"}`)}: 1/0, `labelCode` a column name (`"code"`): each region's code in the LUT(s) of `paths.segLUTs`, right after the region column (blank, with a note in the report, for a region not in them), `dropRegions` [region patterns or codes] or a file as in `regionFlags`: those regions' rows left out (`["Brain-Stem"]` or `[16]`; a code is looked up in the LUT, one not there stops the run, now that Midbrain, Pons and Medulla_Oblongata are there; the wide table only: models and the other tables keep them), `recode` {column: {value: label}} (`{"sex": {"1": "M", "2": "F"}}`; the wide table only: models, term names and plots keep the table's coding), `rename` {column: new name} (`{"roi": "region"}`; applied last, so the other keys use the usual names). Checked by `lib/aseWideTable.py` (`show` prints it resolved). Since 2026-12-17. |
-| `--paint` + `--templateDir`, `--templateNames`, `--LUTs`, … | off | paint the result with `paintStats.sh --table`; columns default to every `<stat>_adjMean` and `<stat>_<term>_t` (`--paintStats` to choose) |
+| (setting only) | `group.wideTable` (none) | extra columns of `group_ROI_wide.csv`, at the end of the table (columns, then region flags, in the order given): `columns` {name: a fit ROI-table column, or a regional source's table column as `<source>.<column>`} (`{"nVox": "nVox_kept", "totalVox": "nVox", "ncrcVox": "ncrc.nVox"}`; a source named here is read even if no stat uses it), `regionFlags` {name: [region patterns] or a file, one region per line as `<code> <name>` (`174 Pons`), `#` comments, every line checked against the LUT(s) of `paths.segLUTs` (a name not there or a different code stops the run; patterns only in a list), absolute or from the study file's folder (`{"aPriori": "regions/aPriori.txt"}`)}: 1/0, `labelCode` a column name (`"code"`): each region's code in the LUT(s) of `paths.segLUTs`, right after the region column (blank, with a note in the report, for a region not in them), `dropRegions` [region patterns or codes] or a file as in `regionFlags`: those regions' rows left out (`["Brain-Stem"]` or `[16]`; a code is looked up in the LUT, one not there stops the run, now that Midbrain, Pons and Medulla_Oblongata are there; the wide table only: models and the other tables keep them), `recode` {column: {value: label}} (`{"sex": {"1": "M", "2": "F"}}`; the wide table only: models, term names and plots keep the table's coding), `rename` {column: new name} (`{"roi": "region"}`; applied last, so the other keys use the usual names). Checked by `lib/hemoWideTable.py` (`show` prints it resolved). Since 2026-12-17. |
+| `--paint` + `--templateDir`, `--templateNames`, `--LUTs`, … | off | paint the result with `hemoPaintStats.sh --table`; columns default to every `<stat>_adjMean` and `<stat>_<term>_t` (`--paintStats` to choose) |
 
 The three plot settings change no statistics: their columns are checked against the covariate table before any work, written to `group_ROI_long.csv` (with `inSubset` for the subset line) and recorded in `group_manifest.json` (`plot`), so the viewer and `Scripts/groupAgeFigure.m` need nothing else. Nothing is read from subject names.
 
 Model per ROI and stat: `value ~ 1 + covariates` (`fitlm`). A subject's value is used when finite and above `minVox`; subjects with a missing covariate are left out. q = Benjamini–Hochberg FDR across ROIs, per stat and term.
 
-## Regional sources (`regional.sources`; `aseRegionStats.sh`)
+## Regional sources (`regional.sources`; `hemoRegionStats.sh`)
 
-Per-subject volumes from outside the pipeline (NCRC coupling maps, …), cut into regions by the source's own labels: each source names its measures' and labels' files by path patterns (`{subj}`, `*`). Definition, outputs and use in group statistics: [regional-sources.md](regional-sources.md). `aseRegionStats.sh` flags: `--source <name>`, `--subjects`, `--overwrite`, `--dryRun`, `--list`.
+Per-subject volumes from outside the pipeline (NCRC coupling maps, …), cut into regions by the source's own labels: each source names its measures' and labels' files by path patterns (`{subj}`, `*`). Definition, outputs and use in group statistics: [regional-sources.md](regional-sources.md). `hemoRegionStats.sh` flags: `--source <name>`, `--subjects`, `--overwrite`, `--dryRun`, `--list`.
 
-## Painting (`paintStats.sh` → `ASE_paintROIStats.m`)
+## Unpacking, recons and FreeSurfer (`unpack`, `recon`, `freesurfer`; `hemoUnpack.py`, `hemoRecon.py`)
+
+Raw sessions (unsorted files) sorted into series folders by `dcmunpack` ([unpack.md](unpack.md)).
+
+| key | default | meaning |
+|---|---|---|
+| `unpack.rawDir` | empty (study file: `../../../o2co2_ase/raw_data/{id}`) | a raw session's folder, `{id}` the source ID; raw when it holds files and `convert.dicomDir` is missing or empty. The series folders go to `convert.dicomDir`, the logs and `unpack.json` to `convert.dicomDir` + `.unpack` |
+| `recon.t1` | `[]` (study file: `["acq-memprage_rec-rmsnorm_T1w", "acq-memprage_rec-rms_T1w"]`) | the T1 the recon stage uses: names after `sub-<s>_ses-<t>_` in the session's `anat/`, first present wins ([recon.md](recon.md)) |
+| `recon.brainstem` | `true` | the recon stage also runs `segmentBS.sh` (brainstem substructures) |
+| `freesurfer.home` | empty (study file: `/usr/local/freesurfer/stable7.4.1`) | the FreeSurfer the pipeline runs, in a clean environment (`LD_LIBRARY_PATH` and the login shell's FreeSurfer variables cleared) |
+
+## DICOM to BIDS (`convert`, `paths.bidsRoot`; `hemoConvert.py`)
+
+The BIDS dataset of the restructured pipeline (branch `hemostat`; [architecture-plan.md](architecture-plan.md)). Rules, outputs and records: [bids-convert.md](bids-convert.md).
+
+| key | default | meaning |
+|---|---|---|
+| `paths.bidsRoot` | empty (study file: `../..`) | the BIDS dataset written by the conversion; relative: from `allSubjDir` |
+| `dicomDir` | empty (study file: `../../../o2co2_ase/raw_data/{id}/dcm`) | one session's series folders, `{id}` the source ID (e.g. `bch046_250816`) |
+| `idPattern` | `^(?P<subject>[A-Za-z]+[0-9]+)_(?P<session>[0-9]+)$` | splits a source ID into subject and session |
+| `sessions` | `[]` (every folder `dicomDir` matches) | source IDs to convert |
+| `rules` | `{}` (study file: T1, ASE, PASL, pCASL and its fieldmaps) | named rules, first match wins: `match` (header field → condition: a list of first values, `{"is": ...}`, `{"has": ...}` or a regular expression; [bids-convert.md](bids-convert.md#rules)), `datatype`, `suffix`, `entities`; optional `ignore`, `sidecar`, `unconfirmed`, `aslcontext`, `minVolumes`, `commentScript` |
+| `dcm2niix`, `dcm2niixArgs` | `dcm2niix`, `-z y -ba y` | the converter and its options |
+| `covTable` | empty (study file: `../../../ase/cov_table_ase`) | the covariate table `tables` turns into `participants.tsv` and `sessions.tsv` (moved from `paths.covTable`, 2026-12-17) |
+| `seedList` | empty (study file: `../../../ase/datalist_ase`) | the legacy datalist: seeds each session's `ase_run` in `sessions.tsv` from its echo-1 series (column `ase.acquisition.echo1Col`); a disagreement with a value already there is a conflict ([sessions.md](sessions.md)) |
+| `scansColumns` | `["PulseSequenceDetails", "hemo:SliceOrientation", "SliceThickness", "hemo:EchoIndex", "hemo:ImageComponent", "EchoTime", "RepetitionTime", "AcquisitionTime"]` | the header fields `scans.tsv` lists for each file, described in `scans.json` |
+| `sessionColumns` | `["age"]` | covariate-table columns that go to `sessions.tsv`; the rest go to `participants.tsv` |
+| `datasetName` | empty (the folder name) | `Name` in `dataset_description.json`, written once |
+| `validate.deno` | `deno` (study file: `~/bin/deno`) | the Deno that runs the BIDS validator (`hemoSubmit.sh validate`; [bids-convert.md](bids-convert.md#validation)) |
+| `validate.validator` | `jsr:@bids/validator@3.1.1` | the validator, version pinned |
+
+## Painting (`hemoPaintStats.sh` → `hemoPaintROIStats.m`)
 
 | flag | default | meaning |
 |---|---|---|

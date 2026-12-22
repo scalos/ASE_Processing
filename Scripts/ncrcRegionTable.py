@@ -2,16 +2,16 @@
 """A group run's subjects' regional OEF and NCRC coupling in one long CSV: one row per subject and region.
 
 Columns: SubjectID, region, OEF, bER, HR, deltaO2, deltaCO2.
-  Subjects and files come from the group run's group_manifest.json (aseGroupStats.sh): its subjects, the
+  Subjects and files come from the group run's group_manifest.json (hemoGroupStats.sh): its subjects, the
   fit run each one used (fitRuns) and its regional-source table (sourceTables), so the values are those
   the group statistics modelled. A fit run or table that is gone is an error: nothing is written.
   OEF       the ROI fit (column OEF of the fit run's tables/ase_fit_results_ROI_Stats.csv): the fit of the
             region-averaged signal.
   bER ...   coupling of resting-state BOLD with each physiological trace: the region mean of the Fisher-z
-            map, from the subject's <source>_ROI_Stats.csv (aseRegionStats.sh). bER is the measure bER_z,
+            map, from the subject's <source>_ROI_Stats.csv (hemoRegionStats.sh). bER is the measure bER_z,
             HR HR_z and so on (RERt, HR, deltaO2, deltaCO2 in tables made before 2026-12-15); see
             docs/regional-sources.md. A group run without tables of the source reads each subject's standard one (<subj>/session_<source>/tables/).
-            The table is read as it is now: remade since the group run (aseRegionStats.sh), it gives the
+            The table is read as it is now: remade since the group run (hemoRegionStats.sh), it gives the
             new values.
 Regions: every region of either table, in the fit table's order; a value a table lacks is left empty, as
 is NaN.
@@ -29,7 +29,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-import aseProvenance                                          # noqa: E402
+import hemoProvenance                                          # noqa: E402
 
 FIT_TABLE = "ase_fit_results_ROI_Stats.csv"
 # output column: the source table's column, by name (the first one present)
@@ -63,12 +63,12 @@ def inputs(group, source):
     """[(subject, fit table, coupling table)] from the group run's manifest, paths made local."""
     mf = os.path.join(group, "group_manifest.json")
     if not os.path.isfile(mf):
-        raise RuntimeError("no group_manifest.json in %s (a group run of aseGroupStats.sh?)" % group)
+        raise RuntimeError("no group_manifest.json in %s (a group run of hemoGroupStats.sh?)" % group)
     with open(mf) as fh:
         man = json.load(fh)
     if not man.get("fitRuns"):
         raise RuntimeError("%s lists no fit runs (group runs before 2026-12-14 have no fitRuns)" % mf)
-    mirror = aseProvenance.find_mirror(mf)
+    mirror = hemoProvenance.find_mirror(mf)
     local = mirror.local if mirror else (lambda p: p)
     tables = {t["subject"]: t["table"] for t in man.get("sourceTables") or [] if t.get("source") == source}
     root = man.get("allSubjDir") or ""
@@ -82,7 +82,7 @@ def inputs(group, source):
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("group", help="group run folder (group_stats/<run>, with group_manifest.json)")
+    ap.add_argument("group", help="group run folder (group/<run>, with group_manifest.json)")
     ap.add_argument("--out", required=True, help="output CSV")
     ap.add_argument("--source", default="ncrc", help="regional source (regional.sources) [ncrc]")
     a = ap.parse_args(argv)

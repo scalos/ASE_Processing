@@ -7,9 +7,9 @@ function setupOnce(tc)
     root = fileparts(fileparts(mfilename('fullpath')));
     tc.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'matlab'),'IncludingSubfolders',true));
     tc.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture);
-    mkdir('subj');
-    fid = fopen(fullfile('subj','datalist_ase'),'w');
-    fprintf(fid, '#subj col2\ns1 a\n\ns2 b\n# s3 excluded\n');  fclose(fid);
+    for s = {'s1','s2','s3'}, mkdir(fullfile('subj', ['sub-' s{1}], 'ses-1')); end    % session folders
+    fid = fopen(fullfile('subj','sessions_sub'),'w');
+    fprintf(fid, '#session\nsub-s1_ses-1\n\nsub-s2_ses-1\n# sub-s3_ses-1 left out\n');  fclose(fid);
 end
 
 function writeSpec(f, s)
@@ -29,8 +29,10 @@ function testConditionsMergeOntoBaseline(tc)
     tc.verifyEqual({P.units.name}, {'a','b'});
     tc.verifyEqual(P.units(1).tag, 'sw-t1-a');
     tc.verifyEqual(P.units(2).overrides, '{"quality":{"enabled":true,"snr_min":5}}');   % merged key by key
-    tc.verifyEqual(P.subjects, {'s1';'s2'});                                            % from datalist_ase
+    tc.verifyEqual(P.subjects, {'sub-s1_ses-1';'sub-s2_ses-1';'sub-s3_ses-1'});        % every session folder
     a = strtrim(splitlines(fileread(fullfile('subj','sweeps','t1','units','a.args'))));
+    s.name = 't1b';  s.dataList = 'sessions_sub';                                       % a subset list
+    tc.verifyEqual(plan(s).subjects, {'sub-s1_ses-1';'sub-s2_ses-1'});
     tc.verifyEqual(a(1:6)', {'--tag','sw-t1-a','--fit','dBCorr=true','--fit','quality={"enabled":true,"snr_min":10}'});
 end
 
@@ -141,11 +143,11 @@ function testInvalidSpecs(tc)
 end
 
 function testMotionConditions(tc)
-    % a study file with motion settings (merged with config/schema.json by aseLoadConfig)
+    % a study file with motion settings (merged with config/schema.json by hemoLoadConfig)
     p = struct('motionThreshLow', 0.3, 'motionJumpRule', 'displacement', ...
         'motionJumpThresh', 0.5, 'motionJumpTransMM', 2, 'motionJumpRotRad', 0.04, 'motionJumpAction', 'exclude', ...
         'motionThreshHigh', 1, 'motionHighAction', 'exclude', 'motionRepDropFrac', 0.5, 'motionApplyInterp', 'wsinc5');
-    writeSpec('cfg.json', struct('paths', struct('allSubjDir', fullfile(pwd,'subj')), 'preproc', p));
+    writeSpec('cfg.json', struct('paths', struct('allSubjDir', fullfile(pwd,'subj')), 'ase', struct('preproc', p)));
     s = struct('name','m1', 'subjects', {{'x'}}, 'baseline', struct('motion', struct('motionThreshHigh', 3)), ...
         'conditions', {{struct('name','none','fit',struct()), ...
                         struct('name','anlab','motion',struct('motionThreshLow',0,'motionJumpRule','parameters'))}}, ...

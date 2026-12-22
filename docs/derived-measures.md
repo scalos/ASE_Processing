@@ -25,20 +25,20 @@ A derived measure is a formula over other measures, worked out per subject and r
 - **`doc`** (optional) says what the measure is. It goes into the report.
 - **Name:** letters, digits and `_`, starting with a letter. A name may not be a fit column (`OEF`), a source measure's results name (`asl_CBF_pcasl`), or a covariate-table column.
 
-The formula is checked when the settings load, before MATLAB starts (`lib/aseDerived.py`). It is parsed, never run as code. Errors name the setting and the problem, for example `group.derived.X.expr: asl.CBF: not a column of source asl (CBF_pcasl, CBF_pcasl_med, ...)`.
+The formula is checked when the settings load, before MATLAB starts (`lib/hemoDerived.py`). It is parsed, never run as code. Errors name the setting and the problem, for example `group.derived.X.expr: asl.CBF: not a column of source asl (CBF_pcasl, CBF_pcasl_med, ...)`.
 
 ## Listing the names
 
 ```bash
-aseGroupStats --listMeasures
+hemoGroupStats --listMeasures
 ```
 
-This prints every name a formula can use. Each fit ROI-table column has its meaning: the list is kept in code next to the fit (`FIT_COLUMNS` in `lib/aseDerived.py`) and should match docs/outputs.md. Each source's measures and medians follow, with the source's `doc`, and then the derived measures already defined.
+This prints every name a formula can use. Each fit ROI-table column has its meaning: the list is kept in code next to the fit (`FIT_COLUMNS` in `lib/hemoDerived.py`) and should match docs/outputs.md. Each source's measures and medians follow, with the source's `doc`, and then the derived measures already defined.
 
 ## In group statistics
 
 ```bash
-aseGroupStats --fitTag <label> --stats OEF,OMI_pcasl
+hemoGroupStats --fitTag <label> --stats OEF,OMI_pcasl
 ```
 
 - **Values:** for each subject and region, every input is read from that subject's tables and the formula is applied. If any input is missing, the value is missing too: a region that is not in a table, a subject without the source's table, or a covariate that is `NA`. Results that are not finite (x/0) also count as missing.

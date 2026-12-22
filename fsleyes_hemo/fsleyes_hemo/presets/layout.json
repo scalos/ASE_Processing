@@ -1,0 +1,9 @@
+{
+  "name": "Layout",
+  "description": "Initial setup (the default when a session is opened): sets up the workspace (ortho view, ASE plot and session files panels) and loads no images. Then load a preset, or double-click files in the session files panel",
+  "files": [],
+  "panels": [
+    "ASE plot",
+    "Hemo session files"
+  ]
+}

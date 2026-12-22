@@ -62,26 +62,26 @@ function R = motionReport(sessDir, opts)
         opts.afterFullMatName (1,:) char = ''
         opts.afterFullParName (1,:) char = ''
     end
-    % names not given: from the settings (aseSessionName)
-    if isempty(opts.hdrFileName), opts.hdrFileName = aseSessionName('hdrFileName'); end
-    if isempty(opts.baseName), opts.baseName = aseSessionName('baseName'); end
-    if isempty(opts.rawNii), opts.rawNii = aseSessionName('rawNii'); end
-    if isempty(opts.dicomHdrName), opts.dicomHdrName = aseSessionName('pattern_dicomHdr'); end
-    if isempty(opts.decisionName), opts.decisionName = aseSessionName('motionDecisionName'); end
-    if isempty(opts.anchorMatName), opts.anchorMatName = aseSessionName('motionAnchorMatName'); end
-    if isempty(opts.anchorParName), opts.anchorParName = aseSessionName('motionAnchorParName'); end
-    if isempty(opts.maskName), opts.maskName = aseSessionName('brainMaskName'); end
-    if isempty(opts.fullMatName), opts.fullMatName = aseSessionName('motionFullMatName'); end
-    if isempty(opts.fullParName), opts.fullParName = aseSessionName('motionFullParName'); end
-    if isempty(opts.afterMatName), opts.afterMatName = aseSessionName('motionAfterMatName'); end
-    if isempty(opts.afterParName), opts.afterParName = aseSessionName('motionAfterParName'); end
-    if isempty(opts.afterFullMatName), opts.afterFullMatName = aseSessionName('motionAfterFullMatName'); end
-    if isempty(opts.afterFullParName), opts.afterFullParName = aseSessionName('motionAfterFullParName'); end
-    if isempty(opts.procName), opts.procName = strrep(aseSessionName('aseProcName'), '%ECHO%', '1'); end
+    % names not given: from the settings (hemoSessionName)
+    if isempty(opts.hdrFileName), opts.hdrFileName = hemoSessionName('hdrFileName'); end
+    if isempty(opts.baseName), opts.baseName = hemoSessionName('baseName'); end
+    if isempty(opts.rawNii), opts.rawNii = hemoSessionName('rawNii'); end
+    if isempty(opts.dicomHdrName), opts.dicomHdrName = hemoSessionName('pattern_dicomHdr'); end
+    if isempty(opts.decisionName), opts.decisionName = hemoSessionName('motionDecisionName'); end
+    if isempty(opts.anchorMatName), opts.anchorMatName = hemoSessionName('motionAnchorMatName'); end
+    if isempty(opts.anchorParName), opts.anchorParName = hemoSessionName('motionAnchorParName'); end
+    if isempty(opts.maskName), opts.maskName = hemoSessionName('brainMaskName'); end
+    if isempty(opts.fullMatName), opts.fullMatName = hemoSessionName('motionFullMatName'); end
+    if isempty(opts.fullParName), opts.fullParName = hemoSessionName('motionFullParName'); end
+    if isempty(opts.afterMatName), opts.afterMatName = hemoSessionName('motionAfterMatName'); end
+    if isempty(opts.afterParName), opts.afterParName = hemoSessionName('motionAfterParName'); end
+    if isempty(opts.afterFullMatName), opts.afterFullMatName = hemoSessionName('motionAfterFullMatName'); end
+    if isempty(opts.afterFullParName), opts.afterFullParName = hemoSessionName('motionAfterFullParName'); end
+    if isempty(opts.procName), opts.procName = strrep(hemoSessionName('aseProcName'), '%ECHO%', '1'); end
     F = @(f) fullfile(sessDir, f);
     h = jsondecode(fileread(F(opts.hdrFileName)));
     subj = '';  if isfield(h, 'subject'), subj = h.subject; end
-    if isempty(opts.outFile), opts.outFile = F(aseSessionName('motionReportName')); end
+    if isempty(opts.outFile), opts.outFile = F(hemoSessionName('motionReportName')); end
     if isempty(opts.workDir), opts.workDir = fullfile(tempdir, ['motionReport_' subj]); end
     e = h.echos;  if iscell(e), e = e{1}; else, e = e(1); end
     raw = F(strrep(opts.rawNii, '%SERIES%', e.series));

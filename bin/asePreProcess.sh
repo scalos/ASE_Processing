@@ -1,23 +1,21 @@
 #!/bin/bash
 
-# asePreProcess.sh: prepares ASE subject directories for fitting, starting from raw DICOMs.
-# Per subject, per echo series:
-#   1. convert dicoms -> 4D nifti (all frames, acquisition order) + dcm2niix json sidecar; de-oblique
-#   2. build the dTE / z-moment / image-comment header (separate script, see commentScript)
+# asePreProcess.sh: prepares each session's ASE data for fitting, from the BIDS dataset (hemoConvert.sh) and the
+# anatomy stage (hemoAnat.sh). Sessions: sub-<s>_ses-<t>, working folder <allSubjDir>/sub-<s>/ses-<t>/<aseSubjDir>
+# (docs/sessions.md). The ASE run: the ase_run column of sessions.tsv, or the session's only run.
+# Per session, per echo (1..nEchos) of that run:
+#   1. copy the BIDS NIfTI (all frames, acquisition order) into raw/, de-oblique; copy its sidecar and the
+#      image comments the converter read (dTE / z-moment per frame)
 #   3. build the combined json header (all echos)
-#   4. anatomy. anatSource=fsrecon (default): convert the FreeSurfer volumes (fsVolumes) from
-#      <fsSubjDir>/mri with mri_convert, and build the registration target (T1 x step(aseg),
-#      3dUnifize) and the xvent tissue mask (aparc+aseg > 0 minus the ventricles) on FreeSurfer's
-#      own grid. anatSource=afni (legacy): copy the BOLD-aligned "_al" volumes from transferSrcDir
-#      (+orig -> nifti). See docs/anat-route-report.md.                                [if missing]
-#   4b. optional (anatSource=afni only): build a tissue fraction (tissueFracName) from SynthSeg
-#       posteriors (tissuePosteriorName): 1 - sum(background, CSF, ventricle posteriors) [if missing]
+#   4. anatomy: link the anatomy stage's outputs (FreeSurfer volumes, registration target, tissue mask;
+#      derivatives sub-<s>/ses-<t>/anat/) into the session under the names below. They must be current:
+#      run hemoAnat.sh first. See docs/anatomy.md.
 #   5. register ase_base (raw echo-1 spin echo of repetition <baseSpinEcho>, default the middle one; or frame <baseFrame>)
 #      to the anatomical (3dAllineate,
 #      registerDof parameters) and make the inverse matrix. The settings are recorded next to the
 #      matrix; a change re-registers.
 #   6. brain mask on the ASE grid (brainMaskName): the anatomy's whole brain (fsrecon: FreeSurfer's
-#      skull-stripped brainmask.mgz, which includes the sulcal CSF that aseg leaves out; afni:
+#      skull-stripped brainmask.mgz, which includes the sulcal CSF that aseg leaves out, or
 #      brainMaskSource) resampled linearly, thresholded at brainMaskThresh, enclosed holes filled. Empty
 #      brainMaskName = off. Used for the motion decision (docs/motion-correction-plan.md).
 #   7. motion -> <aseProcName> (all echoes use echo 1's per-frame transforms: all echoes of a frame
@@ -44,7 +42,7 @@ startDir=$PWD                       # relative --failFile paths are taken from h
 # ---------------- settings: config/schema.json < study file (--config) < --set and the flags below ----------------
 # Every key, its default and meaning: config/schema.json (docs/settings.md). Flags that set a key directly:
 configFlagKeys="allSubjDir dataList aseSubjDir nEchos"
-source "$scriptDir/../lib/aseConfigLib.sh"
+source "$scriptDir/../lib/hemoConfigLib.sh"
 ase_config_load "$configFlagKeys" "$@"
 echo "Using config: $configStudy${configArgs[*]:+ (${configArgs[*]})}"
 singleSubjID=""
@@ -65,23 +63,23 @@ usage() {
 cat <<EOF
 Usage: $0 [options]
 
-  --config <file>        Study file (default: \$ASE_CONFIG, else config/study.json); config/schema.json
+  --config <file>        Study file (default: \$HEMO_CONFIG, else config/study.json); config/schema.json
                          holds every key and its default
   --set key=value        Override any setting (repeatable), e.g. --set segSuffix=_ase or
-                         --set preproc.motionQC=true
+                         --set ase.preproc.motionQC=true
   --allSubjDir <path>    Top-level directory containing subject folders
-  --singleSubjID <id>    Process one subject only (default: all in dataList)
-  --dataList <file>      Subject list in allSubjDir
-  --aseSubjDir <dir>     Subject-relative ase directory
+  --singleSubjID <id>    One session only, sub-<s>_ses-<t> (default: every session of the BIDS dataset)
+  --dataList <file>      Session list in allSubjDir (first column sub-<s>_ses-<t>) instead of every session
+  --aseSubjDir <dir>     The session's ASE folder (in <allSubjDir>/sub-<s>/ses-<t>/)
   --nEchos <n>           Number of echos
 
 Regeneration (overwrites; downstream stages are forced too):
-  --regenNifti           dicom -> nifti + sidecar (forces header and motion correction)
-  --regenComments        dTE / image-comment header (forces combined header)
+  --regenNifti           copy the BIDS echoes, sidecars and comments again (forces header and motion)
+  --regenComments        the same (old name)
   --regenHdr             combined json header only
   --regenMotion          motion correction (motionMode=anchors: anchor registration and decision)
-  --regenAnat           redo stage 4: FreeSurfer conversion (fsrecon) or transfer (afni); forces
-                         registration and segmentation transforms. --regenTransfer is the old name.
+  --regenAnat            redo stage 4 (FreeSurfer conversion); forces registration and
+                         segmentation transforms. --regenTransfer is the old name.
   --regenRegister        re-register ase_base to anatomical (forces segmentation transforms)
   --regenTransform       segmentation transforms, quality-mask and brain-mask resampling only
 
@@ -89,11 +87,11 @@ Logging / retry:
   --omitFailLog | --retryMostRecent | --retryFromFile <file> | --help
   --failFile <file>      write the run log (completed subjects, failures) here instead of
                          <paths.logDir>/prepASE_failures_<timestamp>.txt (default <allSubjDir>/logs;
-                         aseSubmit.sh: one per subject)
-  --cohortOnly           process no subject: only the cohort motion figure (aseSubmit.sh's final job)
+                         hemoSubmit.sh: one per session)
+  --cohortOnly           process no subject: only the cohort motion figure (hemoSubmit.sh's final job)
 
 On a SLURM node, AFNI uses the job's cores (OMP_NUM_THREADS = SLURM_CPUS_PER_TASK unless set), and
-MATLAB runs single-threaded when the job has one core. Cluster runs: bin/aseSubmit.sh.
+MATLAB runs single-threaded when the job has one core. Cluster runs: bin/hemoSubmit.sh ase.preprocess.
 EOF
 }
 
@@ -141,7 +139,7 @@ fi
 
 # ---- validate settings ----
 is_int() { [[ $1 =~ ^[0-9]+$ ]]; }
-for k in nEchos echo1Col echoSpacing scannerCode; do
+for k in nEchos; do
 	if ! is_int "${!k}"; then echo "Error: $k must be a non-negative integer (got: ${!k})" >&2; exit 1; fi
 done
 if ((nEchos < 1)); then echo "Error: nEchos must be >= 1" >&2; exit 1; fi
@@ -154,15 +152,9 @@ for k in aseProcName motionParamName; do
 	fi
 done
 
-# anatomy source and the names that depend on it
-case $anatSource in
-	fsrecon)                         # "auto" names: resolved by aseConfig.py
-		if [[ ! $xventExcludeLabels =~ ^[0-9]+(,[0-9]+)*$ ]]; then
-			echo "Error: xventExcludeLabels must be comma-separated label numbers (got: $xventExcludeLabels)" >&2; exit 1
-		fi ;;
-	afni) ;;
-	*) echo "Error: anatSource must be fsrecon or afni (got: $anatSource)" >&2; exit 1 ;;
-esac
+if [[ ! $xventExcludeLabels =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+	echo "Error: xventExcludeLabels must be comma-separated label numbers (got: $xventExcludeLabels)" >&2; exit 1
+fi
 if [[ -n $brainMaskName && ! $brainMaskThresh =~ ^0?\.[0-9]+$ ]]; then
 	echo "Error: brainMaskThresh must be a fraction between 0 and 1 (got: $brainMaskThresh)" >&2; exit 1
 fi
@@ -202,7 +194,8 @@ if [[ " $allineateOpts " == *" -warp "* ]]; then
 	echo "Error: allineateOpts contains -warp; set registerDof instead" >&2; exit 1
 fi
 # what stage 5 was run with; recorded next to the matrix so a change forces a new registration
-regSettings="anatSource=$anatSource regBaseName=$regBaseName registerDof=$registerDof allineateOpts=$allineateOpts"
+# ("anatSource=fsrecon" stays in the text so the matrices made before the AFNI route was removed are kept)
+regSettings="anatSource=fsrecon regBaseName=$regBaseName registerDof=$registerDof allineateOpts=$allineateOpts"
 regStampName="${tformName%.aff12.1D}_settings.txt"
 baseStampName="${baseName%.gz}"; baseStampName="${baseStampName%.nii}_settings.txt"   # the frame ase_base was made from
 
@@ -226,10 +219,10 @@ mq() { local sq="'"; printf '%s' "${1//$sq/$sq$sq}"; }   # MATLAB single-quoted 
 # json_s <text>: a JSON string; json_n <number>: a JSON number (".5" -> "0.5")
 json_s() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; s=${s//$'\n'/\\n}; printf '"%s"' "$s"; }
 json_n() { local v=$1; [[ $v == .* ]] && v="0$v"; printf '%s' "$v"; }
-# provenance records of derived files (lib/aseProvenance.py; docs/outputs.md): prov <command> ...;
+# provenance records of derived files (lib/hemoProvenance.py; docs/outputs.md): prov <command> ...;
 # prov_reason <file>: why it is not current (empty when current)
-prov() { python3 "$scriptDir/../lib/aseProvenance.py" "$@"; }
-prov_reason() { python3 "$scriptDir/../lib/aseProvenance.py" check --quiet "$1" 2>&1 | head -n 1; }
+prov() { python3 "$scriptDir/../lib/hemoProvenance.py" "$@"; }
+prov_reason() { python3 "$scriptDir/../lib/hemoProvenance.py" check --quiet "$1" 2>&1 | head -n 1; }
 # prov_setting <file> <key>: the setting recorded when <file> was made (empty: no record or no such key)
 prov_setting() {
 	local d b; d=$(dirname "$1"); b=$(basename "$1"); b=${b%.gz}; b=${b%.nii}
@@ -240,12 +233,12 @@ codeVersion=$(git -C "$scriptDir/.." rev-parse --short HEAD 2>/dev/null)
 if [[ -n $codeVersion ]]; then
 	[[ -n $(git -C "$scriptDir/.." status --porcelain --untracked-files=no 2>/dev/null) ]] && codeVersion+="+uncommitted"
 else
-	codeVersion=$(sed -n 's/^commit //p' "$scriptDir/../COMMIT" 2>/dev/null | head -n 1)   # aseSubmit.sh snapshot
+	codeVersion=$(sed -n 's/^commit //p' "$scriptDir/../COMMIT" 2>/dev/null | head -n 1)   # hemoSubmit.sh snapshot
 	[[ -n $codeVersion ]] || codeVersion=unknown
 fi
 
 matlab_label() { if [[ -n $matlabCompiled ]]; then printf 'compiled build %s' "$matlabCompiled"; else printf '%s' "$matlabBin"; fi; }
-# run_matlab <entry> <args.json> <log>: one MATLAB step (matlab/entry/aseMatlab.m), output to the log;
+# run_matlab <entry> <args.json> <log>: one MATLAB step (matlab/entry/hemoMatlab.m), output to the log;
 # the compiled build when matlabCompiled is set (its cache in a temporary folder under TMPDIR, which a
 # SLURM job sets to /scratch/<job>; removed after the call, so none is left in /tmp outside a job), else MATLAB
 run_matlab() {
@@ -253,14 +246,15 @@ run_matlab() {
 		local mcr rc
 		mcr=$(mktemp -d "${TMPDIR:-/tmp}/mcr_cache.XXXXXX") || return 1
 		env -u FREESURFER_HOME -u FSFAST_HOME MCR_CACHE_ROOT="$mcr" \
-			"$matlabCompiled/run_aseMatlab.sh" "$matlabRuntime" "$1" "$2" > "$3" 2>&1
+			"$matlabCompiled/run_hemoMatlab.sh" "$matlabRuntime" "$1" "$2" > "$3" 2>&1
 		rc=$?
 		rm -rf "$mcr"
 		return $rc
 	else
-		"$matlabBin" $matlabOpts -batch "addpath(genpath('$(mq "$matdir/matlab")')); aseMatlab('$1', '$(mq "$2")')" > "$3" 2>&1
+		"$matlabBin" $matlabOpts -batch "addpath(genpath('$(mq "$matdir/matlab")')); hemoMatlab('$1', '$(mq "$2")')" > "$3" 2>&1
 	fi
 }
+relpath() { python3 -c 'import os, sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$1" "$2"; }
 json_str() { sed -n "s/^[[:space:]]*\"$2\"[[:space:]]*:[[:space:]]*\"\(.*\)\"[[:space:]]*,\{0,1\}[[:space:]]*$/\1/p" "$1" | head -n 1; }
 
 # motion_frames <header>: frame layout of echo 1 from the combined header (first echo entry):
@@ -321,99 +315,68 @@ stepExpr='s/.*_dTE=\([-0-9.]*\)us.*/\1/p'
 log_raw() { if ((omitFailLog == 0)); then printf '%s' "$1" >> "$failFile"; fi; }
 record_fail() { printf '%s' "$1"; failLog+=$1; log_raw "$1"; ((nfail++)); }
 
-# find the comment script
-commentScriptPath=""
-if [[ $commentScript == /* ]]; then
-	commentScriptPath=$commentScript
-elif [[ -e $scriptDir/../lib/scanners/$commentScript ]]; then
-	commentScriptPath=$scriptDir/../lib/scanners/$commentScript
-elif command -v "$commentScript" > /dev/null 2>&1; then
-	commentScriptPath=$(command -v "$commentScript")
-fi
-
-# segmentation / transfer lists
-segArr=(); transferArr=(); qmArr=()
+# segmentation / quality-mask lists
+segArr=(); qmArr=()
 [[ -n $segNames ]] && IFS=',' read -ra segArr <<< "$segNames"
-[[ -n $transferNames ]] && IFS=',' read -ra transferArr <<< "$transferNames"
 [[ -n $qualityMaskNames ]] && IFS=',' read -ra qmArr <<< "$qualityMaskNames"
 nSeg=${#segArr[@]}
 nQm=${#qmArr[@]}
-# stage-5 items: xferList = names in aseSubjDir; xferSrcList = their source (afni: +orig dataset
-# name; fsrecon: file in <fsSubjDir>/mri)
+# stage-4 items: the anatomy stage's outputs, linked into the session. xferList = the name in the session;
+# xferSrcList = the anatomy stage's name: sub-<s>_ses-<t>_<xferSrcList>.nii.gz in <session>/anat/
 xferList=(); xferSrcList=()
-fsT1="" fsAseg="" fsAparc="" fsBrainmask=""
-if ((nSeg > 0)) && [[ $anatSource == afni ]]; then
-	for name in "${transferArr[@]}" "${segArr[@]}" "${qmArr[@]}"; do
-		[[ -n $tissuePosteriorName && $name == "$tissueFracName" ]] && continue   # built, not transferred
-		dup=0
-		for e in "${xferList[@]}"; do [[ $e == "$name" ]] && dup=1; done
-		((dup)) || { xferList+=("$name"); xferSrcList+=("$(strip_nii "$name")+orig"); }
-	done
-elif ((nSeg > 0)); then
+fsBrainmask=""
+derivedPairs=$(python3 -c 'import json, sys
+for k, v in json.loads(sys.argv[1]).items():
+    if v: print("%s\t%s" % (k, v))' "$anatomy_derivedVolumes") || { echo "Error: anatomy.derivedVolumes is not a JSON object" >&2; exit 1; }
+derived_name() { printf '%s\n' "$derivedPairs" | awk -F'\t' -v k="$1" '$1 == k {print $2; f=1} END {exit !f}'; }
+if ((nSeg > 0)); then
 	IFS=',' read -ra fsItems <<< "$fsVolumes"
 	for item in "${fsItems[@]}"; do
 		if [[ $item != *=* || -z ${item%%=*} || -z ${item#*=} ]]; then
 			echo "Error: fsVolumes entries must be <file>=<name> (got: $item)" >&2; exit 1
 		fi
-		xferSrcList+=("${item%%=*}"); xferList+=("${item#*=}")
-		case ${item%%=*} in
-			T1.mgz)         fsT1=${item#*=} ;;
-			aseg.mgz)       fsAseg=${item#*=} ;;
-			brainmask.mgz)  fsBrainmask=${item#*=} ;;
-			aparc+aseg.mgz) fsAparc=${item#*=} ;;
-		esac
+		src=$(derived_name "${item%%=*}") || continue     # not made by the anatomy stage: not linked
+		xferSrcList+=("$src"); xferList+=("${item#*=}")
+		[[ ${item%%=*} == brainmask.mgz ]] && fsBrainmask=${item#*=}
 	done
-	if [[ -z $fsT1 || -z $fsAseg ]]; then
-		echo "Error: fsVolumes must include T1.mgz and aseg.mgz (they make the registration target)" >&2; exit 1
-	fi
+	xferSrcList+=("$regTargetName" "$tissueMaskName"); xferList+=("$regBaseName" "$xventName")
 fi
 nXfer=${#xferList[@]}
-if [[ $anatSource == fsrecon && $brainMaskSource == auto ]]; then
+if [[ $brainMaskSource == auto ]]; then
 	if [[ -n $fsBrainmask ]]; then
 		brainMaskSource=$fsBrainmask
 	elif [[ -n $brainMaskName ]]; then
-		echo "Error: brainMaskSource=auto needs a brainmask.mgz entry in fsVolumes (or set brainMaskSource)" >&2; exit 1
+		echo "Error: brainMaskSource=auto needs a brainmask.mgz entry in fsVolumes and anatomy.derivedVolumes (or set brainMaskSource)" >&2; exit 1
 	fi
 fi
 # what stage 6 was made with; recorded next to the mask so a change rebuilds it
 brainMaskStampName="${brainMaskName%.gz}"; brainMaskStampName="${brainMaskStampName%.nii}_settings.txt"
 brainMaskSettings="source=$brainMaskSource thresh=$brainMaskThresh fillHoles=1"
-# fsrecon: the xvent mask is built when a later stage uses it
+# the xvent mask is built when a later stage uses it
 needXvent=0
-if [[ $anatSource == fsrecon ]] && ((nSeg > 0)); then
+if ((nSeg > 0)); then
 	for e in "${qmArr[@]}" "${segArr[@]}"; do [[ $e == "$xventName" ]] && needXvent=1; done
-	if ((needXvent == 1)) && [[ -z $fsAparc ]]; then
-		echo "Error: $xventName is used but fsVolumes has no aparc+aseg.mgz entry" >&2; exit 1
-	fi
 fi
 
 xfer_index() { local j; for ((j = 0; j < nXfer; j++)); do [[ ${xferList[j]} == "$1" ]] && { printf '%d' "$j"; return 0; }; done; return 1; }
 
-# xfer_required <name>: a later stage reads it (registration target, segmentation, quality mask).
-# Other transferNames entries are optional: a missing source is a warning, not a failure.
-# fsrecon: the target's inputs (T1, aseg) and, when the xvent mask is used, aparc+aseg are required;
-# a missing segmentation is left out with a warning (as aseFit.sh does).
+# xfer_required <name>: a later stage reads it: the registration target, the xvent mask when used, the brain
+# mask source and the quality masks; a missing segmentation is left out with a warning (as aseFit.sh does).
 xfer_required() {
 	local e
-	if [[ $anatSource == fsrecon ]]; then
-		[[ $1 == "$fsT1" || $1 == "$fsAseg" ]] && return 0
-		((needXvent == 1)) && [[ $1 == "$fsAparc" ]] && return 0
-		[[ -n $brainMaskName && $1 == "$brainMaskSource" ]] && return 0
-		for e in "${qmArr[@]}"; do [[ $e == "$1" ]] && return 0; done
-		return 1
-	fi
 	[[ $1 == "$regBaseName" ]] && return 0
-	for e in "${segArr[@]}" "${qmArr[@]}"; do [[ $e == "$1" ]] && return 0; done
+	((needXvent == 1)) && [[ $1 == "$xventName" ]] && return 0
+	[[ -n $brainMaskName && $1 == "$brainMaskSource" ]] && return 0
+	for e in "${qmArr[@]}"; do [[ $e == "$1" ]] && return 0; done
 	return 1
 }
 
-# avail <name>: file exists in subjBase or is scheduled to be transferred
+# avail <name>: file exists in subjBase or is scheduled to be made
 avail() {
 	local j
 	[[ -e $subjBase/$1 ]] && return 0
-	[[ $anatSource == fsrecon && $1 == "$regBaseName" && $brainDo == 1 ]] && return 0
-	[[ $anatSource == fsrecon && $1 == "$xventName" && $xventDo == 1 ]] && return 0
-	[[ -n $tissuePosteriorName && $1 == "$tissueFracName" && $tfDo == 1 ]] && return 0
+	[[ $1 == "$regBaseName" && $brainDo == 1 ]] && return 0
+	[[ $1 == "$xventName" && $xventDo == 1 ]] && return 0
 	for ((j = 0; j < nXfer; j++)); do
 		[[ ${xferList[j]} == "$1" && ${xferDo[j]} == 1 ]] && return 0
 	done
@@ -421,14 +384,12 @@ avail() {
 }
 
 # tools
-needTools="dcm2niix dcm2niix_afni 3dinfo 3drefit 3dvolreg 3dcalc"
+needTools="3dinfo 3drefit 3dvolreg 3dcalc"
 [[ $motionMode == echo1 ]] && ((nEchos > 1)) && needTools+=" 3dAllineate"
 [[ $motionMode == anchors ]] && needTools+=" 3dAllineate 3dAutomask 3dTcat"
 [[ $motionMode == anchors && $motionQC == true ]] && needTools+=" 3dTstat"
 ((nSeg > 0)) && needTools+=" 3dAllineate cat_matvec python3"
 ((nSeg > 0)) && [[ -n $brainMaskName ]] && needTools+=" 3dmask_tool"
-((nSeg > 0)) && [[ $anatSource == afni ]] && needTools+=" 3dAFNItoNIFTI"
-((nSeg > 0)) && [[ $anatSource == fsrecon ]] && needTools+=" 3dUnifize"   # mri_convert: checked when a volume needs converting
 for t in $needTools; do
 	if ! command -v "$t" > /dev/null 2>&1; then
 		echo "Error: $t not found on PATH" >&2
@@ -443,7 +404,7 @@ if [[ $motionMode == anchors ]]; then
 		echo "Error: matdir has no matlab/preproc/aseMotionDecide.m: $matdir" >&2; exit 1
 	fi
 	if [[ -n $matlabCompiled ]]; then
-		[[ -x $matlabCompiled/run_aseMatlab.sh ]] || { echo "Error: matlabCompiled has no run_aseMatlab.sh: $matlabCompiled" >&2; exit 1; }
+		[[ -x $matlabCompiled/run_hemoMatlab.sh ]] || { echo "Error: matlabCompiled has no run_hemoMatlab.sh: $matlabCompiled" >&2; exit 1; }
 		[[ -d $matlabRuntime ]] || { echo "Error: matlabRuntime (the build's MATLAB or Runtime root) not found: '$matlabRuntime'" >&2; exit 1; }
 		echo "MATLAB steps: compiled build $matlabCompiled (runtime $matlabRuntime)"
 	elif ! command -v "$matlabBin" > /dev/null 2>&1; then
@@ -459,7 +420,7 @@ if [[ $motionMode == anchors ]]; then
 		fi
 	fi
 fi
-echo "Anatomy: anatSource=$anatSource, registration $registerDof parameters ($regWarp)"
+echo "Anatomy: FreeSurfer recon, registration $registerDof parameters ($regWarp)"
 
 # AFNI build in use, and whether its 3dAllineate knows the registration cost (old builds,
 # e.g. 18.0.22, lack lpa+ and would otherwise fail on every subject)
@@ -482,25 +443,27 @@ check_subject() {
 	missingReasons=""; ok=1
 	echoNums=(); doNiiE=(); doSideE=(); doCommE=(); doMotionE=(); xferDo=(); segDo=(); qmDo=()
 	anyNii=0; anySide=0; anyComm=0; anyMotion=0
-	doRegister=0; doInverse=0; doHdr=0; tfDo=0; brainDo=0; xventDo=0; bmDo=0; baseDo=0
+	doRegister=0; doInverse=0; doHdr=0; brainDo=0; xventDo=0; bmDo=0; baseDo=0
 
-	if [[ ! -d $subjDir ]]; then
-		missingReasons+="  - subject directory not found: $subjDir${nl}"
+	# the session's ASE run (hemoSessions.py: ase_run in sessions.tsv, or the only run; never guessed)
+	local runOut
+	if ! runOut=$(python3 "$scriptDir/../lib/hemoSessions.py" ase-run "$subjID" ${configArgs[@]+"${configArgs[@]}"} 2>&1); then
+		missingReasons+="  - ${runOut#Error: }${nl}"
 		return 1
 	fi
-
-	local datarow
-	datarow=$(awk -v s="$subjID" '$1==s {print; exit}' "$allSubjDir/$dataList")
-	datatmp=( $datarow )
-	e1Num=${datatmp[echo1Col-1]//ase_/}
-	if [[ ! $e1Num =~ ^[0-9]+$ ]]; then
-		missingReasons+="  - could not read echo-1 series number from column $echo1Col of $dataList (got '${datatmp[echo1Col-1]}')${nl}"
-		return 1
-	fi
-	local width=${#e1Num}
+	IFS=$'\t' read -r aseRun aseHow <<< "$(printf '%s\n' "$runOut" | head -n 1)"   # the run label, how it was chosen
+	bidsNii=(); bidsJson=(); bidsCmt=()
+	while IFS= read -r nii; do
+		bidsNii+=("$nii"); bidsJson+=("${nii%.nii*}.json"); bidsCmt+=("${nii%.nii*}.comments.txt")
+	done < <(printf '%s\n' "$runOut" | tail -n +2)
 
 	for ((ei = 0; ei < nEchos; ei++)); do
-		series=$(printf "%0${width}d" $((10#$e1Num + ei * echoSpacing)))
+		for f in "${bidsNii[ei]}" "${bidsJson[ei]}" "${bidsCmt[ei]}"; do
+			[[ -s $f ]] || { ok=0; missingReasons+="  - not found (or empty) in the BIDS dataset: $f${nl}"; }
+		done
+		((ok == 1)) || return 1
+		series=$(json_str "${bidsJson[ei]}" SourceSeries)
+		[[ $series =~ ^[0-9]+$ ]] || { missingReasons+="  - no SourceSeries in ${bidsJson[ei]}${nl}"; return 1; }
 		echoNums+=("$series")
 		nii=$(subst_series "$rawNii" "$series")
 		side=$(subst_series "$pattern_dicomHdr" "$series")
@@ -508,23 +471,21 @@ check_subject() {
 		proc=$(subst_echo "$aseProcName" "$((ei + 1))")
 		mc=$(subst_echo "$motionParamName" "$((ei + 1))")
 
+		# the copies of echo ei: redone together when one is missing, or its BIDS file changed since
 		doNiiE[ei]=0; doSideE[ei]=0; doCommE[ei]=0; doMotionE[ei]=0
-		if ((regenNifti == 1)) || [[ ! -e $subjBase/$nii ]];  then doNiiE[ei]=1;  anyNii=1;  fi
-		if ((regenNifti == 1)) || [[ ! -e $subjBase/$side ]]; then doSideE[ei]=1; anySide=1; fi
-		if ((regenComments == 1)) || [[ ! -e $subjBase/$dte ]]; then doCommE[ei]=1; anyComm=1; fi
+		if ((regenNifti == 1 || regenComments == 1)) || [[ ! -e $subjBase/$nii || ! -e $subjBase/$side || ! -e $subjBase/$dte ]]; then
+			doNiiE[ei]=1
+		else
+			for f in "$nii" "$side" "$dte"; do
+				why=$(prov_reason "$subjBase/$f")
+				if [[ $why == stale* ]]; then
+					doNiiE[ei]=1; warnMsg+="  - note: copying echo $((ei + 1)) again: ${why#*: }${nl}"; break
+				fi
+			done
+		fi
+		if ((doNiiE[ei] == 1)); then doSideE[ei]=1; doCommE[ei]=1; anyNii=1; anySide=1; anyComm=1; fi
 		if ((regenMotion == 1 || doNiiE[ei] == 1)) || [[ ! -e $subjBase/$proc || ! -e $subjBase/$mc ]]; then
 			doMotionE[ei]=1; anyMotion=1
-		fi
-
-		if ((doNiiE[ei] == 1 || doSideE[ei] == 1 || doCommE[ei] == 1)); then
-			if [[ ! -d $rawBase/$series ]]; then
-				ok=0; missingReasons+="  - raw dicom directory not found: $rawBase/$series${nl}"
-			elif ((doNiiE[ei] == 1)); then
-				nraw=$(ls -1 "$rawBase/$series"/MR.* 2>/dev/null | wc -l | tr -d ' ')
-				if ((nraw == 0)); then
-					ok=0; missingReasons+="  - no MR.* dicom files in $rawBase/$series${nl}"
-				fi
-			fi
 		fi
 	done
 
@@ -536,12 +497,6 @@ check_subject() {
 		for ((ei = 0; ei < nEchos; ei++)); do doMotionE[ei]=1; done
 	fi
 
-	if ((anyComm == 1)); then
-		if [[ -z $commentScriptPath || ! -x $commentScriptPath ]]; then
-			ok=0; missingReasons+="  - comment script not found or not executable: $commentScript${nl}"
-		fi
-	fi
-
 	if ((regenHdr == 1 || anyNii == 1 || anySide == 1 || anyComm == 1)) || [[ ! -e $subjBase/$hdrFileName ]]; then
 		doHdr=1
 	fi
@@ -549,64 +504,38 @@ check_subject() {
 
 	# ---- anatomical transfer, registration, segmentation transforms ----
 	if ((nSeg > 0)); then
-		local fsMissing=0
-		if [[ $anatSource == fsrecon && ! -d $fsBase/mri ]]; then fsMissing=1; fi
 		for ((j = 0; j < nXfer; j++)); do
-			name=${xferList[j]}; xferDo[j]=0
-			if ((regenTransfer == 1)) || [[ ! -e $subjBase/$name ]]; then
+			name=${xferList[j]}; src="$anatDir/sub-${sessSub}_ses-${sessSes}_${xferSrcList[j]}.nii.gz"; xferDo[j]=0
+			if [[ ! -e $src ]]; then
+				if xfer_required "$name"; then
+					ok=0; missingReasons+="  - the anatomy stage's $(basename "$src") is not in $anatDir: run hemoAnat.sh first${nl}"
+				else
+					warnMsg+="  - warning: the anatomy stage made no $(basename "$src"); $name left out${nl}"
+				fi
+				continue
+			fi
+			why=$(prov_reason "$src")
+			if [[ -n $why ]]; then
+				ok=0; missingReasons+="  - the anatomy stage's $(basename "$src") is not current (${why%% *}): run hemoAnat.sh run${nl}"
+				continue
+			fi
+			if ((regenTransfer == 1)) || [[ ! -L $subjBase/$name || ! -e $subjBase/$name ]]; then
 				xferDo[j]=1
-				srcErr=""
-				if [[ $anatSource == fsrecon ]]; then
-					if ((fsMissing == 1)); then
-						srcErr="FreeSurfer subject folder not found: $fsBase/mri (fsSubjDir=$fsSubjDir)"
-						[[ $missingReasons == *"$srcErr"* ]] && srcErr="(same)"
-					elif [[ ! -e $fsBase/mri/${xferSrcList[j]} ]]; then
-						srcErr="FreeSurfer volume for $name not found: $fsBase/mri/${xferSrcList[j]}"
-					fi
-				elif [[ ! -e $transferSrc/${xferSrcList[j]}.HEAD ]]; then
-					srcErr="source dataset for $name not found: $transferSrc/${xferSrcList[j]}.HEAD"
-				elif ! compgen -G "$transferSrc/${xferSrcList[j]}.BRIK*" > /dev/null; then
-					srcErr="source dataset for $name has .HEAD but no .BRIK: $transferSrc/${xferSrcList[j]}"
-				fi
-				if [[ -n $srcErr ]]; then
-					if xfer_required "$name"; then
-						ok=0; [[ $srcErr == "(same)" ]] || missingReasons+="  - $srcErr${nl}"
-					elif [[ $srcErr == "(same)" || $fsMissing == 1 ]]; then
-						xferDo[j]=0
-					else
-						# nothing later needs it (or it is a segmentation, left out of the ROIs): skip it;
-						# rerun once the source exists
-						xferDo[j]=0
-						warnMsg+="  - warning: optional anatomy skipped, $srcErr${nl}"
-					fi
-				fi
+			elif [[ $(readlink "$subjBase/$name") != "$(relpath "$src" "$(dirname "$subjBase/$name")")" ]]; then
+				xferDo[j]=1; warnMsg+="  - note: relinking $name: it pointed elsewhere${nl}"
+			elif why=$(prov_reason "$subjBase/$name") && [[ -n $why ]]; then
+				xferDo[j]=1; warnMsg+="  - note: relinking $name: ${why#*: }${nl}"
 			fi
 		done
-
-		# fsrecon: registration target and xvent mask, built on FreeSurfer's grid from the converted volumes
-		if [[ $anatSource == fsrecon ]]; then
-			if ((regenTransfer == 1 || xferDo[$(xfer_index "$fsT1")] == 1 || xferDo[$(xfer_index "$fsAseg")] == 1)) || \
-					[[ ! -e $subjBase/$regBaseName ]]; then
-				brainDo=1
-			fi
-			if ((needXvent == 1)); then
-				if ((regenTransfer == 1 || xferDo[$(xfer_index "$fsAparc")] == 1)) || [[ ! -e $subjBase/$xventName ]]; then
-					xventDo=1
-				elif [[ $(prov_setting "$subjBase/$xventName" excludeLabels) != "$xventExcludeLabels" ]]; then
-					# made with other labels, or before the labels were recorded: rebuild (and resample)
-					xventDo=1; warnMsg+="  - note: rebuilding $xventName: made without xventExcludeLabels=$xventExcludeLabels${nl}"
-				fi
-			fi
-		fi
+		idx=$(xfer_index "$regBaseName") && brainDo=${xferDo[idx]}
+		idx=$(xfer_index "$xventName") && xventDo=${xferDo[idx]}
 
 		if ((regenRegister == 1 || brainDo == 1 || baseDo == 1)) || [[ ! -e $subjBase/$tformName ]]; then doRegister=1; fi
 		# a matrix made with other settings (e.g. the old BOLD-aligned anatomy) is not reused
 		if ((doRegister == 0)); then
 			if [[ ! -e $subjBase/$regStampName ]]; then
-				if [[ $anatSource == fsrecon ]]; then
-					doRegister=1
-					warnMsg+="  - note: existing $tformName has no record of its settings; re-registering to the FreeSurfer anatomy${nl}"
-				fi
+				doRegister=1
+				warnMsg+="  - note: existing $tformName has no record of its settings; re-registering to the FreeSurfer anatomy${nl}"
 			elif [[ $(cat "$subjBase/$regStampName") != "$regSettings" ]]; then
 				doRegister=1
 				warnMsg+="  - note: registration settings changed since $tformName was made; re-registering${nl}"
@@ -616,19 +545,18 @@ check_subject() {
 			if ((doRegister == 1)) || [[ ! -e $subjBase/$tformApplyName ]]; then doInverse=1; fi
 		fi
 		if ((doRegister == 1)) && ! avail "$regBaseName"; then
-			ok=0; missingReasons+="  - registration target $regBaseName not found in $subjBase (and not listed in transferNames)${nl}"
+			ok=0; missingReasons+="  - registration target $regBaseName not available${nl}"
 		fi
 
 		for ((k = 0; k < nSeg; k++)); do
 			name=${segArr[k]}; base=$(strip_nii "$name")
 			segDo[k]=0
 			if ! avail "$name"; then
-				# fsrecon: left out of the ROI table (aseFit.sh warns too); afni: caught as a missing transfer
-				[[ $anatSource == fsrecon ]] && warnMsg+="  - warning: segmentation $name not available; left out${nl}"
+				warnMsg+="  - warning: segmentation $name not available; left out${nl}"   # aseFit.sh warns too
 				continue
 			fi
 			srcNew=0
-			if [[ $anatSource == fsrecon && $name == "$xventName" ]]; then srcNew=$xventDo
+			if [[ $name == "$xventName" ]]; then srcNew=$xventDo
 			elif idx=$(xfer_index "$name"); then srcNew=${xferDo[idx]}; fi
 			if ((regenTransform == 1 || doRegister == 1 || srcNew == 1)) || [[ ! -e $subjBase/$(ase_grid_name "$name") ]]; then
 				segDo[k]=1
@@ -637,29 +565,17 @@ check_subject() {
 			fi
 		done
 
-		# tissue fraction from the SynthSeg posteriors (rebuilt with the transfers)
-		if [[ -n $tissuePosteriorName ]]; then
-			if ((regenTransfer == 1)) || [[ ! -e $subjBase/$tissueFracName ]]; then
-				tfDo=1
-				if [[ ! -e $transferSrc/$tissuePosteriorName ]]; then
-					ok=0; missingReasons+="  - tissue posteriors not found: $transferSrc/$tissuePosteriorName${nl}"
-				fi
-			fi
-		fi
-
 		# quality masks: same matrix, but onto the ASE grid (master = baseName)
 		for ((k = 0; k < nQm; k++)); do
 			name=${qmArr[k]}; base=$(strip_nii "$name")
 			srcNew=0
-			if [[ -n $tissuePosteriorName && $name == "$tissueFracName" ]]; then
-				srcNew=$tfDo
-			elif [[ $anatSource == fsrecon && $name == "$xventName" ]]; then
+			if [[ $name == "$xventName" ]]; then
 				srcNew=$xventDo
 			elif idx=$(xfer_index "$name"); then
 				srcNew=${xferDo[idx]}
 			fi
 			if ! avail "$name"; then
-				ok=0; missingReasons+="  - quality mask $name not available (not in fsVolumes / transferNames, not built)${nl}"
+				ok=0; missingReasons+="  - quality mask $name not available (not in fsVolumes, not built)${nl}"
 				continue
 			fi
 			qmDo[k]=0
@@ -788,86 +704,56 @@ take_single_output() {
 	rm -rf "$d"
 }
 
+# stage 1: the session's copies of the BIDS echoes (de-obliqued), their sidecars and image comments
 stage_nifti() {
-	local ei series nii side niiBase sideBase zopt tmpOut
+	local ei series nii side dte
 	for ((ei = 0; ei < nEchos; ei++)); do
+		((doNiiE[ei] == 1)) || continue
 		series=${echoNums[ei]}
 		nii=$(subst_series "$rawNii" "$series")
 		side=$(subst_series "$pattern_dicomHdr" "$series")
-
-		if ((doNiiE[ei] == 1)); then
-			echo "[$subjID] Converting series $series -> $nii"
-			niiBase=$(strip_nii "${nii##*/}")              # dcm2niix -f takes a file name, no folder
-			rm -f "$subjBase/$nii" "$rawBase/$nii"
-			# dcm2niix for every series: it handles classic, mosaic and enhanced (multi-frame)
-			# DICOMs and is needed anyway for the json sidecar. (The old cluster script used Dimon
-			# for small series; on XA30 data both give identical pixels and only the header origin
-			# differs: docs/figures/preproc_registration/reg1_conversion.png.)
-			zopt=""; [[ $nii == *.gz ]] && zopt="-z y"
-			# dcm2niix may append suffixes (e.g. _e2 for multi-echo); write to a temp dir and rename
-			tmpOut=$(mktemp -d "$subjBase/.dcm2niix.XXXXXX")
-			if ! dcm2niix_afni -b n $zopt -f "$niiBase" -o "$tmpOut" "$rawBase/$series"; then
-				rm -rf "$tmpOut"
-				procErr+="  - dcm2niix_afni failed for $rawBase/$series${nl}"; return 1
-			fi
-			if ! take_single_output "$tmpOut" "*.nii*" "$subjBase/$nii"; then
-				procErr+="  - dcm2niix_afni for $rawBase/$series: $takeErr${nl}"; return 1
-			fi
-			if [[ ! -e $subjBase/$nii ]]; then
-				procErr+="  - expected nifti not found after conversion: $subjBase/$nii${nl}"; return 1
-			fi
+		dte=$(subst_series "$pattern_dteHdr" "$series")
+		echo "[$subjID] Copying echo $((ei + 1)) (series $series, run $aseRun: $aseHow) from the BIDS dataset -> $nii"
+		rm -f "$nii" "$side" "$dte"
+		if ! cp "${bidsNii[ei]}" "$nii" || ! cp "${bidsJson[ei]}" "$side" || ! cp "${bidsCmt[ei]}" "$dte"; then
+			rm -f "$nii" "$side" "$dte"
+			procErr+="  - could not copy echo $((ei + 1)) from ${bidsNii[ei]}${nl}"; return 1
 		fi
-
-		if ((doSideE[ei] == 1)); then
-			echo "[$subjID] Writing dcm2niix sidecar for series $series -> $side"
-			sideBase=${side##*/}; sideBase=${sideBase%.json}
-			rm -f "$subjBase/$side"
-			tmpOut=$(mktemp -d "$subjBase/.dcm2niix.XXXXXX")
-			if ! dcm2niix -b o -f "$sideBase" -o "$tmpOut" "$rawBase/$series" > /dev/null; then
-				rm -rf "$tmpOut"
-				procErr+="  - dcm2niix (sidecar) failed for $rawBase/$series${nl}"; return 1
-			fi
-			if ! take_single_output "$tmpOut" "*.json" "$subjBase/$side"; then
-				procErr+="  - dcm2niix (sidecar) for $rawBase/$series: $takeErr${nl}"; return 1
-			fi
-			if [[ ! -e $subjBase/$side ]]; then
-				procErr+="  - sidecar not found after dcm2niix: $subjBase/$side (check pattern_dicomHdr)${nl}"; return 1
-			fi
-		fi
-
-		# de-oblique (idempotent; same test as the old script)
+		# de-oblique (as the old conversion did; AFNI reads the transform from the NIfTI header)
 		if 3dinfo "$nii" 2> /dev/null | grep -q 'Data Axes Tilt:.*Oblique'; then
 			echo "[$subjID] De-obliquing $nii"
 			if ! 3drefit -deoblique "$nii"; then
 				procErr+="  - 3drefit -deoblique failed for $nii${nl}"; return 1
 			fi
 		fi
+		prov write "$nii" --madeBy "asePreProcess stage 1 (ASE echo from the BIDS dataset, de-obliqued)" \
+			--input "${bidsNii[ei]}" --setting aseRun="$aseRun" --code "$codeVersion" && \
+		prov write "$side" --madeBy "asePreProcess stage 1 (the echo's BIDS sidecar)" --input "${bidsJson[ei]}" \
+			--code "$codeVersion" && \
+		prov write "$dte" --madeBy "asePreProcess stage 1 (the echo's image comments, read by hemoConvert)" \
+			--input "${bidsCmt[ei]}" --code "$codeVersion" \
+			|| { procErr+="  - could not write the provenance records of echo $((ei + 1))${nl}"; return 1; }
 	done
+	drop_other_runs
 	return 0
 }
 
-stage_comments() {
-	local ei series dte
-	for ((ei = 0; ei < nEchos; ei++)); do
-		((doCommE[ei] == 1)) || continue
-		series=${echoNums[ei]}
-		dte=$(subst_series "$pattern_dteHdr" "$series")
-		echo "[$subjID] Reading image comments for series $series -> $dte"
-		# the script's own messages go to the log: its errors on failure, its notes as warnings
-		cmtLog=$(mktemp)
-		if ! "$commentScriptPath" "$rawBase/$series" "$indexFile" "$series" "$scannerCode" "$subjBase/$dte" > "$cmtLog" 2>&1; then
-			cat "$cmtLog"
-			rm -f "$subjBase/$dte"
-			procErr+="  - comment script failed for series $series:${nl}$(sed 's/^/      /' "$cmtLog")${nl}"
-			rm -f "$cmtLog"; return 1
-		fi
-		cat "$cmtLog"
-		while IFS= read -r line; do
-			warnMsg+="  - note: ${line#Note: }${nl}"
-		done < <(grep '^Note:' "$cmtLog")
-		rm -f "$cmtLog"
+# drop_other_runs: raw/ holds the chosen run only; copies of other series (an earlier ase_run) and their
+# records are removed. raw/ is only ever copied from the BIDS dataset, so nothing is lost.
+drop_other_runs() {
+	local pat f keep ei
+	for pat in "$rawNii" "$pattern_dicomHdr" "$pattern_dteHdr"; do
+		for f in $(subst_series "$pat" '*'); do
+			[[ -e $f ]] || continue
+			keep=0
+			for ((ei = 0; ei < nEchos; ei++)); do
+				[[ $f == "$(subst_series "$pat" "${echoNums[ei]}")" ]] && keep=1
+			done
+			((keep == 1)) && continue
+			echo "[$subjID] Removing $f (not a series of run $aseRun)"
+			rm -f "$f" "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hemoProvenance as P; print(P.record_path(sys.argv[2]))' "$scriptDir/../lib" "$f")"
+		done
 	done
-	return 0
 }
 
 # build_header <outfile>: one json for all echos (frames in acquisition/header order)
@@ -1245,66 +1131,21 @@ stage_motion_anchors() {
 	return 0
 }
 
-stage_transfer() {
-	local j name base
-	((nSeg > 0)) || return 0
-	if [[ $anatSource == fsrecon ]]; then stage_fsrecon; return; fi
-	for ((j = 0; j < nXfer; j++)); do
-		((xferDo[j] == 1)) || continue
-		name=${xferList[j]}; base=$(strip_nii "$name")
-		echo "[$subjID] Transferring $name from $transferSrcDir"
-		if ! ( cd "$subjDir" && 3dAFNItoNIFTI -overwrite -prefix "$aseSubjDir/$name" "$transferSrcDir/${base}+orig" ); then
-			rm -f "$subjBase/$name"
-			procErr+="  - 3dAFNItoNIFTI failed for $transferSrcDir/${base}+orig${nl}"; return 1
-		fi
-		if [[ ! -e $subjBase/$name ]]; then
-			procErr+="  - expected file not found after transfer: $subjBase/$name${nl}"; return 1
-		fi
-	done
-	return 0
-}
-
-# anatSource=fsrecon: FreeSurfer volumes -> NIfTI (no resampling: they share FreeSurfer's 256^3 grid),
+# FreeSurfer volumes -> NIfTI (no resampling: they share FreeSurfer's 256^3 grid),
 # then the registration target and the xvent mask on that grid (docs/anat-route-report.md)
-stage_fsrecon() {
-	local j name src expr="" lab
+# stage 4: the anatomy stage's outputs, linked (relative) into the session under the names the later stages use
+stage_anat() {
+	local j name src
+	((nSeg > 0)) || return 0
 	for ((j = 0; j < nXfer; j++)); do
 		((xferDo[j] == 1)) || continue
-		name=${xferList[j]}; src="$fsBase/mri/${xferSrcList[j]}"
-		echo "[$subjID] Converting $src -> $name"
-		rm -f "$name"
-		if ! command -v mri_convert > /dev/null 2>&1; then
-			procErr+="  - $name must be converted from $src but mri_convert is not on PATH (source \$FREESURFER_HOME/SetUpFreeSurfer.sh, or set anatSource=afni)${nl}"; return 1
-		fi
-		if ! mri_convert "$src" "$subjBase/$name" > /dev/null; then
-			rm -f "$name"
-			procErr+="  - mri_convert failed for $src${nl}"; return 1
-		fi
-		if [[ ! -e $name ]]; then
-			procErr+="  - expected file not found after mri_convert: $subjBase/$name${nl}"; return 1
-		fi
+		name=${xferList[j]}; src="$anatDir/sub-${sessSub}_ses-${sessSes}_${xferSrcList[j]}.nii.gz"
+		echo "[$subjID] Linking $name -> the anatomy stage's $(basename "$src")"
+		mkdir -p "$(dirname "$name")" && rm -f "$name" && ln -s "$(relpath "$src" "$(dirname "$subjBase/$name")")" "$name" \
+			|| { procErr+="  - could not link $name to $src${nl}"; return 1; }
+		prov write "$name" --madeBy "asePreProcess stage 4 (link to the anatomy stage's output)" --input "$src" \
+			--code "$codeVersion" || { procErr+="  - could not write the provenance record of $name${nl}"; return 1; }
 	done
-	if ((brainDo == 1)); then
-		echo "[$subjID] Building registration target $regBaseName: $fsT1 x step($fsAseg), 3dUnifize"
-		rm -f "$regBaseName" .anat_brain_tmp.nii.gz
-		if ! 3dcalc -a "$fsT1" -b "$fsAseg" -expr 'a*step(b)' -datum float -prefix .anat_brain_tmp.nii.gz -overwrite || \
-				! 3dUnifize -prefix "$regBaseName" -overwrite .anat_brain_tmp.nii.gz; then
-			rm -f "$regBaseName" .anat_brain_tmp.nii.gz
-			procErr+="  - could not build $regBaseName${nl}"; return 1
-		fi
-		rm -f .anat_brain_tmp.nii.gz
-	fi
-	if ((xventDo == 1)); then
-		for lab in ${xventExcludeLabels//,/ }; do expr+="${expr:++}equals(a,$lab)"; done
-		echo "[$subjID] Building $xventName: $fsAparc > 0, minus labels $xventExcludeLabels"
-		if ! 3dcalc -a "$fsAparc" -expr "step(a)-step($expr)" -datum byte -prefix "$xventName" -overwrite; then
-			rm -f "$xventName"
-			procErr+="  - could not build $xventName${nl}"; return 1
-		fi
-		prov write "$xventName" --madeBy "asePreProcess stage 4 (xvent tissue mask)" --input "$fsAparc" \
-			--setting excludeLabels="$xventExcludeLabels" --code "$codeVersion" \
-			|| { procErr+="  - could not write the provenance record of $xventName${nl}"; return 1; }
-	fi
 	return 0
 }
 
@@ -1323,8 +1164,6 @@ stage_register() {
 			procErr+="  - transform file not produced: $tformName${nl}"; return 1
 		fi
 		printf '%s' "$regSettings" > "$regStampName"
-	elif [[ ! -e $regStampName && $anatSource == afni ]]; then
-		printf '%s' "$regSettings" > "$regStampName"      # existing legacy registration: record its settings
 	fi
 	if ((doInverse == 1)); then
 		echo "[$subjID] Creating inverse transform: $tformApplyName"
@@ -1358,36 +1197,6 @@ stage_segments() {
 		t1=$(date +%s)
 		echo "[$subjID]   done in $((t1 - t0))s"
 	done
-	return 0
-}
-
-# tissue fraction = 1 - (background + CSF + ventricle posteriors), on the anatomical grid
-stage_tissueFrac() {
-	local src nv letters="abcdefghijklmnopqrstuvwxyz" args=() expr="" i v vols
-	((nSeg > 0 && tfDo == 1)) || return 0
-	src="$transferSrcDir/$tissuePosteriorName"          # relative to subjDir (AFNI dislikes spaces in paths)
-	nv=$(cd "$subjDir" && 3dinfo -nv "$src" 2>/dev/null)
-	if [[ $nv != "$posteriorNVols" ]]; then
-		procErr+="  - $tissuePosteriorName has ${nv:-?} sub-bricks, expected $posteriorNVols (SynthSeg label set)${nl}"; return 1
-	fi
-	IFS=',' read -ra vols <<< "$posteriorNonTissueVols"
-	for ((i = 0; i < ${#vols[@]}; i++)); do
-		v=${vols[i]}
-		if [[ ! $v =~ ^[0-9]+$ ]] || ((v >= nv)) || ((i >= 26)); then
-			procErr+="  - invalid posteriorNonTissueVols entry '$v'${nl}"; return 1
-		fi
-		args+=("-${letters:i:1}" "${src}[$v]")
-		expr+="${expr:++}${letters:i:1}"
-	done
-	echo "[$subjID] Building $tissueFracName from $tissuePosteriorName (1 - sub-bricks $posteriorNonTissueVols)"
-	if ! ( cd "$subjDir" && 3dcalc "${args[@]}" -expr "max(0,min(1,1-($expr)))" -datum float \
-			-prefix "$aseSubjDir/$tissueFracName" -overwrite ); then
-		rm -f "$subjBase/$tissueFracName"
-		procErr+="  - 3dcalc failed building $tissueFracName${nl}"; return 1
-	fi
-	if [[ ! -e $subjBase/$tissueFracName ]]; then
-		procErr+="  - expected output not found after 3dcalc: $subjBase/$tissueFracName${nl}"; return 1
-	fi
 	return 0
 }
 
@@ -1438,11 +1247,9 @@ process_subject() {
 	procErr=""
 	mkdir -p "$subjBase" && cd "$subjBase" || { procErr+="  - cannot create/enter $subjBase${nl}"; return 1; }
 	ase_session_dirs || { procErr+="  - cannot create the session folders (${sessionDirs[*]}) in $subjBase${nl}"; return 1; }
-	stage_nifti        || return 1   # 1
-	stage_comments     || return 1   # 2
+	stage_nifti        || return 1   # 1  (and 2: the comments come with the echoes)
 	stage_header       || return 1   # 3
-	stage_transfer     || return 1   # 4  anatomy
-	stage_tissueFrac   || return 1   # 4b
+	stage_anat         || return 1   # 4  anatomy
 	stage_register     || return 1   # 5
 	stage_brainMask    || return 1   # 6
 	stage_motion       || return 1   # 7
@@ -1464,10 +1271,9 @@ stage_sidecars() {
 # ---------------------------------------------------------------------------
 cd "$allSubjDir" || { echo "Error: cannot cd to $allSubjDir" >&2; exit 1; }
 if [ -z "$singleSubjID" ]; then
+	ids=$(ase_session_ids "$dataList") || exit 1
 	subjlist=()
-	while IFS= read -r line; do
-		subjlist+=("$line")
-	done < <(grep -v '#' "$allSubjDir/$dataList" | awk 'NF {print $1}')
+	while IFS= read -r line; do [[ -n $line ]] && subjlist+=("$line"); done <<< "$ids"
 else
 	subjlist=("$singleSubjID")
 fi
@@ -1521,14 +1327,14 @@ for subjID in "${subjlist[@]}"; do
 		fi
 	fi
 
-	subjDir="$allSubjDir/$subjID"
-	subjBase="$subjDir/$aseSubjDir"
-	rawBase="$subjDir/$rawDataDir"
-	indexFile="$subjDir/$dcmIndexFile"
-	transferSrc="$subjDir/$transferSrcDir"
-	fsBase=${fsSubjDir//%SUBJ%/$subjID}
-	[[ $fsBase == /* ]] || fsBase="$subjDir/$fsBase"
 	warnMsg=""
+	if ! ase_session_split "$subjID"; then
+		record_fail "Skipping $subjID:${nl}  - not a session ID (sub-<subject>_ses-<session>)${nl}"
+		continue
+	fi
+	subjDir=$(ase_session_root "$subjID")
+	subjBase="$subjDir/$aseSubjDir"
+	anatDir="$subjDir/anat"
 
 	if ! check_subject; then
 		record_fail "Skipping $subjID:${nl}${missingReasons}"
@@ -1556,7 +1362,7 @@ echo "Done: $nok succeeded, $nfail failed/skipped."
 if [[ $motionMode == anchors && -n $motionCohortReportName ]] && ((nsubj > 1 || cohortOnly == 1)); then
 	cohortD=$(mktemp -d "${TMPDIR:-/tmp}/aseMotionCohort.XXXXXX")
 	cat > "$cohortD/cohort.json" <<-JSON
-	{"allSubjDir": $(json_s "$allSubjDir"), "dataList": $(json_s "$dataList"), "aseSubjDir": $(json_s "$aseSubjDir"),
+	{"allSubjDir": $(json_s "$allSubjDir"), "subjects": $(json_s "$(printf '%s,' "${subjlist[@]}")"), "aseSubjDir": $(json_s "$aseSubjDir"),
 	 "decisionName": $(json_s "$motionDecisionName"), "outFile": $(json_s "$allSubjDir/$motionCohortReportName")}
 	JSON
 	if run_matlab motionCohort "$cohortD/cohort.json" "$cohortD/cohort.log"; then

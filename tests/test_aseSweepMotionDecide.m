@@ -8,7 +8,7 @@ function setupOnce(tc)
     root = fileparts(fileparts(mfilename('fullpath')));
     tc.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'matlab'),'IncludingSubfolders',true));
     tc.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture);
-    mkdir(fullfile('subj','s1','session_ase'));
+    mkdir(fullfile('subj','sub-s1','ses-1','ase'));
     fid = fopen('c.motion','w');
     fprintf(fid, ['motionThreshLow=0\nmotionJumpRule=parameters\nmotionJumpThresh=0.5\nmotionJumpTransMM=2\n' ...
         'motionJumpRotRad=0.04\nmotionJumpAction=exclude\nmotionThreshHigh=3\nmotionHighAction=exclude\n' ...
@@ -17,7 +17,7 @@ function setupOnce(tc)
 end
 
 function testMissingSessionReported(tc)
-    T = aseSweepMotionDecide(fullfile(pwd,'subj'), {'s1','s2'}, 'sw-x-c', 'c.motion', 'resultFile', 'r.tsv');
+    T = aseSweepMotionDecide(fullfile(pwd,'subj'), {'sub-s1_ses-1','sub-s2_ses-1'}, 'sw-x-c', 'c.motion', 'resultFile', 'r.tsv');
     tc.verifyEqual(T.ok, [false; false]);
     tc.verifyNotEmpty(strfind(T.message(1), 'missing'));
     L = splitlines(strtrim(fileread('r.tsv')));
@@ -28,5 +28,5 @@ end
 
 function testIncompleteMotionFile(tc)
     fid = fopen('bad.motion','w'); fprintf(fid, 'motionThreshLow=0\n'); fclose(fid);
-    tc.verifyError(@() aseSweepMotionDecide(fullfile(pwd,'subj'), {'s1'}, 't', 'bad.motion'), ?MException);
+    tc.verifyError(@() aseSweepMotionDecide(fullfile(pwd,'subj'), {'sub-s1_ses-1'}, 't', 'bad.motion'), ?MException);
 end

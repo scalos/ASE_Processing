@@ -7,17 +7,15 @@ This page explains, step by step, how raw ASE DICOMs become OEF, R2′, vCBV and
 ```mermaid
 flowchart TD
     subgraph IN["Inputs, per subject"]
-        DCM["ASE DICOMs<br/>raw_data/dcm/{series}"]
-        ANAT["FreeSurfer recon<br/>fsrecon/mri/*.mgz"]
-        LIST["datalist_ase<br/>(subject → echo-1 series)"]
+        DCM["ASE echoes in the BIDS dataset<br/>(hemoConvert; run: ase_run in sessions.tsv)"]
+        ANAT["anatomy stage outputs<br/>(hemoAnat, from the FreeSurfer recon)"]
     end
 
     subgraph PRE["asePreProcess.sh: run once per subject; existing outputs are skipped"]
-        S1["1. dcm2niix → ase_{series}.nii + json sidecar"]
-        S2["2. dTE / z-moment table from image comments<br/>(Siemens_ase_XA30.sh)"]
+        S1["1. copy the chosen run's echoes, sidecars and image comments<br/>into raw/ (de-obliqued)"]
+        S2["2. (the dTE / z-moment table comes with the echoes)"]
         S3["3. combined header ase_hdr.json<br/>(TEs, dTEs, z-moments, slice thickness)"]
-        S4["4. FreeSurfer volumes → NIfTI (mri_convert);<br/>target = T1 × step(aseg), unifized; xvent mask"]
-        S4b["4b. legacy route only: SynthSeg tissue fraction"]
+        S4["4. link the anatomy stage's volumes, target and tissue mask<br/>(stops if they are missing or not current)"]
         S5["5. register ase_base (raw echo-1 frame 0) to the anatomy<br/>(12 parameters by default); inverse matrix"]
         S6["6. brain mask → ASE grid (ase_brain_mask)"]
         S7["7. motion: 3dvolreg on the short-τ anchor frames, interpolated;<br/>decision (none / correct), frame use and motion report (MATLAB);<br/>echo 1's transforms for all echoes"]
@@ -26,7 +24,6 @@ flowchart TD
         S1 --> S2 --> S3 --> S5
         S4 --> S5 --> S6 --> S7
         S5 --> S8 --> S9
-        S4b -.-> S9
     end
 
     subgraph FIT["aseFit.sh → runASEFromConfig.m → ASE_fitting.m"]
@@ -37,7 +34,6 @@ flowchart TD
     end
 
     DCM --> S1
-    LIST --> PRE
     ANAT --> S4
     S7 --> FIT
     S3 --> FIT
@@ -45,16 +41,16 @@ flowchart TD
     S8 --> F2
 
     FIT --> OUT["fits/{timestamp}[_tag]/<br/>maps · ROI_Stats.csv · manifest.json · config_resolved.json"]
-    OUT --> VIEW["aseView.sh → FSLeyes (fsleyes_ase)"]
-    OUT --> PAINT["paintStats.sh → one subject's ROI values painted on templates"]
-    OUT --> GROUP["aseGroupStats.sh → ASE_groupROIStats.m<br/>per-ROI model across subjects (cov_table_ase)"]
-    GROUP --> GPAINT["paintStats.sh --table → group results painted on templates"]
-    OUT --> MANAGE["aseManageSessions.sh → list / prune fit runs and sweep files"]
+    OUT --> VIEW["hemoView.sh → FSLeyes (fsleyes_hemo)"]
+    OUT --> PAINT["hemoPaintStats.sh → one subject's ROI values painted on templates"]
+    OUT --> GROUP["hemoGroupStats.sh → hemoGroupROIStats.m<br/>per-ROI model across subjects (cov_table_ase)"]
+    GROUP --> GPAINT["hemoPaintStats.sh --table → group results painted on templates"]
+    OUT --> MANAGE["hemoManageSessions.sh → list / prune fit runs and sweep files"]
 ```
 
-**Anatomy.** Since 2026-11-24 the anatomy comes straight from the FreeSurfer recon (`anatSource = fsrecon`): `T1`, `aseg`, `aparc+aseg`, `wmparc` and the brainstem labels, all on FreeSurfer's own grid. The ASE base is registered once to the unifized T1 brain, and the labels are resampled once into ASE space. The old route (`anatSource = afni`) took BOLD-aligned copies from the o2co2 BOLD pipeline's `session_afni_nortc`; it is kept for reproducing old results. Evidence and figures: [anat-route-report.md](anat-route-report.md).
+**Anatomy.** Since 2026-11-24 the anatomy comes straight from the FreeSurfer recon with `mri_convert`: `T1`, `aseg`, `aparc+aseg`, `wmparc` and the brainstem labels, all on FreeSurfer's own grid. The ASE base is registered once to the unifized T1 brain, and the labels are resampled once into ASE space. The old route took BOLD-aligned copies from the o2co2 BOLD pipeline's `session_afni_nortc`; it was removed on 2026-12-17. `hemoAnat.sh` makes the same anatomy in the BIDS derivatives ([anatomy.md](anatomy.md)). Evidence and figures: [anat-route-report.md](anat-route-report.md).
 
-**Settings** ([settings.md](settings.md)), in every script: `config/schema.json` (every key and its default) < the study file (`config/study.json`, or `--config`) < `--set key=value` and command-line flags. One loader, `lib/aseConfig.py`, merges and checks them for bash, MATLAB and Python.
+**Settings** ([settings.md](settings.md)), in every script: `config/schema.json` (every key and its default) < the study file (`config/study.json`, or `--config`) < `--set key=value` and command-line flags. One loader, `lib/hemoConfig.py`, merges and checks them for bash, MATLAB and Python.
 - Fit options are the `"fit"` section. Override them with `aseFit.sh --set fit.<key>=<value>` or `--fit key=value`.
 - Each fit run records the merged settings (`config_full.json`) next to MATLAB's `config_resolved.json`.
 
@@ -162,8 +158,8 @@ flowchart TD
 | z-shim | `matlab/fit/fitZshimGradient.m`, `fitZshimGradientJoint.m`, `zshimAttenuation.m` |
 | noise, SEs, quality | `matlab/fit/estimateRepNoise.m`, `matlab/fit/vcbvConsistency.m`, `matlab/quality/computeVoxelQuality.m`, `qualityDefaults.m` |
 | ROI membership | `matlab/rois/segToAseMembership.m`, `combineSegVols.m` |
-| viewing / painting / housekeeping | `bin/aseView.sh` (FSLeyes plugin `fsleyes_ase/`), `paintStats.sh` (`ASE_paintROIStats.m`), `aseManageSessions.sh` |
-| group statistics | `bin/aseGroupStats.sh` → `matlab/group/ASE_groupROIStats.m` (helpers: `matlab/group/readCovTable.m`, `applyCovFilters.m`, `findFitRun.m`, `bhFDR.m`); derived measures checked by `lib/aseDerived.py` ([derived-measures.md](derived-measures.md)) |
-| regional sources | `bin/aseRegionStats.sh` → `lib/aseSources.py` (find, link, records) and `matlab/rois/regionTable.m` (via `aseMatlab regionStats`); [regional-sources.md](regional-sources.md) |
+| viewing / painting / housekeeping | `bin/hemoView.sh` (FSLeyes plugin `fsleyes_hemo/`), `hemoPaintStats.sh` (`hemoPaintROIStats.m`), `hemoManageSessions.sh` |
+| group statistics | `bin/hemoGroupStats.sh` → `matlab/group/hemoGroupROIStats.m` (helpers: `matlab/group/readCovTable.m`, `applyCovFilters.m`, `findFitRun.m`, `bhFDR.m`); derived measures checked by `lib/hemoDerived.py` ([derived-measures.md](derived-measures.md)) |
+| regional sources | `bin/hemoRegionStats.sh` → `lib/hemoSources.py` (find, link, records) and `matlab/rois/regionTable.m` (via `hemoMatlab regionStats`); [regional-sources.md](regional-sources.md) |
 | analysis scripts | `Scripts/regimeBoundarySim.m` (regime-split bias, with noise), `Scripts/anLin2003DesignFit.m` (An & Lin 2003 design), `Scripts/compareAnatRoutes.m` (anatomy routes, [anat-route-report.md](anat-route-report.md)), `Scripts/makeDocFigures.m` (figures for these docs) |
 | tests | `tests/` (run `runtests('tests')` with `addpath(genpath('matlab'))`) |

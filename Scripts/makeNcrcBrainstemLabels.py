@@ -18,7 +18,7 @@ Per subject:
   --check also runs steps 3 on anat_fs_aparc_aseg.nii and compares with the collaborators' TLRC labels.
 
 Output (never into o2co2_ase): <allSubjDir>/<subj>/session_ncrc/labels/brainstemSs_al_al_tlrc.nii.gz and a .json
-record beside it. Add it to regional.sources.ncrc.labels, then rerun aseRegionStats.sh --source ncrc --overwrite.
+record beside it. Add it to regional.sources.ncrc.labels, then rerun hemoRegionStats.sh --source ncrc --overwrite.
 
 Needs nibabel and numpy (FreeSurfer's fspython or FSL's python) and AFNI on the PATH.
   makeNcrcBrainstemLabels.py [--subj id]... [--o2co2 dir] [--check] [--overwrite] [--dryRun] [--config f] [--set k=v]
@@ -38,7 +38,7 @@ import nibabel as nib
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "lib"))
-import aseConfig  # noqa: E402
+import hemoConfig  # noqa: E402
 
 OUT_NAME = "brainstemSs_al_al_tlrc.nii.gz"
 
@@ -174,7 +174,7 @@ def main():
     ap.add_argument("--config", default=None)
     ap.add_argument("--set", action="append", default=[], dest="sets")
     a = ap.parse_args()
-    cfg = aseConfig.load(config=a.config, sets=a.sets)
+    cfg = hemoConfig.load(config=a.config, sets=a.sets)
     root = cfg["paths"]["allSubjDir"]
     o2 = os.path.normpath(a.o2co2 or os.path.join(root, "..", "o2co2_ase"))
     if not shutil.which("3dNwarpApply"):

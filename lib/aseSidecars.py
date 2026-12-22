@@ -1,7 +1,7 @@
 """aseSidecars.py: sidecars and directory manifests for the files of an ASE session (the viewer reads them).
 
 Every NIfTI file of a session has a sidecar, <dir>/provenance/<name>.json: its provenance record
-(aseProvenance.py) with four more fields the FSLeyes viewer shows:
+(hemoProvenance.py) with four more fields the FSLeyes viewer shows:
 
   description  one line, shown above everything else
   manifest     the directory manifest the file belongs to (path relative to the file's folder)
@@ -14,7 +14,7 @@ Every directory has a manifest: session_ase/manifest.json, motion_qc/manifest.js
 existing <outPref>_manifest.json. The pipeline writes all of these; the viewer only reads them, so the
 rules that map file names to descriptions live here and nowhere else.
 
-Commands (through aseProvenance.py):
+Commands (through hemoProvenance.py):
   session <session_ase>      sidecars for every NIfTI of the session (records it already has are kept and
                              only gain the description fields; files without one get a record marked
                              "provenance": "unknown"), then the session and motion_qc manifests
@@ -42,7 +42,7 @@ import re
 import struct
 import sys
 
-import aseProvenance as prov
+import hemoProvenance as prov
 
 NIFTI_RE = re.compile(r"\.nii(\.gz)?$")
 
@@ -113,7 +113,7 @@ _CFG = None
 
 
 def use_settings(cfg):
-    """Use these merged settings (lib/aseConfig.py load) for the session file names."""
+    """Use these merged settings (lib/hemoConfig.py load) for the session file names."""
     global _CFG
     _CFG = cfg
 
@@ -121,14 +121,14 @@ def use_settings(cfg):
 def settings():
     global _CFG
     if _CFG is None:
-        import aseConfig
-        _CFG = aseConfig.load()
+        import hemoConfig
+        _CFG = hemoConfig.load()
     return _CFG
 
 
 def name(key):
     """A session file setting (session-relative), e.g. name("hdrFileName")."""
-    return settings()["session"][key]
+    return settings()["ase"]["files"][key]
 
 
 # ------------------------------------------------------------------ session files
@@ -251,7 +251,7 @@ def describe_session_file(session, rel):
 def session_niftis(session):
     """NIfTI files of a session folder: top level, each subfolder (raw/, preproc/, anat/, motion_qc/ ...)
     and sweeps/<name>/ (not fit runs)."""
-    fits = settings()["session"]["fitsSubdir"]
+    fits = settings()["ase"]["files"]["fitsSubdir"]
     out = []
     for pat in ("*.nii", "*.nii.gz", "*/*.nii", "*/*.nii.gz", "sweeps/*/*.nii", "sweeps/*/*.nii.gz"):
         out += [f for f in glob.glob(os.path.join(session, pat))
@@ -354,7 +354,7 @@ def session_manifest(session, files):
             if rec.get("made") and (st["last"] is None or rec["made"] > st["last"]):
                 st["last"] = rec["made"]
     fits = fit_runs(session)
-    return {"kind": "session", "written": now(), "session": os.path.basename(os.path.dirname(session)),
+    return {"kind": "session", "written": now(), "session": session_id_of(session),
             "acquisition": acq, "stages": stages, "settings": _settings_files(session), "motion": motion,
             "fitRuns": [prov.absolute(d) for d in fits],
             "layout": layout_record(session),
@@ -364,9 +364,9 @@ def session_manifest(session, files):
 def layout_record(session):
     """The session's layout for the manifest: its folders and the names the settings give each file (patterns
     kept), plus what an earlier migration recorded (old -> new names) from the manifest already there."""
-    import aseConfig
+    import hemoConfig
     cfg = settings()
-    rec = {"folders": aseConfig.session_dirs(cfg), "names": aseConfig.session_files(cfg)}
+    rec = {"folders": hemoConfig.session_dirs(cfg), "names": hemoConfig.session_files(cfg)}
     old = _read_json(os.path.join(session, "manifest.json")) or {}
     mig = (old.get("layout") or {}).get("migrations")
     if mig:
@@ -462,7 +462,7 @@ def describe_fit_key(key):
     return None, None
 
 
-FIT_GROUPS = ("maps", "model", "quality", "zshim", "tables")   # a fit run's folders (fit.fitOutputs)
+FIT_GROUPS = ("maps", "model", "quality", "zshim", "tables")   # a fit run's folders (ase.fit.fitOutputs)
 
 
 def resolve_nifti(path, base):
@@ -631,15 +631,26 @@ def refresh_fit_runs(session):
 
 
 # ------------------------------------------------------------------ sessions under a root
-def sessions_under(root, aseSubjDir="session_ase"):
+def session_id_of(session):
+    """The session ID of a session's modality folder: sub-<s>_ses-<t> from .../sub-<s>/ses-<t>/<folder>."""
+    ses = os.path.dirname(os.path.abspath(session))
+    sub = os.path.dirname(ses)
+    b, s = os.path.basename(ses), os.path.basename(sub)
+    if b.startswith("ses-") and s.startswith("sub-"):
+        return "%s_%s" % (s, b)
+    return b
+
+
+def sessions_under(root, aseSubjDir="ase"):
+    """The ASE folders of every session under root (<root>/sub-*/ses-*/<aseSubjDir>), or root itself."""
     root = os.path.abspath(root)
     if glob.glob(os.path.join(root, "ase_hdr.json")) or os.path.basename(root) == aseSubjDir:
         return [root]
-    return sorted(d for d in glob.glob(os.path.join(root, "*", aseSubjDir)) if os.path.isdir(d))
+    return sorted(d for d in glob.glob(os.path.join(root, "sub-*", "ses-*", aseSubjDir)) if os.path.isdir(d))
 
 
 def fit_runs(session):
-    return sorted(d for d in glob.glob(os.path.join(session, settings()["session"]["fitsSubdir"], "*"))
+    return sorted(d for d in glob.glob(os.path.join(session, settings()["ase"]["files"]["fitsSubdir"], "*"))
                   if os.path.isdir(d))
 
 
@@ -841,7 +852,7 @@ def human(n):
 def do_storage(args):
     sessions = sessions_under(args.root, args.aseSubjDir)
     if not sessions:
-        sys.exit("aseProvenance storage: no session folders under %s" % args.root)
+        sys.exit("hemoProvenance storage: no session folders under %s" % args.root)
     tot = dict((c, 0) for c in STORAGE_CLASSES)
     rows = []
     for s in sessions:
@@ -870,8 +881,8 @@ def do_storage(args):
 # ------------------------------------------------------------------ command line
 def _settings_args(a):
     if getattr(a, "config", None) or getattr(a, "sets", None):
-        import aseConfig
-        use_settings(aseConfig.load(a.config, a.sets or ()))
+        import hemoConfig
+        use_settings(hemoConfig.load(a.config, a.sets or ()))
 
 
 def cmd_session(a):
@@ -888,7 +899,7 @@ def cmd_fitrun(a):
 def cmd_backfill(a):
     sessions = sessions_under(a.root, a.aseSubjDir)
     if not sessions:
-        sys.exit("aseProvenance backfill: no session folders under %s" % a.root)
+        sys.exit("hemoProvenance backfill: no session folders under %s" % a.root)
     for s in sessions:
         for r in fit_runs(s):
             do_fitrun(r, keep_real=True, unknown=True, quiet=a.quiet)
@@ -899,7 +910,7 @@ def cmd_backfill(a):
 def add_commands(sub):
     s = sub.add_parser("session", help="sidecars for every NIfTI of a session folder, and its manifests")
     s.add_argument("session")
-    s.add_argument("--config", help="study file (lib/aseConfig.py); default $ASE_CONFIG or config/study.json")
+    s.add_argument("--config", help="study file (lib/hemoConfig.py); default $HEMO_CONFIG or config/study.json")
     s.add_argument("--set", action="append", dest="sets", default=[], help="key=value setting (repeatable)")
     s.set_defaults(func=cmd_session)
     f = sub.add_parser("fitrun", help="sidecars for the NIfTI files of a fit run (from its manifest)")
@@ -910,17 +921,17 @@ def add_commands(sub):
     f.set_defaults(func=cmd_fitrun)
     b = sub.add_parser("backfill", help="session + fitrun --unknown for every session under a folder")
     b.add_argument("root")
-    b.add_argument("--aseSubjDir", default="session_ase")
+    b.add_argument("--aseSubjDir", default="ase")
     b.add_argument("--quiet", action="store_true")
     b.set_defaults(func=cmd_backfill)
     st = sub.add_parser("storage", help="bytes per file class, per session and in total")
     st.add_argument("root")
-    st.add_argument("--aseSubjDir", default="session_ase")
+    st.add_argument("--aseSubjDir", default="ase")
     st.add_argument("--csv", help="also write the table (bytes) as CSV")
     st.set_defaults(func=do_storage)
     c = sub.add_parser("compress", help="gzip the .nii files of old fit runs (checked; manifests and records follow)")
     c.add_argument("root")
-    c.add_argument("--aseSubjDir", default="session_ase")
+    c.add_argument("--aseSubjDir", default="ase")
     c.add_argument("--dryRun", action="store_true", help="list what would be compressed")
     c.add_argument("--quiet", action="store_true")
     c.set_defaults(func=cmd_compress)

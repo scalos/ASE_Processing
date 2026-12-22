@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the sidecar commands of lib/aseProvenance.py (aseSidecars.py): annotate, session,
+"""Tests for the sidecar commands of lib/hemoProvenance.py (aseSidecars.py): annotate, session,
 fitrun, backfill, storage, and the "provenance": "unknown" records they write.
 Run: python3 tests/test_aseSidecars.py
 """
@@ -14,7 +14,7 @@ import tempfile
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TOOL = os.path.join(REPO, "lib", "aseProvenance.py")
+TOOL = os.path.join(REPO, "lib", "hemoProvenance.py")
 sys.path.insert(0, os.path.join(REPO, "lib"))
 import aseSidecars  # noqa: E402
 
@@ -51,7 +51,7 @@ def write_nifti(path, shape):
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="asesidecar_test_"))
-        self.s = os.path.join(self.tmp, "subj", "session_ase")
+        self.s = os.path.join(self.tmp, "sub-01", "ses-1", "ase")
         os.makedirs(self.s)
 
     def tearDown(self):
@@ -243,7 +243,7 @@ class TestFitRun(Base):
         run, pref = self.make_run()
         self.put("ase_hdr.json", json.dumps({"echos": []}).encode())
         self.run_tool("fitrun", run)                                   # real records (inputs: hdr changed now)
-        self.run_tool("backfill", os.path.dirname(os.path.dirname(self.s)))
+        self.run_tool("backfill", self.tmp)
         r = json.load(open(os.path.join(run, "provenance", "ase_fit_results_OEF.json")))
         self.assertNotIn("provenance", r)
         self.assertTrue(os.path.isfile(os.path.join(self.s, "manifest.json")))
@@ -303,8 +303,8 @@ class TestStorage(Base):
         self.assertEqual((sz["raw"], sz["processed"], sz["segmentations"], sz["fit maps"], sz["aseSorted"],
                           sz["sweep image sets"]), (100, 50, 7, 10, 20, 30))
         csv = os.path.join(self.tmp, "s.csv")
-        out = self.run_tool("storage", os.path.dirname(os.path.dirname(self.s)), "--csv", csv)
-        self.assertIn("subj/session_ase", out.stdout)
+        out = self.run_tool("storage", self.tmp, "--csv", csv)
+        self.assertIn("sub-01/ses-1/ase", out.stdout)
         with open(csv) as f:
             self.assertTrue(f.read().startswith("session,raw"))
 

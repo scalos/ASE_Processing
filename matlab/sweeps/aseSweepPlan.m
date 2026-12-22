@@ -11,7 +11,8 @@ function P = aseSweepPlan(specFile, opts)
 %   name                  sweep name: letters, digits, ".", "_", "-"
 %   description           free text (optional)
 %   subjects              list of subject IDs (optional; default: first column of dataList)
-%   dataList              subject list file in allSubjDir (default: paths.dataList of the config), used without subjects
+%   dataList              session list file in allSubjDir (default: paths.dataList of the config; empty: every
+%                         session folder), used without subjects
 %   expectedSecPerSubject time per subject for the ETA until one is measured (default 60)
 %   reference             condition the metrics compare against (aseSweepCollect; default: the first)
 %   aseFitArgs            extra aseFit.sh arguments for every unit, e.g. ["--segLUTs", "%ALLSUBJDIR%/x.txt"]
@@ -60,7 +61,7 @@ function P = aseSweepPlan(specFile, opts)
 % writeOpts, writeRawMaps, saveSorted) may change: they leave the runs' values as they are.
 %
 % opts: allSubjDir (default: spec.allSubjDir, then paths.allSubjDir of the config), config (a merged
-% settings file or a study file; default: the default study file, see aseLoadConfig), sweepRoot
+% settings file or a study file; default: the default study file, see hemoLoadConfig), sweepRoot
 % (default: paths.sweepRoot of the config), only (condition names to keep),
 % infoFile (write sweepDir, allSubjDir, name and sweepRel as key=value lines, for aseSweep.sh),
 % write (false: plan without writing), repo (the repository that %REPO% and the default config refer
@@ -83,7 +84,7 @@ function P = aseSweepPlan(specFile, opts)
     % ---------- name and allSubjDir ----------
     assert(isfield(spec, 'name') && isValidName(spec.name), ...
         'Spec %s: "name" must be letters, digits, ".", "_" or "-".', specFile);
-    [cfg, cfgFile] = aseLoadConfig(opts.config);   % merged settings (empty: the default study file)
+    [cfg, cfgFile] = hemoLoadConfig(opts.config);   % merged settings (empty: the default study file)
     root = opts.allSubjDir;
     if isempty(root) && isfield(spec, 'allSubjDir'), root = spec.allSubjDir; end
     if isempty(root), root = cfg.paths.allSubjDir; end
@@ -96,9 +97,14 @@ function P = aseSweepPlan(specFile, opts)
         subj = cellstr(string(spec.subjects));
     else
         dl = cfg.paths.dataList;  if isfield(spec, 'dataList'), dl = spec.dataList; end
-        L = strtrim(splitlines(fileread(fullfile(root, dl))));
-        L = L(~startsWith(L, '#') & strlength(L) > 0);
-        subj = cellfun(@strtok, L, 'UniformOutput', false);
+        if isempty(dl)                                   % every session folder (sub-*/ses-*)
+            subj = cellstr(aseSessionRoot(root));
+        else
+            if ~startsWith(dl, filesep), dl = fullfile(root, dl); end
+            L = strtrim(splitlines(fileread(dl)));
+            L = L(~startsWith(L, '#') & strlength(L) > 0);
+            subj = cellfun(@strtok, L, 'UniformOutput', false);
+        end
     end
     subj = subj(:);
     assert(~isempty(subj), 'Spec %s: no subjects.', specFile);
@@ -153,10 +159,10 @@ function P = aseSweepPlan(specFile, opts)
     motDefault = struct();
     if isMotion
         for key = motionKeys()
-            assert(isfield(cfg.preproc, key{1}), 'Config %s has no preproc.%s (needed for motion sweeps).', cfgFile, key{1});
-            motDefault.(key{1}) = cfg.preproc.(key{1});
+            assert(isfield(cfg.ase.preproc, key{1}), 'Config %s has no ase.preproc.%s (needed for motion sweeps).', cfgFile, key{1});
+            motDefault.(key{1}) = cfg.ase.preproc.(key{1});
         end
-        motDefault.motionApplyInterp = cfg.preproc.motionApplyInterp;
+        motDefault.motionApplyInterp = cfg.ase.preproc.motionApplyInterp;
     end
     names = {conds.name};
     [u, ~, j] = unique(names);
@@ -334,7 +340,7 @@ function [C, names, V, ref] = axisConditions(A, base, cfg)
         assert(isValidName(nm), 'Axis %d: invalid name %s.', a, nm);
         names{a} = nm;
         d = getNested(base, keys{a});
-        if isempty(d) && isfield(cfg, 'fit'), d = getNested(cfg.fit, keys{a}); end
+        if isempty(d) && isfield(cfg, 'ase') && isfield(cfg.ase, 'fit'), d = getNested(cfg.ase.fit, keys{a}); end
         if idx(a) > 0
             assert(isnumeric(d) && numel(d) >= idx(a), ['Axis %d (%s): the baseline or config value of %s must be ' ...
                 'an array with at least %d elements.'], a, e.key, t{1}, idx(a));
@@ -352,7 +358,7 @@ function [C, names, V, ref] = axisConditions(A, base, cfg)
             if idx(a) > 0                                   % one element of an array setting
                 arr = getNested(f, keys{a});
                 if isempty(arr), arr = getNested(base, keys{a}); end
-                if isempty(arr), arr = getNested(cfg.fit, keys{a}); end
+                if isempty(arr), arr = getNested(cfg.ase.fit, keys{a}); end
                 arr = reshape(arr, 1, []);  arr(idx(a)) = V(k, a);
                 f = setNested(f, keys{a}, arr);
             else

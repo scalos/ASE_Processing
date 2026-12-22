@@ -8,18 +8,16 @@
 #   datalist_ase, cov_table_ase                       -> <dst>/datalist_ase, cov_table_ase        (links)
 #   raw_data/<subj>/dcm/<series>/                     -> <dst>/<subj>/raw_data/dcm/<series>       (links)
 #   analyzed/<subj>/dcm.index.dat                     -> <dst>/<subj>/dcm.index.dat               (link)
-#   analyzed/<subj>/session_afni_nortc/<file>         -> <dst>/<subj>/session_afni_nortc/<file>   (links)
 #   fsrecon/<subj>/                                   -> <dst>/<subj>/fsrecon                     (link)
 #
-# fsrecon is what asePreProcess.sh reads by default (anatSource=fsrecon, fsSubjDir=fsrecon); it is only
-# read, never written, so the whole subject folder is linked. session_afni_nortc is kept for the legacy
-# anatSource=afni route.
+# fsrecon is what asePreProcess.sh reads (fsSubjDir=fsrecon); it is only read, never written, so the whole
+# subject folder is linked. session_afni_nortc is no longer linked (2026-12-17: the AFNI anatomy route is
+# gone; the collaborators' labels are read from o2co2_ase/analyzed directly).
 #
 # Everything comes from o2co2_ase; nothing is copied. Real (not linked) directories: <dst>,
-# <dst>/<subj>, raw_data, raw_data/dcm, session_afni_nortc, session_ase. The pipeline writes into
+# <dst>/<subj>, raw_data, raw_data/dcm, session_ase. The pipeline writes into
 # session_ase (and, in older versions that used Dimon, into raw_data/dcm: GERT_Reco_*, dimon.files.run.*),
-# so those must not point back into o2co2_ase. session_afni_nortc is a real folder of per-file
-# links so nothing can be created in the original.
+# so those must not point back into o2co2_ase.
 #
 # Files added to o2co2_ase later are picked up by rerunning this script.
 #
@@ -126,7 +124,6 @@ for s in "${subjList[@]}"; do
 	fi
 	make_dir "$o" || continue
 	make_dir "$o/raw_data/dcm" || continue
-	make_dir "$o/session_afni_nortc" || continue
 	make_dir "$o/session_ase" || continue
 
 	# dicom series: numbered folders only (skips e.g. dcm/deleteme)
@@ -141,17 +138,8 @@ for s in "${subjList[@]}"; do
 	if [[ -e $a/dcm.index.dat ]]; then make_link "$a/dcm.index.dat" "$o/dcm.index.dat"
 	else problems+="  - $s: no dcm.index.dat (the comment script will fall back to all dicoms per series)${nl}"; fi
 
-	if [[ -d $a/session_afni_nortc ]]; then
-		for f in "$a"/session_afni_nortc/* "$a"/session_afni_nortc/.[!.]*; do
-			[[ -e $f || -L $f ]] || continue
-			make_link "$f" "$o/session_afni_nortc/$(basename "$f")"
-		done
-	else
-		problems+="  - $s: no session_afni_nortc in $a${nl}"
-	fi
-
 	if [[ -d $src/fsrecon/$s/mri ]]; then make_link "$src/fsrecon/$s" "$o/fsrecon"
-	else problems+="  - $s: no FreeSurfer recon at $src/fsrecon/$s (needed for anatSource=fsrecon)${nl}"; fi
+	else problems+="  - $s: no FreeSurfer recon at $src/fsrecon/$s (asePreProcess.sh needs it)${nl}"; fi
 done
 
 echo

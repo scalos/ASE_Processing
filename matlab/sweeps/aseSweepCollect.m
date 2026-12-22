@@ -62,7 +62,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
         opts.metrics cell = {@metricFrameUse, @metricResidualCommon, @metricRepMismatch, @metricZshim, ...
                              @metricZshimInfo, @metricAnchorCoupling, @metricValues, @metricRoiChange}
         opts.outDir (1,:) char = ''
-        opts.aseSubjDir (1,:) char = 'session_ase'
+        opts.aseSubjDir (1,:) char = 'ase'
         opts.fitsSubdir (1,:) char = 'fits'
         opts.brainMaskName (1,:) char = ''                 % session-relative names; empty: from the settings
         opts.motionDecisionName (1,:) char = ''
@@ -81,10 +81,10 @@ function [M, S] = aseSweepCollect(sweep, opts)
         addpath(genpath(fileparts(here)));             % the whole matlab/ tree
     end
 
-    if isempty(opts.brainMaskName), opts.brainMaskName = aseSessionName('brainMaskName'); end
-    if isempty(opts.motionDecisionName), opts.motionDecisionName = aseSessionName('motionDecisionName'); end
-    if isempty(opts.xventName), g = aseSessionName('xventName_grid'); opts.xventName = g{1}; end
-    if isempty(opts.asegName), g = aseSessionName('segNames_grid'); opts.asegName = g{1}; end
+    if isempty(opts.brainMaskName), opts.brainMaskName = hemoSessionName('brainMaskName'); end
+    if isempty(opts.motionDecisionName), opts.motionDecisionName = hemoSessionName('motionDecisionName'); end
+    if isempty(opts.xventName), g = hemoSessionName('xventName_grid'); opts.xventName = g{1}; end
+    if isempty(opts.asegName), g = hemoSessionName('segNames_grid'); opts.asegName = g{1}; end
 
     % ---------- the sweep ----------
     if isfolder(sweep), sweepDir = sweep;
@@ -128,7 +128,7 @@ function [M, S] = aseSweepCollect(sweep, opts)
     % ---------- per subject ----------
     M = table();  miss = table('Size', [0 2], 'VariableTypes', {'string','string'}, 'VariableNames', {'subject','condition'});
     for s = 1:numel(subjects)
-        subj = char(subjects(s));  sd = fullfile(allSubjDir, subj, opts.aseSubjDir);
+        subj = char(subjects(s));  sd = fullfile(aseSessionRoot(allSubjDir, subj), opts.aseSubjDir);
         t0 = tic;
         runs = {};
         for k = 1:numel(P.cond)
