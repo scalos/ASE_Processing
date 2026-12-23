@@ -1,0 +1,36 @@
+{
+  "name": "Perfusion",
+  "description": "The ASL stage's maps on the ASE grid (hemoAsl.sh: perf/*_space-ase_*): CBF of each ASL run (ml/100 g/min, hot 0-80; the first shown) and arrival time of the multi-delay runs (s, cool 0.5-2.5; hidden), over the ASE base. Same grid as the fit maps: add a fit run's OEF from the session files to compare",
+  "files": [
+    {
+      "pattern": "../perf/*_space-ase_cbf.nii.gz",
+      "display": {
+        "cmap": "hot",
+        "displayRange": [0, 80],
+        "clippingRange": [0.001, 10000],
+        "visible": false
+      },
+      "displayFirst": {
+        "visible": true
+      }
+    },
+    {
+      "pattern": "../perf/*_space-ase_att.nii.gz",
+      "optional": true,
+      "display": {
+        "cmap": "cool",
+        "displayRange": [0.5, 2.5],
+        "clippingRange": [0.001, 100],
+        "visible": false
+      }
+    },
+    {
+      "key": "session:baseName",
+      "under": true,
+      "optional": true
+    }
+  ],
+  "panels": [
+    "Hemo session files"
+  ]
+}
