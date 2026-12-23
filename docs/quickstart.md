@@ -56,7 +56,7 @@ hemoGroupStats --fitTag <label> --stats OEF,ncrc.bER_z --regionalCovariates ncrc
 - What failed: each run writes a run log in `<allSubjDir>/logs/` (`paths.logDir`); `hemoSubmit ase.preprocess --retry <run log>` (or another stage) resubmits the sessions it does not list as completed.
 - `hemoSubmit ... --dryRun` shows the jobs without submitting them.
 - A hand-made region file such as `anat_fs_wmgmbs_ase` (`Scripts/makeRegionSeg.m`) is not remade by preprocessing: make it again after a new registration, before the fits that use it.
-- Calibration sweeps: `aseSweep --spec calibration/sweeps/<name>.json --dryRun`, then `hemoSubmit ase.sweep --spec ...` ([calibration sweep plan](calibration-sweep-plan.md)).
+- Calibration sweeps: `aseSweep --spec calibration/sweeps/<name>.json --dryRun`, then `hemoSubmit ase.sweep --spec ...` (see the calibration sweep plan in hemostat_lab).
 - Regional sources (step 5) are defined in the settings (`regional.sources`); see [regional sources](regional-sources.md). After pulling a version that adds a command, run `bash tools/install-shortcuts.sh` again for its shortcut.
 - Sessions are `sub-X_ses-Y` in `hemoProc/derivatives/hemostat`; each one's ASE run is the `ase_run` column of `sessions.tsv` ([sessions](sessions.md)).
 

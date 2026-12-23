@@ -5,7 +5,7 @@ for runs with several delays. The maps come in the run's own space, on the anato
 On the cluster it is the stage `asl` (`hemoSubmit.sh asl`, [slurm.md](slurm.md)); it needs the anatomy stage
 (`anat`). Built 2026-12-18, checked on the laptop on bch046 (PASL; cortex CBF median 44.7, WM 28.3 ml/100 g/min) and
 mdh199 (pCASL, 5 delays; cortex 46.9, WM 26.3, deep GM 49.3 ml/100 g/min; arrival time about 1.45 s; 25 min,
-mostly oxford_asl's spatial model). It replaces the collaborators' maps (`asl` regional source on main, [cbf-plan.md](cbf-plan.md))
+mostly oxford_asl's spatial model). It replaces the collaborators' maps (`asl` regional source on main, `cbf-plan.md` in hemostat_lab)
 once its outputs become a regional source (step E of [architecture-plan.md](architecture-plan.md)).
 
 ```bash
