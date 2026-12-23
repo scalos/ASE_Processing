@@ -28,7 +28,7 @@ Nothing is keyed on the sequence's name. A run is `perf/*_asl.nii.gz` with:
 | `RepetitionTimePreparation` | the M0's TR (`--tr`), for oxford_asl's short-TR correction of the M0 |
 | `SliceTiming` | `--slicedt` (the step) and `--sliceband` (slices per band: 10 for the multiband-6 pCASL). The stage stops if slices are not acquired in index order within each band (oxford_asl cannot describe it) |
 | `B0FieldSource` → `fmap/*_epi` with that `B0FieldIdentifier` | topup from the field map volumes (`PhaseEncodingDirection`, `TotalReadoutTime` from their sidecars); applytopup on the whole run, with the field map volume of the run's own direction and readout |
-| `UnconfirmedFields` | copied into the stage record's warnings (this study's pCASL: `LabelingDuration`, `PostLabelingDelay`) |
+| `UnconfirmedFields` | copied into the stage record's warnings (none in this study since 2026-12-23: the pCASL timing is confirmed, [bids-convert.md](bids-convert.md)) |
 
 `hemoAsl.sh plan` shows all of it per run (checked 2026-12-18 on the 11 sessions with ASL in the mirror).
 
@@ -115,8 +115,13 @@ an M0 to the anatomy. Where they differ:
 
 ## Open
 
-- The pCASL timing (labeling duration, delays) is from the collaborators' script, not a protocol printout
-  (`UnconfirmedFields`); background suppression is unknown, and oxford_asl is not told of any.
+- **pCASL M0 TR.** The pCASL timing is confirmed (labeling duration, delays, no background suppression;
+  [bids-convert.md](bids-convert.md)). But the M0 volumes are fully relaxed (mdh199: M0 / the fully relaxed
+  signal fitted from the control blocks, median 1.00; it would be 0.92 in GM with a 3.58 s recovery), while
+  `--tr` is the sidecar's `RepetitionTimePreparation`, the readout TR 3.58 s. oxford_asl therefore scales the M0 up
+  by 1/(1 − exp(−3.58/1.3)) ≈ 1.07, and the pCASL CBF reads about 6% low. Undecided: give the M0 volumes a
+  long `RepetitionTimePreparation` in the conversion rule (or a per-run `--tr` setting). It would raise pCASL
+  CBF, not explain why it reads high.
 - PASL: the end of the Q2TIPS train (second `BolusCutOffDelayTime`) is unknown; oxford_asl does not use it.
 - bch001's pCASL and bch045's PASL DICOMs are not in `raw_data` yet: those sessions have no ASL run.
 - The PASL runs have no field map: no distortion correction (as the collaborators').

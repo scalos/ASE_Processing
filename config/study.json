@@ -62,12 +62,12 @@
       "pcasl": {"match": {"PulseSequenceDetails": "CMRR_XFL_mbPCASL$",
                           "ImageType": ["ORIGINAL", "PRIMARY"]},
                 "datatype": "perf", "suffix": "asl", "entities": {"acq": "pcasl", "dir": "{hemo:PhaseEncodingAnatomical}"},
-                "sidecar": {"ArterialSpinLabelingType": "PCASL", "LabelingDuration": 1.5, "M0Type": "Included",
+                "sidecar": {"ArterialSpinLabelingType": "PCASL", "LabelingDuration": 1.5, "BackgroundSuppression": false, "M0Type": "Included",
                             "RepetitionTimePreparation": "{RepetitionTime}", "B0FieldSource": "pcasl"},
                 "aslcontext": {"repeat": ["label", "control"], "tail": ["noRF", "noRF", "m0scan", "m0scan"],
                                "pldBlocks": [[0.2, 6], [0.7, 6], [1.2, 6], [1.7, 10], [2.2, 15]]},
-                "unconfirmed": ["LabelingDuration", "PostLabelingDelay"], "minVolumes": 90,
-                "_doc": "the CMRR multiband pCASL program (dcm2niix gives it no ArterialSpinLabelingType: set here). dir: the phase-encoding direction computed from the header (PA in every pCASL so far). Label duration and delays from the collaborators' oxford_asl script, not a protocol printout. Volume layout from the data: label-control pairs (label first), then 2 volumes without signal and 2 M0 (mdh199: 90 volumes; bch039: 86, its last delay block 13 pairs). Background suppression unknown (left out)."},
+                "minVolumes": 90,
+                "_doc": "the CMRR multiband pCASL program (dcm2niix gives it no ArterialSpinLabelingType: set here). dir: the phase-encoding direction computed from the header (PA in every pCASL so far). Timing confirmed 2026-12-23 (docs/bids-convert.md): label duration 1.5 s from the protocol printout (RGE_64ch_pace_20231231, mbPCASLhr_PA) and the DICOM protocol (WIP alFree[47] 1500000 us); the delays from the volume spacing in the DICOM headers (five blocks, 0.500 s apart, 12/12/12/20/30 volumes) and the HCP Lifespan protocol this is (Juttukonda 2021: 0.2-2.2 s, 6/6/6/10/15 pairs, no background suppression). The printout's single 'Postlabeling delay' (alFree[48]) is not one of the delays. Volume layout from the data: label-control pairs (label first), then 2 noise volumes (noRF) and 2 M0 (mdh199: 90 volumes; bch039, bch040: 86, the last delay block 13 pairs). The M0 volumes are fully relaxed (open: RepetitionTimePreparation still the readout TR, docs/asl.md)."},
       "pcasl_fieldmap": {"match": {"PulseSequenceDetails": "cmrr_mbep2d_se$"},
                          "datatype": "fmap", "suffix": "epi", "entities": {"acq": "pcasl", "dir": "{hemo:PhaseEncodingAnatomical}"},
                          "sidecar": {"B0FieldIdentifier": "pcasl"},
@@ -82,7 +82,7 @@
     "runs": {
       "pasl": {"bolus": 0.6,
                "_doc": "TI1 600 ms from the protocol printout (Mindfulness_64ch, 2026-02-01); the end of the Q2TIPS train (the second BolusCutOffDelayTime) is not in it, and oxford_asl does not need it. Labeling efficiency: oxford_asl's PASL default, 0.98 (the collaborators' AFNI script used 0.95)."},
-      "pcasl": {"_doc": "LabelingDuration (1.5 s) and the delays come from the sidecars, which mark them unconfirmed (from the collaborators' oxford_asl script, not a protocol printout); labeling efficiency oxford_asl's pCASL default, 0.85 (as the collaborators')."}
+      "pcasl": {"_doc": "LabelingDuration (1.5 s) and the delays come from the sidecars (confirmed 2026-12-23, convert rule pcasl); labeling efficiency oxford_asl's pCASL default, 0.85 (as the collaborators')."}
     }
   },
   "group": {

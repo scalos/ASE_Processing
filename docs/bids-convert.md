@@ -177,11 +177,25 @@ converted until a rule is added.
   1800 ms, a 100 mm labeling slab, no background suppression. In the data (bch046), volume 1 is M0 and label
   comes first. **Open:** the end of the Q2TIPS saturation train (`BolusCutOffDelayTime`), which the printout
   does not show.
-- **pCASL**: the collaborators' `oxford_asl` script. Label 1.5 s; delays 0.2, 0.7, 1.2, 1.7 and 2.2 s with 6, 6,
-  6, 10 and 15 pairs; label first. Both values are marked **unconfirmed** (from a script, not a protocol).
-  **Open:** background suppression, so the required field is missing and the converter warns about it. The
-  volume layout comes from the data: mdh199 has 90 volumes, the full design. bch039 has 86, with only 13 pairs
-  in the last block, so it is converted with a short-run warning.
+- **pCASL** (CMRR `CMRR_XFL_mbPCASL`, the HCP Lifespan protocol): label 1.5 s; delays 0.2, 0.7, 1.2, 1.7 and
+  2.2 s with 6, 6, 6, 10 and 15 pairs; label first; no background suppression. First taken from the
+  collaborators' `oxford_asl` script, **confirmed 2026-12-23**:
+  - label duration: the protocol printout (`RGE_64ch_pace_20231231.pdf`, mbPCASLhr_PA, "Labeling Duration
+    1500000 us") and the DICOM protocol text (`sWipMemBlock.alFree[47] = 1500000`, mdh199, bch039, bch040);
+  - delays: neither the printout nor the headers list them (the printout's single "Postlabeling delay",
+    `alFree[48]`, 1.6146 s in bch039 and bch040 and 1.6419 s in mdh199, is not one of them). The DICOMs' acquisition
+    times (private `(0021,1104)`, per volume) give them: the volume spacing (label + delay + readout) is constant
+    within five blocks of 12, 12, 12, 20 and 30 volumes and steps by 0.500 s between blocks (mdh199 2.323, 2.823,
+    3.323, 3.823, 4.323 s; bch039 and bch040 0.030 s longer each). With 1.5 s label and the 0.595 s readout the first block's delay
+    is 0.23-0.26 s, 0.2 s plus 30-60 ms of other pulses. The schedule is the HCP-Aging one (Juttukonda et al.,
+    NeuroImage 2021: 3T Prisma, TR 3580 ms, TE 19 ms, SMS 6, 60 slices, "without background suppression");
+  - no background suppression: the HCP protocol; and in mdh199 the control signal of every block fits a
+    saturation recovery from a pre-saturation at the start of labeling (T1 about 1.0 s in WM-like voxels and 1.45 s in GM-like ones),
+    with the M0 equal to the fitted fully relaxed signal (median ratio 1.00).
+
+  The volume layout comes from the data: mdh199 has 90 volumes, the full design. bch039 and bch040 have 86, with
+  only 13 pairs in the last block, so they are converted with a short-run warning. The 2 `noRF` volumes are
+  noise (no excitation).
 - The ASL processing stage will refuse runs whose timing is unconfirmed or missing. A placeholder never becomes
   a CBF value silently.
 
